@@ -82,6 +82,16 @@ def _validate_revision(scope: Scope, revision: Revision) -> None:
         raise AdapterError("source snapshot is dirty, unavailable or bound to another revision", exit_code=4)
 
 
+# A hang guard for every pinned-source Git call, not a performance budget
+# (issue #2108). The full-tree `checkout --detach` of the private snapshot is
+# the slowest call: measured 2026-12-15 at base 2079b9eb on a 16-CPU runner at
+# 2x CPU oversubscription, 48/48 refreshes, p50 9.70 s, p95 11.43 s, max
+# 12.22 s; every other source Git call stayed under 3.0 s. The former fixed
+# 10 s sat at that median and reported half of loaded refreshes as unknown.
+# 120 s is about 10x the measured max while a truly hung Git still surfaces.
+SOURCE_GIT_TIMEOUT_SECONDS = 120
+
+
 def _source_git(revision: Revision, arguments: Sequence[str]) -> subprocess.CompletedProcess[bytes]:
     # An invoking repository's Git overrides and replace refs must not redirect
     # the pinned source. No global config, hooks, fsmonitor or optional writes.
@@ -90,7 +100,8 @@ def _source_git(revision: Revision, arguments: Sequence[str]) -> subprocess.Comp
                GIT_NO_REPLACE_OBJECTS="1")
     prefix = ["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
               "-C", str(revision.snapshot_root)]
-    return subprocess.run([*prefix, *arguments], capture_output=True, env=env, timeout=10)
+    return subprocess.run([*prefix, *arguments], capture_output=True, env=env,
+                          timeout=SOURCE_GIT_TIMEOUT_SECONDS)
 
 
 def _source_blob(revision: Revision, relative_path: str) -> bytes:

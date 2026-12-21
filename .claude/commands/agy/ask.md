@@ -9,10 +9,10 @@ Send the user's question to the pinned Antigravity CLI (agy 1.5.30) through
 `agy-run.py`, and relay the answer as **Antigravity (model unattested)**. agy
 reports no served model, so never name one and never call the answer a receipt.
 
-Use the paired runner, normally `~/.claude/scripts/agy-run.py`; never call `agy`
-directly. The runner builds the child environment from an allowlist (PATH,
-HOME, LANG, TERM, XDG_*), so no Anthropic key or other token reaches agy. agy
-signs in with its own login, which CPP never reads, copies or moves.
+Use `~/.claude/scripts/agy-run.py`; never call `agy` directly. The runner builds
+the child env from an allowlist (PATH, HOME, LANG, TERM, XDG_*) plus forced
+`AGY_CLI_DISABLE_AUTO_UPDATE=true` (caller override ignored), so no API key or
+token reaches agy. agy signs in with its own login, unread by CPP.
 
 Take the question from the command arguments; ask for one if missing. Choose a
 new output path outside the repository and pass the question on stdin:

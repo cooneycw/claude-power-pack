@@ -40,6 +40,17 @@ and stale records remain distinct. A stale failed receipt reports both facts.
 This is recorded installation evidence, not a live readiness/connection check or
 a tamper-proof attestation. The receipt's UTC stamps are recording times.
 
+Since #2111, `absent` is a supported outcome for the `agy-cli` and
+`copilot-gateway` steps only (the Codex, Qwen and Gemma blocks gain absent
+branches in #2116), and only when the writer's own `cpp-harness-probe.py` agrees under the writer's
+PATH (otherwise the row is FAILED), and `harness` prints one
+`CPP_INSTALL_HARNESS: <cap> <state> managed=<yes|no|n/a>` line per harness for
+`/cpp:status` (unselected, absent, verified, skipped, present, unknown). Every schema-2 receipt
+the current writer produces carries `"writer": "2111"`. Only a receipt without
+that marker gets the historical reader: an antigravity receipt written before
+`agy-cli` and `scripts` were required is read without them, and nothing is
+invented for the missing rows. The marker is never inferred from missing steps.
+
 `tests/test_cpp_install_receipt.py` drives the CLI and shipped summary consumer;
 `controls/cpp-install-receipt` registers BAD/GOOD/UNKNOWN cases, repaired BAD
 inputs and a constructed blind writer/reporter. No installer or model runs in

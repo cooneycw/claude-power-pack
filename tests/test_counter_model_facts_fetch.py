@@ -95,18 +95,22 @@ def test_existing_http_proxy_variables_do_not_receive_session_credentials(tmp_pa
         assert not context.traps
 
 
-def test_enrolment_policy_checks_facts_shape_and_digest_without_fetch(monkeypatch):
+@requires_git
+def test_enrolment_policy_checks_facts_shape_and_digest_without_fetch(tmp_path, monkeypatch):
+    for git_var in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"):
+        monkeypatch.delenv(git_var, raising=False)
     module = load()
 
     def no_fetch(*args):
         raise AssertionError("CI must not fetch")
 
     monkeypatch.setattr(module, "verify_rollout_facts_origin", no_fetch)
-    receipt = facts_receipt()
-    assert module.required_review_problems(receipt) == []
+    receipt = facts_receipt(tmp_path)
+    facts_repo = tmp_path / "facts-repo"
+    assert module.required_review_problems(receipt, repo_root=facts_repo) == []
     receipt["implementer_evidence"]["observation"]["envelope_sha256"] = "0" * 64
     assert receipt["implementer_evidence"]["observation"]["envelope_sha256"] == "0" * 64
-    assert any("digest mismatch" in issue for issue in module.required_review_problems(receipt))
+    assert any("digest mismatch" in issue for issue in module.required_review_problems(receipt, repo_root=facts_repo))
 
 
 @requires_git
@@ -118,6 +122,7 @@ def test_actual_writer_without_fetch_guard_accepts_forged_uuid(tmp_path):
     guards[0].body = [ast.Return(value=ast.Constant(value=None))]
     mutant = tmp_path / "scripts" / "skip-fetch.py"
     mutant.parent.mkdir()
+    shutil.copytree(ROOT / "lib" / "counter_model", tmp_path / "lib" / "counter_model", dirs_exist_ok=True)
     shutil.copyfile(PROJECTION, mutant.with_name(PROJECTION.name))
     mutant.write_text(ast.unparse(ast.fix_missing_locations(tree)))
     with support.writer_case(tmp_path, mutant, packet(), "forged-uuid") as context:
@@ -145,6 +150,11 @@ def projection(tmp_path):
     def bind(payload=approved, expected=digest):
         directory = tmp_path / "consumer" / "scripts"
         directory.mkdir(parents=True)
+        shutil.copytree(
+            ROOT / "lib" / "counter_model",
+            tmp_path / "consumer" / "lib" / "counter_model",
+            dirs_exist_ok=True,
+        )
         writer = directory / SCRIPT.name
         source = SCRIPT.read_bytes()
         prefix = b"CODEX_MODEL_PROJECTION_SHA256: str | None = "

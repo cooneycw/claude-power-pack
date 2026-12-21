@@ -23,17 +23,28 @@ requires_git = pytest.mark.skipif(shutil.which("git") is None, reason="real enro
 
 @requires_git
 @pytest.mark.parametrize("case_name", VERDICTS)
-def test_five_required_limitation_verdicts(evidence, case_name):
+def test_five_required_limitation_verdicts(evidence, case_name, monkeypatch):
+    import hashlib
+
     case = CASES / case_name
     descriptor = json.loads((case / "case.json").read_text())
     receipt = json.loads((case / "receipt.json").read_text())
     module = adapters.load()
     head = evidence["head"]
+    head_tree = adapters.git(evidence["repo"], "rev-parse", f"{head}^{{tree}}")
+    base_sha = adapters.git(evidence["repo"], "rev-parse", "origin/main")
     receipt.update(branch="feature", head=head)
     artifact = receipt["reviewed_artifact"]
     artifact["target_head"] = head
+    artifact["base_sha"] = base_sha
+    artifact["merge_base"] = base_sha
+    artifact["patch_sha256"] = hashlib.sha256(
+        module._canonical_git_diff(base_sha, head, cwd=evidence["repo"])
+    ).hexdigest()
     for when in ("before", "after"):
         artifact["tree_observation"][when]["head"] = head
+        artifact["tree_observation"][when]["tree"] = head_tree
+    monkeypatch.chdir(evidence["repo"])
     directory = evidence["repo"] / "docs/measurements/counter-model"
     directory.mkdir(parents=True)
     (directory / "case.json").write_text(json.dumps(receipt))

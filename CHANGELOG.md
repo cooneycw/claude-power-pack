@@ -2,45 +2,266 @@
 
 ## [Unreleased]
 
+## [16.1.0] - 2026-12-19
+
+Eleven delivery PRs since v16.0.0 (`#2118`, `#2119`, `#2121`, `#2126`, `#2132`,
+`#2134`, `#2141`, `#2142`, `#2143`, `#2147`, `#2152`; consolidates the untagged
+`16.0.1` checkpoint from `#2135`). No required migration for existing consumer
+pins: re-run `/cpp:update` (or `make host-update-refresh` from an updated
+checkout) to pick up the changed helpers and packaged skills.
+
+- **Upgraders on hosts with `flow-helpers-install.sh` links:** see known
+  limitation `#2113` below (`claude-links` reports
+  `scripts/counter-model-codex-projection.json` as `unmanaged`, exit `1`).
+- **Generated `counter-model-enrolment` consumer pipelines:** existing
+  immutable pins are unaffected, but Woodpecker consumers - and GitHub Actions
+  consumers whose repositories use a non-conventional default branch or retain
+  both `origin/main` and `origin/master` - should keep their existing pin until
+  `#2161` lands (`#2147` requires established `refs/remotes/origin/<default>`
+  metadata in detached PR checkouts).
+
 ### Added
 
-- The finish gate now owns its scratch space (#2048). In gate mode it creates a
-  private root `<TMPDIR or /tmp>/cgXXX` and exports it as `TMPDIR`, so pytest's
+- **Antigravity packaged command skills for `codex` and `flow`** (#2109,
+  PRs #2121 and #2152). Promotes `codex-code_review` (#2121) and `codex-ask`,
+  `flow-auto`, `flow-start`, `flow-finish`, and `flow-merge` (#2152) to
+  `PACKAGED` in `lib/antigravity_commands.py` (41 Option B Antigravity
+  packages: 18 topic + 23 command, 55 members), with fresh-shell
+  `$FLOW_STATE_FILE` handoffs, mixed-harness identity normalization, and
+  non-`main` default-branch support. `flow-wave` and `flow-register` remain
+  tracked separately (#2145).
+- **Antigravity session identity in flow helpers and counter-model receipts**
+  (#2115, PR #2142). `scripts/flow-preflight.py` (`--harness auto` and
+  `--harness agy`), `scripts/flow-worktree-claim.sh` (`agy` ancestor process
+  walk), `scripts/flow-plan-record.py` (`("agy", agy_conv)` run ownership), and
+  `.claude/commands/flow/{auto,finish}.md` (`--implementer-agy-conversation-id`)
+  recognise `ANTIGRAVITY_CONVERSATION_ID`.
+- **Counter-model review and triage circuit breakers** (#2136, PR #2141).
+  - **Shared policy and rubric:** `REVIEW_POLICY` across
+    `scripts/codex-review-run.sh` and `lib/{claude,qwen,agy}_run.py` scopes
+    standing exclusions strictly to the same trusted principal while keeping
+    cross-principal paths mandatory to report, and calibrates
+    `CRITICAL`/`HIGH`, `MEDIUM` (1 realistic abnormal precondition), and `LOW`
+    (`>=2` abnormal preconditions).
+  - **Triage, Pass-2 stop, and deferral bundling:** canonical rules in
+    `docs/agents/issue-contract.md` define self-service rejections, mandatory
+    second-reviewer routing for injection/traversal/cross-principal-write
+    guards, stopping after Pass 2 when zero `CRITICAL`/`HIGH` remain, and
+    deferral anti-explosion routing (no GitHub artifacts for `LOW`/rejected,
+    out-of-scope review `MEDIUM`s to the Nit Store, at most one issue per file
+    or subsystem for follow-up `HIGH`s).
+  - **Opt-in delta Pass 2:** `scripts/codex-review-run.sh --since <sha>
+    [--prior-findings <file>]` reviews fix commits against an ancestral base on
+    a clean, up-to-date branch and caps `CODEX_REVIEW_SCOPE` at `unverified`.
+- **`/cpp:init` gains an Antigravity install path and a Copilot capability**
+  (#2111, PR #2134). It installs CPP's Antigravity integration; it never runs a
+  vendor installer, and when `agy` is absent it shows install guidance.
+  - **Probe:** a new probe, `scripts/cpp-harness-probe.py`, detects each
+    harness CLI by name on the caller's PATH. Its `classify` subcommand is the
+    one verdict grammar that the wizard, the receipt writer and the #1894
+    walkthrough all use.
+  - **Steps and presets:** new steps `agy-cli`, `agy-status`,
+    `copilot-gateway` and `copilot-status`, and presets 8 (Antigravity) and 9
+    (Copilot).
+  - **Absent harnesses:** an absent `agy` or Copilot gateway is a supported
+    install. The receipt writer runs the probe itself before it accepts an
+    `absent` claim.
+  - **No gateway contact:** `/cpp:init` never contacts a Copilot gateway. It
+    records `copilot-status` skipped and points to `/copilot:status`.
+  - **Known limitations,** tracked separately: #2116 (Codex/Qwen/Gemma
+    absent/declined branches), #2120 / #2128 (probe-grammar and skills-only
+    ordering hardening), #2129 (test isolation), #2130 (an invalid existing
+    `settings.local.json` is accepted) and #2131 (Step 7's offered status
+    steps).
+
+### Fixed
+
+- **Refuse delta (`--since`) review base as `scope=full` merge evidence**
+  (#2137, PR #2147). `scripts/counter-model-receipt.py` (`write`, `validate`,
+  and `enrolment`) persists `reviewed_artifact.review_delta`, canonical
+  `--full-index` `patch_sha256`, `base_sha`, `merge_base`, and `default_ref`,
+  and independently verifies default-branch merge-base offline after online
+  `prepare-default-ref` preparation (`--fetch` additionally retrieves missing
+  refs and objects; wired into `scripts/codex-review-run.sh`,
+  `.woodpecker.yml`, and `.claude/commands/flow/{auto,merge}.md`), backed by
+  `controls/counter-model-delta-base` while keeping pre-#2137 historical
+  receipts readable.
+- **Stream-attributed `/codex:ask` model lookup and guarded
+  `CLAUDE_PLUGIN_ROOT:+` fallbacks** (#2117, PR #2143). `/codex:ask` uses an
+  owned `0700` capture directory under `$HOME/.cache/cpp-codex-ask` and
+  `counter-model-receipt.py codex-ask-relay` to resolve the answering model from
+  the invocation's `thread.started` rollout (failing closed to
+  `model unverified` on reroute contradictions). Inline
+  `${CLAUDE_PLUGIN_ROOT:+...}` helper fallbacks are guarded across command
+  documents, templates, and scripts, and `scripts/check-driver-parity.py`
+  recognises closed conditional fallbacks (`controls/driver-parity`).
+- **claude-run accepts `rate_limit_event` frames** (#2105, PR #2118). The
+  stream-json parser accepts the frame claude 2.1.322 emits between the
+  assistant and result frames, under a strict shape allowlist. Any other text
+  or event type is still refused.
+- **`cpp-host-update` source git bound sized from measurement** (#2108,
+  PR #2119). The private source snapshot's git calls no longer hit a hard 10 s
+  limit under load. Measured: 34 of 48 seed refreshes timed out at 10 s under
+  2x oversubscription, and 48 of 48 passed with the limit lifted under the same load.
+- **An empty or JSON-whitespace-only `~/.gemini/config/mcp_config.json` means
+  no MCP configured** (#2112, PR #2126), within the existing 4 MiB read limit. agy creates that 0-byte file on first
+  use. `mcp-drift.py --antigravity` no longer reports it as invalid JSON, and a
+  CPP merge into it writes at most mode 0600. Known limitation: #2125 (a
+  concurrent agy write during a CPP merge).
+- **flow-wave mailbox test race** (#2107, PR #2132). The daemon stand-in test
+  waits, with a bound, for its child to exec before reading its argv. This
+  removes the `['bash'] == ['sleep']` and `[] == ['sleep']` failures on loaded
+  runners. The change is test-only.
+
+### Known limitations
+
+- #2113: `cpp-host-update.py refresh` (`claude-links`) reports
+  `scripts/counter-model-codex-projection.json` (`100644`) as `unmanaged`
+  (exit `1`) on hosts populated by `flow-helpers-install.sh`, while unlinking
+  it makes `install-drift.sh` report `MISSING`.
+- #2161: generated `counter-model-enrolment` consumer pipelines in
+  `lib/cicd/enrolment.py` do not yet invoke `prepare-default-ref --fetch` on
+  detached PR checkouts; Woodpecker consumers, and GitHub Actions consumers
+  with non-conventional or competing (`origin/main` + `origin/master`) default
+  branch refs, should keep their existing pin until #2161 lands.
+- #2116: `/cpp:init` Codex, Qwen, and Gemma execution blocks lack executable
+  absent/declined CLI branches.
+- #2125: a concurrent agy write to `mcp_config.json` during a CPP merge can be
+  overwritten (the CPP lock serialises cooperating writers only).
+- #2128 / #2120: the probe verdict grammar does not count a marker line written
+  without its space, Bash command substitution drops NUL bytes before
+  `classify`, name-only Copilot detection reads "configured", and skills-only
+  ordering before Step 3c is pending.
+- #2129: some harness-probe tests cannot fail for the reason they name.
+- #2130: `/cpp:init`'s permission-profile step accepts an existing invalid
+  `settings.local.json`.
+- #2131: Step 7's offered steps depend on the status rows it observed.
+
+### Follow-ups
+
+- #2124: receipt-driven shared-HOME drift selection for `/cpp:status`
+  (narrowed out of #2111).
+- #2127: optional Copilot gateway status auto-probe in `/cpp:init` (narrowed
+  out of #2111).
+- #2133: the `gh-pr-merge-coordination` negative control's `good-held` case
+  depends on undeclared host state (reads BAD on a host with a configured
+  kyle-lock client).
+- #2145: packaging `flow-wave` and `flow-register` for Antigravity.
+- #2148, #2149, #2150, #2151: pre-existing follow-ups and edge-case hardenings
+  split out during #2109 review.
+
+## [16.0.0] - 2026-12-15
+
+### Required action for finish-gate consumers
+
+1. Install `scripts/gate-tmp.sh` beside `scripts/flow-finish-gate.sh` with
+   `/flow:repair` or `cpp-host-update.py refresh`. Only gate mode requires it.
+2. If the gate refuses a group- or world-writable `TMPDIR` without the sticky
+   bit, point `TMPDIR` at a private `0700` directory or use a sticky `/tmp`.
+   Changing `umask` leaves an existing `0775` directory unchanged.
+3. Check free space and inodes on the scratch filesystem. With Python 3,
+   the gate counts its own budget plus the budgets of your other live gates
+   under the same scratch parent. Each gate defaults to 20 GiB
+   (`CPP_GATE_TMP_BUDGET_GIB`) and 1,000,000 inodes
+   (`CPP_GATE_TMP_INODE_BUDGET`). The gate refuses to start if either runs short.
+
+Thirty-six delivery PRs since v15.1.0 (`#2044`, `#2046`, `#2047`, `#2049`,
+`#2050`, `#2053`, `#2054`, `#2058`, `#2059`, `#2069`, `#2070`, `#2074`,
+`#2076`, `#2077`, `#2038`, `#2082`, `#2083`, `#2085`, `#2086`, `#2087`,
+`#2088`, `#2089`, `#2090`, `#2091`, `#2092`, `#2093`, `#2094`, `#2095`,
+`#2096`, `#2098`, `#2099`, `#2100`, `#2101`, `#2102`, `#2103`, `#2104`).
+
+### Added
+
+- **Finish-gate private scratch root and free-space floor** (#2048, PR #2070;
+  #2073, PR #2074). In gate mode `flow-finish-gate.sh` creates a private `0700`
+  root `<TMPDIR or /tmp>/cgXXX` and exports it as `TMPDIR`, so pytest's
   basetemp (10-19 GB per full `make verify`) and nested child pytests land
-  inside it. It removes the root however the gate ends: ok, fail, SIGTERM, a
-  timeout, and a later gate's sweep when a killed gate's child survived. It
-  refuses to start, by name, below a free-space floor of bytes and inodes that
-  charges every live gate its budget (`CPP_GATE_TMP_BUDGET_GIB`, default 20).
-  `KEEP_BASETEMP=1` keeps the root at that gate's exit. A `TMPDIR` that group
-  or other users can write without the sticky bit is refused by name; under a
-  umask of 0002 that includes a 0775 directory. Without
-  `python3` the gate runs unmanaged and says so in its verdict line, keeping the
-  published no-Python promise. CPP's runner hands
+  inside it. It removes the root however the gate ends (ok, fail, SIGTERM,
+  timeout, or a later gate's sweep when a killed gate's child survived).
+  `KEEP_BASETEMP=1` retains the root at that gate's exit. Without `python3` the
+  gate runs unmanaged and reports that in its verdict line. CPP's runner hands
   the lock to each step (`CPP_GATE_TMP_LOCK_FD`). New sourced library
   `scripts/gate-tmp.sh` (required in gate mode only; `--enrolment-only` runs
-  without it), which `/flow:repair` installs beside the gate, and
-  committed control `controls/gate-tmp`.
-
-- `/agy:ask` and `/agy:code_review`: read-only second opinions from the pinned
-  Antigravity CLI (agy 1.5.29) through `scripts/agy-run.py` (#2023). The child
-  environment is an allowlist; agy works in a read-only snapshot of committed
-  files under per-run deny rules; the run is refused if the checkout or snapshot
-  changes, if a non-read or unknown tool completes (`search_web` is named as
-  egress), if agy is another version, or if its permission mode is not
-  `request-review`. agy reports no served model, so every answer is
-  "model unattested" and `--receipt` is refused: these commands produce no
-  counter-model receipt (that waits for #1929 and #1886). Committed control
-  `controls/agy-run`; live measurements in `docs/measurements/agy-run/`.
+  without it), committed control `controls/gate-tmp`, and isolated scratch
+  parents/budgets for nested fixture gates and `MODE=gate` negative controls
+  (#2073, PR #2074).
+- **Generic counter-model runtime adapter & native Antigravity (AGY) evidence**
+  (#1929, #1886, PR #2085). Introduces `lib/counter_model/` (`adapter.py`,
+  `claude.py`, `codex.py`, `agy.py`) with verified manifest digests so native
+  Antigravity sessions emit receipt-grade `schema: 5` counter-model evidence
+  alongside Claude and Codex.
+- **Full Antigravity (AGY) host integration** (#2056, PR #2082; #1889 B2b-2a/2b,
+  PR #2044, #2077; #1890, PR #2090; #1891, PR #2095; #1892, PR #2089; #1893,
+  PR #2099; #1894, PR #2102; #2057, PR #2092). Adds Option B copied command
+  and topic skills (`scripts/antigravity-skill-sync.py`, 35 packages including
+  `cpp-init` and `cpp-update`), global rules (`scripts/antigravity-global-rules.py`
+  for `~/.gemini/config/GEMINI.md` with size-cap and ownership checks),
+  key-scoped global MCP merge and drift checks (`~/.gemini/config/mcp_config.json`
+  with nonce-backed health), `scripts/install-drift.sh` Option B skill drift
+  detection, `/cpp:{init,update,status}` capability planning and install
+  receipts, `flow-wave` AGY worker wake support (`watch --peek`), and
+  `docs/ANTIGRAVITY_SETUP.md` with an executable bounded walkthrough
+  (`tests/test_antigravity_docs_1894.py`).
+- **Full Qwen Code host integration & unified 4-harness `cpp:{init,update,status}`**
+  (#2078, PR #2093, #2096, #2104). Adds shared command-skill builder
+  (`lib/skill_command_builder.py`), Qwen Code skill sync (`scripts/qwen-skill-sync.py`,
+  33 packages including `cpp-init` and `cpp-update`), Qwen global rules
+  (`scripts/qwen-global-rules.py` for `~/.qwen/QWEN.md`), Qwen key-scoped global
+  MCP merge and drift checks (`scripts/qwen-mcp.py` for `~/.qwen/settings.json`),
+  Qwen `install-drift.sh` arm, and unified 4-harness `cpp-host-update.py` /
+  `cpp-install-receipt.py` / `/cpp:{init,update,status}` across Claude, Codex,
+  Antigravity, and Qwen.
+- **Cross-model command suites (`/agy:*`, `/copilot:*`, `/qwen:*`, `/claude:*`)**:
+  - **Antigravity (`/agy:{ask,code_review,exec,auto,status,help}`)** (#2023,
+    PR #2058; #2068, PR #2069; #2071, PR #2083; #2055, PR #2087; #2060,
+    PR #2094; #2064, PR #2101). Full command suite backed by `scripts/agy-run.py`
+    and `lib/agy_run.py` pinned to `agy 1.5.30`, with allowlisted child
+    environment, unconditionally forced `AGY_CLI_DISABLE_AUTO_UPDATE=true`,
+    hardened scratch containment, fast not-signed-in refusal, non-echoing
+    failure diagnostics, `flow-helpers-install.sh` packaging, and committed
+    control `controls/agy-run`.
+  - **Copilot (`/copilot:{ask,code_review,exec,auto,status,help}`)** (#2036,
+    PR #2038; #2065, PR #2100). Full command suite backed by
+    `scripts/copilot-run.py` and `lib/copilot.py` with gateway model evidence,
+    status/exec/auto flows, and committed controls `controls/copilot-run` and
+    `controls/counter-model-gateway`.
+  - **Qwen (`/qwen:{ask,code_review,exec,auto,status,help}`)** (#2045, PR #2088;
+    #2062, PR #2091; #2079, PR #2098). Dynamic `/api/tags` model discovery,
+    read-only `/qwen:{ask,code_review}`, managed `/qwen:{exec,auto,status,help}`,
+    `flow-helpers-install.sh` packaging, and committed control `controls/qwen-run`.
+  - **Claude read-only (`/claude:{ask,code_review}`)** (#2061, PR #2103).
+    Read-only Claude CLI runner (`scripts/claude-run.py`, `lib/claude_run.py`)
+    and `flow-helpers-install.sh` integration so non-Claude harnesses can call
+    Claude for second opinions and code review, with committed control
+    `controls/claude-run` (note: live `claude 2.1.322` `rate_limit_event`
+    handling is tracked in follow-up #2105).
+- **Codex wave-worker wake via `codex queue`** (#2072, PR #2076). Host Codex
+  wave workers can now be woken from idle sessions via `codex queue` in
+  `flow-wave-mailbox.sh`, with updated registration and wave documentation in
+  `/flow:register` and `/flow:wave`.
 
 ### Changed
 
-- The Tier 6 Qwen lane now documents `qwen4-code:latest` (built from
-  `qwen4:35b-a3b`, 256k context) as its default model, replacing the retired
-  `qwen3.8-code:latest`, across `/qwen:*`, `/cpp:init`, `/cpp:update` and
-  `/cpp:status`. Hosts that still serve the old tag keep it by setting
-  `QWEN_MODEL=qwen3.8-code:latest`. Verified with the Qwen Code CLI in
-  headless mode (tool calls, thinking blocks, `success` result) on 2026-12-11.
-  Listing the served models when `QWEN_MODEL` is absent remains #2045.
+- **Tier 6 Qwen default model** (PR #2046). Documents `qwen4-code:latest`
+  (built from `qwen4:35b-a3b`, 256k context) as the default model across
+  `/qwen:*`, `/cpp:init`, `/cpp:update`, and `/cpp:status`, replacing the
+  retired `qwen3.8-code:latest`. Hosts still serving the old tag keep it by
+  setting `QWEN_MODEL=qwen3.8-code:latest`.
+
+### Fixed
+
+- **`/cpp:update` side-branch release tag fetch** (#2011, PR #2086). Fetches
+  release tags reliably when running `/cpp:update` from side branches.
+- **`/flow:repair` merge coordinator installation** (#2021, PR #2053). Installs
+  the `gh-pr-merge` coordinator beside the merger.
+- **`cpp-host-write` deferred surfaces** (#1939, PR #2050). Deferred surface
+  checks now cover descendants and symlink aliases.
+- **Test and control reliability and disk cost** (#2041, PR #2047; #2040,
+  PR #2049; #2039, PR #2054; #2052, PR #2059). Retired PASS-only real-control
+  pytest runs in favor of registration checks, replaced unobserved ordering
+  sleeps with transition checks, and moved host-update scratch installs and
+  install-fidelity control `HOME` onto `tmpfs` when it fits.
 
 ## [15.1.0] - 2026-12-11
 

@@ -177,7 +177,7 @@ replace example 42 with the literal assigned issue number:
 ~/.claude/scripts/flow-plan-record.py read-issue 42
 ```
 
-On exit 127 try `${CLAUDE_PLUGIN_ROOT}/scripts/flow-plan-record.py`, then the
+On exit 127 try `${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/flow-plan-record.py}`, then the
 CPP-checkout copy; no usable helper means STOP. The parent orchestration
 session owns the run, not the delegated exec thread. Relay `read-issue` exit 4
 as unresolved; an already-fetched exact body may use `--body-file`.
@@ -522,17 +522,7 @@ that path for `/path/to/worktree`; verify emitted paths name this checkout:
 
 ### Step 4: Execute Qwen - Delegate Implementation
 
-Run the local Qwen model through the Qwen Code CLI harness in the worktree.
-When the Ollama server is local (localhost / 127.0.0.1 / ::1), the harness runs
-sandboxed (macOS Seatbelt / Docker) to block writes outside the working
-directory (same rationale as issue #735). When the server is remote
-(`QWEN_OLLAMA_URL` points at another machine - the common Tailscale/LAN GPU
-pattern), the sandbox is skipped because the Docker network namespace cannot
-reach Tailscale or other host-only interfaces (issue #749). The two remaining
-safety layers - the textual execution fence and the post-execution overrun
-verification - are always active regardless of sandbox state; network from
-model-run shell commands is NOT blocked by either profile, so those layers
-carry the network boundary in all cases.
+Run local Qwen via Qwen Code CLI in the worktree. Local endpoints run sandboxed (#735); remote `QWEN_OLLAMA_URL` skips `--sandbox` because Docker cannot reach Tailscale/host interfaces (#749), relying on the execution fence and post-run overrun guard.
 
 ```bash
 # Verify the harness and the model server
@@ -547,26 +537,26 @@ QWEN_ENDPOINT="${QWEN_OLLAMA_URL:-http://127.0.0.1:11434}"
 
 # Ollama must be up and the model present (local or remote)
 if ! curl -sf --max-time 5 "$QWEN_ENDPOINT/api/version" > /dev/null; then
-    echo "ERROR: Ollama is not reachable at $QWEN_ENDPOINT."
+    echo "ERROR: Ollama is not reachable at configured QWEN_OLLAMA_URL (value withheld)."
     echo "Serving machine: start it (macOS launchd or 'ollama serve') and retry."
     echo "Consumer machine: set QWEN_OLLAMA_URL=http://<serving-ip>:11434"
     exit 1
 fi
-if ! curl -sf --max-time 5 "$QWEN_ENDPOINT/api/tags" 2>/dev/null | grep -qF "\"$QWEN_MODEL\""; then
-    echo "ERROR: model '$QWEN_MODEL' not found on the server."
+if TAGS=$(curl -sf --max-time 5 "$QWEN_ENDPOINT/api/tags" 2>/dev/null) \
+   && OUT=$(printf %s "$TAGS" | python3 -c 'import json,sys;d=json.load(sys.stdin);ms=d.get("models") if isinstance(d,dict) else None;ns=[m["name"] for m in ms] if isinstance(ms,list) and all(isinstance(m,dict) and isinstance(m.get("name"),str) and m["name"] for m in ms) else sys.exit(1);t=sys.argv[1];q=[n for n in ns if "qwen" in n.lower()];print("PRESENT" if t in ns else "MISSING "+(", ".join(q or ns) or "(none)"))' "$QWEN_MODEL" 2>/dev/null); then
+    if [ "$OUT" = PRESENT ]; then
+        echo "[x] Model present: $QWEN_MODEL"
+    else
+        echo "ERROR: [ ] Model '$QWEN_MODEL' missing; served: ${OUT#MISSING } (set QWEN_MODEL=<one of these>; see /qwen:help)"
+        exit 1
+    fi
+else
+    echo "ERROR: [?] Model '$QWEN_MODEL' unknown (the model list could not be read from configured QWEN_OLLAMA_URL (value withheld))"
     exit 1
 fi
 ```
 
-**The two checks above prove the model is REGISTERED, not that it can be SERVED
-(issue #895).** `/api/tags` reports the manifest; it says nothing about whether
-the weights can be loaded into memory. On 2026-09-13 the qwen host sat exactly
-between those facts - both checks passed in ~13ms, the run proceeded, and it died
-~18s later inside the delegated call with `llama-server process has terminated:
-signal: killed`. So run the discriminating probe: one single-token generation,
-which is the only check that separates the two. Invoke it BARE at the stable path
-(the #581 discipline - a wrapped or chained call cannot match the allowlist and
-prompts on every run):
+**The checks above prove registration, not serveability (#895).** Run the single-token serveability probe BARE at the stable path (#581):
 
 ```bash
 ~/.claude/scripts/lane-serveability-check.sh --endpoint "$QWEN_ENDPOINT" --model "$QWEN_MODEL" --lane qwen
@@ -597,7 +587,7 @@ and ages this verdict before it does. Carry them as literals, like a PR number;
 a shell variable does not survive to Step 6.
 
 (Exit 127 - the helper family is not installed: fall back to
-`${CLAUDE_PLUGIN_ROOT}/scripts/lane-serveability-check.sh`, else the
+`${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/lane-serveability-check.sh}`, else the
 CPP-checkout copy; either may prompt once. Tell the user to run **`/flow:repair`**
 to restore the prompt-free lane. If no copy exists at all, say the lane was NOT
 verified as serveable rather than proceeding silently.)
@@ -814,7 +804,7 @@ block above printed, exactly as Step 1's verify gate does:
 ```
 
 (Exit 127 - the helper family is not installed: fall back to
-`${CLAUDE_PLUGIN_ROOT}/scripts/delegated-run-check.sh`, else the CPP-checkout
+`${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/delegated-run-check.sh}`, else the CPP-checkout
 copy (either may prompt once); tell the user to run **`/flow:repair`** to
 restore the prompt-free lane. If NO copy exists anywhere, treat the run as
 UNASSESSABLE and stop - do NOT fall back to the exit code alone. On this lane
@@ -1047,41 +1037,46 @@ Step 5/8: Review Complete
 
 Qwen Diff Review:
   Files changed: 3
-  Correctness: PASS - all acceptance criteria addressed
-  Conventions: PASS - matches existing code style
-  Security: PASS - no vulnerabilities detected
-  Completeness: PASS - tests included
-
-Issues found: 0
-
-Proceeding to quality gates...
+  Correctness, conventions, security, completeness: PASS
 ```
+
+From Pass 2, get one read-only referee opinion on contested CRITICAL/HIGH
+before editing or re-prompting.
 
 If review finds CRITICAL issues that a re-prompt cannot fix (fundamentally
 wrong approach), STOP and report. Offer to re-prompt Qwen, escalate to
 `/codex:auto`, or hand off to manual implementation.
+
+Triage under the issue contract's [Review triage and deferral](../../../docs/agents/issue-contract.md)
+rules. Rejecting a CRITICAL/HIGH needs the approver or a second counter-model
+opinion; only the approver accepts a limitation.
+Any verdict: an injection, traversal or cross-principal-write change also
+needs a second reviewer (agy or pr-steward).
+Stop after Pass 2 when zero CRITICAL/HIGH remain. Write the receipt below once,
+after triage and the receipt-binding final pass (full scope, final head):
+`--passes` counts every review; past 2 add `--extra-pass-reason`, past 3 also
+`--escalated-by`, `--escalation-ref` and `--raised-cap`.
 
 4. **Record the review as a counter-model receipt (issues #1383, #1454).** This
    review IS the cross-model review for this lane - Qwen Code implemented, this
    Claude session reviewed - and the finish gate refuses a PR whose branch
    carries no receipt. Select independent per-role evidence (schema 5): the writer derives
    the implementer from the Step 4 Qwen Code stream and its own transcript (`~/.qwen/projects/<slug>/chats/<session_id>.jsonl`), and the reviewer
-   from this session's transcript. It refuses rather than guesses when the
-   stream, the record or the schema is not the one it measured. Never record it
-   as a skip, and never as a `/codex:code_review` run. Only in a repository that
-   already keeps receipts:
+   from this session's transcript. It refuses rather than guesses on mismatched
+   stream, record, or schema. Never record as a skip or `/codex:code_review` run.
+   Only in an enrolled repository:
 
    ```bash
    CM_RECEIPT=~/.claude/scripts/counter-model-receipt.py
-   [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT}/scripts/counter-model-receipt.py"
-   if [ -d docs/measurements/counter-model ] && [ -f "$CM_RECEIPT" ]; then
+   [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"
+   if [ -d docs/measurements/counter-model ] && [ -n "$CM_RECEIPT" ] && [ -f "$CM_RECEIPT" ]; then
        python3 "$CM_RECEIPT" write --dir docs/measurements/counter-model \
            --issue "$ISSUE_NUM" --branch "$(git branch --show-current)" --status ran \
            --implementer-exec-log "$QWEN_OUTPUT" \
            --reviewer-session-id "$CLAUDE_CODE_SESSION_ID" \
            --scope full --review-base origin/main \
            --network unverified --local-credentials unknown \
-           --accepted <findings fixed> --rejected <n> --deferred <n>
+           --passes <n> --accepted <findings fixed> --rejected <n> --deferred <n>
        git add docs/measurements/counter-model/*.json
    fi
    ```
@@ -1396,10 +1391,12 @@ diffs.
    - Note the Qwen model tag as implementer in the commit body
      (e.g., `Implemented-By: qwen4-code:latest via Qwen Code CLI (headless)`)
 
-2. **Push** the branch:
+2. **Push**:
    ```bash
    git push -u origin "$BRANCH"
    ```
+
+Follow [Fix PR capture](../../../docs/agents/closing-report-contract.md).
 
 3. **Create PR** if no PR exists:
    ```bash
@@ -1428,7 +1425,8 @@ diffs.
 
 5. **Route supplemental findings (parent only), before reporting or cleanup:**
    Apply [/flow:auto Step 5b](../flow/auto.md#step-5b-route-supplemental-findings-to-the-nit-store)
-   to every retained finding, including deferred review findings. Resolve bare:
+   to every retained finding. Review findings route by the issue contract's [Review triage and deferral](../../../docs/agents/issue-contract.md)
+   rules first: post no LOW or rejected one. Resolve bare:
 
    ```bash
    ~/.claude/scripts/nit-store-resolve.sh
@@ -1437,12 +1435,14 @@ diffs.
    Act on `NIT_STORE_STATUS`: `ok` means post one finding per comment to the
    returned store in its returned repository:
    `gh issue comment <NIT_STORE> --repo <NIT_STORE_REPO> --body "<one finding>"`.
-   `none` (exit 1) means file a normal issue instead, with explicit `--repo`.
+   `none` (exit 1) means file other findings as a normal issue, with explicit
+   `--repo`; carry a review MEDIUM unrouted in the closing report.
    `unknown` (exit 3), or a missing helper: post nowhere; report the finding as
    unrouted and carry it verbatim in the closing report. `unknown` is not `none`.
    Each record states file:line or command, defect, why it matters, and source
-   issue or PR; it must stand alone. Live correctness, security, or data-loss
-   problems get their own issue. The store is an inbox; recording is disposition,
+   issue or PR; it must stand alone. A review HIGH, or a live correctness, security,
+   or data-loss defect found outside review, gets an issue - one per file or
+   subsystem, bundled, after a duplicate check. A review MEDIUM never does. The store is an inbox; recording is disposition,
    not a fix. The closing report names each finding with its comment/issue link,
    and discloses `NIT_STORE_SOURCE=search`. Nothing to store is ordinary; say so.
    GitHub writes belong to the parent, never the child.

@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from tests.counter_model_fixtures import modern_receipt
+from tests.gate_fixture_tmp import fixture_gate_tmp
 
 ROOT = Path(__file__).resolve().parents[1]
 GATE = Path(os.environ.get("CPP_ENROLMENT_TEST_GATE", ROOT / "scripts" / "flow-finish-gate.sh"))
@@ -27,16 +28,23 @@ pytestmark = pytest.mark.skipif(
 
 
 def _git(repo: Path, *args: str) -> str:
+    from lib.disposable_git import isolated_git_environment
+
     return subprocess.check_output(
-        ["git", *args], cwd=repo, text=True, stderr=subprocess.PIPE, timeout=20
+        ["git", *args],
+        cwd=repo,
+        env=isolated_git_environment(),
+        text=True,
+        stderr=subprocess.PIPE,
+        timeout=20,
     ).strip()
 
 
-def _receipt(branch: str, head: str) -> dict:
+def _receipt(branch: str, head: str, repo: Path | None = None) -> dict:
     return modern_receipt(dict(schema=1, recorded_at="2026-09-20T09:19:05Z", issue="1765", branch=branch,
                 head=head, status="ran", implementer="claude/fixture-a", reviewer="codex/fixture-b",
                 scope="full", passes=2, counts=dict(accepted=0, rejected=0, deferred=0),
-                red_cases=dict(proposed=0, already_covered=0)))
+                red_cases=dict(proposed=0, already_covered=0)), repo=repo)
 
 
 @pytest.mark.parametrize("mode", ["gate", "enrolment"])
@@ -51,14 +59,17 @@ def test_enrolment_answer_contract(tmp_path: Path, case: dict, mode: str) -> Non
         "lint:\n\t@echo fixture-lint\ntest:\n\t@echo '1 passed in 0.01s'\n"
         "typecheck:\n\t@echo 'Success: no issues found in 1 source file'\nverify:\n\t@echo fixture-verify\n"
     )
+    from lib.disposable_git import init_disposable_repository, isolated_git_environment
+
     old_head = head = "a" * 40
     if population != "not-git":
-        _git(repo, "init", "-q", "-b", branch)
+        init_disposable_repository(repo, initial_branch=branch)
         _git(repo, "config", "user.email", "fixture@example.invalid")
         _git(repo, "config", "user.name", "Fixture")
         _git(repo, "add", "Makefile")
         _git(repo, "commit", "-qm", "older")
         old_head = _git(repo, "rev-parse", "HEAD")
+        _git(repo, "update-ref", "refs/remotes/origin/main", old_head)
         (repo / "file").write_text("newer\n")
         _git(repo, "add", "file")
         _git(repo, "commit", "-qm", "newer")
@@ -66,10 +77,12 @@ def test_enrolment_answer_contract(tmp_path: Path, case: dict, mode: str) -> Non
         assert head != old_head
     if population == "not-git":
         probe = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=repo,
+                               env=isolated_git_environment(),
                                capture_output=True, text=True, timeout=20)
         assert probe.returncode != 0, "fixture must be outside every Git repository"
     if "head" in case:
         probe = subprocess.run(["git", "cat-file", "-e", case["head"]], cwd=repo,
+                               env=isolated_git_environment(),
                                capture_output=True, text=True, timeout=20)
         assert probe.returncode != 0, "fixture head must be absent from this full repository"
     receipts = repo / "docs/measurements/counter-model"
@@ -79,7 +92,7 @@ def test_enrolment_answer_contract(tmp_path: Path, case: dict, mode: str) -> Non
     else:
         receipts.mkdir(parents=True)
     if population == "receipt":
-        record = _receipt(branch, case.get("head", head))
+        record = _receipt(branch, case.get("head", head), repo=repo)
         if "passes" in case:
             record["passes"] = case["passes"]
         if case.get("omit_passes"):
@@ -109,7 +122,7 @@ def test_enrolment_answer_contract(tmp_path: Path, case: dict, mode: str) -> Non
             assert record["status"] == "ran"
             record = dict(metadata=dict(status="skipped", skip_reason="codex-absent"), **record)
         if case.get("older"):
-            older = _receipt(branch, old_head)
+            older = _receipt(branch, old_head, repo=repo)
             assert older["head"] != head
             (receipts / "00-older.json").write_text(json.dumps(older, indent=2))
         text = json.dumps(record, indent=2, ensure_ascii=case.get("ascii", True))
@@ -129,7 +142,7 @@ def test_enrolment_answer_contract(tmp_path: Path, case: dict, mode: str) -> Non
             assert "\n" in filename or "\x1f" in filename
         (receipts / filename).write_text(text + "\n")
         if case.get("foreign_invalid"):
-            foreign = _receipt("another-branch", head)
+            foreign = _receipt("another-branch", head, repo=repo)
             del foreign["passes"]
             assert foreign["branch"] != branch and "passes" not in foreign
             (receipts / "foreign.json").write_text(json.dumps(foreign, indent=2))
@@ -164,6 +177,7 @@ def test_enrolment_answer_contract(tmp_path: Path, case: dict, mode: str) -> Non
     env = {key: os.environ[key] for key in ("PATH", "HOME") if key in os.environ}
     env.update(FLOW_GATE_CPP_DIR="", CM_RECEIPT_HELPER=str(helper),
                CPP_COORDINATION_ADMISSION_FILE=str(tmp_path / "admission-off"))
+    env.update(fixture_gate_tmp(tmp_path))  # its own scratch parent and budget (#2073)
     args = ["bash", str(GATE)]
     if mode == "enrolment":
         args += ["--enrolment-only", "--branch", branch]
@@ -228,6 +242,7 @@ def test_tied_heads_cannot_hide_an_escalation_or_an_invalid_review(tmp_path: Pat
     env = {key: os.environ[key] for key in ("PATH", "HOME") if key in os.environ}
     env.update(FLOW_GATE_CPP_DIR="", CM_RECEIPT_HELPER=str(HELPER),
                CPP_COORDINATION_ADMISSION_FILE=str(tmp_path / "off"))
+    env.update(fixture_gate_tmp(tmp_path))  # its own scratch parent and budget (#2073)
     args = ["bash", str(GATE)]
     if mode == "enrolment":
         args += ["--enrolment-only", "--branch", "master"]

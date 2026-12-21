@@ -35,9 +35,10 @@ requires_bash = pytest.mark.skipif(shutil.which("bash") is None, reason="require
 
 @pytest.fixture(autouse=True)
 def isolated_session_identity(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Never let the test runner's real Claude/Codex session own a fixture run."""
+    """Never let the test runner's real Claude/Codex/AGY session own a fixture run."""
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
+    monkeypatch.delenv("ANTIGRAVITY_CONVERSATION_ID", raising=False)
 
 
 def git(repo: Path, *args: str) -> str:
@@ -125,6 +126,50 @@ def test_native_codex_different_thread_mints(repo: Path, monkeypatch: pytest.Mon
     monkeypatch.setenv("CODEX_THREAD_ID", "thread-B")
     assert "FLOW_PLAN_RUN: minted" in reconcile(repo, None)
     assert run_id(repo) != first
+
+
+@requires_git
+@requires_bash
+def test_native_agy_resume_preserves_uncommitted_approved_plan_and_distinct_conversation_mints(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#2115 H4: resuming an AGY conversation must keep its run id and preserve an uncommitted
+    approved plan section instead of deleting it as scratch; a distinct conversation mints."""
+    conv_a = "1c5f7992-a5cf-4c87-9df7-b8522de5e371"
+    monkeypatch.setenv("ANTIGRAVITY_CONVERSATION_ID", conv_a)
+    assert "FLOW_PLAN_RUN: minted" in reconcile(repo, None)
+    first = run_id(repo)
+    assert "FLOW_PLAN_RUN: kept (same session)" in reconcile(repo, None)
+    approve_run(repo, None)
+    assert guard(repo).returncode == 0, "step3-record-guard accepts the AGY-owned approval"
+    record = repo / "docs" / "flow-runs" / "issue-42.md"
+    before = record.read_bytes()
+
+    # Re-entering Step 1 (`start` / `reconcile`) on resume must keep the uncommitted approved plan.
+    assert "FLOW_PLAN_RUN: kept (same session)" in reconcile(repo, None)
+    assert run_id(repo) == first
+    assert record.read_bytes() == before, "AGY resume must not discard uncommitted approved plan"
+    assert guard(repo).returncode == 0
+    state = (Path(git(repo, "rev-parse", "--absolute-git-dir").strip()) / "flow-plan-run-42").read_text()
+    assert f"harness=agy\nagy_conversation={conv_a}\n" in state
+    assert "session=" not in state and "codex_thread=" not in state
+
+    # A distinct AGY conversation takes over cleanly with a fresh run id.
+    monkeypatch.setenv("ANTIGRAVITY_CONVERSATION_ID", "22222222-bbbb-4ccc-8ddd-eeeeeeeeeeee")
+    assert "FLOW_PLAN_RUN: minted" in reconcile(repo, None)
+    assert run_id(repo) != first
+
+    # Equal raw ID across AGY vs Claude or Codex never continues across harnesses.
+    monkeypatch.delenv("ANTIGRAVITY_CONVERSATION_ID")
+    assert "FLOW_PLAN_RUN: minted" in reconcile(repo, "22222222-bbbb-4ccc-8ddd-eeeeeeeeeeee")
+
+    # Malformed ANTIGRAVITY_CONVERSATION_ID never continues.
+    monkeypatch.setenv("ANTIGRAVITY_CONVERSATION_ID", "-malformed")
+    mal_first_out = reconcile(repo, None)
+    assert "FLOW_PLAN_RUN: minted" in mal_first_out
+    mal_first = run_id(repo)
+    assert "FLOW_PLAN_RUN: minted" in reconcile(repo, None)
+    assert run_id(repo) != mal_first
 
 
 @requires_git

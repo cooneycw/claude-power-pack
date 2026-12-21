@@ -172,14 +172,14 @@ See [runtime evidence](../../../docs/agents/counter-model-evidence.md).
 
 Show the transcript's banner and findings.
 Present the findings **attributed to Codex** - never silently merged into your
-own assessment. Then, standalone, add your own labeled triage: for each finding,
-agree (worth fixing), disagree (with the reason), or defer (real but out of
-scope). Do not apply fixes in this command - it is read-only by design; fixing
-is the caller's decision (`/flow:auto` Step 5 item 1c does exactly that).
-A finding the reviewer marks as a proposed scope expansion is still a finding:
-whether it becomes a requirement, or ends as an accepted limitation, is decided
-under [the issue contract](../../../docs/agents/issue-contract.md#supported-scope-and-proportional-prevention),
-by the approver.
+own assessment. Then, standalone, add your own labeled triage under
+[Review triage and deferral](../../../docs/agents/issue-contract.md): agree
+(worth fixing), disagree (self-rejecting standing exclusions and
+`>=2`-precondition MEDIUM/LOWs with the reason; CRITICAL/HIGH rejection needs
+the approver or a second reviewer), or defer (real, out of scope). Do not
+apply fixes here - this command is read-only; fixing belongs to the caller
+(`/flow:auto` Step 5 item 1c). Non-rejected scope expansions follow
+[proportionality](../../../docs/agents/issue-contract.md#supported-scope-and-proportional-prevention).
 
 State the `CODEX_REVIEW_SCOPE`, `CODEX_REVIEW_NETWORK` and
 `CODEX_REVIEW_LOCAL_CREDENTIALS` with the findings.
@@ -207,7 +207,9 @@ fabricate findings from whatever the transcript holds.
 ### Step 4: Route Deferred Findings to the Nit Store
 
 A finding you triaged **defer** - real, but out of scope for this branch - is a
-supplemental finding. This command does not fix it, and the triage line is not a
+supplemental finding, routed by the issue contract's [Review triage and deferral](../../../docs/agents/issue-contract.md)
+rules: a LOW or rejected finding is never
+posted. This command does not fix it, and the triage line is not a
 record: it scrolls out of the caller's context and is gone. Do not widen the
 change to fix it, and do not drop it. Record it.
 
@@ -232,7 +234,7 @@ Act on `NIT_STORE_STATUS`:
   `NIT_STORE_SOURCE=search` (an unmapped repository, resolved by exact title),
   say so in the closing report.
 - `none` (exit 1) - GitHub was asked and there is no open Nit Store, or the
-  mapped one is closed or retitled. If the repository has no nit store, file the finding as a normal issue instead.
+  mapped one is closed or retitled. Carry a review MEDIUM unrouted in the closing report; never an issue.
 - `unknown` (exit 3) - GitHub could not be asked, or the answer was ambiguous.
   Post nowhere. Say in the closing report that the finding is unrouted and
   carry it there verbatim, because `unknown` is not `none`.
@@ -248,9 +250,10 @@ in the CPP checkout (it may prompt once), and tell the user to run
   relay above does. A later reader weighs a cross-model finding differently from
   your own.
 - **The store is an inbox, not a backlog.** A comment is a disposition, not a fix.
-- **It is not a place to hide a defect that warrants its own ticket now.** A live
-  correctness, security, or data-loss finding gets its own issue, whatever its
-  scope - `defer` is a scope judgement, not a severity one.
+- **Not a place to hide a ticket.** A review
+  HIGH, or a live correctness, security, or data-loss defect found outside
+  review, gets an issue - at most one per file or subsystem, bundled, after a
+  duplicate check. A review MEDIUM never does.
 - **Name what you stored, with the comment link, in your closing report.**
 
 A review with nothing deferred stores nothing. That is an ordinary outcome, not a
@@ -267,8 +270,11 @@ gap to fill.
   when triaging a detector finding in Step 3. These are inline
   likewise: [lanes](../../../docs/agents/lanes.md),
   [readers](../../../docs/agents/changed-output-readers.md).
-- Uses the user's **Codex account** (real quota/billing per call). One review
-  pass plus at most one re-review is the intended cadence - never loop.
+- Uses the user's **Codex account** (real quota/billing per call). Stop after
+  Pass 2 when zero CRITICAL/HIGH remain - never loop. Pass 2 may run `--since
+  <pass-1 head> --prior-findings <file>`; only the receipt-binding final pass
+  (full scope, final head) is merge evidence. Triage follows the issue contract's
+  [Review triage and deferral](../../../docs/agents/issue-contract.md) rules.
 - Read-only sandbox prevents tree writes. Network fencing is measured, not
   promised: report `CODEX_REVIEW_NETWORK`. Ordinary credentials are withdrawn;
   repository credentials are measured. Absolute-path files remain readable.

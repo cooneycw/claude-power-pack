@@ -1,0 +1,46 @@
+{
+  "before_status": {
+    "remainingRequests": 10,
+    "usedRequests": 0,
+    "premium": {
+      "state": "known",
+      "remaining": 10,
+      "checkedAt": 1700000000000,
+      "periodEnd": 1700003600000,
+      "premiumSeat": true
+    },
+    "ceiling": null,
+    "models": {},
+    "environment": "dev",
+    "session_id": 1,
+    "generation": 1,
+    "registration_id": "92558edd-04bb-45ba-986e-72358694315a"
+  },
+  "receipt": {
+    "schema_version": 1,
+    "run_id": "11111111-1111-4111-8111-111111111111",
+    "environment": "dev",
+    "session_id": 1,
+    "generation": 1,
+    "registration_id": "92558edd-04bb-45ba-986e-72358694315a",
+    "state": "sealed",
+    "pending_requests": 0,
+    "requests": [
+      {
+        "request_id": "3931f7cc-4d67-4389-a0b8-0b82cb2ea8db",
+        "provider": "github-copilot",
+        "requested_model": "receipt-alias",
+        "upstream_model": "claude-haiku-5.5",
+        "response_model": "claude-haiku-5.5",
+        "initiator": "user",
+        "attempts": 2,
+        "outcome": "ok"
+      }
+    ],
+    "allowance": {
+      "used": 2,
+      "limit": 10,
+      "remaining": 8
+    }
+  }
+}

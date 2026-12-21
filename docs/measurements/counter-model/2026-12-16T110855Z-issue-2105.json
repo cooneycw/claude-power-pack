@@ -1,0 +1,112 @@
+{
+  "branch": "issue-2105-claude-rate-limit-event",
+  "counts": {
+    "accepted": 16,
+    "deferred": 0,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 1,
+      "edge-case": 0,
+      "plan-bookkeeping": 1,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 0,
+      "unstated": 0
+    },
+    "report_record": 135,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 4,
+    "reference": "orchestrator ruling (1) for #2105, 2026-12-16, Kyle master job K1385",
+    "ruled_by": "kyle-cli-helper_v4"
+  },
+  "extra_passes_reason": "post-pass-3 fixes (a MEDIUM) and two new red-case tests changed tests/; the receipt must bind the real head",
+  "head": "6b30cdadf9a48049470a9535c5fd152d0f935484",
+  "implementer": "agy/gemini-4-neon-high",
+  "implementer_evidence": {
+    "agy_conversation_id": "d5899fa4-fae2-471c-97f8-7206f528beb9",
+    "kind": "agy_conversation_id",
+    "models": [
+      "agy/gemini-4-neon-high"
+    ],
+    "runtime": "agy",
+    "sources": [
+      {
+        "bytes": 16140357,
+        "path": "d5899fa4-fae2-471c-97f8-7206f528beb9/.system_generated/logs/transcript_full.jsonl",
+        "sha256": "12c6fa72fda746b6c7cc78c2290b679debfb61b950f5bfbbbfbf4e45fc0126a9"
+      }
+    ],
+    "transcript": "d5899fa4-fae2-471c-97f8-7206f528beb9/.system_generated/logs/transcript_full.jsonl"
+  },
+  "issue": "2105",
+  "local_credentials": "absent",
+  "network": "blocked",
+  "passes": 4,
+  "recorded_at": "2026-12-16T11:08:55Z",
+  "red_cases": {
+    "already_covered": 10,
+    "proposed": 11
+  },
+  "required_review_skip_reason": "scope measured unverified by a false read denial: the only 'permission denied' text in the reviewer's exec log is source line lib/claude_run.py:718 (if b\"permission denied\" in proc.stderr.lower()), printed by the reviewer's own read of that file; no read was refused. Pass 1 and pass 2 of this review measured scope=full.",
+  "reviewed_artifact": {
+    "base_sha": "2079b9ebd99632ddf4a48e74673fdd626c794bbc",
+    "merge_base": "2079b9ebd99632ddf4a48e74673fdd626c794bbc",
+    "method": "captured-patch",
+    "patch_sha256": "8846818db3eb1b4d38fd303eb64149e8f98be7d302f470b492184e4072cce41d",
+    "report_record": 135,
+    "target_head": "6b30cdadf9a48049470a9535c5fd152d0f935484",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "41b1057e65d66b5e199d403e039a573420ff58906bd41c56a17e5d180b57507a",
+        "head": "6b30cdadf9a48049470a9535c5fd152d0f935484",
+        "paths": 6359,
+        "tree": "f3801a52e36e768a723ee7bfac7259b8574a1529"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "41b1057e65d66b5e199d403e039a573420ff58906bd41c56a17e5d180b57507a",
+        "head": "6b30cdadf9a48049470a9535c5fd152d0f935484",
+        "paths": 6359,
+        "tree": "f3801a52e36e768a723ee7bfac7259b8574a1529"
+      },
+      "measurements": {
+        "exec_log_sha256": "1920c50a0ccdada1d102e4893170fcd3e75eebb1713d45450baf15aea09d7c46",
+        "network": "blocked",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "unverified"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.ETV4Qx",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/16/rollout-2026-12-16T05-51-27-01a27e7a-7e70-77c3-ba5d-7baf89ef62e0.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 221763,
+        "path": "codex-review-stream.ETV4Qx",
+        "sha256": "1920c50a0ccdada1d102e4893170fcd3e75eebb1713d45450baf15aea09d7c46"
+      },
+      {
+        "bytes": 747555,
+        "path": "2026/12/16/rollout-2026-12-16T05-51-27-01a27e7a-7e70-77c3-ba5d-7baf89ef62e0.jsonl",
+        "sha256": "8966361f983603daa544168f38f83e6c88d6d67fd2c0f37c342c6904b6092448"
+      }
+    ],
+    "thread_id": "01a27e7a-7e70-77c3-ba5d-7baf89ef62e0"
+  },
+  "schema": 5,
+  "scope": "unverified",
+  "status": "ran"
+}

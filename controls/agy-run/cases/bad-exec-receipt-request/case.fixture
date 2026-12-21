@@ -1,0 +1,1 @@
+{"case":"bad-exec-receipt-request","subcommand":"exec","scenario":{},"extra_args":["--receipt"],"refusal":"--receipt: Antigravity provenance is unattested","witness":"no-model-run"}

@@ -1,0 +1,16 @@
+{
+  "branch": "release/v16.0.0",
+  "head": "52f7491d39452992994db9218795a8ca4060e6f9",
+  "implementer": "codex/gpt-6.3-astra",
+  "implementer_evidence": {
+    "rollout": "2026/12/13/rollout-2026-12-13T07-54-55-01a26f78-78f0-7081-b1b5-18769acf1a7e.jsonl",
+    "thread_id": "01a26f78-78f0-7081-b1b5-18769acf1a7e"
+  },
+  "issue": "1278",
+  "recorded_at": "2026-12-13T19:50:30Z",
+  "required_review_skip_reason": "Claude weekly quota exhausted; independent Gemini second-model review recorded in PR body until #1886 adds AGY transcript support",
+  "reviewer": null,
+  "schema": 1,
+  "skip_reason": "reviewer-unavailable",
+  "status": "skipped"
+}

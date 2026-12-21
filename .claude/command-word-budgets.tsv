@@ -5,6 +5,50 @@
 # #1811 executable gate step: spec-context adds 99 words per driver.
 # Owner ruling: https://github.com/cooneycw/claude-power-pack/issues/1811#issuecomment-7065030917
 # Existing headroom absorbs 20/22/22 words; caps rise 79/77/77 to exact new counts.
+# #2111 makes every harness an optional, evidence-backed choice in cpp/init.md: an agy-cli
+# probe and status step, a Copilot Execution section with its endpoint guard, the absent
+# outcome rule, two disclosure rows and presets 8/9 (+362 words; the probe logic itself
+# lives in scripts/cpp-harness-probe.py). cpp/help.md lists the two presets (+17).
+# The Codex review fixes add the presets 8/9 consent composition, the verified-checkout
+# Copilot runner, the Step 3c AGY MCP gate and the narrowed absent list (+46 more,
+# 19467 -> 19875 in all), and cpp/help.md names Copilot as its own choice (+3 more,
+# 1148 -> 1168). Codex pass 2 adds the probe-based Step 3c gate, one Copilot runner
+# with per-host confirmation, the narrowed Step 3/Step 7 absent wording and the
+# fuller Copilot disclosure row (+140, 19875 -> 20015), and cpp/help.md lists
+# Antigravity with the scripts prerequisite (+1, 1168 -> 1169). Codex pass 3 adds
+# the probe-verdict parse in Step 3c and the plain skipped Copilot endpoint path
+# (+36, 20015 -> 20051), and cpp/status.md keeps the Step 1c exit code and forwards
+# an explicit drift selection (+18, 3817 -> 3835). Codex pass 4 adds the fail-closed
+# probe-verdict parse in the AGY and Copilot blocks (+100, 20051 -> 20151) and the
+# shared-HOME ownership check in /cpp:status Step 8b (+59, 3835 -> 3894). Pass 5's
+# narrowing returns Step 8b to main's (cpp/status.md back to main's 3817 cap) and adds
+# the scripts fence's exit verdict and runner-link check plus the exact single-verdict
+# parsing in three gates (+224, 20151 -> 20375). The fresh-eyes review adds the exact
+# Copilot endpoint parse with its unverified default, readlink -e plus executability on
+# the runner links, and the deferred-surface note (+130, 20375 -> 20505). Caps at the
+# exact new counts. Pass 6's narrowing removes the Copilot endpoint auto-probe (#2127) and
+# moves verdict parsing and the runner check into the probe (-205, 20505 -> 20300).
+# #2136 routes review triage, the Pass-2 stop rule and the receipt-binding final pass
+# to docs/agents/issue-contract.md#review-triage-and-deferral (one link plus the stop
+# and final-pass rule in each review-running document; the rules themselves are not
+# restated). gemma/auto.md 11610 -> 11661, copilot/auto.md 7118 -> 7154,
+# codex/code_review.md 2593 -> 2617; codex and qwen absorb theirs, and flow/auto.md
+# stays inside the owner's 9,133 pin by replacing its old triage lines. Codex Pass 1
+# (H2) makes the Nit Store routing steps follow the canonical deferral rule (no LOW,
+# no issue for a review MEDIUM, one bundled issue per subsystem): gemma 11661 -> 11693,
+# copilot 7154 -> 7186, code_review 2617 -> 2629; flow/auto falls to 9125.
+# Codex Pass 2 (H2, H3, H9): review MEDIUMs never become issues, the delegated
+# drivers triage before writing the receipt and pass --passes, and section links
+# drop their fragment so the Codex skill build maps them to the bundled copy:
+# gemma 11693 -> 11713, copilot 7186 -> 7206, qwen 11001 -> 11019; code_review
+# stays within 2629 and flow/auto within 9132 by trimming.
+# Codex final pass (H3, H5): every verdict routes injection, traversal and
+# cross-principal-write changes to a second reviewer, and the receipt line names
+# the escalation flags past 3 passes: gemma 11713 -> 11736, copilot 7206 -> 7229,
+# qwen 11019 -> 11042; flow/auto stays within 9132 by trimming.
+# Narrowing (owner): the delegated triage line restores the canonical "or a
+# second counter-model opinion" rejection route: gemma 11736 -> 11743,
+# copilot 7229 -> 7236, qwen 11042 -> 11049.
 # Word budgets for command documents (issue #1669). One document per line:
 # <words><TAB><path under .claude/commands>. Checked by
 # `make command-docs-budget-check` (scripts/check-claude-md-budget.py --commands).
@@ -58,7 +102,11 @@
 # #1811 nit-store row: +198 executable gate-step words per delegated auto
 # document, parent retention and resolver routing; exact caps after rendering.
 243	agy/ask.md
+934	agy/auto.md
 268	agy/code_review.md
+398	agy/exec.md
+331	agy/help.md
+262	agy/status.md
 464	browser/help.md
 1077	browser/session.md
 425	cicd/check.md
@@ -73,18 +121,26 @@
 581	cicd/smoke.md
 1184	cicd/verify.md
 518	cicd/woodpecker.md
+228	claude/ask.md
+227	claude/code_review.md
 242	claude-md/help.md
 1396	claude-md/lint.md
 1613	codex/ask.md
+395	copilot/ask.md
+7236	copilot/auto.md
+465	copilot/code_review.md
+265	copilot/exec.md
+299	copilot/help.md
+219	copilot/status.md
 9789	codex/auto.md
-2593	codex/code_review.md
+2629	codex/code_review.md
 1134	codex/exec.md
 640	codex/help.md
 537	codex/status.md
 786	cpp/dockers.md
 220	cpp/happy-check.md
-1148	cpp/help.md
-19467	cpp/init.md
+1169	cpp/help.md
+20300	cpp/init.md
 206	cpp/load-best-practices.md
 245	cpp/load-mcp-docs.md
 3817	cpp/status.md
@@ -112,7 +168,7 @@
 450	flow/status.md
 386	flow/sync.md
 11837	flow/wave.md
-11610	gemma/auto.md
+11743	gemma/auto.md
 1779	gemma/exec.md
 1859	gemma/help.md
 1831	gemma/status.md
@@ -134,7 +190,9 @@
 2443	project/next.md
 499	qa/help.md
 1279	qa/test.md
-11001	qwen/auto.md
+11049	qwen/auto.md
+300	qwen/ask.md
+320	qwen/code_review.md
 1554	qwen/exec.md
 1521	qwen/help.md
 1243	qwen/status.md

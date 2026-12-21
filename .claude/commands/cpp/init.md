@@ -179,14 +179,7 @@ Report current state to user.
 
 ## Step 3: Select Capabilities
 
-Ask which capabilities the user wants in ONE AskUserQuestion call with two
-multi-select questions (the tool allows four options per question): first
-**commands**, **scripts**, **MCP servers**, **CI/CD host checks**; then **Codex**,
-**Qwen**, **Gemma**, **optional extras**. Union both answers; any combination works.
-Explain that Codex also installs commands and scripts used by its orchestration
-commands; Qwen and Gemma install their commands. Optional
-extras enables later individual questions; it never consents to those writes.
-The commands capability includes command-family symlinks and the default project stash guard.
+Ask which capabilities the user wants in ONE AskUserQuestion call with three multi-select questions (2-4 options each): (1) **commands**, **scripts**, **MCP servers**; (2) **CI/CD host checks**, **Codex**, **Qwen**; (3) **Gemma**, **Antigravity**, **Copilot**, **optional extras**. Union answers; any combination works. Codex, Antigravity and Copilot install commands and scripts; Qwen and Gemma install commands. Every harness is optional to select. An absent agy CLI or Copilot gateway is a supported outcome that never fails init; Codex, Qwen and Gemma absent/declined handling is #2116. Optional extras enables later individual questions without consenting to writes. The commands capability includes command-family symlinks and the default project stash guard.
 
 Offer the historical tier names as quick-start presets that preselect choices:
 
@@ -199,6 +192,8 @@ Offer the historical tier names as quick-start presets that preselect choices:
 | 5 | Codex | commands, scripts, mcp, cicd, codex, extras |
 | 6 | Local Qwen | commands, qwen, extras |
 | 7 | Local Gemma | commands, gemma, extras |
+| 8 | Antigravity | commands, scripts, antigravity, extras |
+| 9 | Copilot | commands, scripts, copilot, extras |
 
 The Codex preset preserves its historical contents, including CI/CD. A custom
 **Codex + Gemma** choice resolves to **commands, scripts, codex, gemma** and does
@@ -422,32 +417,7 @@ then adds `permissions.ask`. Normal rule precedence is **deny, then ask, then
 allow**, independent of specificity. Existing exact force-push-to-main/master
 prefix denies remain denied; they are not weakened into prompts.
 
-Whole-verb asks cover git push, reset, clean, rebase, filter-branch, filter-repo,
-replace and update-ref; gh repo delete/archive, pr merge, issue delete, release
-delete and api. All pushes and all API calls prompt, including ordinary pushes
-and GET requests such as `gh api repos/owner/repo`: flags, refspecs, grouped push
-options and implicit API methods make a finite dangerous-only list too easy to
-miss. This is a usability cost: the separate explicit YOLO choice restores the
-original Trusted policy if you accept that risk. Ordinary commits and branch
-creation/listing/rename/copy remain auto-approved; commit amend and forced branch
-delete/rename/copy forms use flag patterns instead. The JSON above is the complete
-installed ask list.
-
-Flags after operands are covered, for example `git push origin main --force`,
-`git commit -m fix --amend`, `git branch old -D`, and
-`gh api repos/owner/repo -X DELETE`. Claude Code checks every compound subcommand,
-so `cd subdir && git push -f` also prompts for the push.
-
-This is not a complete destructive-command list or a security boundary around
-programs. Flag patterns can also prompt when flag-like text occurs in a quoted
-argument; unlisted grouped branch flags may escape them. Alternate forms such as
-`/usr/bin/git`, `git -C . push`, `git 'push'`, and `sh -c '...'` are outside these
-prefixes; other rules and permission modes decide them. Broad runtime approvals
-can execute commands indirectly. Native sandbox and permission-mode settings
-still apply. The [Claude Code permission docs](https://code.claude.com/docs/en/permissions.md)
-document precedence, wildcard patterns, compounds and these matching limits,
-but do not name an earliest version for ask precedence. Do not promise it for
-an unverified old client.
+Whole-verb asks cover `git push/reset/clean/rebase/filter-branch/filter-repo/replace/update-ref` and `gh repo delete/archive`, `pr merge`, `issue/release delete`, `api` (including ordinary pushes/GETs and flags after operands or in compound commands); YOLO opts back into the original Trusted policy. Ordinary commits and non-forced branch ops stay auto-approved. The JSON above is the complete ask list; it is not a complete security boundary (alternate invocations like `/usr/bin/git` or `sh -c` follow other rules/sandbox/native policy; see [Claude Code permission docs](https://code.claude.com/docs/en/permissions.md)).
 
 ### YOLO Disclosure
 
@@ -504,11 +474,7 @@ If user selects "Custom", ask which categories to enable using multi-select:
 
 ### Security Notes
 
-- **Matching deny rules take precedence** - In normal rule evaluation, deny wins over ask, and ask wins over allow
-- **A deny rule is not a boundary** - It matches the command text Claude usually produces. The same program run another way (`dd of=X if=Y`, `/usr/bin/dd`) is not matched; use sandboxing for enforcement
-- **Native policy still applies** - Profiles configure permission rules; the selected permission mode and sandbox settings also govern execution
-- **Nothing masks tool output** - CPP registers no output filter, so treat anything a command prints as reaching the transcript verbatim
-- **Trusted and YOLO require scripts** - Offer the broad-approval chooser only when the resolved scripts capability installs the required helpers
+- **A deny rule is not a boundary** - Deny > ask > allow matches command text, not a sandbox (`/usr/bin/dd` bypasses them); use sandboxing for enforcement. Native policy applies; nothing masks tool output. Offer Trusted/YOLO only with `scripts`.
 
 ---
 
@@ -518,41 +484,20 @@ If user selects "Custom", ask which categories to enable using multi-select:
 
 ### Applicable write and credential inventory
 
-Every selection creates a private temporary run directory under `$TMPDIR` (or the
-system temporary directory), mode 0700. It contains generated `routines.sh`,
-fixed-ID `results.json`, an ownership marker and pending-attempt state. Files
-contain no credential or endpoint values. Recording atomically replaces the
-results file. After the final project receipt is written, remove these temporary
-files and report cleanup. Failed persistence retains temporary state for retry.
-These artifacts are not written into the target project.
+Every selection creates a mode-0700 `$TMPDIR` run directory (`routines.sh`, `results.json`, ownership/pending state; no credentials/endpoints; removed after receipt write, retained on failure) and atomically writes project `.claude/cpp-install.json` (selection, offered steps, outcomes, timestamps, CPP revision, fixed user-scope refs; never falls back to an older receipt on write failure). Include this project write in the confirmation below.
 
-Every selection also creates project `.claude/cpp-install.json`, atomically
-replacing an existing receipt after installation and optional choices. It records
-the requested and resolved capabilities/profile, offered steps and their observed
-outcomes, recording times, CPP revision and fixed references to shared user
-components. It stores no credentials, endpoints or configuration values. An
-existing receipt is replaced only after the new record is saved successfully;
-a failed write is reported as incomplete and never displays the older receipt
-as this run's result. Include this project-file write in the confirmation below.
-
-Before the Proceed question, show this inventory with only rows belonging to
-the resolved capabilities. Presets expand through the same resolver; custom
-choices never inherit another preset's contents. Resolve `{PROJECT}`,
-`{CPP_DIR}`, the home/config directories, the npm global prefix, and the Git hook
-location using read-only inspection. If a location cannot be resolved, label it
-unknown before asking; do not make a temporary write to test access. Selecting a
-profile is not consent to install. Required parent directories and temporary
-files for atomic replacement are included in each write below. Optional rows
-run only after their own choice, with the same destinations repeated there.
+Show only rows for resolved capabilities before Proceed; resolve paths read-only (label unresolved paths unknown before asking; never test-write). Selecting a profile is not install consent. Required parents/temp files are included; optional rows repeat destinations at their own prompt.
 
 | Applies to | Writes and scope | Credential handling |
 | --- | --- | --- |
 | commands | User command-family symlinks under `~/.claude/commands/` are installed/refreshed and stale CPP-owned links may be pruned; foreign content is preserved. Optional project `.claude/commands` symlink and `.claude/` directory. The default shared-stash guard installs the repository's `reference-transaction` hook at the common Git hooks directory or configured absolute `core.hooksPath`; refusal/foreign hooks are reported. Opt-out removes CPP's own hook and records `cpp.stashGuard=false` in the repository Git config. | None. |
 | scripts | Link **all executable scripts** supplied under `{CPP_DIR}/scripts/` into `~/.claude/scripts/`, including the host-write helper. Create project `.claude/settings.local.json` only if absent, and append the relevant settings/friction ignore entries to an existing `.gitignore`. Optional user-level `~/.claude/settings.json` merges permission and hook entries; optional `~/.bashrc` prompt/tmux additions; global npm Happy installation uses its reported prefix/cache; uv Spec-Kit uses its tool directory, executable directory (normally `~/.local/bin`) and cache. | Permission lists are configuration, not credential values; existing unrelated settings are preserved. |
-| mcp | User-scope Claude MCP registrations update `${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json`: second-opinion URL, Playwright and conditional Tavily (when `TAVILY_API_KEY` is available). npm/npx uses its configured cache; Playwright can download browser binaries to `~/.cache/ms-playwright` on later use. Optional desk pool creates project `.claude/playwright-pool.json` if absent and adds user MCP desk registrations; later browser use writes `.claude/playwright-state/`. | Tavily requires Node.js 20+. `TAVILY_API_KEY` is read from the environment and stored **in plaintext** in the Tavily server environment entry in that user MCP config. Show its name and destination only, never its value. External second-opinion provider keys remain in its separate repository; CPP registers its URL. |
+| mcp | User-scope Claude MCP registrations update `${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json`: second-opinion URL, Playwright and conditional Tavily (when `TAVILY_API_KEY` is set). Under approved `mcp`, present AGY/Qwen installs merge `~/.gemini/config/mcp_config.json` (ledger `~/.gemini/config/.cpp-managed/mcp-ownership.json`, lock `~/.gemini/config/.cpp-skill-install.lock`) or `~/.qwen/settings.json` (ledger `~/.qwen/.cpp-managed/mcp-ownership.json`, lock `~/.qwen/.cpp-skill-install.lock`), preserving foreign entries. npm/npx uses its cache; Playwright may download to `~/.cache/ms-playwright`. Optional desk pool creates `.claude/playwright-pool.json` if absent, adds user MCP desks, and writes `.claude/playwright-state/`. | Tavily requires Node.js 20+; `TAVILY_API_KEY` is stored **in plaintext** in the Claude Tavily entry (name/destination only, never value). External second-opinion keys stay in its separate repo; CPP registers its URL. |
 | cicd | Probe every registered provider independently. Ask once for the projects folder (default: CPP main-checkout parent). Write only `<projects>/.claude/cpp-host.json` through the defer-aware seam; uv uses `~/.cache/claude-power-pack/host-ci/{venv,uv}` and disables project bytecode writes. No project generation. | Persist only verdicts, controlled reasons, timestamp and numeric versions; credentials never enter argv, output or the record. |
 | codex | Optional global npm Codex CLI installation; optional MCP registration updates `${CODEX_HOME:-$HOME/.codex}/config.toml`. CPP skills install under `$HOME/.codex/skills/` even when CODEX_HOME differs, with managed entries refreshed or pruned and lock `~/.codex/.cpp-skill-install.lock`. Common-memory harness links `~/.local/bin/cpp-memory` and copies `~/.codex/prompts/cpp-memory.md`. | The auth check reads existing auth state. `codex login` is advice, not an init credential write. A separately invoked login has its own credential storage. |
-| qwen/gemma | Preserve the disclosed `~/.claude/scripts/cpp-host-write.sh` bootstrap link. Optional global npm Qwen Code/OpenCode installation uses its global prefix/cache. Optional endpoint persistence adds `QWEN_OLLAMA_URL` or `GEMMA_OLLAMA_URL` to the resolved shell RC path. Gemma merges provider/agent entries into `~/.config/opencode/opencode.json`. Optional smoke tests may create temporary probe files and vendor runtime cache/logs. Ollama model pulls shown here are instructions for the serving host, not an automatic init download. | Local Ollama requires no cloud API key; do not print any credentials embedded in a supplied endpoint. |
+| qwen/gemma | Preserve `~/.claude/scripts/cpp-host-write.sh`. Qwen installs Option B skills (`~/.qwen/skills/`), global rules (`~/.qwen/QWEN.md`), lock `~/.qwen/.cpp-skill-install.lock`, and optional key-scoped MCP (`~/.qwen/settings.json`, foreign entries preserved). Optional npm Qwen Code/OpenCode uses its global prefix/cache; optional endpoint adds `QWEN_OLLAMA_URL`/`GEMMA_OLLAMA_URL` to shell RC; Gemma merges `~/.config/opencode/opencode.json`. Optional smoke tests write vendor cache/logs; Ollama pulls stay manual. | Local Ollama needs no cloud API key; never print embedded endpoint credentials. |
+| antigravity | `scripts/cpp-harness-probe.py detect agy` checks `agy` on this run's PATH; absent shows vendor guidance and never runs an installer, and skills install only with explicit `CPP_AGY_SKILLS_ONLY=1`. Option B managed skills under `~/.gemini/config/skills/`, global rules `~/.gemini/config/GEMINI.md` (and `--adopt` backup `GEMINI.md.pre-cpp-<ts>`), lock `~/.gemini/config/.cpp-skill-install.lock`, and ledger `.cpp-managed/` via `scripts/cpp-host-update.py`; optional key-scoped MCP merge into `~/.gemini/config/mcp_config.json` (foreign entries preserved). | None; reads no native AGY credentials. |
+| copilot | None: detects `claude` plus the variable NAMES `ANTHROPIC_BASE_URL`/`ANTHROPIC_AUTH_TOKEN`, and never contacts the gateway: `copilot-status` is recorded skipped (verify with `/copilot:status`). Absent records `copilot-gateway` absent; CPP never installs a gateway. | Values are never read into output, disclosure or the receipt. |
 | extras | Enables the later individual choices for Sequential Thinking, Codex MCP registration, workstation tuning and the common-memory backend. Show each selected tool's destinations and undo instructions again at its own question; no optional write is authorized by this row alone. | Repeat the credential name and storage scope at each applicable choice, never the value. |
 
 For every credential supplied to a selected optional tool, name its environment
@@ -562,11 +507,12 @@ vendor cache/config areas above are vendor-managed; this inventory lists CPP's
 controlled destinations and relevant vendor areas, not every file a vendor may
 create at runtime.
 
-For an unchanged preset, show its historical disclosure below. For a custom
-choice, compose the disclosure solely from the applicable inventory rows above,
-show the selected component destinations and undo instructions, and ask
+For an unchanged preset 1-7, show its historical disclosure below. For presets
+8 and 9 (no historical disclosure) or a custom choice, compose the disclosure
+solely from the applicable inventory rows above, show the selected component
+destinations and undo instructions, and ask
 **Proceed with these capabilities? [y/N]** once. Do not show cumulative preset
-disclosures for a custom choice. In either case, refusal makes no installation
+disclosures for a composed choice. In either case, refusal makes no installation
 writes. Optional choices still require their own later consent.
 
 ### Tier 1 Disclosure (Minimal)
@@ -761,17 +707,16 @@ This will make the following changes:
     - Requires: Qwen Code CLI as the agentic harness
       (npm install -g @qwen-code/qwen-code)
       NOTE: no cloud API key is needed - the harness talks straight to Ollama
-    - Requires: an Ollama server with the Qwen model, either on this machine
-      (ollama pull qwen4:35b-a3b + tuned qwen4-code tag) or reachable over the
-      network (QWEN_OLLAMA_URL)
+    - Requires: an Ollama server with a served Qwen model (see /qwen:help), either
+      locally or reachable over the network (QWEN_OLLAMA_URL)
     - Installs: /qwen:auto, /qwen:exec, /qwen:status, /qwen:help commands
 
-  Disk usage: ~0 MB (commands via symlink); the model itself is ~36 GB
-  and lives on the serving machine only.
+  Disk usage: ~0 MB (commands via symlink); the model itself lives on the
+  serving machine only.
 
   To undo:
     # Tier 1 cleanup (see above)
-    # On the serving machine, optionally: ollama rm qwen4-code qwen4:35b-a3b
+    # On the serving machine, optionally: ollama rm <model-tag>
 
 Proceed? [y/N]
 ```
@@ -859,39 +804,11 @@ returns 3 before its body; it adds no offered steps or observations. An invalid
 selection stops the run. Record command outcomes from the body, never from
 the guard's successful selection check.
 
-Keep the existing observed `{STEP_RESULTS}` as structured `STEP_RESULTS_JSON`
-for the receipt as well as for display. This is the same outcome record, not a
-second checklist. Add/update one entry after each attempted step or explicit
-skip/decline; never use the selected tier as evidence. For ordinary steps, a
-nonzero command exit records `FAILED`; an unreadable observation records `unverified`; an existing
-component is `already` only after verification. Map the existing succeeded /
-failed / deferred wording for ordinary steps to `installed` / `FAILED` / `skipped`. Optional extras
-must have an outcome too, including `declined` when the user says no.
+Keep observed `{STEP_RESULTS}` as `STEP_RESULTS_JSON` for both receipt and display (one outcome record, never derived from selected tier). Update after each step/skip/decline: nonzero exit -> `FAILED`, unreadable -> `unverified`, verified existing -> `already`, succeeded/failed/deferred -> `installed`/`FAILED`/`skipped`, optional decline -> `declined`. A harness CLI/gateway that is absent or whose install the user declines (`agy-cli`, `copilot-gateway` only; Codex, Qwen and Gemma are #2116) -> `absent`, and that capability's other required steps -> `skipped`. The receipt writer re-runs `cpp-harness-probe.py` under its own PATH and keeps `absent` only when the probe agrees; a contradicted claim records `FAILED`. The probe sees only that PATH, so a CLI installed outside it reads as absent.
 
-Maintain `OFFERED_STEPS_JSON`, an array of the fixed IDs below, separately from
-outcomes. Start with the plan's `required_steps`; add an optional ID **before**
-offering its choice, even when the user later declines it. Do not reconstruct
-this population from successful or observed results. A missing observation for
-an offered step is `unverified`, so an unrecorded optional choice cannot make
-the summary complete. Choices never offered by this run are outside its record.
-Only IDs in the plan's `allowed_steps` may be offered or recorded. The receipt
-re-derives this boundary from the selection; unselected steps cannot enter it.
+Maintain `OFFERED_STEPS_JSON` from `required_steps` (plus AGY/Qwen MCP IDs when `mcp` is selected); add optional IDs **before** offering choices. Missing observations become `unverified`; Only IDs in the plan's `allowed_steps` may enter the receipt.
 
-Each entry has only `step`, `outcome`, the observed numeric `exit_code` when
-available, and optionally `user_scope` reference IDs. A nonzero exit forces
-`FAILED` for ordinary steps even if the supplied outcome says installed.
-`host-ci` instead records its actual write outcome (`written`, `deferred`,
-`failed`, `unknown`) with the observed launcher exit: only `written` + 0
-completes it. A deferred/unknown write is not a completed installation. Provider
-ready/missing/unknown verdicts are independent of whether the record was written.
-Historical schema-1 receipts retain the retired project-generation IDs; new
-The `cicd` capability requires only `host-ci`.
-Do not put stdout, stderr, command arguments, settings, endpoints, environment
-variables, credentials or their values into the record. The helper stamps each
-outcome with the UTC time it was recorded in the receipt, not an invented
-execution time. Its fixed reference registry describes user-scope dependencies
-without copying their configuration. It is a mode-0644 checkout helper called
-with python3, not an executable linked into `~/.claude/scripts`.
+Each entry holds only `step`, `outcome`, optional numeric `exit_code`, and `user_scope` reference IDs (never stdout, stderr, arguments, settings, endpoints, or credentials). Nonzero exit forces `FAILED` for ordinary steps. `host-ci` records `written`/`deferred`/`failed`/`unknown` with launcher exit (only `written` + 0 completes it; provider verdicts are independent). Schema-1 receipts retain legacy project-generation IDs; `cicd` requires only `host-ci`. The mode-0644 checkout helper stamps UTC recording times and resolves fixed user-scope references via python3 (not linked into `~/.claude/scripts`).
 
 Use these stable IDs for the existing steps (record optional steps only when
 offered; do not add unrelated tiers):
@@ -901,55 +818,23 @@ offered; do not add unrelated tiers):
 | Tier 1 command setup / optional project scope / stash guard | `commands`, `project-commands`, `stash-guard` |
 | Tier 2 scripts / profile / prompt | `scripts`, `permission-profile`, `shell-prompt` |
 | Tier 2 optional user allowlist / census / reminders / tmux / Happy / Spec-Kit | `user-flow-allowlist`, `permission-census`, `session-reminders`, `tmux-autostart`, `happy-cli`, `spec-kit-cli` |
-| Tier 3 uv / second-opinion / playwright / tavily / optional pool | `uv`, `second-opinion`, `playwright`, `tavily`, `browser-pool` |
+| Tier 3 uv / Claude, AGY, Qwen MCP / optional pool | `uv`, `second-opinion`, `playwright`, `tavily`, `agy-second-opinion`, `agy-playwright`, `qwen-second-opinion`, `qwen-playwright`, `browser-pool` |
 | Tier 4 host CI capability record | `host-ci` |
 | Tier 5 CLI / doctor / auth / MCPs / skills / memory harness | `codex-cli`, `codex-doctor`, `codex-auth`, `codex-second-opinion`, `codex-playwright`, `codex-tavily`, `codex-skills`, `memory-harness` |
-| Tier 6 CLI / model / endpoint / smoke / always-on | `qwen-cli`, `qwen-model`, `qwen-endpoint`, `qwen-smoke`, `qwen-always-on` |
+| Tier 6 Qwen CLI / model / Option B skills & rules / optional MCP, endpoint, smoke, always-on | `qwen-cli`, `qwen-model`, `qwen-skills`, `qwen-global-rules`, `qwen-second-opinion`, `qwen-playwright`, `qwen-endpoint`, `qwen-smoke`, `qwen-always-on` |
 | Tier 7 CLI / model / endpoint / provider / smoke | `gemma-cli`, `gemma-model`, `gemma-endpoint`, `gemma-provider`, `gemma-smoke` |
+| Antigravity CLI / Option B skills / global rules / optional MCP / status | `agy-cli`, `agy-skills`, `agy-global-rules`, `agy-second-opinion`, `agy-playwright`, `agy-status` |
+| Copilot gateway / status | `copilot-gateway`, `copilot-status` |
 | Extras | `sequential-thinking`, `codex-second-opinion`, `codex-playwright`, `codex-tavily`, `workstation-tuning`, `memory-store` |
 | Optional memory service start / recorded backend ping | `memory-store-start`, `memory-store-ping` |
 
-If an extra retries an earlier step, replace that step's final outcome using
-the latest observation; do not duplicate it. For example, a failed commands
-step and a verified existing stash guard are represented as:
-
-```json
-[{"step":"commands","outcome":"FAILED"},{"step":"stash-guard","outcome":"already"}]
-```
-
-The helper adds `unverified` records for required selected or offered steps with no
-observed outcome. It never fills those gaps with success.
-
-The existing stash-guard opt-out is `declined`; conditional Tavily setup with
-no available API key is `skipped`. These are explicit optional dispositions,
-not failures and not missing observations. If a grouped step performs several
-writes, record it as `FAILED` when any required sub-operation fails; a later
-successful sub-operation must not overwrite that failure.
+Retries replace a step's latest outcome without duplicating it (e.g., `[{"step":"commands","outcome":"FAILED"},{"step":"stash-guard","outcome":"already"}]`). Missing outcomes for required/offered steps become `unverified`, never success. Stash-guard opt-out is `declined` and conditional Tavily skip is `skipped` (explicit optional dispositions, not failures). In a grouped step, any required sub-failure keeps the step `FAILED`.
 
 ### Shared MCP registration routines
 
-Every Bash tool invocation starts a fresh shell. Do not rely on functions,
-arrays or variables surviving a prior call. The initialization block below
-creates a private per-run temporary directory and prints its absolute path.
-For EACH later Bash tool call, bind `CPP_DIR` to the verified checkout and
-`CPP_MCP_RUN_DIR` to that exact printed path in that same invocation. Carry the
-literal path in the wizard's context; do not assume an exported variable lasts.
-Run blocks sequentially within a run; parallel setups require separate run paths.
-Each registration, decline and persistence block loads the generated routines
-and saved outcomes itself. Missing/unreadable run state refuses the block.
+Each Bash call starts a fresh shell. Bind `CPP_DIR` and the printed `CPP_MCP_RUN_DIR` in every later call; run blocks sequentially (parallel runs need separate dirs). Missing/unreadable state refuses the block.
 
-The following fenced body is template data for the initialization block, not a
-separate setup action. The generated script contains these definitions and the verified state-helper
-path, no credential values. The checkout helper `scripts/cpp-mcp-state.py` owns
-temporary-file initialization, validation and atomic persistence; it is mode 0644,
-invoked with python3 and not linked into the executable host-helper population. Call registration only after approval for the named server
-and its disclosed destinations. Recovery initializes a new run after approval.
-
-The per-client routines retain command exit status, withhold command output and
-endpoint/key values, and save fixed-ID outcomes for the R4 receipt. Existing
-configuration is an observation, not a connectivity/authentication test. A failed
-list/config read is unverified and does not authorize a write. Browser desks
-share one receipt row; any failed desk keeps that pool incomplete.
+The fenced body is template data for `scripts/cpp-mcp-state.py` (mode 0644, python3-invoked, not linked into host helpers), which owns private temp-dir init, validation, and atomic persistence. Call registration only after approval. Routines retain exit status, withhold command output/endpoints/keys, and save fixed-ID R4 outcomes; config presence is not connectivity, failed reads are `unverified`, and any failed browser desk keeps the pool incomplete.
 
 ```bash
 # CPP_MCP_ROUTINES_BEGIN
@@ -1120,6 +1005,47 @@ sys.exit(0 if any(x["name"] == sys.argv[1] for x in data) else 1)
     return "$rc"
   fi
 }
+
+cpp_agy_state() {
+  python3 -c 'import json,sys
+try: d=json.load(sys.stdin)
+except ValueError: sys.exit(4)
+if not isinstance(d,dict) or d.get("verdict")=="unknown": sys.exit(4)
+sys.exit(0 if any(isinstance(r,dict) and r.get("name")==sys.argv[1] and r.get("state")=="current" for r in (d.get("servers") or [])) else 1)' "$1"
+}
+
+cpp_register_agy_mcp() {
+  local s="$1" id="agy-$1" out rc st
+  cpp_mcp_attempt || return 1
+  case "$s" in second-opinion|playwright) ;; *) echo "WARNING: unsupported AGY MCP server"; return 2 ;; esac
+  [ -f "$CPP_DIR/scripts/mcp-drift.py" ] || { cpp_mcp_record "$id" unverified || return 1; return 3; }
+  out=$(python3 "$CPP_DIR/scripts/mcp-drift.py" --antigravity --agy-server "$s" --agy-select --json 2>/dev/null); rc=$?
+  [ "$rc" -eq 4 ] && st=4 || { printf '%s\n' "$out" | cpp_agy_state "$s"; st=$?; }
+  if [ "$st" -eq 0 ]; then cpp_mcp_record "$id" already || return 1; echo "-> AGY $s MCP already registered (skipped)"; return 0; fi
+  if [ "$st" -eq 4 ]; then cpp_mcp_record "$id" unverified || return 1; echo "WARNING: AGY MCP unreadable"; return 4; fi
+  out=$(python3 "$CPP_DIR/scripts/mcp-drift.py" --antigravity --agy-merge --agy-server "$s" --json 2>/dev/null); rc=$?
+  [ "$rc" -eq 4 ] && st=4 || { printf '%s\n' "$out" | cpp_agy_state "$s"; st=$?; }
+  if [ "$st" -eq 0 ]; then cpp_mcp_record "$id" installed 0 || return 1; echo "✓ AGY $s MCP registered"; return 0; fi
+  if [ "$st" -eq 4 ]; then cpp_mcp_record "$id" unverified || return 1; echo "WARNING: AGY $s MCP unverified"; return 4; fi
+  [ "$rc" -eq 0 ] && rc=1
+  cpp_mcp_record "$id" FAILED "$rc" || return 1; echo "WARNING: AGY $s MCP registration FAILED (exit $rc)"; return "$rc"
+}
+cpp_register_qwen_mcp() {
+  local s="$1" id="qwen-$1" out rc st
+  cpp_mcp_attempt || return 1
+  case "$s" in second-opinion|playwright) ;; *) echo "WARNING: unsupported Qwen MCP server"; return 2 ;; esac
+  [ -f "$CPP_DIR/scripts/qwen-mcp.py" ] || { cpp_mcp_record "$id" unverified || return 1; return 3; }
+  out=$(python3 "$CPP_DIR/scripts/qwen-mcp.py" --check --server "$s" --selected yes --json 2>/dev/null); rc=$?
+  [ "$rc" -eq 4 ] && st=4 || { printf '%s\n' "$out" | cpp_agy_state "$s"; st=$?; }
+  if [ "$st" -eq 0 ]; then cpp_mcp_record "$id" already || return 1; echo "-> Qwen $s MCP already registered (skipped)"; return 0; fi
+  if [ "$st" -eq 4 ]; then cpp_mcp_record "$id" unverified || return 1; echo "WARNING: Qwen MCP unreadable"; return 4; fi
+  out=$(python3 "$CPP_DIR/scripts/qwen-mcp.py" --merge --server "$s" --json 2>/dev/null); rc=$?
+  [ "$rc" -eq 4 ] && st=4 || { printf '%s\n' "$out" | cpp_agy_state "$s"; st=$?; }
+  if [ "$st" -eq 0 ]; then cpp_mcp_record "$id" installed 0 || return 1; echo "✓ Qwen $s MCP registered"; return 0; fi
+  if [ "$st" -eq 4 ]; then cpp_mcp_record "$id" unverified || return 1; echo "WARNING: Qwen $s MCP unverified"; return 4; fi
+  [ "$rc" -eq 0 ] && rc=1
+  cpp_mcp_record "$id" FAILED "$rc" || return 1; echo "WARNING: Qwen $s MCP registration FAILED (exit $rc)"; return "$rc"
+}
 cpp_mcp_load
 # CPP_MCP_ROUTINES_END
 ```
@@ -1188,18 +1114,7 @@ else
 fi
 ```
 
-**Shared-stash guard (ON BY DEFAULT, issue #1056):**
-
-A linked worktree isolates the working tree and NOT the refs: `refs/stash` lives
-in the repository's common git dir, so every worktree plus the main checkout
-share ONE stack, and `git stash pop` takes whatever is on top rather than what
-you put there. It has swapped sessions' uncommitted work three times in this
-project. The guard is a git `reference-transaction` hook, so it binds every
-caller - a human, Claude, Codex, Qwen, a shell script - rather than only whoever
-is reading the document that states the rule.
-
-Install it into THIS project, bare (resolution order per #581/#590; on exit 127
-fall back to `"$CPP_DIR/scripts/stash-worktree-guard.sh"`):
+**Shared-stash guard (ON BY DEFAULT, #1056):** Worktrees share `refs/stash` in the common git dir, so a git `reference-transaction` hook guards every caller (human, Claude, Codex, Qwen, scripts). Install into THIS project (on exit 127 fall back to `"$CPP_DIR/scripts/stash-worktree-guard.sh"`):
 
 ```bash
 python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
@@ -1207,18 +1122,7 @@ python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
 ~/.claude/scripts/stash-worktree-guard.sh --install .
 ```
 
-Act on `STASH_GUARD:`:
-
-- `installed` / `current` - armed. Say so in the Step 7 summary.
-- `disabled` - this repository recorded `cpp.stashGuard=false` on a previous
-  opt-out. **Leave it off** and do not re-offer: re-asking every install is the
-  oscillation an opt-out exists to end.
-- `foreign` - a different `reference-transaction` hook is already installed.
-  Report it, change nothing. That hook fires on every ref update here; merging
-  the two is the user's call.
-- `unsupported` - git below 2.28 (no `reference-transaction` hook), or a
-  RELATIVE `core.hooksPath` (each worktree resolves it against its own
-  top-level, so no single install could cover the family). Report the reason.
+Act on `STASH_GUARD:`: `installed`/`current` (armed; report in Step 7), `disabled` (`cpp.stashGuard=false`; leave off, do not re-offer), `foreign` (another hook exists; report, change nothing), or `unsupported` (git <2.28 or relative `core.hooksPath`; report reason).
 
 **Then offer the opt-out, once:**
 
@@ -1306,8 +1210,23 @@ for script in "$CPP_DIR"/scripts/*; do
     *) SEAM_FAILED=$((SEAM_FAILED + 1)) ;;
   esac
 done
+# The runners the /agy:* and /copilot:* commands call must resolve to THIS checkout; the seam
+# skips an existing link, so a stale or dangling one would otherwise pass as installed (#2111).
+# One check, shared with the #1894 walkthrough: the probe resolves both sides strictly in Python
+# (no GNU readlink, so macOS's native readlink is never asked) and requires an executable runner.
+# A deferred surface is not verified here (it was deliberately not written): it reports deferred.
+if [ "$SEAM_DEFERRED" -eq 0 ]; then
+  python3 "$CPP_DIR/scripts/cpp-harness-probe.py" runner-links --cpp-dir "$CPP_DIR" \
+    || SEAM_FAILED=$((SEAM_FAILED + 1))
+fi
 echo "→ Helper scripts: $SEAM_OK linked/skipped, $SEAM_DEFERRED deferred, $SEAM_FAILED failed/preserved conflicts"
-[ "$SEAM_FAILED" -gt 0 ] && echo "  WARNING: $SEAM_FAILED script(s) failed or were preserved as conflicts; see diagnostics. Treat these paths as unavailable."
+[ "$SEAM_DEFERRED" -gt 0 ] && [ "$SEAM_FAILED" -eq 0 ] \
+  && echo "  Deferred by CPP_DEFER_SURFACES: record the scripts step as skipped (deferred), not FAILED."
+# The block's exit status is its verdict (#2111): 0 when every helper is in place, 1 on any failure.
+if [ "$SEAM_FAILED" -gt 0 ]; then
+  echo "  WARNING: $SEAM_FAILED script(s) failed or were preserved as conflicts; see diagnostics. Treat these paths as unavailable."
+  exit 1
+fi
 
 # NO HOOKS ARE INSTALLED HERE (issue #1206). CPP used to copy
 # .claude/hooks.json into every initialised project. Claude Code never loads
@@ -1329,7 +1248,10 @@ python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
 # Generate settings.local.json based on selected profile
 # (The profile JSON content is determined by user selection in Step 3b)
 
+# permission-profile is a prerequisite step (#2111): its exit status is its verdict. A fresh
+# project may have no .claude/ yet (the project command symlink is optional), so create it.
 if [ ! -f ".claude/settings.local.json" ]; then
+  mkdir -p .claude || { echo "WARNING: .claude/ unavailable; no permission profile written"; exit 1; }
   # Write the selected profile to settings.local.json
   if cat > .claude/settings.local.json << 'SETTINGS_EOF'
 {PROFILE_JSON_CONTENT}
@@ -1338,6 +1260,7 @@ SETTINGS_EOF
     echo "✓ Permission profile configured: {PROFILE_NAME}"
   else
     echo "WARNING: configuration write failed (exit $?)."
+    exit 1
   fi
 else
   echo "→ settings.local.json exists (skipped)"
@@ -1354,6 +1277,7 @@ if [ -f ".gitignore" ]; then
     fi
   fi
 fi
+[ -s ".claude/settings.local.json" ] || { echo "WARNING: no permission profile at .claude/settings.local.json"; exit 1; }
 ```
 
 Add `.claude/friction.jsonl` and `.claude/friction/` to the target `.gitignore`
@@ -1804,12 +1728,7 @@ Execution guard: `CPP_SECTION=mcp`.
 
 #### 3a. Legacy Runtime Note (informational)
 
-CPP no longer builds or runs a Docker MCP stack, and it no longer manages systemd
-MCP units. Tier 3 registers an external second-opinion server plus the upstream
-playwright npx server; no containers are built here. If an older install left
-legacy systemd MCP units or retired MCP containers (mcp-second-opinion,
-aws-secrets-agent, mcp-playwright-persistent) behind, run /cpp:update to tear
-them down.
+CPP no longer manages Docker MCP stacks or systemd MCP units; Tier 3 registers external second-opinion and upstream playwright npx. Run `/cpp:update` to tear down legacy systemd units or retired containers (`mcp-second-opinion`, `aws-secrets-agent`, `mcp-playwright-persistent`).
 
 ```bash
 python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
@@ -1833,24 +1752,7 @@ fi
 
 #### 3b. Second Opinion Server (external)
 
-The second-opinion MCP server is a SEPARATE project. Run it from its own repo -
-it is not built or started by CPP:
-
-  https://github.com/cooneycw/mcp-second-opinion
-
-Start the server there (on localhost or a Tailscale host). It listens on
-http://127.0.0.1:8080/mcp (streamable-http). API keys (Gemini/OpenAI/Anthropic)
-are configured in that repo, not here.
-
-The next step registers it at USER scope, at
-`${SECOND_OPINION_URL:-http://127.0.0.1:8080}/mcp`. That is the only definition
-CPP makes: the repository used to ship a root `.mcp.json` defining it at project
-scope as well, and whenever the two differed Claude Code reported
-`[Conflicting scopes]` (issue #1256), so that file is gone. If the server is not
-on localhost (e.g. a Tailscale host), export `SECOND_OPINION_URL` with its base
-URL, no `/mcp`, before this step - do not edit the URL in the command. The value
-is expanded once, at registration: if you later change `SECOND_OPINION_URL`,
-re-register (`claude mcp remove second-opinion -s user`, then this step again).
+Run second-opinion from its own repo (https://github.com/cooneycw/mcp-second-opinion) on `http://127.0.0.1:8080/mcp` (streamable-http; API keys Gemini/OpenAI/Anthropic stay there). Tier 3 registers it at USER scope via `${SECOND_OPINION_URL:-http://127.0.0.1:8080}/mcp` (root `.mcp.json` was removed for #1256). Export `SECOND_OPINION_URL` (base URL without `/mcp`) before registering; re-register (`claude mcp remove second-opinion -s user`) if it changes.
 
 #### 3c. Register MCP Servers
 
@@ -1867,6 +1769,36 @@ fi
 if cpp_register_claude_mcp second-opinion; then :; else echo "WARNING: second-opinion setup incomplete"; fi
 if cpp_register_claude_mcp playwright; then :; else echo "WARNING: playwright setup incomplete"; fi
 if cpp_register_claude_mcp tavily; then :; else echo "WARNING: tavily setup incomplete"; fi
+# CPP_MCP_AGY_GATE_BEGIN
+# "agy present" has ONE definition: the probe the Antigravity block and receipt use
+# (an executable on PATH). A leftover ~/.gemini/config alone is not consent: with agy
+# absent, AGY MCP is written only on the explicit skills-only choice (#2111).
+# A probe that fails or prints no verdict is NOT an absence: its rows are unverified.
+# One grammar for every verdict reader: the probe's own `classify` (#2111 pass 6).
+AGY_MCP_PROBE=$(python3 "$CPP_DIR/scripts/cpp-harness-probe.py" detect agy 2>/dev/null) \
+  && AGY_MCP_VERDICT=$(printf '%s\n' "$AGY_MCP_PROBE" | python3 "$CPP_DIR/scripts/cpp-harness-probe.py" classify agy) \
+  || AGY_MCP_VERDICT=unverified
+case "$AGY_MCP_VERDICT" in
+  present) AGY_MCP=register ;;
+  absent)
+    if [ "${CPP_AGY_SKILLS_ONLY-}" = 1 ] && [ -d "$HOME/.gemini/config" ]; then AGY_MCP=register; else AGY_MCP=skipped; fi ;;
+  *) AGY_MCP=unverified; echo "WARNING: agy probe gave no verdict; AGY MCP not registered (unverified)" ;;
+esac
+if [ "$AGY_MCP" = register ]; then
+  if cpp_register_agy_mcp second-opinion; then :; else echo "WARNING: AGY second-opinion setup incomplete"; fi
+  if cpp_register_agy_mcp playwright; then :; else echo "WARNING: AGY playwright setup incomplete"; fi
+else
+  cpp_mcp_record agy-second-opinion "$AGY_MCP" || exit 1
+  cpp_mcp_record agy-playwright "$AGY_MCP" || exit 1
+fi
+# CPP_MCP_AGY_GATE_END
+if command -v qwen &>/dev/null || [ -d "$HOME/.qwen" ]; then
+  if cpp_register_qwen_mcp second-opinion; then :; else echo "WARNING: Qwen second-opinion setup incomplete"; fi
+  if cpp_register_qwen_mcp playwright; then :; else echo "WARNING: Qwen playwright setup incomplete"; fi
+else
+  cpp_mcp_record qwen-second-opinion skipped || exit 1
+  cpp_mcp_record qwen-playwright skipped || exit 1
+fi
 
 # Report only: never remove a conflicting registration automatically.
 USER_JSON="${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json"
@@ -1876,19 +1808,14 @@ python3 "$CPP_DIR/scripts/mcp-drift.py" --scope-check --claude-json "$USER_JSON"
 
 #### 3d. Register the browser desk pool (optional, off by default)
 
-Consent: create project `.claude/playwright-pool.json` if absent and merge desk registrations into the user MCP config (`${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json`). npx uses its cache, later browser downloads use `~/.cache/ms-playwright`, and later sessions write project `.claude/playwright-state/`. Show the configured desk names/count before the choice.
+Consent: create `.claude/playwright-pool.json` if absent and merge desks into user MCP config (`${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json`, npx cache, `~/.cache/ms-playwright`, `.claude/playwright-state/`). Show desk names/count before choosing.
 
-The **lease-desk pool** powers `/browser:session` - named **concurrent** browser
-sessions over upstream `@playwright/mcp` (issue #421). It is opt-in: it registers
-N always-present upstream instances ("desks"), each adding a `browser_*` tool
-surface to every session's startup context. Single-session work (`/qa:test`, a
-one-off screenshot) does **not** need it.
+The opt-in **lease-desk pool** powers concurrent `/browser:session` desks via `@playwright/mcp` (#421), adding `browser_*` tools to startup context; single-session `/qa:test` does not need it.
 
 Ask the user with AskUserQuestion: **"Enable the browser desk pool (named concurrent
 sessions)? Adds N upstream playwright-mcp instances via npx."** Default: **No**.
 
-If the user opts in, seed the pool config into the project and register the desks as
-stdio MCP servers (upstream via `npx`, no custom image, pinned version):
+If yes, seed pool config and register stdio desks via pinned `npx`:
 
 ```bash
 python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
@@ -2265,24 +2192,13 @@ QWEN_MODEL="${QWEN_MODEL:-qwen4-code:latest}"
 
 if curl -sf --max-time 5 "$QWEN_ENDPOINT/api/version" > /dev/null; then
   echo "[x] Ollama reachable at configured QWEN_OLLAMA_URL (value withheld)"
-  # The model is judged only against an endpoint that answered (issue #1263).
-  # /api/tags fails for the SAME single cause as /api/version, so a "missing"
-  # read off an unreachable host is not an observation - and its rebuild
-  # advice tells the user to recreate a model nothing showed to be absent.
-  # A FAILED tags read is not an empty model list: a version probe that
-  # answered does not prove /api/tags will (HTTP error, timeout, dropped
-  # connection), and a 200 carrying no `models` key (an empty body, `{}`, an HTML
-  # redirect page) is not a model list either - so only a body that IS one
-  # reaches the membership test.
+  # Judge model presence only after a readable /api/tags JSON models list (#1263, #2045).
   if TAGS=$(curl -sf --max-time 5 "$QWEN_ENDPOINT/api/tags" 2>/dev/null) \
-     && echo "$TAGS" | grep -q '"models"'; then
-    if echo "$TAGS" | grep -qF "\"$QWEN_MODEL\""; then
+     && OUT=$(printf %s "$TAGS" | python3 -c 'import json,sys;d=json.load(sys.stdin);ms=d.get("models") if isinstance(d,dict) else None;ns=[m["name"] for m in ms] if isinstance(ms,list) and all(isinstance(m,dict) and isinstance(m.get("name"),str) and m["name"] for m in ms) else sys.exit(1);t=sys.argv[1];q=[n for n in ns if "qwen" in n.lower()];print("PRESENT" if t in ns else "MISSING "+(", ".join(q or ns) or "(none)"))' "$QWEN_MODEL" 2>/dev/null); then
+    if [ "$OUT" = PRESENT ]; then
       echo "[x] Model present: $QWEN_MODEL"
     else
-      echo "[ ] Model '$QWEN_MODEL' missing"
-      echo "    On the serving machine:"
-      echo "      ollama pull qwen4:35b-a3b"
-      echo "      printf 'FROM qwen4:35b-a3b\nPARAMETER num_ctx 262144\n' | ollama create qwen4-code -f -"
+      echo "[ ] Model '$QWEN_MODEL' missing; served: ${OUT#MISSING } (set QWEN_MODEL=<one of these>; see /qwen:help)"
     fi
   else
     echo "[?] Model '$QWEN_MODEL' unknown (the model list could not be read from configured QWEN_OLLAMA_URL (value withheld))"
@@ -2405,17 +2321,66 @@ SO_HEALTH=$(curl -sf --max-time 5 "${SECOND_OPINION_URL:-http://127.0.0.1:8080}/
 echo "second-opinion server: $SO_HEALTH"
 ```
 
-- Server v2.3.0+ defaults are already always-on: `qwen-local` is in
-  `DEFAULT_MODELS` and `ALWAYS_CONSULT_MODELS`, pointing at
-  `OLLAMA_BASE_URL` (default `http://127.0.0.1:11434`) with model
-  `OLLAMA_MODEL` (default `qwen3.8-code:latest`).
-- If the second-opinion server runs on a DIFFERENT machine than the Qwen
-  server, set `OLLAMA_BASE_URL=http://<qwen-serving-ip>:11434` in the
-  server's environment (launchd plist or .env) and restart it.
-- To disable the always-on behavior: `ALWAYS_CONSULT_MODELS=""` in the
-  server's environment.
-- Verify with the server's `health_check` tool: `always_consult_models`
-  should list `qwen-local` and `ollama_configured` should be true.
+- Server v2.3.0+ enables `qwen-local` by default (`OLLAMA_BASE_URL`, `OLLAMA_MODEL`); set `OLLAMA_BASE_URL` on a remote server, or `ALWAYS_CONSULT_MODELS=""` to disable, and verify via `health_check`.
+
+#### 6f. Qwen Option B Skills and Global Rules
+
+Install Option B managed skills (`qwen-skills`) and global rules (`qwen-global-rules`) via `scripts/cpp-host-update.py` (`--select qwen --only-selected`, never modifying other harnesses). Pass `--adopt` only after consent (`qwen:` targets only). Bind `CPP_INSTALL_STEP_RESULTS` as `STEP_RESULTS_JSON` in Step 7. Optional Qwen MCP uses `cpp_register_qwen_mcp` if not already recorded by `mcp`.
+
+```bash
+python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
+  --capabilities "${CPP_CAPABILITIES_JSON-}" --section qwen || exit $?
+# CPP_QWEN_EXEC_BEGIN
+QWEN_REV="${CPP_QWEN_REVISION:-$(git -C "$CPP_DIR" rev-parse --verify HEAD 2>/dev/null)}"
+QWEN_RULES_BEFORE=$(python3 -B -c 'import os, sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); from lib.qwen_global_rules import check_qwen_global_rules; d=tuple(filter(None,os.environ.get("CPP_DEFER_SURFACES","").split(":"))); print(check_qwen_global_rules(Path.home(), selected="yes", deferred=d).verdict)' "$CPP_DIR" 2>/dev/null || echo "")
+QWEN_ARGS=(refresh --source-root "$CPP_DIR" --home "$HOME" --revision "$QWEN_REV" --select qwen --only-selected --json)
+[ "${CPP_QWEN_RULES_ADOPT-}" = 1 ] && QWEN_ARGS+=(--adopt qwen:QWEN.md)
+if [ -n "${CPP_QWEN_ADOPT-}" ]; then
+  case "$CPP_QWEN_ADOPT" in qwen:*) QWEN_ARGS+=(--adopt "$CPP_QWEN_ADOPT") ;; *) echo "ERROR: CPP_QWEN_ADOPT must target qwen:<path>" >&2; exit 1 ;; esac
+fi
+QWEN_OUT=$(python3 -B "$CPP_DIR/scripts/cpp-host-update.py" "${QWEN_ARGS[@]}" 2>/dev/null)
+QWEN_RC=$?
+STEP_RESULTS_JSON=$(python3 -B -c '
+import json, os, sys
+from pathlib import Path
+cpp, rev = Path(sys.argv[1]).resolve(), sys.argv[6]
+sys.path.insert(0, str(cpp))
+from lib.qwen_global_rules import check_qwen_global_rules as check_rules
+from lib.host_update.qwen import QwenAdapter
+from lib.host_update.driver import run as run_skills
+from lib.host_update.models import Request, Revision, State
+rows = json.loads(sys.argv[2] or "[]")
+rc, before_v = int(sys.argv[4]), sys.argv[5]
+deferred = tuple(filter(None, os.environ.get("CPP_DEFER_SURFACES", "").split(":")))
+def sk(raw, code):
+    try:
+        row = next(r for r in json.loads(raw).get("results", []) if r.get("harness") == "qwen")
+        row_rc, after, action, before_state = row.get("exit_code"), row.get("after", {}), row.get("action"), row.get("before", {}).get("state")
+        if row_rc == 0 and after.get("state") == "current":
+            return {"step": "qwen-skills", "outcome": "already" if before_state == "current" else "installed", "exit_code": 0}
+        if rev:
+            sr = run_skills([QwenAdapter(Path.home().resolve(), selected=True, deferred=deferred)], Request(Revision(rev, cpp), selected=True), verify_only=True)
+            if sr.exit_code == 0 and sr.results and sr.results[0].after.state == State.CURRENT:
+                return {"step": "qwen-skills", "outcome": "installed" if (action == "refreshed" and before_state != "current") else "already", "exit_code": 0}
+            return {"step": "qwen-skills", "outcome": "unverified" if sr.exit_code == 4 else "FAILED", "exit_code": None if sr.exit_code == 4 else (sr.exit_code or 1)}
+        return {"step": "qwen-skills", "outcome": "unverified" if row_rc == 4 else "FAILED", "exit_code": None if row_rc == 4 else (row_rc or 1)}
+    except Exception:
+        return {"step": "qwen-skills", "outcome": "unverified" if code == 4 else "FAILED", "exit_code": None if code == 4 else (code or 1)}
+def ru(before):
+    try:
+        out = check_rules(Path.home(), selected="yes", deferred=deferred)
+        if out.exit_code == 0 and out.verdict == "current":
+            return {"step": "qwen-global-rules", "outcome": "already" if before == "current" else "installed", "exit_code": 0}
+        return {"step": "qwen-global-rules", "outcome": "unverified" if out.exit_code == 4 else "FAILED", "exit_code": None if out.exit_code == 4 else (out.exit_code or 1)}
+    except Exception:
+        return {"step": "qwen-global-rules", "outcome": "unverified", "exit_code": None}
+obs = [sk(sys.argv[3], rc), ru(before_v)]
+ids = {r["step"] for r in obs}
+print(json.dumps([r for r in rows if r.get("step") not in ids] + obs))
+' "$CPP_DIR" "${STEP_RESULTS_JSON:-[]}" "$QWEN_OUT" "$QWEN_RC" "$QWEN_RULES_BEFORE" "$QWEN_REV") || exit 1
+printf 'CPP_INSTALL_STEP_RESULTS: %s\n' "$STEP_RESULTS_JSON"
+# CPP_QWEN_EXEC_END
+```
 
 ### Gemma Execution (Local Gemma Orchestration)
 
@@ -2591,22 +2556,8 @@ case $? in
 esac
 ```
 
-Two things are being installed here, and the second is the safety-critical one:
-
-- **`gemma-ollama` provider** - pinned to the `ai-sdk-ollama` npm package,
-  which speaks Ollama's NATIVE `/api/chat`. Do not switch it to
-  `@ai-sdk/openai-compatible`, even though that is what OpenCode's own docs
-  suggest for Ollama: the `/v1` shim silently discards tool calls once the
-  system prompt passes ~1,600 tokens (ollama/ollama#14958), and OpenCode's
-  agentic prompt measures ~6,900. The lane would fail as prose, not as an
-  error. `baseURL` is left as the literal `{env:GEMMA_OLLAMA_URL}` so one
-  config works on the serving machine and every consumer machine.
-- **`gemma-implementer` agent** - the MECHANICAL FENCE. OpenCode has no
-  `--sandbox` flag, so these permission rules are what stop a wandering local
-  model from running the lifecycle itself: ref-modifying git, all `gh`,
-  deploy/docker/kubectl/terraform, webfetch/websearch, and writes outside the
-  run directory are denied. `/gemma:auto` and `/gemma:exec` both refuse to run
-  without it.
+- **`gemma-ollama` provider** (`ai-sdk-ollama`, native `/api/chat`; do not switch to `@ai-sdk/openai-compatible`, which drops tool calls past ~1,600 tokens; `baseURL` stays `{env:GEMMA_OLLAMA_URL}`).
+- **`gemma-implementer` agent** (mechanical fence denying ref-modifying git, `gh`, deploy/docker/kubectl/terraform, web tools, and out-of-dir writes; required by `/gemma:auto` and `/gemma:exec`).
 
 #### 7d. Smoke Test (recommended)
 
@@ -2636,6 +2587,120 @@ re-check 7c, and run `/gemma:status` for further diagnosis.
 
 ---
 
+### Antigravity Execution
+
+Execution guard: `CPP_SECTION=antigravity`.
+
+The block first probes `agy`. Absent: show the probe's `HARNESS_INSTALL:` guidance (never run a vendor installer), record `agy-cli` absent and the rest skipped, unless the user chose skills only (`CPP_AGY_SKILLS_ONLY=1`). Present: `agy-status` records `agy-run.py status` (ready -> installed, otherwise skipped). Install Option B managed skills (`agy-skills`) and global rules (`agy-global-rules`) via `scripts/cpp-host-update.py` (`--select antigravity --only-selected`, never modifying other harnesses). Pass `--adopt` only after explicit consent (`antigravity:` targets only). Bind printed `CPP_INSTALL_STEP_RESULTS` as `STEP_RESULTS_JSON` in Step 7. Optional AGY MCP uses `cpp_register_agy_mcp` if not already recorded by `mcp`.
+
+```bash
+python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
+  --capabilities "${CPP_CAPABILITIES_JSON-}" --section antigravity || exit $?
+# CPP_ANTIGRAVITY_EXEC_BEGIN
+cpp_step_merge() { python3 -B -c 'import json, sys; a = sys.argv[2:]; new = [{"step": s, "outcome": o} for s, o in zip(a[::2], a[1::2])]; ids = {r["step"] for r in new}; print(json.dumps([r for r in json.loads(sys.argv[1] or "[]") if r.get("step") not in ids] + new))' "${STEP_RESULTS_JSON:-[]}" "$@"; }
+# Only the probe's own grammar (`classify`) counts; a failed probe, or empty, contradictory,
+# malformed or neighbouring output, installs nothing and is recorded unverified.
+AGY_PROBE=$(python3 "$CPP_DIR/scripts/cpp-harness-probe.py" detect agy) \
+  && AGY_VERDICT=$(printf '%s\n' "$AGY_PROBE" | python3 "$CPP_DIR/scripts/cpp-harness-probe.py" classify agy) \
+  || AGY_VERDICT=unverified
+printf '%s\n' "$AGY_PROBE"
+case "$AGY_VERDICT" in
+  present) AGY_CLI=already ;;
+  absent) AGY_CLI=absent ;;
+  *) echo "WARNING: agy probe gave no verdict; nothing installed (agy-cli unverified)"
+     STEP_RESULTS_JSON=$(cpp_step_merge agy-cli unverified agy-skills skipped agy-global-rules skipped agy-status skipped) || exit 1
+     printf 'CPP_INSTALL_STEP_RESULTS: %s\n' "$STEP_RESULTS_JSON"
+     exit 0 ;;
+esac
+if [ "$AGY_CLI" = absent ]; then
+  AGY_CLI=absent
+  if [ "${CPP_AGY_SKILLS_ONLY-}" != 1 ]; then
+    STEP_RESULTS_JSON=$(cpp_step_merge agy-cli absent agy-skills skipped agy-global-rules skipped agy-status skipped) || exit 1
+    printf 'CPP_INSTALL_STEP_RESULTS: %s\n' "$STEP_RESULTS_JSON"
+    exit 0
+  fi
+fi
+AGY_REV="${CPP_AGY_REVISION:-$(git -C "$CPP_DIR" rev-parse --verify HEAD 2>/dev/null)}"
+AGY_RULES_BEFORE=$(python3 -B -c 'import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); from lib.antigravity_global_rules import check; print(check(Path.home(), selected="yes").verdict)' "$CPP_DIR" 2>/dev/null || echo "")
+AGY_ARGS=(refresh --source-root "$CPP_DIR" --home "$HOME" --revision "$AGY_REV" --select antigravity --only-selected --json)
+[ "${CPP_AGY_RULES_ADOPT-}" = 1 ] && AGY_ARGS+=(--adopt antigravity:GEMINI.md)
+if [ -n "${CPP_AGY_ADOPT-}" ]; then
+  case "$CPP_AGY_ADOPT" in antigravity:*) AGY_ARGS+=(--adopt "$CPP_AGY_ADOPT") ;; *) echo "ERROR: CPP_AGY_ADOPT must target antigravity:<path>" >&2; exit 1 ;; esac
+fi
+AGY_OUT=$(python3 -B "$CPP_DIR/scripts/cpp-host-update.py" "${AGY_ARGS[@]}" 2>/dev/null)
+AGY_RC=$?
+STEP_RESULTS_JSON=$(python3 -B -c '
+import json, os, sys
+from pathlib import Path
+cpp, rev = Path(sys.argv[1]).resolve(), sys.argv[6]
+sys.path.insert(0, str(cpp))
+from lib.antigravity_global_rules import check as check_rules
+from lib.host_update.antigravity import AntigravityAdapter
+from lib.host_update.driver import run as run_skills
+from lib.host_update.models import Request, Revision, State
+rows = json.loads(sys.argv[2] or "[]")
+rc, before_v = int(sys.argv[4]), sys.argv[5]
+deferred = tuple(filter(None, os.environ.get("CPP_DEFER_SURFACES", "").split(":")))
+def sk(raw, code):
+    try:
+        row = next(r for r in json.loads(raw).get("results", []) if r.get("harness") == "antigravity")
+        row_rc, after, action, before_state = row.get("exit_code"), row.get("after", {}), row.get("action"), row.get("before", {}).get("state")
+        if row_rc == 0 and after.get("state") == "current":
+            return {"step": "agy-skills", "outcome": "already" if before_state == "current" else "installed", "exit_code": 0}
+        if rev:
+            sr = run_skills([AntigravityAdapter(Path.home().resolve(), selected=True, deferred=deferred)], Request(Revision(rev, cpp), selected=True), verify_only=True)
+            if sr.exit_code == 0 and sr.results and sr.results[0].after.state == State.CURRENT:
+                return {"step": "agy-skills", "outcome": "installed" if (action == "refreshed" and before_state != "current") else "already", "exit_code": 0}
+            return {"step": "agy-skills", "outcome": "unverified" if sr.exit_code == 4 else "FAILED", "exit_code": None if sr.exit_code == 4 else (sr.exit_code or 1)}
+        return {"step": "agy-skills", "outcome": "unverified" if row_rc == 4 else "FAILED", "exit_code": None if row_rc == 4 else (row_rc or 1)}
+    except Exception:
+        return {"step": "agy-skills", "outcome": "unverified" if code == 4 else "FAILED", "exit_code": None if code == 4 else (code or 1)}
+def ru(before):
+    try:
+        out = check_rules(Path.home(), selected="yes")
+        if out.exit_code == 0 and out.verdict == "current":
+            return {"step": "agy-global-rules", "outcome": "already" if before == "current" else "installed", "exit_code": 0}
+        return {"step": "agy-global-rules", "outcome": "unverified" if out.exit_code == 4 else "FAILED", "exit_code": None if out.exit_code == 4 else (out.exit_code or 1)}
+    except Exception:
+        return {"step": "agy-global-rules", "outcome": "unverified", "exit_code": None}
+obs = [sk(sys.argv[3], rc), ru(before_v)]
+ids = {r["step"] for r in obs}
+print(json.dumps([r for r in rows if r.get("step") not in ids] + obs))
+' "$CPP_DIR" "${STEP_RESULTS_JSON:-[]}" "$AGY_OUT" "$AGY_RC" "$AGY_RULES_BEFORE" "$AGY_REV") || exit 1
+AGY_STATUS=skipped
+[ "$AGY_CLI" = already ] && python3 "$CPP_DIR/scripts/agy-run.py" status --json >/dev/null 2>&1 && AGY_STATUS=installed
+STEP_RESULTS_JSON=$(cpp_step_merge agy-cli "$AGY_CLI" agy-status "$AGY_STATUS") || exit 1
+printf 'CPP_INSTALL_STEP_RESULTS: %s\n' "$STEP_RESULTS_JSON"
+# CPP_ANTIGRAVITY_EXEC_END
+```
+
+### Copilot Execution
+
+Execution guard: `CPP_SECTION=copilot`.
+
+CPP cannot install a Copilot gateway; absent shows the probe's guidance. `/cpp:init` never runs the gateway's status check: `copilot-status` is recorded skipped, and `/copilot:status` verifies a configured gateway.
+
+```bash
+python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
+  --capabilities "${CPP_CAPABILITIES_JSON-}" --section copilot || exit $?
+# CPP_COPILOT_EXEC_BEGIN
+cpp_step_merge() { python3 -B -c 'import json, sys; a = sys.argv[2:]; new = [{"step": s, "outcome": o} for s, o in zip(a[::2], a[1::2])]; ids = {r["step"] for r in new}; print(json.dumps([r for r in json.loads(sys.argv[1] or "[]") if r.get("step") not in ids] + new))' "${STEP_RESULTS_JSON:-[]}" "$@"; }
+COPILOT_PROBE=$(python3 "$CPP_DIR/scripts/cpp-harness-probe.py" detect copilot) \
+  && COPILOT_VERDICT=$(printf '%s\n' "$COPILOT_PROBE" | python3 "$CPP_DIR/scripts/cpp-harness-probe.py" classify copilot) \
+  || COPILOT_VERDICT=unverified
+printf '%s\n' "$COPILOT_PROBE"
+# /cpp:init never runs the gateway's status check (#2111 narrowing): copilot-status is always
+# skipped here, and /copilot:status is how the user verifies a configured gateway.
+case "$COPILOT_VERDICT" in
+  present) COPILOT_GATEWAY=already
+    echo "Copilot gateway configured; run /copilot:status to check it (not run by /cpp:init)." ;;
+  absent) COPILOT_GATEWAY=absent ;;
+  *) COPILOT_GATEWAY=unverified; echo "WARNING: Copilot probe gave no verdict (copilot-gateway unverified)" ;;
+esac
+STEP_RESULTS_JSON=$(cpp_step_merge copilot-gateway "$COPILOT_GATEWAY" copilot-status skipped) || exit 1
+printf 'CPP_INSTALL_STEP_RESULTS: %s\n' "$STEP_RESULTS_JSON"
+# CPP_COPILOT_EXEC_END
+```
 
 ---
 
@@ -2946,24 +3011,9 @@ Verify with `cpp-memory ping` (its JSON now reports `backend` and `federation`).
 
 ## Step 7: Installation Summary
 
-Render this summary only after all selected tier steps and optional extras have
-run or been explicitly skipped. Build `{STEP_RESULTS}` from their observed exit
-statuses: report each selected step as succeeded, failed, deferred, skipped or
-unverified. A failed read is unverified, never absent or already installed.
-Registration success proves configuration was written, not server connectivity.
-The shared MCP routines automatically merge their latest fixed-ID observations
-into `STEP_RESULTS_JSON` before persistence; do not replace a FAILED outcome
-with a tier-based success. Record offered MCP IDs before the relevant choice,
-including browser-pool, sequential-thinking, codex-second-opinion and
-codex-playwright. A declined Codex choice after an earlier successful Tier 5
-registration retains the observed registration rather than undoing it.
-Never infer success from selecting a tier or finding an old generated file.
+Render only after all selected steps and extras finish. Build `{STEP_RESULTS}` from observed exits (`succeeded`/`failed`/`deferred`/`skipped`/`unverified`; failed read is `unverified`; registration proves config write only, not connectivity). Shared MCP routines merge fixed-ID observations into `STEP_RESULTS_JSON` before write; record offered optional IDs before prompting, and never replace a failure with tier-based success.
 
-The permission lines below describe the project file only. This observer does not re-check other installation steps or effective native permissions. Read the
-actual file even when the selected profile was skipped because a file existed;
-never infer its name or rules from the selection. It emits only preset identity
-and rule counts, never environment, credential or rule values. An unknown/custom
-preset identity or failed read is labelled unverified. A null means unverified; numeric zero remains zero.
+The permission observer reads the project file only (even when skipped), does not re-check other installation steps or native permissions, and emits only preset identity and numeric rule counts (null means unverified; numeric zero remains zero; never rule/env/credential values).
 
 ```bash
 if PERMISSION_REPORT=$(python3 - "$CPP_DIR/.claude/commands/cpp/init.md" .claude/settings.local.json <<'PY_PERMISSIONS'
@@ -3048,13 +3098,7 @@ fi
 printf '%s\n' "$PERMISSION_REPORT"
 ```
 
-Persist the observed outcomes and permission metadata now. `.claude/cpp-install.json`
-is a PROJECT write; it is outside the HOME-only host-write seam. It contains
-schema version 2, the local CPP HEAD revision, requested/resolved capabilities,
-optional preset and selected profile, per-step
-outcomes and recording timestamps, and fixed user-scope references. It replaces
-the prior receipt atomically; it contains no command output or configuration
-values. The receipt is historical evidence, not a live connectivity probe.
+Persist observed outcomes and permission metadata to project `.claude/cpp-install.json` (outside the HOME host-write seam): atomic schema-2 receipt with revision, capabilities, optional preset/profile, step outcomes, timestamps, and user-scope refs (no command output/config; historical evidence, not live health).
 
 ```bash
 # CPP_INSTALL_RECEIPT_WRITE_BEGIN
@@ -3068,12 +3112,26 @@ fi
 if STEP_RESULTS_JSON=$(printf '%s\n' "$STEP_RESULTS_JSON" | python3 -c '
 import json, sys
 rows = json.load(sys.stdin)
-if not isinstance(rows, list):
-    raise ValueError("step observations must be an array")
-observed = [json.loads(value) for value in sys.argv[1:]]
-ids = {row["step"] for row in observed}
-print(json.dumps([row for row in rows if row.get("step") not in ids] + observed))
-' "${CPP_MCP_RESULTS[@]}"); then
+if not isinstance(rows, list): raise ValueError("step observations must be an array")
+obs = [json.loads(v) for v in sys.argv[1:]]
+ids = {r["step"] for r in obs}
+print(json.dumps([r for r in rows if r.get("step") not in ids] + obs))
+' "${CPP_MCP_RESULTS[@]}") && OFFERED_STEPS_JSON=$(printf '%s\n' "$OFFERED_STEPS_JSON" | python3 -c '
+import json, sys
+off = json.load(sys.stdin)
+if not isinstance(off, list): raise ValueError("offered steps must be an array")
+caps = json.loads(sys.argv[1] or "[]")
+obs_ids = {json.loads(v).get("step") for v in sys.argv[3:]}
+if isinstance(caps, list) and ({"mcp", "antigravity"} & set(caps)) and obs_ids & {"agy-second-opinion", "agy-playwright"}:
+    off += [s for s in ("agy-second-opinion", "agy-playwright") if s not in off]
+if isinstance(caps, list) and ({"mcp", "qwen"} & set(caps)) and obs_ids & {"qwen-second-opinion", "qwen-playwright"}:
+    off += [s for s in ("qwen-second-opinion", "qwen-playwright") if s not in off]
+seen = {r.get("step") for r in json.loads(sys.argv[2] or "[]") if isinstance(r, dict)}
+for cap, step in (("antigravity", "agy-status"), ("copilot", "copilot-status")):
+    if isinstance(caps, list) and cap in caps and step in seen and step not in off:
+        off.append(step)
+print(json.dumps(off))
+' "${CPP_CAPABILITIES_JSON:-[]}" "$STEP_RESULTS_JSON" "${CPP_MCP_RESULTS[@]}"); then
   :
 else
   echo "CPP Installation Incomplete"
@@ -3109,29 +3167,11 @@ fi
 # CPP_INSTALL_RECEIPT_WRITE_END
 ```
 
-Writing the receipt is not an installation step and cannot turn any outcome
-into installed. The `write` exit says only whether persistence succeeded;
-`summary` reads back the saved receipt and returns nonzero for incomplete or
-stale recorded state. A write failure itself is reported, with no success
-summary and no fallback to an old receipt. Preserve the observed results in
-the conversation for recovery.
+Writing the receipt reports persistence only; `summary` reads back the saved receipt and fails on incomplete, stale, or unreadable state without falling back to an older receipt or tier.
 
-A failed summary read or revision lookup also ends with an explicit incomplete
-verdict, retaining the helper's diagnostic. It never omits the final verdict or
-substitutes a success derived from the selected tier.
+The helper output is authoritative (`{STEP_RESULTS}`, `{MCP_RESULTS}`, `PERMISSION_REPORT`). Never rebuild fields from shell variables after persistence.
 
-The helper's output is the authoritative final summary. The template below
-shows its fields: `{STEP_RESULTS}` and `{MCP_RESULTS}` come from receipt steps
-and user-scope references, and `PERMISSION_REPORT` comes from the receipt's
-sanitized permission observation, retaining verified/unverified and counts.
-Never rebuild these fields from the selected tier/profile or current shell
-variables after persistence.
-
-Use `CPP Installation Complete` for `{INSTALLATION_VERDICT}` only when every
-selected step succeeded or its existing state was verified and every optional
-extra has run or been explicitly declined. Otherwise use `CPP Installation
-Incomplete` and list the failures, deferrals and unverified steps with next
-actions. Do not print a blanket installed checklist.
+The verdict is the helper's persisted summary, printed above; never re-derive it. It reads `CPP Installation Complete` only when every selected/offered step succeeded, verified as existing, or was explicitly declined, or when a probe-confirmed `absent` agy CLI or Copilot gateway leaves that harness's other required steps skipped; otherwise `CPP Installation Incomplete`.
 
 ```
 =================================
@@ -3150,36 +3190,10 @@ Permission Profile: {PERMISSION_REPORT.profile} ({PERMISSION_REPORT.verification
 MCP registrations (configuration only; connectivity reported separately):
 {MCP_RESULTS}
 
-Update pathway:
-  /cpp:update pulls CPP and tears down any legacy systemd units or retired MCP
-  containers (mcp-second-opinion, aws-secrets-agent, ...) left on this host.
-
 Next Steps:
-  1. Verify the second-opinion server is running (from the mcp-second-opinion
-     repo) and reachable at http://127.0.0.1:8080/mcp
-
-  2. Restart your shell to apply prompt changes:
-     source ~/.bashrc
-
-  3. Verify installation:
-     /cpp:status
-
-  4. Try the commands:
-     /project:next    - See what to work on
-     /spec:help       - Spec-driven development
-     /github:help     - Issue management
-     /cicd:help       - CI/CD build & verification
-     npx skills find  - Discover community skills from skills.sh
-
-Change Permissions Later:
-  • Edit .claude/settings.local.json directly
-  • Or delete it and run /cpp:init to reconfigure
-
-Documentation:
-  • CLAUDE.md - Full reference
-  • ISSUE_DRIVEN_DEVELOPMENT.md - IDD workflow
-  • /cpp:load-best-practices - Community tips
-
+  1. Start external second-opinion (http://127.0.0.1:8080/mcp) if selected.
+  2. Source ~/.bashrc if prompt changed, then run /cpp:status.
+  3. Update via /cpp:update; edit .claude/settings.local.json or re-run /cpp:init for permissions.
 =================================
 ```
 
@@ -3187,7 +3201,6 @@ Documentation:
 
 ## Notes
 
-- Steps with presence guards skip the artifacts they recognize; those guards do not prove readiness
-- Re-running can repeat optional writes and registrations; review each disclosure and observed result
-- Symlinks are preferred over copies for easier updates
-- Run `/cpp:status` anytime to check installation state
+- Presence guards skip recognized artifacts without proving readiness.
+- Re-running can repeat optional writes and registrations; review each disclosure and observed result.
+- Symlinks are preferred over copies; run `/cpp:status` anytime.

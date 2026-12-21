@@ -1,0 +1,4 @@
+{
+  "scenario": "not-applicable",
+  "why": "Absent ~/.gemini/config on an unselected host returns not-applicable (exit 5) without touching or fabricating host state."
+}

@@ -1,0 +1,111 @@
+{
+  "branch": "issue-2056-agy-package-cpp-commands-as-antigravity-skills-the",
+  "counts": {
+    "accepted": 5,
+    "deferred": 2,
+    "rejected": 4
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 1,
+      "edge-case": 1,
+      "plan-bookkeeping": 1,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 0,
+      "unstated": 0
+    },
+    "report_record": 120,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 4,
+    "reference": "https://github.com/cooneycw/claude-power-pack/issues/2056#issuecomment-7670823242",
+    "ruled_by": "owner (cooneycw), interactive ruling"
+  },
+  "extra_passes_reason": "Passes 2-4 each re-reviewed an accepted detector fix (tool names, call syntax, retained description) from the prior pass",
+  "head": "18af80038faeec47720f9166a69e07611d552ca6",
+  "implementer": "claude/claude-opus-5-5",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "a560254c-aef0-483e-a88a-65eda6092e23",
+    "sources": [
+      {
+        "bytes": 3012489,
+        "path": "-home-user-Projects/a560254c-aef0-483e-a88a-65eda6092e23.jsonl",
+        "sha256": "a141975c7d4b9657e0a7da7bcc261a458a44db661c7cc9038199456e9de2cc81"
+      }
+    ],
+    "transcript": "-home-user-Projects/a560254c-aef0-483e-a88a-65eda6092e23.jsonl"
+  },
+  "issue": "2056",
+  "local_credentials": "absent",
+  "network": "blocked",
+  "passes": 4,
+  "recorded_at": "2026-12-13T10:48:21Z",
+  "red_cases": {
+    "already_covered": 8,
+    "proposed": 10
+  },
+  "reviewed_artifact": {
+    "base_sha": "da6a0ccb3aa6a1ff2f5da4e23d066d624a4813f6",
+    "merge_base": "da6a0ccb3aa6a1ff2f5da4e23d066d624a4813f6",
+    "method": "runtime-head",
+    "patch_sha256": "6e7f7ebd6370046d19f7b47f1773c82ff5185cb0aad102235f6e4797ae287f75",
+    "report_record": 120,
+    "target_head": "18af80038faeec47720f9166a69e07611d552ca6",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "371289f2d8bec5fdf7257fa294a1410347c51181bb1eeaabe5845f10e7ce02bf",
+        "head": "18af80038faeec47720f9166a69e07611d552ca6",
+        "paths": 5919,
+        "tree": "d7f32d22dccb1a08a8eed2280fa0b3a940caccad"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "371289f2d8bec5fdf7257fa294a1410347c51181bb1eeaabe5845f10e7ce02bf",
+        "head": "18af80038faeec47720f9166a69e07611d552ca6",
+        "paths": 5919,
+        "tree": "d7f32d22dccb1a08a8eed2280fa0b3a940caccad"
+      },
+      "measurements": {
+        "exec_log_sha256": "023585f8e2430ced30d4e9fb6b5cb4b809662aaa159463b8e684dfb495ee653d",
+        "network": "blocked",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.1-sol",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.DD019r",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.1-sol"
+    ],
+    "rollout": "2026/12/13/rollout-2026-12-13T05-44-36-01a26f01-26ea-7bd1-80d6-f0aef1ace01e.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 328616,
+        "path": "codex-review-stream.DD019r",
+        "sha256": "023585f8e2430ced30d4e9fb6b5cb4b809662aaa159463b8e684dfb495ee653d"
+      },
+      {
+        "bytes": 1041918,
+        "path": "2026/12/13/rollout-2026-12-13T05-44-36-01a26f01-26ea-7bd1-80d6-f0aef1ace01e.jsonl",
+        "sha256": "84ab4810b1d5eec71f2f39496128dff442ab9cc39ad9fe2639417f0c971aea21"
+      }
+    ],
+    "thread_id": "01a26f01-26ea-7bd1-80d6-f0aef1ace01e"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}

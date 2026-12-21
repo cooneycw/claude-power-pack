@@ -1,0 +1,5 @@
+{
+  "base": "delta",
+  "scope": "unverified",
+  "skip_reason": "Pass 2 delta review; full review runs on receipt-binding pass"
+}

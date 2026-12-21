@@ -1,0 +1,168 @@
+{
+  "gate": "scripts/copilot-run.py",
+  "invocation": [
+    "python3",
+    "controls/copilot-run/run-case.py",
+    "{case}",
+    "{gate}"
+  ],
+  "good_exit": 0,
+  "good_signal": "^COPILOT_CONTROL: GOOD$",
+  "detect_signal": "^COPILOT_CONTROL: BAD$",
+  "limits": "Retained-packet structural validation plus local fake-gateway / fake-claude status and exec controls under PYTHONOPTIMIZE=1. Live gateway /v1/status and production Claude qualification remain pending owner-enabled Kyle #3009 access. Cases assert their planted precondition and check stdout+stderr for credential/raw-body leaks and packet absence on refusal. The constructed blind anchor answers success on every input and is not a historical producer.",
+  "cases": [
+    {
+      "name": "good",
+      "input": "cases/good",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-missing-evidence",
+      "input": "cases/missing-evidence",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-foreign-session",
+      "input": "cases/foreign-session",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-foreign-generation",
+      "input": "cases/foreign-generation",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-foreign-registration",
+      "input": "cases/foreign-registration",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-foreign-run",
+      "input": "cases/foreign-run",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-response-mismatch",
+      "input": "cases/response-mismatch",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-missing-model",
+      "input": "cases/missing-model",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-incomplete",
+      "input": "cases/incomplete",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-unsealed",
+      "input": "cases/unsealed",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-pending-request",
+      "input": "cases/pending-request",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-failed-request",
+      "input": "cases/failed-request",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-unaccounted-attempt",
+      "input": "cases/unaccounted-attempt",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-unknown-budget",
+      "input": "cases/unknown-budget",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-two-models",
+      "input": "cases/two-models",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-non-int-budget",
+      "input": "cases/non-int-budget",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-model-pattern",
+      "input": "cases/bad-model-pattern",
+      "expect": "BAD"
+    },
+    {
+      "name": "unknown-error-missing-status",
+      "input": "cases/error-missing-status",
+      "expect": "UNKNOWN",
+      "anchor_expect": "clean",
+      "anchor_expect_reason": "The constructed identity-blind anchor answers structurally valid for every input, so it cannot report an incomplete validation as ERROR."
+    },
+    {
+      "name": "good-status",
+      "input": "cases/good-status",
+      "expect": "GOOD"
+    },
+    {
+      "name": "good-exec",
+      "input": "cases/good-exec",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-status-missing-env",
+      "input": "cases/status-missing-env",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-status-disabled",
+      "input": "cases/status-disabled",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-status-quota-exhausted",
+      "input": "cases/status-quota-exhausted",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-status-schema-unverified",
+      "input": "cases/status-schema-unverified",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-exec-token-leak",
+      "input": "cases/exec-token-leak",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-exec-web-tool",
+      "input": "cases/exec-web-tool",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-exec-bad-timeout",
+      "input": "cases/exec-bad-timeout",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-exec-generic-failure-no-raw-stderr",
+      "input": "cases/exec-generic-failure-no-raw-stderr",
+      "expect": "BAD"
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "constructed",
+      "sha": "-",
+      "origin": "new Copilot retained-evidence boundary, #2036",
+      "path": "anchors/blind.py",
+      "sha256": "447b17f1c8ab20cbaa5d08777bb0ba54d4472d58365e5695d26374ddfc396e9a",
+      "why": "Constructed no-check validator because the Copilot verb is new. It preserves the exact success signal but ignores identity/scope/completeness, so bad inputs prove the real boundary can refuse and the blind one cannot."
+    }
+  ],
+  "unknown_signal": "^COPILOT_CONTROL: ERROR$"
+}

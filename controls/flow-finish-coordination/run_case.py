@@ -13,6 +13,9 @@ if mode not in {"held", "refused", "garbage", "unavailable"} or not shutil.which
     sys.exit(2)
 with tempfile.TemporaryDirectory(prefix="cpp-coordination-control-") as tmp:
     work = Path(tmp)
+    gate_tmp = work / "t"
+    gate_tmp.mkdir(mode=0o700)
+    gate_tmp.chmod(0o700)
     bindir = work / "bin"
     bindir.mkdir()
     # Supply the unchanged historical caller's existing sibling dependency.
@@ -48,7 +51,8 @@ with tempfile.TemporaryDirectory(prefix="cpp-coordination-control-") as tmp:
                 "CLAUDE_PLUGIN_ROOT": str(env_lib.parent), "CPP_KYLE_LOCK_BIN": str(supervisor),
                 "CPP_CONTROL_WORK": str(work / "work.log"), "CPP_CONTROL_CALLS": str(work / "calls.log"),
                 "CPP_KYLE_LOCK_WAIT_SECONDS": "1",
-                # small scratch-root budget (#2048): decided by coordination, not free disk
+                # private scratch parent and small budget (#2048, #2073): decided by coordination, not free disk
+                "TMPDIR": str(gate_tmp),
                 "CPP_GATE_TMP_BUDGET_GIB": "1", "CPP_GATE_TMP_INODE_BUDGET": "1000",
                 "FLOW_GATE_CPP_DIR": "", "PATH": f"{bindir}:{env['PATH']}"})
     try:

@@ -15,6 +15,9 @@ if not all(shutil.which(name) for name in ("bash", "jq", "grep", "sed", "awk", "
     raise SystemExit(3)
 with tempfile.TemporaryDirectory() as directory:
     owned = Path(directory)
+    gate_tmp = owned / "t"
+    gate_tmp.mkdir(mode=0o700)
+    gate_tmp.chmod(0o700)
     binaries = owned / "bin"
     binaries.mkdir()
     for name in (
@@ -174,8 +177,9 @@ fi
         make.chmod(0o755)
         assert shutil.which("make", path=str(binaries)) == str(make)
     env = dict(
-        os.environ, PATH=str(binaries), HOME=str(owned / "home"), FLOW_GATE_CPP_DIR=str(cpp), FLOW_GATE_RERUN="0",
-        FLOW_GATE_REBUILD_CPP_VENV="0", CPP_GATE_TMP_BUDGET_GIB="1", CPP_GATE_TMP_INODE_BUDGET="1000",
+        os.environ, PATH=str(binaries), HOME=str(owned / "home"), TMPDIR=str(gate_tmp),
+        FLOW_GATE_CPP_DIR=str(cpp), FLOW_GATE_RERUN="0", FLOW_GATE_REBUILD_CPP_VENV="0",
+        CPP_GATE_TMP_BUDGET_GIB="1", CPP_GATE_TMP_INODE_BUDGET="1000",
     )
     if mode in ("malformed-mismatch-optin", "contradictory-config-optin"):
         env["FLOW_GATE_REBUILD_CPP_VENV"] = "1"

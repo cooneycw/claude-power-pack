@@ -207,6 +207,9 @@ def review_stage(name: str) -> str:
     # real paired parser and running test interpreter; no copied vocabulary.
     prefix = f'CM_RECEIPT="${{CM_RECEIPT:-{RECEIPT}}}"\n' if name == "review_run" else ""
     if name == "review_run":
+        eff_match = re.search(r"^review_effective_scope\(\) \{\n.*?^\}\n", text, re.S | re.M)
+        assert eff_match, f"{HELPER.name} defines no stage 'review_effective_scope'"
+        prefix += eff_match.group(0)
         prefix += f'CM_PYTHON="${{CM_PYTHON:-{sys.executable}}}"\n'
         prefix += f"CODEX_REVIEW_RUNNER_PATH={shlex.quote(str(HELPER.resolve()))}\n"
         # These are isolated preflight/network stage tests. The actual tree
@@ -950,6 +953,7 @@ def test_finding_kind_shipped_pair_resolves_without_environment(
             source.mkdir(parents=True)
             for path in (HELPER, RECEIPT, CHILD_ENV_HELPER):
                 shutil.copy2(path, source / path.name)
+            shutil.copytree(REPO / "lib" / "counter_model", tmp_path / "cache" / "lib" / "counter_model")
         install = subprocess.run(["bash", str(REPO / "scripts/flow-helpers-install.sh")],
                                  env={**env, "FLOW_HELPERS_SOURCE": str(source)},
                                  capture_output=True, text=True)

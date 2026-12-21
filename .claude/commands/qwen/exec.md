@@ -1,13 +1,15 @@
 ---
-description: One-shot local Qwen execution in current directory with JSONL monitoring
-allowed-tools: Bash(qwen:*), Bash(ollama:*), Bash(git:*), Bash(ls:*), Bash(cat:*), Bash(grep:*), Bash(curl:*), Bash(head:*), Bash(tail:*), Bash(wc:*), Bash(test:*), Bash(pwd), Bash(~/.claude/scripts/delegated-run-check.sh:*)
+description: One-shot local Qwen execution in current directory via qwen-run.py with env scrubbing and JSONL monitoring
+allowed-tools: Bash(python3 ~/.claude/scripts/qwen-run.py:*), Bash(python3 scripts/qwen-run.py:*), Bash(python3:*), Bash(qwen:*), Bash(ollama:*), Bash(git:*), Bash(ls:*), Bash(cat:*), Bash(grep:*), Bash(curl:*), Bash(head:*), Bash(tail:*), Bash(wc:*), Bash(test:*), Bash(pwd), Bash(~/.claude/scripts/delegated-run-check.sh:*)
 ---
 
 # Qwen Exec: One-Shot Local Qwen Execution
 
-Run the local Qwen model (via the Qwen Code CLI harness) in the current
-directory with JSONL monitoring. For quick tasks without the full issue
-lifecycle. Zero API cost - the model runs on local hardware through Ollama.
+Run the local Qwen model (via `scripts/qwen-run.py exec` driving the Qwen Code
+CLI harness) in the current directory with scrubbed environment, bounded stdin
+prompt transport, process-group timeout cleanup, and structured artifact
+handling. For quick tasks without the full issue lifecycle. Zero API cost - the
+model runs on local hardware through Ollama.
 
 This is also the greenfield command: it needs no repo or issue and works in a
 brand-new empty directory. `/qwen:auto` is narrower and requires both an
@@ -22,13 +24,20 @@ existing git checkout and a filed issue.
 - `QWEN_MODEL` (optional): Ollama model tag. Default: `qwen4-code:latest`.
 - `QWEN_OLLAMA_URL` (optional): base URL of the Ollama server for remote
   serving machines (e.g., `http://<tailscale-ip>:11434`). Default:
-  `http://127.0.0.1:11434`. See `/qwen:help`.
+  `http://127.0.0.1:11434`. Value is withheld from diagnostics. See `/qwen:help`.
+- `QWEN_FORCE_SANDBOX` (optional): `1` forces `--sandbox`, `0` disables it;
+  unset auto-enables `--sandbox` for loopback endpoints and skips it for remote
+  endpoints (issue #749).
 
 ## Instructions
 
 When the user invokes `/qwen:exec <PROMPT>`, perform these steps:
 
 ### Step 1: Verify Availability
+
+Run the structured check (`qwen-run.py status`) or verify the harness, Ollama
+endpoint, and served `/api/tags` model list directly without echoing
+`QWEN_OLLAMA_URL`:
 
 ```bash
 if ! command -v qwen &>/dev/null; then
@@ -41,169 +50,105 @@ QWEN_MODEL="${QWEN_MODEL:-qwen4-code:latest}"
 QWEN_ENDPOINT="${QWEN_OLLAMA_URL:-http://127.0.0.1:11434}"
 
 if ! curl -sf --max-time 5 "$QWEN_ENDPOINT/api/version" > /dev/null; then
-    echo "ERROR: Ollama not reachable at $QWEN_ENDPOINT. Run /qwen:status to diagnose."
+    echo "ERROR: Ollama is not reachable at configured QWEN_OLLAMA_URL (value withheld). Run /qwen:status to diagnose."
     echo "Remote serving machine: set QWEN_OLLAMA_URL=http://<serving-ip>:11434"
     exit 1
 fi
 
-echo "Harness: qwen $(qwen --version 2>/dev/null)"
-echo "Model:   $QWEN_MODEL via $QWEN_ENDPOINT"
-echo "Working directory: $(pwd)"
-
-# Sandbox detection (issue #749): Docker sandbox containers cannot reach
-# Tailscale or other host-only network interfaces. When the Ollama endpoint
-# is remote, skip --sandbox and rely on the execution fence + overrun
-# verification (the two layers that are always active regardless).
-# QWEN_FORCE_SANDBOX overrides the automatic detection (1 = force on, 0 = force off).
-if [ "${QWEN_FORCE_SANDBOX:-}" = "1" ]; then
-    SANDBOX_FLAG="--sandbox"
-    echo "Sandbox forced on (QWEN_FORCE_SANDBOX=1)."
-elif [ "${QWEN_FORCE_SANDBOX:-}" = "0" ]; then
-    SANDBOX_FLAG=""
-    echo "Sandbox forced off (QWEN_FORCE_SANDBOX=0)."
+if TAGS=$(curl -sf --max-time 5 "$QWEN_ENDPOINT/api/tags" 2>/dev/null) \
+   && OUT=$(printf %s "$TAGS" | python3 -c 'import json,sys;d=json.load(sys.stdin);ms=d.get("models") if isinstance(d,dict) else None;ns=[m["name"] for m in ms] if isinstance(ms,list) and all(isinstance(m,dict) and isinstance(m.get("name"),str) and m["name"] for m in ms) else sys.exit(1);t=sys.argv[1];q=[n for n in ns if "qwen" in n.lower()];print("PRESENT" if t in ns else "MISSING "+(", ".join(q or ns) or "(none)"))' "$QWEN_MODEL" 2>/dev/null); then
+    if [ "$OUT" = PRESENT ]; then
+        echo "[x] Model present: $QWEN_MODEL"
+    else
+        echo "ERROR: [ ] Model '$QWEN_MODEL' missing; served: ${OUT#MISSING } (set QWEN_MODEL=<one of these>; see /qwen:help)"
+        exit 1
+    fi
 else
-    SANDBOX_FLAG="--sandbox"
-    ENDPOINT_HOST=$(echo "$QWEN_ENDPOINT" | sed -E 's|^https?://||' | sed -E 's|:[0-9]+.*||' | sed -E 's|/.*||')
-    case "$ENDPOINT_HOST" in
-        127.0.0.1|localhost|::1|"[::1]")
-            echo "Ollama endpoint is local ($ENDPOINT_HOST) - sandbox enabled."
-            ;;
-        *)
-            SANDBOX_FLAG=""
-            echo "Ollama endpoint is remote ($ENDPOINT_HOST) - sandbox skipped (issue #749)."
-            echo "Safety layers active: execution fence + post-execution overrun verification."
-            ;;
-    esac
+    echo "ERROR: [?] Model '$QWEN_MODEL' unknown (the model list could not be read from configured QWEN_OLLAMA_URL (value withheld))"
+    exit 1
 fi
+
+echo "Harness: qwen $(qwen --version 2>/dev/null)"
+echo "Model:   $QWEN_MODEL via configured QWEN_OLLAMA_URL (value withheld)"
+echo "Working directory: $(pwd)"
 ```
 
-### Step 2: Execute
+### Step 2: Execute via Managed Runner
 
-Run headless with `stream-json` output for structured monitoring. When the
-Ollama endpoint is local, the harness runs sandboxed (macOS Seatbelt / Docker);
-when remote, the sandbox is skipped (issue #749: Docker network namespace cannot
-reach Tailscale/host-only interfaces) and the execution fence + overrun
-verification carry the safety boundary. `yolo` approval prevents the headless
-run from blocking on an interactive confirmation; bash `timeout` bounds a
-runaway or stalled run (exit code 124 when exceeded - Qwen Code CLI has no
-native wall-time flag).
+Run headless through `scripts/qwen-run.py exec`, which:
 
-**The redirect is load-bearing, not a style choice (issue #798).** This was
-`... | tee "$OUTPUT_FILE"`, and `$?` after a pipeline is the status of the LAST
-command - `tee` - not the CLI. With `pipefail` set nowhere, a run killed by the
-1800s `timeout` reported success and the "exit 124 = timeout" branch below was
-unreachable:
+- Scrubs the child environment to an explicit allowlist (`PATH`, `HOME`, `LANG`, `TERM`, `XDG_*`).
+- Re-checks Ollama `/api/version` and `/api/tags` before launch (withholding `QWEN_OLLAMA_URL`).
+- Passes the prompt over bounded stdin (`--input-format text`, avoiding `MAX_ARG_STRLEN`).
+- Launches `qwen` in its own process group (`--approval-mode yolo`, automatic loopback `--sandbox` / remote skip per issue #749) and cleans up the whole process group with `SIGTERM`/`SIGKILL` on exit or timeout.
+- Enforces bounded stdout/stderr caps, closed non-echoing stderr diagnostics, and private `0600` (`O_NOFOLLOW | O_EXCL`) packet + redacted JSONL stream output.
 
-```
-$ ( timeout 1 sleep 5 2>&1 | tee /dev/null; echo $? )
-0        # should be 124
-$ ( timeout 1 sleep 5 > /dev/null 2>&1; echo $? )
-124
-```
-
-Writing straight to the file costs nothing - the run is monitored by reading
-the JSONL, not by watching the terminal - and `$?` then belongs to `qwen`.
-Keep the capture in the SAME fenced block as the invocation; in a separate
-block it is a separate shell and reads whatever ran last there instead.
+Keep the invocation and `QWEN_EXIT=$?` capture in ONE fenced block with no pipe
+(issue #798 - a pipeline masks the runner's exit code):
 
 ```bash
+QWEN_RUNNER=""
+for cand in \
+    "$HOME/.claude/scripts/qwen-run.py" \
+    "${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/qwen-run.py}" \
+    "${CPP_DIR:+${CPP_DIR}/scripts/qwen-run.py}" \
+    "scripts/qwen-run.py"; do
+    [ -n "$cand" ] && [ -f "$cand" ] && { QWEN_RUNNER="$cand"; break; }
+done
+if [ -z "$QWEN_RUNNER" ]; then
+    echo "ERROR: qwen-run.py not found (install helpers with /flow:repair or set CPP_DIR)"
+    exit 3
+fi
+
 TIMESTAMP=$(date +%Y%m%d-%H%M%S)
+PACKET_FILE="/tmp/qwen-exec-${TIMESTAMP}.json"
 OUTPUT_FILE="/tmp/qwen-exec-${TIMESTAMP}.jsonl"
 
-timeout 1800 qwen \
-    --openai-base-url "$QWEN_ENDPOINT/v1" \
-    --openai-api-key ollama \
-    --auth-type openai \
-    -m "$QWEN_MODEL" \
-    --output-format stream-json \
-    --approval-mode yolo \
-    $SANDBOX_FLAG \
-    "$PROMPT" < /dev/null > "$OUTPUT_FILE" 2> "${OUTPUT_FILE}.stderr"   # </dev/null: non-TTY EOF so the harness never blocks reading stdin
-
+printf '%s\n' "$PROMPT" | python3 "$QWEN_RUNNER" exec \
+    --cwd . \
+    --output "$PACKET_FILE" \
+    --stream-output "$OUTPUT_FILE" \
+    --timeout 1800
 QWEN_EXIT=$?
-echo "qwen exited $QWEN_EXIT; output: $OUTPUT_FILE"
-tail -40 "$OUTPUT_FILE"
+echo "qwen-run exec exited $QWEN_EXIT; packet: $PACKET_FILE; stream: $OUTPUT_FILE"
 ```
 
-(The `--openai-api-key` value is a placeholder; Ollama ignores it. No cloud
-API key is involved.)
+(The runner supplies a placeholder `--openai-api-key ollama`; Ollama ignores it
+and no cloud API key is involved. Exit 0 means the stream and packet validated;
+exit 3 means unavailable, timed out, or refused with no packet written.)
 
 ### Step 3: Monitor and Report
 
-Read the JSONL stream from `$OUTPUT_FILE` and report progress: each line is a
-JSON message with a `type` field (system/init metadata, assistant messages,
-tool events, and a final `result` message carrying stats). Report file changes,
-agent messages, and errors. Expect ~15-20 tok/s generation; a substantial task
-can take several minutes per turn, and a thinking-enabled model spends minutes
-reasoning before its first edit - the stream shows liveness either way.
+Inspect `$PACKET_FILE` (structured `qwen-run-exec/1` summary with `answer`,
+`tools`, `tool_attempts`, `tool_errors`) and `$OUTPUT_FILE` (redacted JSONL
+stream). Report file changes, agent messages, and errors. Expect ~15-20 tok/s
+generation; a substantial task can take several minutes per turn, and a
+thinking-enabled model spends minutes reasoning before its first edit.
 
 ### Step 4: Verdict and Summary
 
-**The exit code is necessary and never sufficient (issue #798).** Verified
-2026-09-07 against an unreachable endpoint (`@qwen-code/qwen-code` 0.15.10),
-the CLI reported `EXIT=0`, `subtype: "success"`, `is_error: false`,
-`num_turns: 1` - with the only evidence of failure being `[API Error: Request
-timeout after 154s]` inside the terminal `result` string. So even a correct
-`$?` check passes a run that did nothing. Hand both the code and the payload to
-the audited helper.
-
-**Invoke it BARE, with LITERAL values (issue #798 review).** Two reasons, and
-both were learned the hard way. This block is a DIFFERENT shell from the one
-above: `$QWEN_EXIT` and the output path are not exported and would arrive
-empty, so the helper would exit 2 without a verdict - the very separate-shell
-defect this document fixes, reproduced one level up. And a helper call carrying
-variable expansions cannot match the `Bash(~/.claude/scripts/...:*)` allowlist
-prefix, so it would prompt on every run. Substitute the exit code and path the
-block above printed, exactly as Step 1's verify gate does:
+**The exit code is necessary and never sufficient (issue #798).** Hand the
+captured JSONL stream and literal exit code to the audited helper as an
+independent check. Invoke it BARE with LITERAL values (substitute the path and
+exit code printed above - no shell variables):
 
 ```bash
-~/.claude/scripts/delegated-run-check.sh /tmp/qwen-exec-20260907-120000.jsonl 124 --lane qwen
+~/.claude/scripts/delegated-run-check.sh /tmp/qwen-exec-20260907-120000.jsonl 0 --lane qwen
 ```
 
-(Exit 127 - the helper family is not installed: fall back to
-`${CLAUDE_PLUGIN_ROOT}/scripts/delegated-run-check.sh`, else the CPP-checkout
-copy (either may prompt once); tell the user to run **`/flow:repair`** to
-restore the prompt-free lane. If NO copy exists anywhere, treat the run as
-UNASSESSABLE and stop - do NOT fall back to the exit code alone. On this lane
-a clean exit is the documented shape of a FAILED run, so proceeding on it
-restores the exact false green this check exists to remove.)
+(Exit 127 - fall back to `${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/delegated-run-check.sh}`,
+else the CPP-checkout copy, and tell the user to run **`/flow:repair`**. If no
+copy exists, treat the run as UNASSESSABLE and stop.)
 
-The helper prints `DELEGATED_RUN_STATUS: success|failure` and exits 1 on
-failure, naming every signal it found (`timeout`, `api-error`, `output-empty`,
-`no-turns`, ...):
+On `QWEN_EXIT != 0` or `DELEGATED_RUN_STATUS: failure`, report the refusal or
+`DELEGATED_RUN_SIGNAL` / `DELEGATED_RUN_DETAIL` lines verbatim and **STOP** - do
+not present a diff as though the run had produced it. `no-tool-use` alone does
+not fail an `exec` run.
 
-```bash
-if [ "$QWEN_EXIT" -ne 0 ]; then
-    echo ""
-    echo "Qwen execution failed (exit code: $QWEN_EXIT)"
-    if [ "$QWEN_EXIT" -eq 124 ]; then
-        echo "(exit 124 = timeout exceeded - the run stalled or the task is too big)"
-    fi
-    echo "Output saved to: $OUTPUT_FILE"
-    exit 1
-fi
-```
-
-On `DELEGATED_RUN_STATUS: failure` report the signals and the
-`DELEGATED_RUN_DETAIL` line verbatim and **STOP** - do not present a diff as
-though the run had produced it. `no-tool-use` alone does not fail an `exec` run
-(a question can legitimately be answered without touching a file); it is
-reported so a silently tool-free run is visible.
-
-**And on `success`, read `DELEGATED_RUN_TOOL_ERRORS` before you believe it
-(issue #836).** The verdict answers *"did the delegated process run cleanly?"*
-It is routinely read as *"did the delegated work happen?"*, and those come apart
-exactly here: a tool call denied by a permission fence still counts as
-`tool_use`, leaves the payload well formed and the exit code 0, so a run whose
-every command was refused reports `success`. One did, and returned a fabricated
-empty inventory that nothing downstream could have questioned.
-
-A non-zero count is **not** a failed run - a denied call is the fence working as
-designed, and making it fatal is a defect that was already shipped and reverted.
-It is the one fact that tells you to go and look: read the payload, or check the
-postcondition the work was supposed to establish, before reporting the result as
-done. The line is always emitted, `0` included, so `0` means "checked, none"
-rather than "not checked".
+**And on `success`, read `DELEGATED_RUN_TOOL_ERRORS` (and `tool_errors` in the
+packet) before trusting the result (issue #836).** A non-zero count is not fatal
+on its own, but it tells you to inspect the stream and verify the postcondition
+before reporting the work as done.
 
 ```bash
 echo ""
@@ -220,10 +165,10 @@ Report:
 Qwen Exec Complete
 
   Prompt:    "{prompt summary}"
-  Model:     {QWEN_MODEL} (local via Ollama)
-  Duration:  {time}
+  Model:     {QWEN_MODEL} (local via Ollama; URL withheld)
   Changes:   {N} files modified (+{added} -{removed})
-  Output:    {output_file}
+  Packet:    {packet_file}
+  Stream:    {output_file}
 
 Review the changes above. Use git add/commit to keep them,
 or git checkout -- . to discard.
@@ -231,19 +176,11 @@ or git checkout -- . to discard.
 
 ## Notes
 
-- Runs in the CURRENT directory (not a worktree) - changes are applied directly
-- When the Ollama endpoint is local (localhost/127.0.0.1/::1), the sandbox
-  (Seatbelt/Docker) blocks writes outside the working directory. When remote
-  (`QWEN_OLLAMA_URL` points at another machine), the sandbox is skipped because
-  Docker's network namespace cannot reach Tailscale/host-only interfaces (issue
-  #749). Shell commands the model runs retain network access in both modes, so
-  the execution-fence + overrun-verification pattern from `/qwen:auto` still
-  applies for anything beyond quick tasks
-- JSONL output is saved to /tmp for later inspection
-- No automatic commit - user reviews and commits manually
-- For full issue lifecycle with review and quality gates, use `/qwen:auto`
-- A local 35B-A3B model needs explicit, tightly scoped prompts; for broad or subtle tasks prefer `/codex:exec` or direct Claude implementation
-
-When this stream supplies a counter-model evidence adapter, keep stdout as
-JSONL and stderr in the separate `.stderr` file above. Do not merge diagnostics
-into evidence. Preserve both until the consumer has derived the receipt.
+- Runs in the CURRENT directory (not a worktree) - changes are applied directly.
+- Loopback Ollama endpoints enable `--sandbox`; remote `QWEN_OLLAMA_URL` skips
+  `--sandbox` (issue #749; override with `QWEN_FORCE_SANDBOX=1|0`).
+- Artifacts are written `0600` (`O_NOFOLLOW | O_EXCL`) with raw endpoint URLs
+  withheld; no automatic commit - review and commit manually.
+- For full issue lifecycle with review and quality gates, use `/qwen:auto`.
+- For read-only second opinions, use `/qwen:ask` or `/qwen:code_review`.
+- `--receipt` is refused by name until a Qwen runtime-evidence adapter lands (#1929).

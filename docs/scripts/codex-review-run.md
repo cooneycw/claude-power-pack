@@ -62,3 +62,31 @@ key details redacted. Tool commands can read the original
 under both `read-only` and `danger-full-access`. Accepted: Codex children run with the same trust as the Claude session (owner decision 2026-12-10, trust parity); secrets are scrubbed from the child environment.
 On the managed Kyle workers, bubblewrap is absent and the lane runs
 `danger-full-access`, so Codex applies no OS-level sandbox to its tools there.
+
+## Review policy and the Pass-2 delta (#2136)
+
+- **Review policy.** The prompt carries `REVIEW_POLICY`: the threat-model
+  exclusions, the severity rubric, and the clause that a 0-precondition defect
+  or a trust-boundary crossing is always reported. It is byte-identical in
+  `lib/claude_run.py`, `lib/agy_run.py`, `lib/qwen_run.py` and
+  `scripts/copilot-run.py`, and `tests/test_review_circuit_breakers.py` reds
+  on any drift. The rules it applies are canonical in
+  [the issue contract](../agents/issue-contract.md), section Review triage and deferral.
+- **`--since SHA`.** A Pass-2 delta review of the fix commits since the
+  previously reviewed head. It is refused (exit 2, before any review) when:
+  - SHA is not a commit;
+  - SHA is not an ancestor of HEAD;
+  - the tree is not clean, or `git status` itself fails;
+  - the fetch failed, or `origin/<default>` is not the tip origin advertises
+    (a fetch restricted by its refspec can leave it stale);
+  - the range holds a merge commit or a commit reachable from the fetched
+    default-branch base, or the merge listing itself fails.
+
+  Otherwise the patch is `SHA..HEAD`, `CODEX_REVIEW_BASE` and
+  `CODEX_REVIEW_DELTA` carry SHA, and `CODEX_REVIEW_SCOPE` is relayed as
+  `unverified` whatever the sandbox probe measured. A delta receipt is never
+  merge evidence; the writer-side refusal of a full-scope claim is #2137.
+- **`--prior-findings FILE`.** It gives the reviewer the earlier
+  CRITICAL/HIGH findings, each to be answered resolved or not resolved. An
+  unreadable FILE, or one over 32768 bytes, is refused with exit 2. A review
+  prompt over the 65536-byte margin is blocked (exit 1) before launch.

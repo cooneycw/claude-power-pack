@@ -87,8 +87,12 @@ PROBES = (
     ),
     ("unknown is not none", re.compile(r"`unknown` is not `none`")),
     (
-        "falls back to a normal issue",
-        re.compile(r"no nit store, file the finding as a normal issue"),
+        # #2136: flow/finish keeps the plain fallback; the review-routing
+        # surfaces file non-review findings as an issue and carry a review
+        # MEDIUM unrouted instead.
+        "falls back to a normal issue, or carries a review MEDIUM",
+        re.compile(r"no nit store, file the finding as a normal issue"
+                   r"|file other findings as a normal issue|review MEDIUM unrouted in the closing report"),
     ),
     ("one finding per comment", re.compile(r"One finding per comment")),
     (
@@ -103,7 +107,7 @@ PROBES = (
     ("a comment is a disposition", re.compile(r"disposition, not a fix")),
     (
         "a live defect still gets its own issue",
-        re.compile(r"correctness, security, or data-loss.+own issue", re.S),
+        re.compile(r"correctness, security,?\s+or\s+data-loss.+(own issue|gets an issue)", re.S),
     ),
     (
         "names what was stored in the closing report",
@@ -409,3 +413,24 @@ def test_resolver_searches_by_exact_title_for_an_unknown_repo(
     )
     assert code == 0 and "NIT_STORE=4242" in output, output
     assert [c for c in calls if c[:2] == ["issue", "list"]], calls
+
+
+def test_deferred_review_medium_is_reconsidered_at_rollover() -> None:
+    agents = ROOT / "docs/agents"
+    contract = (agents / "issue-contract.md").read_text(encoding="utf-8")
+    deferral = contract.split("### Deferral", 1)[1].split("## ", 1)[0]
+    assert "An **out-of-scope MEDIUM** goes to the repository's Nit Store" in " ".join(deferral.split())
+    text = (agents / "nit-store-rollover.md").read_text(encoding="utf-8")
+    procedure = text.split("## Monthly procedure", 1)[1].split("## ", 1)[0]
+    before_close = procedure[:procedure.index("3. **Close the old store**")]
+    aggregate, owner = before_close.split("2. **Have the owner", 1)
+    rules = " ".join(aggregate.split())
+    assert "medium severity or higher" not in rules.lower()
+    assert "Always file CRITICAL/HIGH findings and any live correctness, security or data-loss defect" in rules
+    assert "For every other deferred MEDIUM, apply" in rules
+    assert "capped non-defect findings with no abnormal preconditions" in rules
+    assert "out-of-scope findings with one abnormal precondition" in rules
+    assert "`declined` with a one-line reason" in rules
+    assert "at most one issue per file or subsystem" in rules
+    assert "issue-contract.md" in rules
+    assert "every disposition" in owner and "declined MEDIUM" in owner

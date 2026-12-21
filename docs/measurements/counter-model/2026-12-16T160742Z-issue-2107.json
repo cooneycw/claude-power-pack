@@ -1,0 +1,111 @@
+{
+  "branch": "issue-2107-test-flow-wave-mailbox-daemon-stand-in-preconditio",
+  "counts": {
+    "accepted": 4,
+    "deferred": 2,
+    "rejected": 1
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 0,
+      "edge-case": 0,
+      "plan-bookkeeping": 0,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 1,
+      "unstated": 0
+    },
+    "report_record": 66,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 4,
+    "reference": "orchestrator message 2026-12-16: master's rule, delta pass at #2107's final head",
+    "ruled_by": "kyle-cli-helper_v4"
+  },
+  "extra_passes_reason": "post-receipt empty-read test (CI 4344) + update-merge; receipt must bind the final head",
+  "head": "cda8183eb14bcd89b98e6a2a77661d84b2fbc9fe",
+  "implementer": "claude/claude-opus-5-5",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "15ce0852-ae2c-4729-8d05-33c6cdc7a209",
+    "sources": [
+      {
+        "bytes": 7547707,
+        "path": "-home-user-Projects/15ce0852-ae2c-4729-8d05-33c6cdc7a209.jsonl",
+        "sha256": "e2f6afa48b1b829b5960ae9cc48ad26f3298146d28a1fde136fa89c83201f872"
+      }
+    ],
+    "transcript": "-home-user-Projects/15ce0852-ae2c-4729-8d05-33c6cdc7a209.jsonl"
+  },
+  "issue": "2107",
+  "local_credentials": "absent",
+  "network": "blocked",
+  "passes": 4,
+  "recorded_at": "2026-12-16T16:07:42Z",
+  "red_cases": {
+    "already_covered": 4,
+    "proposed": 4
+  },
+  "reviewed_artifact": {
+    "base_sha": "5d2182fccd0b645004639c3eb838713ca288fe81",
+    "merge_base": "5d2182fccd0b645004639c3eb838713ca288fe81",
+    "method": "runtime-head",
+    "patch_sha256": "e80f679c9a39df4602a83405109cc3735854872e9622a5cb196c2baa9264a339",
+    "report_record": 66,
+    "target_head": "cda8183eb14bcd89b98e6a2a77661d84b2fbc9fe",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "8b400db7e62e0e27ffc31eaab43d07f82332f9bdc5627f23cde73bad69da6d52",
+        "head": "cda8183eb14bcd89b98e6a2a77661d84b2fbc9fe",
+        "paths": 6370,
+        "tree": "91ee0104a12b0ec1d5bd21a4bd2e6a1da765e04c"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "8b400db7e62e0e27ffc31eaab43d07f82332f9bdc5627f23cde73bad69da6d52",
+        "head": "cda8183eb14bcd89b98e6a2a77661d84b2fbc9fe",
+        "paths": 6370,
+        "tree": "91ee0104a12b0ec1d5bd21a4bd2e6a1da765e04c"
+      },
+      "measurements": {
+        "exec_log_sha256": "e826d30e91ad0ffa978cacf2c56bf409a487b3eeed57544d520c671d95c8a962",
+        "network": "blocked",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.T8xOjf",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/16/rollout-2026-12-16T11-06-16-01a27f9a-ba44-7a41-9fa4-5ce508089c8e.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 91067,
+        "path": "codex-review-stream.T8xOjf",
+        "sha256": "e826d30e91ad0ffa978cacf2c56bf409a487b3eeed57544d520c671d95c8a962"
+      },
+      {
+        "bytes": 370619,
+        "path": "2026/12/16/rollout-2026-12-16T11-06-16-01a27f9a-ba44-7a41-9fa4-5ce508089c8e.jsonl",
+        "sha256": "7204bb9531eaf251cab1f1288204ee1b99fba3fe02e2cf11422b2f4d7d3f7717"
+      }
+    ],
+    "thread_id": "01a27f9a-ba44-7a41-9fa4-5ce508089c8e"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}

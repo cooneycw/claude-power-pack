@@ -2,7 +2,8 @@
 
 New `ran` receipts use schema 5. Each role independently selects a runtime
 evidence adapter: Codex thread or rollout, an exec stream resolving Codex,
-Qwen Code or OpenCode evidence, or a Claude session transcript. The adapter
+Qwen Code or OpenCode evidence, a Claude session transcript, or an AGY
+native conversation transcript (`lib/counter_model/agy.py`, #1886). The adapter
 derives identities from the runtime records. A typed model name, assistant
 prose, startup instruction provenance or a neighbouring session cannot supply
 an identity. Runtime prefixes do not make the same model independent.
@@ -248,10 +249,59 @@ events; diff-only OpenCode input is not guessed from an assistant text event.
 
 Schemas 1-4 still validate under their historical contracts, with no corpus
 migration. Their absent evidence does not become verified by compatibility.
+
+## AGY native transcript adapter (#1886)
+
+Measured against native `agy 1.5.30`: conversations persist JSONL logs under
+`<app-data>/brain/<conversation-id>/.system_generated/logs/` (`transcript_full.jsonl`
+untruncated, `transcript.jsonl` compact with `truncated_fields` markers), and
+live sessions export `ANTIGRAVITY_CONVERSATION_ID` and `ANTIGRAVITY_APP_DATA_DIR`.
+
+Select AGY independently for either role with:
+- `--implementer-agy-conversation-id <id>` / `--reviewer-agy-conversation-id <id>`
+  (resolved under `--agy-brain-dir`, `$AGY_BRAIN_DIR`, `$ANTIGRAVITY_APP_DATA_DIR/brain`,
+  or `~/.gemini/antigravity-cli/brain`, preferring `transcript_full.jsonl` and
+  refusing path separators, traversal, or symlinks).
+- `--implementer-agy-transcript <file>` / `--reviewer-agy-transcript <file>` for
+  an explicit transcript file path.
+
+Served models (`agy/<model>`) are derived exclusively from model-sourced
+`PLANNER_RESPONSE.model` records (context-window tags stripped per #1710).
+`USER_INPUT` and `GENERIC` records can never supply model identity. Missing or
+sentinel models, malformed JSONL, truncated reviewer fields, ambiguous reviewer
+models, same-model self-review overlap, and wrong artifact bindings fail closed.
+Full-scope AGY reviewers bind `git rev-parse HEAD` via `PLANNER_RESPONSE.tool_calls`
+(`run_command`) paired with completed exit-0 `GENERIC` results; diff-only AGY
+reviewers bind `<cpp-review-patch>` / `<stdin>` frames in `USER_INPUT.content`.
+Ambient `ANTIGRAVITY_CONVERSATION_ID` applies only when no explicit implementer
+selector is given and refuses if combined with `CLAUDE_CODE_SESSION_ID` or
+`CODEX_THREAD_ID`. Full AGY flow parity remains outside this adapter's claim.
 Skip receipts retain their reason contract. Enrolment still accepts reviewed
 head ancestry; it does not claim that later commits were reviewed. The legacy
 rollout-attribution audit examines only Codex reviewers; other schema-5
 reviewers are explicitly outside that instrument's population.
+
+Example schema-5 AGY implementer + Codex reviewer receipt command (with
+before/after review-tree capture):
+
+```bash
+python3 scripts/counter-model-receipt.py write --issue 1893 \
+    --branch issue-1893-agy-capability-receipt --status ran \
+    --implementer-agy-conversation-id "$ANTIGRAVITY_CONVERSATION_ID" \
+    --reviewer-thread-id "$CODEX_THREAD_ID" --review-base origin/main \
+    --scope full --network unverified --local-credentials unknown \
+    --review-tree /tmp/review-after.json --review-limitation network-unprobed
+```
+
+Committed AGY+Codex schema-5 receipts (for example
+`docs/measurements/counter-model/2026-12-14T173235Z-issue-1893.json`) validate
+offline via `python3 scripts/counter-model-receipt.py validate --dir docs/measurements/counter-model`
+for stored schema shape, internal evidence consistency, and reviewer/implementer
+model disjointness (offline validation does not reopen host-local transcripts).
+Write-time transcript inspection (`controls/counter-model-agy`) fails closed on
+missing/sentinel models, truncated reviewer fields, same-model overlap, or wrong
+artifact bindings. See [Antigravity setup and recovery](../ANTIGRAVITY_SETUP.md)
+for host setup and walkthrough details.
 
 ## Escalated reviews: more than three passes (issue #1700)
 
@@ -291,26 +341,29 @@ and a named authority may raise it mid-run for that run.
 
 ### Asking for a further pass, and what happens on a refusal
 
-The first accepted fix earns one re-review. From then on, every further pass is
-asked for before it is run. The approver is whoever approved the plan at Step
-3: the user, or in a wave the orchestrator.
+When to stop is canonical in the issue contract's
+[Review triage and deferral](issue-contract.md) rules (#2136): stop after Pass 2
+when zero CRITICAL/HIGH remain; any further fix-and-review cycle needs the
+approver. The approver is whoever approved the plan at Step 3: the user, or in
+a wave the orchestrator. The receipt-binding final pass, at full scope on the
+final head, is not a further cycle: it runs whenever the final head was not
+reviewed at full scope.
 
-If the approver declines, the receipt is written for the LAST REVIEWED head
-with its true count, and the approver chooses what happens to the fix made
-after it:
+If the approver declines a further cycle, the receipt never covers an
+unreviewed head, and the approver chooses what happens to the fix made after
+the last reviewed head:
 
-1. It is backed out, and the finding goes to its own issue.
-2. It stays as a commit after the receipt, and the PR names it, in words, as
-   not reviewed by the second model.
+1. It is backed out, and the finding is deferred under the canonical deferral
+   rules.
+2. It stays, and the receipt-binding final pass reviews the final head with
+   it. That pass starts no new cycle.
 3. It is backed out, or was never made, and the finding is
    [accepted as a limitation](issue-contract.md#supported-scope-and-proportional-prevention):
    no successor issue, and no fix promised. The PR records the approver's
    ruling and its reason.
 
-A finding of medium severity or higher takes the first route unless the
-approver reads the fix themselves and says so in the PR, or accepts the
-limitation in their own words. There is never a receipt for the unreviewed
-head, never a false count, and never silence.
+There is never a receipt for an unreviewed head, never a false count, and
+never silence.
 
 **An accepted limitation is not a clean review and not a rejected finding.**
 The receipt has no count of its own for one, so it is counted under

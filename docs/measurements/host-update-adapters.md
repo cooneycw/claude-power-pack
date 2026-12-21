@@ -756,3 +756,33 @@ failed 26 cases (each accepted finding red), and after the fixes 111 pass. The
 forged-operation and FIFO cases were already green pre-fix (repr escaping and
 `is_file()`), kept as guards. The clone-shape/worktree matrix was not added: the
 head resolution is one `rev-parse` whose behaviour does not vary by those lanes.
+
+## B2b-2b native probe hardening and registered steps (run 8)
+
+Base `da6a0ccb`. Host agy is 1.5.30, the version `lib/agy_run.py` pins after
+#2069. Two read-only native calls were made OUTSIDE the gate while planning
+(`agy --version`, `agy --help`) to re-read the help text the `help` step checks.
+No gated native step has run yet: the live run follows review, under an
+owner-typed ruling comment.
+
+Red/green, library level, origin/main `probe_authority.py` versus this branch:
+
+| Input | main | branch |
+|---|---|---|
+| 30,000-deep nested JSON (59 KB) | crash: `RecursionError` | refused: ruling record nests too deeply |
+| `{"schema": <5,000 digits>}` | crash: `ValueError` | refused: ruling record holds an out-of-range number |
+| reference with a 5,000-digit issue number | crash: `ValueError` | refused: reference is not a claude-power-pack issue comment URL |
+| `invoke` clock parameter | optional (default `None`, reuses `Binding.now`) | required, head also required and re-read |
+
+Blind control: with `CPP_AGY_PROBE_BLIND_CONTROL=1` (an always-allow decide
+and invoke), `tests/test_agy_native_probe_gate.py` fails 276 of 315; without it,
+all pass. `controls/agy-native-probe-gate` (`--strict --verify-provenance`):
+good-authorized GOOD; six BAD cases each exit 1, including the two new
+(operation-not-authorized, nested JSON); the constructed always-allow anchor
+misses all six. The two suites (gate 315, callbacks 14) pass on the host
+(Python 3.11.16).
+
+Not covered here: a live gated `agy` run, the pinned CI image, `login`/`setup`
+and any dedicated-lane step. The fake-agy suite shows the argv and the
+fail-closed handling, not that agy 1.5.30 really loads skills from
+`~/.gemini/config/skills` (this host has none installed today).

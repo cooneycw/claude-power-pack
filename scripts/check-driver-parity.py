@@ -20,7 +20,7 @@ from pathlib import Path
 
 FLOW = ".claude/commands/flow/auto.md"
 POLICY = "docs/agents/driver-parity.json"
-DRIVERS = ("codex", "qwen", "gemma")
+DRIVERS = ("codex", "qwen", "gemma", "copilot")
 VERBS = frozenset({"approve", "compliance"})
 FLOOR = 23
 HELPER = re.compile(r"(?:^|/)scripts/([\w-]+\.(?:py|sh))$")
@@ -153,6 +153,9 @@ def literal_path(value: str) -> re.Match[str] | None:
     """Closed literal segments/parameter expansions ending in a literal helper."""
     if any(marker in value for marker in ("$(", "`", "*", "?", "[", "]")):
         return None
+    m_cond = re.fullmatch(r"\$\{([A-Za-z_]\w*):\+\$(?:\1|\{\1\})(/[^{}$`]+)\}", value)
+    if m_cond is not None:
+        value = f"${{{m_cond.group(1)}}}{m_cond.group(2)}"
     remainder = re.sub(r"\$\{[A-Za-z_]\w*(?::-[^{}$`]*|)\}|\$[A-Za-z_]\w*", "ENV", value)
     if any(character in remainder for character in "$(){}"):
         return None
@@ -763,7 +766,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     emit_nonexecuting()
     print("DRIVER_PARITY_SCOPE: helper/plan-record-verb membership; not flags, ordering or live execution")
-    print("DRIVER_PARITY_MIRRORS: flow-auto checked; codex-auto/qwen-auto/gemma-auto intentionally unpackaged")
+    unpackaged_names = "/".join(f"{driver}-auto" for driver in DRIVERS)
+    print(f"DRIVER_PARITY_MIRRORS: flow-auto checked; {unpackaged_names} intentionally unpackaged")
     for problem in missing:
         print(f"DRIVER_PARITY_MISSING: {problem}")
     print(

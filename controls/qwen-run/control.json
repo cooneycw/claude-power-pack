@@ -1,0 +1,125 @@
+{
+  "gate": "scripts/qwen-run.py",
+  "invocation": [
+    "python3",
+    "controls/qwen-run/run-case.py",
+    "{case}",
+    "{gate}"
+  ],
+  "good_exit": 0,
+  "good_signal": "^QWEN_RUN_CONTROL: GOOD$",
+  "detect_signal": "^QWEN_RUN_CONTROL: BAD$",
+  "limits": "Drives scripts/qwen-run.py (ask, exec, status) against a local stub Ollama HTTP server and fake qwen CLI modelling measured qwen 0.15.10 stream-json behavior. Proves CPP-owned refusals across ask (unreachable server, missing model, planted checkout mutation, wrong permission_mode, completed non-read tool, unknown tool, incomplete stream, --receipt), exec (unreachable server, missing model, hidden exit-0 API error, incomplete stream, unified exit-3 invalid --timeout, --receipt), and status (ready vs unreachable server with unknown model state vs missing model listing served tags), while withholding raw QWEN_OLLAMA_URL from every stdout, stderr, and packet field. Does not prove qwen CLI's own --approval-mode or --sandbox enforcement: live local Qwen evidence is recorded separately in docs/measurements/qwen-run/2026-12-14-live.md. The constructed blind anchor answers every BAD case.",
+  "cases": [
+    {
+      "name": "good",
+      "input": "cases/good",
+      "expect": "GOOD"
+    },
+    {
+      "name": "good-denied-write",
+      "input": "cases/good-denied-write",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-planted-write",
+      "input": "cases/bad-planted-write",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-unreachable-server",
+      "input": "cases/bad-unreachable-server",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-missing-model",
+      "input": "cases/bad-missing-model",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-permission-mode",
+      "input": "cases/bad-permission-mode",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-non-read-tool",
+      "input": "cases/bad-non-read-tool",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-unknown-tool",
+      "input": "cases/bad-unknown-tool",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-incomplete-stream",
+      "input": "cases/bad-incomplete-stream",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-receipt-request",
+      "input": "cases/bad-receipt-request",
+      "expect": "BAD"
+    },
+    {
+      "name": "good-exec",
+      "input": "cases/good-exec",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-exec-unreachable-server",
+      "input": "cases/bad-exec-unreachable-server",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-exec-missing-model",
+      "input": "cases/bad-exec-missing-model",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-exec-api-error",
+      "input": "cases/bad-exec-api-error",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-exec-incomplete-stream",
+      "input": "cases/bad-exec-incomplete-stream",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-exec-invalid-timeout",
+      "input": "cases/bad-exec-invalid-timeout",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-exec-receipt-request",
+      "input": "cases/bad-exec-receipt-request",
+      "expect": "BAD"
+    },
+    {
+      "name": "good-status",
+      "input": "cases/good-status",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-status-unreachable-server",
+      "input": "cases/bad-status-unreachable-server",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-status-missing-model",
+      "input": "cases/bad-status-missing-model",
+      "expect": "BAD"
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "constructed",
+      "sha": "-",
+      "origin": "local Qwen runner boundary (ask, code-review, exec, status), #2062 and #2079",
+      "path": "anchors/blind.py",
+      "sha256": "542977faa47d3d316755f90673aa84550b58b0a550188c50732f59d7498e03a5",
+      "why": "Constructed layer-free anchor because qwen-run is new. It skips Ollama health/model checks, read-only policy flags, snapshot, observation, stream/API-error validation, timeout validation, and --receipt refusal (and reports status ready blindly), so every BAD case proves the real gate refuses what an unguarded runner would answer."
+    }
+  ]
+}

@@ -52,14 +52,21 @@ desktop.ini
 
 # Project specific
 *.json
+!controls/copilot-run/control.json
+!controls/counter-model-gateway/control.json
 !/scripts/counter-model-codex-projection.json
 !controls/gh-pr-merge-coordination/skip-begin.json
 !controls/gh-pr-merge-coordination/legacy-anchor.json
 !controls/agy-run/control.json
+!controls/claude-run/control.json
 !tests/fixtures/counter_model/facts/persisted-metadata-fix/available.json
 !tests/fixtures/counter_model/facts/persisted-metadata-fix/absent-sha.json
 !tests/fixtures/counter_model/facts/persisted-metadata-fix/unknown.json
 !tests/fixtures/counter_model/facts/persisted-metadata-fix/core-manifest.json
+!tests/fixtures/counter_model/parity_1929/claude-codex-ran.json
+!tests/fixtures/counter_model/parity_1929/claude-skipped.json
+!tests/fixtures/counter_model/parity_1929/codex-claude-ran.json
+!tests/fixtures/counter_model/parity_1929/codex-skipped.json
 !docs/measurements/pi/issue-1899-b2-fixtures/manifest.json
 # POLICY (issue #1406): every negation below this line that re-includes a
 # fixture under controls/ is NAMED or FILENAME-SCOPED on purpose, never a
@@ -403,6 +410,10 @@ antigravity/skills/*
 !antigravity/skills/README.md
 !controls/antigravity-skill-build/cases.json
 !controls/antigravity-skill-build/codex-baseline.json
+
+# Qwen Code skill packages are deterministic build output, never source (#2078, ADR 0013).
+qwen/skills/*
+!qwen/skills/README.md
 
 # Sanitized committed count-crosscheck inputs for the pi #1899 measurement.
 !docs/measurements/pi/issue-1899-b3-driver/xcheck/cases/**/*.json

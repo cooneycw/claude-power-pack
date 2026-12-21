@@ -1624,17 +1624,53 @@
   "parser_path": "reference/check-md-relative-links.py",
   "parser_sha256": "e807b3bb918ab46fed38e27a979956896fa0f5543221798ad80c75d9c05698cd",
   "attributed_input_delta": {
+    "cpp-help/reference.md": {
+      "baseline": [
+        "004837468700505d904b735cc6f2da4a80743c5f5c7a5a33c64494214f4ba6de",
+        420
+      ],
+      "candidate": [
+        "14d0d3b5f46bbb0f97ba6c06729c141d8e36944d0938d5c79ec0f42279a565a5",
+        420
+      ],
+      "source_commit": "b33b466c74a95649a22c866f70a0e56d81173175",
+      "reason": "issue #2111 pass 2: cpp/help.md lists Antigravity with the scripts prerequisite"
+    },
+    "evaluate-issue/docs/agents/issue-contract.md": {
+      "baseline": [
+        "f9d7c9136869adfcd66a07c8a53518556f8f7d70be218ce6cfb1b9193cd30b58",
+        420
+      ],
+      "candidate": [
+        "600c0d62f92d61622596f63ae3a10dc8dbcdc98918a9d3e102fc27564e96b0f9",
+        420
+      ],
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
+    },
     "flow-auto/PROVENANCE.md": {
       "baseline": [
         "528e04066c6ad7db491a2d6eb3585e4ecf4d843a0ef3d368cc8f8e6648545973",
         420
       ],
       "candidate": [
-        "179852dc7bf7c8a42fcfd5efdb958f2c954a2d46fecec9bbd326901282d20f88",
+        "292402e685e0ecd1f1f9e39f5fc766aab63fd34e32b2ac020152afc11337fe90",
         420
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "flow-auto/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
+        420
+      ],
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
+      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
     },
     "flow-auto/docs/agents/counter-model-evidence.md": {
       "baseline": [
@@ -1642,11 +1678,86 @@
         420
       ],
       "candidate": [
-        "8125b01e3d36c2f44fcdb08e787bd93228c4b7fec48fca906f3fb1a78be6f0c7",
+        "73b6a768054f00989f608a0cf3c2574f8e758946361f1d1a36f6ef8e5b080c34",
         420
       ],
-      "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
-      "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      "source_commit": "175b1f0610fab77a498bb8bf17bd3503ba6c0e5f",
+      "reason": "#2136 Codex final-pass fixes: reviewer limit on every verdict, clean re-review counts, escalation flags, evidence-procedure pass rules"
+    },
+    "flow-auto/docs/agents/issue-contract.md": {
+      "baseline": [
+        "b05cf3e2942d766df1eea844ac560f7c5549eb2530f4ac641649d1f05175dd1f",
+        420
+      ],
+      "candidate": [
+        "30767f88d55ff9cf42c60562b2103764fe1c2f74c789166e876078f88cef731f",
+        420
+      ],
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
+    },
+    "flow-auto/lib/copilot.py": {
+      "baseline": null,
+      "candidate": [
+        "255289f6fe188cdb35861ed50bbcf00096700be7dadb91fa45d60d291cf81ca7",
+        420
+      ],
+      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+    },
+    "flow-auto/lib/counter_model/MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "flow-auto/lib/counter_model/__init__.py": {
+      "baseline": null,
+      "candidate": [
+        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        420
+      ],
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+    },
+    "flow-auto/lib/counter_model/adapter.py": {
+      "baseline": null,
+      "candidate": [
+        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "flow-auto/lib/counter_model/agy.py": {
+      "baseline": null,
+      "candidate": [
+        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        420
+      ],
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+    },
+    "flow-auto/lib/counter_model/claude.py": {
+      "baseline": null,
+      "candidate": [
+        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        420
+      ],
+      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+    },
+    "flow-auto/lib/counter_model/codex.py": {
+      "baseline": null,
+      "candidate": [
+        "81b3abb752790516fc4c4c7f9f0bf79c3a6e5db6104dcd8c15d1392c3989e6ab",
+        420
+      ],
+      "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-auto/reference.md": {
       "baseline": [
@@ -1654,11 +1765,11 @@
         420
       ],
       "candidate": [
-        "0fc921de710e4daadaf9dfef2fc39878b2dad4b597079529c23a4637422045e5",
+        "46e495dfda0efba0effb20cfd6ac320bb15f786d3c45d1898d1a55bd36f62cd8",
         420
       ],
-      "source_commit": "d52002b465bb179a63e60386fabfe3bad436b105",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build. Earlier attribution commit: f15d5ef38a5c4ded2264286639c8125fd69a48d7. CPP #2029: flow/auto Step 5 states the accepted Codex-child trust (owner 2026-12-10). launcher dropped, owner 2026-12-10"
+      "source_commit": "53b9ef18176baac4a5f22ae71ee052cbf909358e",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md Issue #1877: route PR creation through fix capture #2167 - include the read-only referee before editing while retaining #1877 fix provenance capture."
     },
     "flow-auto/scripts/SHA256SUMS": {
       "baseline": [
@@ -1666,11 +1777,11 @@
         420
       ],
       "candidate": [
-        "7fdb085f6563ce914ab851cff40ed0fe976e0e56b9f6f5a7d677a81ef1e3b7e5",
+        "f9eef16b720bacb71f1d0eb538c968eaf006c1a988f90dacf54075b3da225846",
         420
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "source_commit": "1961867341d1ba6ca352a21d0f506a475643c062",
+      "reason": "Combined #2167 review policy and #2166 receipt helper in the flow-auto script checksums."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1687,11 +1798,11 @@
         493
       ],
       "candidate": [
-        "070650d8fac0093bafcc404d6a239f91bd5abe413975bc33434955582cec986f",
+        "00039e972619c80ae161fd19f841cab5949ad7ecb8ed752663c85aab3f738a36",
         493
       ],
-      "source_commit": "d3d8349f35e43b33eb3dfa33d3857341ef6bbefb",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build. Earlier attribution commit: f15d5ef38a5c4ded2264286639c8125fd69a48d7. Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The flow-auto bundle copies the managed review changes in scripts/codex-review-run.sh. Earlier attribution commit: fac8d04466d5f400a4245be816312a8dc6e5164f. CPP #2026: The bundled review runner refuses unusable dedicated logins before launching Codex. Earlier attribution commit: ac5b8e406b421c9e34744b6e3870d097389ebf57. CPP #2029 strict follow-up: The flow-auto bundle copies the review runner with config admission and one Git reset environment for all Codex calls. Earlier attribution commit: e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072. CPP #2029 managed child home: The review runner uses a private child home and resolves receipts in the original history. Earlier attribution commit: a687b94f6cda8eb66830bf968cf0281a9b3d9979. CPP #2029 final placement and cleanup: The review runner uses the stable allocator and creates its execution credential after its interruptible probes. Earlier attribution commit: 649c4f6a4e9e61332425dba9e74de5e0c8e1fd2f. CPP #2029 preflight base integrity and bounded reap: The review runner captures version-probe output before relaying it. Earlier attribution commit: a1741af63df65373a771676ef02efb4253290649. CPP #2029 capture admission: The reviewer checks capture creation and cleans partial admission before preparing its execution credential. Earlier attribution commit: 0f0c7646935c7d221505eecbefbb70b2df49e930. CPP #2029 strict environment follow-up: The review launcher removes its private credential copy without terminal confirmation. Earlier attribution commit: e9e2083dde8d602cd3808f385bb28aca5b7fe99b. CPP #2029: close inherited nonstandard file descriptors in Codex review invocations."
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh. #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-auto/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -1699,12 +1810,11 @@
         493
       ],
       "candidate": [
-        "ee3eb4a0ed57132d403a6e525e21904097fa83466d674f230bd69bbe06600514",
+        "f459e5f68226ee88104cdd9693ca4ce12277a05abc9326d43b22c0da6b5003cd",
         493
       ],
-      "source_path": "scripts/codex-skill-sync.py",
-      "source_commit": "d7773c727415bf8baa1ed779f65276deeaae2ca7",
-      "reason": "Bundled generator source changes only by the six owner-approved retired CPP checkout exception rows (owner ruling https://github.com/cooneycw/claude-power-pack/issues/1889#issuecomment-7205593196) and the owner-approved UNPACKAGED_FAMILIES line adding \"agy\" (#2023, option A: https://github.com/cooneycw/claude-power-pack/issues/2023#issuecomment-7648773968); transform behavior and modes are unchanged. Earlier attribution commit: bfc98e51e7e91639f566125a9ee2d7a69fccd537."
+      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
+      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
     },
     "flow-auto/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -1721,11 +1831,23 @@
         493
       ],
       "candidate": [
-        "7012e8c19bf5b14dbbf8020039d2251c828b7e55973f8b5ea784012dce129ea4",
+        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
         493
       ],
-      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundled writer uses the sealed Kyle model and effort projection."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+    },
+    "flow-auto/scripts/flow-driver-capability.sh": {
+      "baseline": [
+        "439d8e012be0936bee854aea7a17894d7ce2e013a2e2b1509950c062a9009d50",
+        493
+      ],
+      "candidate": [
+        "ff7cdf2d929bcc892ae236c64e56e61dbc2f9fa52cbfaa16e0f731c488d452bf",
+        493
+      ],
+      "source_commit": "cdbc4f1c7a9b9706c588ecb3f505af036dfbfbe2",
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
     },
     "flow-auto/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1733,11 +1855,11 @@
         493
       ],
       "candidate": [
-        "9e69b5c3a1d43060e4b23f90164d425b2eb22688923c0a0fe24a3d4a15ea0d17",
+        "062ad1d4a8ae155059b52ac093eee4c26f48793889a26a1690c1f56a6d9b2299",
         493
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
     },
     "flow-auto/scripts/flow-plan-record.py": {
       "baseline": [
@@ -1745,11 +1867,35 @@
         493
       ],
       "candidate": [
-        "905c4b6c4359104f1cd45e87458d4e80d1bdcffc0ca07cfe5469d61e8295611a",
+        "de1fa13f9842702b027c4f701e56598835fe9715f0728460688f4c3e1d3616ba",
         493
       ],
-      "source_commit": "315b7ca427c21ffd12a3825c26e37876384e5678",
-      "reason": "R3e #1877 optional closing-text provenance validation changes the bundled flow-plan-record helper and its manifest. Exact input-byte attribution only; the historical member population, pins, generator and parser remain unchanged."
+      "source_commit": "0a049f86daac796385e95d46aee8e705014e0559",
+      "reason": "CPP #2115: AGY session identity in flow helpers and AGY review/receipt instructions in flow/auto.md and flow/finish.md."
+    },
+    "flow-auto/scripts/flow-preflight.py": {
+      "baseline": [
+        "7f19b3a4e171180dced1742d54be8e09f6399d82bdcfba611c5ded634e00a0f3",
+        493
+      ],
+      "candidate": [
+        "1d9f3990508b40f405f006da39795d763bde25bf68eaf08077f8362b6c75dc9b",
+        493
+      ],
+      "source_commit": "0a049f86daac796385e95d46aee8e705014e0559",
+      "reason": "CPP #2115: AGY session identity in flow helpers and AGY review/receipt instructions in flow/auto.md and flow/finish.md."
+    },
+    "flow-auto/scripts/flow-worktree-claim.sh": {
+      "baseline": [
+        "f19d52a9e3479545df31cc371f356f06b03583df404659396cf43b51f13f4629",
+        493
+      ],
+      "candidate": [
+        "6365312eb060bda76fa9969eed6a00a70642858bc71412476d02f25b28a56309",
+        493
+      ],
+      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
+      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
     },
     "flow-auto/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -1787,11 +1933,11 @@
         420
       ],
       "candidate": [
-        "9b79e60b822a113f70135904b660b6c91861dffb122ded92a82fe62eced568ba",
+        "095f0ef3bed64324b0c114b61c23c8f40b9f99c82b42d8968da4107133bc6a21",
         420
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "flow-check/SKILL.md": {
       "baseline": [
@@ -1805,17 +1951,92 @@
       "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
       "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
     },
+    "flow-check/lib/copilot.py": {
+      "baseline": null,
+      "candidate": [
+        "255289f6fe188cdb35861ed50bbcf00096700be7dadb91fa45d60d291cf81ca7",
+        420
+      ],
+      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+    },
+    "flow-check/lib/counter_model/MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "flow-check/lib/counter_model/__init__.py": {
+      "baseline": null,
+      "candidate": [
+        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        420
+      ],
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+    },
+    "flow-check/lib/counter_model/adapter.py": {
+      "baseline": null,
+      "candidate": [
+        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "flow-check/lib/counter_model/agy.py": {
+      "baseline": null,
+      "candidate": [
+        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        420
+      ],
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+    },
+    "flow-check/lib/counter_model/claude.py": {
+      "baseline": null,
+      "candidate": [
+        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        420
+      ],
+      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+    },
+    "flow-check/lib/counter_model/codex.py": {
+      "baseline": null,
+      "candidate": [
+        "81b3abb752790516fc4c4c7f9f0bf79c3a6e5db6104dcd8c15d1392c3989e6ab",
+        420
+      ],
+      "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "flow-check/reference.md": {
+      "baseline": [
+        "47ffce93a9fc10648b1df943e47f3d77daeb4cf412a7e4b1ba9009e6f3412289",
+        420
+      ],
+      "candidate": [
+        "33009756d1f9af0c3eb92e191fba1fb9db22415b0eae4443e62ff993aaa50605",
+        420
+      ],
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
+    },
     "flow-check/scripts/SHA256SUMS": {
       "baseline": [
         "df278ca11dcc327a74451d04fd03ce2e1b0987eaa7f3c74bb1d5b5506de7d344",
         420
       ],
       "candidate": [
-        "2fd72379a56ed9acf6c29075004e4e5b9f946f0397f50d151da4618c8d0a30cd",
+        "e8e76794068367b64f874d210fde72c9d82b91dfc0deecc0f1bc87f2f8f433ca",
         420
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -1832,11 +2053,11 @@
         493
       ],
       "candidate": [
-        "7012e8c19bf5b14dbbf8020039d2251c828b7e55973f8b5ea784012dce129ea4",
+        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
         493
       ],
-      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundled writer uses the sealed Kyle model and effort projection."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1844,11 +2065,11 @@
         493
       ],
       "candidate": [
-        "9e69b5c3a1d43060e4b23f90164d425b2eb22688923c0a0fe24a3d4a15ea0d17",
+        "062ad1d4a8ae155059b52ac093eee4c26f48793889a26a1690c1f56a6d9b2299",
         493
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
     },
     "flow-check/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -1859,17 +2080,254 @@
       "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
       "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
     },
+    "flow-cleanup/scripts/SHA256SUMS": {
+      "baseline": [
+        "f71cf70891b13a0e346a4e12af7c1c4c79c97c46b7daa9bca01cbac9eda107cb",
+        420
+      ],
+      "candidate": [
+        "8906991e8da8b688cca1d5bd92ae65b7355ab7fd44d07b1d8bb587ea29f50bf9",
+        420
+      ],
+      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
+      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
+    },
+    "flow-cleanup/scripts/flow-driver-capability.sh": {
+      "baseline": [
+        "439d8e012be0936bee854aea7a17894d7ce2e013a2e2b1509950c062a9009d50",
+        493
+      ],
+      "candidate": [
+        "ff7cdf2d929bcc892ae236c64e56e61dbc2f9fa52cbfaa16e0f731c488d452bf",
+        493
+      ],
+      "source_commit": "cdbc4f1c7a9b9706c588ecb3f505af036dfbfbe2",
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+    },
+    "flow-cleanup/scripts/flow-wave-mailbox.sh": {
+      "baseline": [
+        "7f70d57e313f185a244b053f98a2a334e79c4b31d357c98388ffaf8b7bbf01eb",
+        493
+      ],
+      "candidate": [
+        "e237e0d2f34a9d5cdf88c9aa0b6f87255bc478f8aae06f94c0bfe7341cd7ddd8",
+        493
+      ],
+      "source_commit": "263fe826d3207ad55ab12c0d11539cf70c898412",
+      "reason": "Re-attribute #2057 mailbox after non-whitespace read fix"
+    },
+    "flow-cleanup/scripts/flow-wave-registry.sh": {
+      "baseline": [
+        "b365f5a6e9e81bfc807fda9287202ba2d00209336cd86c4b7b792b6343829e04",
+        493
+      ],
+      "candidate": [
+        "a1763a0ced75ec8b76fa5702dc94343a973600e0f96b1d80baf4158e3f5e5d48",
+        493
+      ],
+      "source_commit": "5e0a8ab7cc790f01f383790f1f969c6f7d9ed9cb",
+      "reason": "Re-attribute #2057 wave helpers after -- end-of-options fix"
+    },
+    "flow-cleanup/scripts/flow-worktree-claim.sh": {
+      "baseline": [
+        "f19d52a9e3479545df31cc371f356f06b03583df404659396cf43b51f13f4629",
+        493
+      ],
+      "candidate": [
+        "6365312eb060bda76fa9969eed6a00a70642858bc71412476d02f25b28a56309",
+        493
+      ],
+      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
+      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
+    },
+    "flow-doctor/PROVENANCE.md": {
+      "baseline": [
+        "3b18316f019a8ab56495da9f10b5fefe4407313695da8d49162c4762cdbd8342",
+        420
+      ],
+      "candidate": [
+        "7006f7506695aa01251e87447d54a43adbc3797754256e7fa80de724d1e1d44a",
+        420
+      ],
+      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
+      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+    },
+    "flow-doctor/lib/agy_run.MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "0b9219f1f14b9643dd05021fd13eab335a6c3e60975b13308ffebd5f07071a95",
+        420
+      ],
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
+    },
+    "flow-doctor/lib/agy_run.py": {
+      "baseline": null,
+      "candidate": [
+        "f2bdaf7eb7d4e3b7a6891fce99eabdaf7fd738a6c64c061d36260680815d95a8",
+        420
+      ],
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
+    },
+    "flow-doctor/lib/claude_run.MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "4282938d41ffd343e2058ff367a71085374413ce87fef6d31c574d971047b34c",
+        420
+      ],
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh. #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
+    },
+    "flow-doctor/lib/claude_run.py": {
+      "baseline": null,
+      "candidate": [
+        "dd55751374e814d002af891b54c056654bdd0d51c3c69f0795d1f30410e34eb4",
+        420
+      ],
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh. #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
+    },
+    "flow-doctor/lib/copilot.py": {
+      "baseline": null,
+      "candidate": [
+        "255289f6fe188cdb35861ed50bbcf00096700be7dadb91fa45d60d291cf81ca7",
+        420
+      ],
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+    },
+    "flow-doctor/lib/counter_model/MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "flow-doctor/lib/counter_model/__init__.py": {
+      "baseline": null,
+      "candidate": [
+        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        420
+      ],
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+    },
+    "flow-doctor/lib/counter_model/adapter.py": {
+      "baseline": null,
+      "candidate": [
+        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "flow-doctor/lib/counter_model/agy.py": {
+      "baseline": null,
+      "candidate": [
+        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        420
+      ],
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+    },
+    "flow-doctor/lib/counter_model/claude.py": {
+      "baseline": null,
+      "candidate": [
+        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        420
+      ],
+      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+    },
+    "flow-doctor/lib/counter_model/codex.py": {
+      "baseline": null,
+      "candidate": [
+        "81b3abb752790516fc4c4c7f9f0bf79c3a6e5db6104dcd8c15d1392c3989e6ab",
+        420
+      ],
+      "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "flow-doctor/lib/qwen_run.MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "328ef2db4b9176f4aabaf4c6a9c9fbef5c7bf829a216dd50919f43f8491c42aa",
+        420
+      ],
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed) #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
+    },
+    "flow-doctor/lib/qwen_run.py": {
+      "baseline": null,
+      "candidate": [
+        "479a52a638a058716e03b769d55f7f3874f6342e4b71e6ea8c798cc216fbe0c2",
+        420
+      ],
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed) #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
+    },
+    "flow-doctor/reference.md": {
+      "baseline": [
+        "c689d05509809e2d3705cf4fb0cbc45177f9011dee21f47d8d3c23ea8829c885",
+        420
+      ],
+      "candidate": [
+        "0dacaaa068a18fc636ec7eb8ededff27bf5e9ef5b834c235d6327b65aee7ac51",
+        420
+      ],
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
+    },
     "flow-doctor/scripts/SHA256SUMS": {
       "baseline": [
         "a542ff27db5b1ce855fac8a9ce1931dbabf25b0246c9e0ef82e24eb4b21e46d2",
         420
       ],
       "candidate": [
-        "a59bf02b7150d1939346222bb081e83d8fc1cbbcd83e130cd2b92502f8ee2a0f",
+        "da34f67cd819252e0ada2c7e4ab02914e0c589fa141f7567a19a58d3b1c3cfb7",
         420
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+    },
+    "flow-doctor/scripts/agy-run.py": {
+      "baseline": null,
+      "candidate": [
+        "b3fd08385ac4859cf80d3a8de911576205caa3cca0a210c33963800764af1823",
+        493
+      ],
+      "source_commit": "b33b466c74a95649a22c866f70a0e56d81173175",
+      "reason": "issue #2111 pass 2: scripts/agy-run.py gained its HOST-SURFACE declaration (the bundled runner and its SHA256SUMS)"
+    },
+    "flow-doctor/scripts/claude-run.py": {
+      "baseline": null,
+      "candidate": [
+        "c4f4d67a7e909d008e2f13540ba6099e7ff7aaf5c8db60edcba856b8ced334b3",
+        493
+      ],
+      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
+      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+    },
+    "flow-doctor/scripts/counter-model-codex-projection.json": {
+      "baseline": null,
+      "candidate": [
+        "5163b209961457152ea801a3c399de5bcf99288a13648d3fc15e38db4f052903",
+        420
+      ],
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+    },
+    "flow-doctor/scripts/counter-model-receipt.py": {
+      "baseline": null,
+      "candidate": [
+        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
+        493
+      ],
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -1877,11 +2335,68 @@
         493
       ],
       "candidate": [
-        "9f3070bd60f133fbec7822b54f786b222d0b24aee77f8b64bebc97a6f9b42b69",
+        "9061a1db5ab2d6984056fae7f617e058937892b906a238e15d6de7bd669bbfa7",
         493
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
+      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+    },
+    "flow-doctor/scripts/flow-preflight.py": {
+      "baseline": [
+        "7f19b3a4e171180dced1742d54be8e09f6399d82bdcfba611c5ded634e00a0f3",
+        493
+      ],
+      "candidate": [
+        "1d9f3990508b40f405f006da39795d763bde25bf68eaf08077f8362b6c75dc9b",
+        493
+      ],
+      "source_commit": "0a049f86daac796385e95d46aee8e705014e0559",
+      "reason": "CPP #2115: AGY session identity in flow helpers and AGY review/receipt instructions in flow/auto.md and flow/finish.md."
+    },
+    "flow-doctor/scripts/flow-worktree-claim.sh": {
+      "baseline": [
+        "f19d52a9e3479545df31cc371f356f06b03583df404659396cf43b51f13f4629",
+        493
+      ],
+      "candidate": [
+        "6365312eb060bda76fa9969eed6a00a70642858bc71412476d02f25b28a56309",
+        493
+      ],
+      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
+      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
+    },
+    "flow-doctor/scripts/qwen-run.py": {
+      "baseline": null,
+      "candidate": [
+        "1542dd6eb2b7b2f7811ed89709ab8de64f86de549978997de9484437aa602e93",
+        493
+      ],
+      "source_commit": "aa410a4f97ebdbcbf3769dab834f39b46c60124d",
+      "reason": "Pass 6 unconditional sys.path.insert(0) in qwen-run.py (#2079)"
+    },
+    "flow-eli5/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
+        420
+      ],
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
+      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
+    },
+    "flow-eli5/docs/agents/issue-contract.md": {
+      "baseline": [
+        "b05cf3e2942d766df1eea844ac560f7c5549eb2530f4ac641649d1f05175dd1f",
+        420
+      ],
+      "candidate": [
+        "30767f88d55ff9cf42c60562b2103764fe1c2f74c789166e876078f88cef731f",
+        420
+      ],
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
     "flow-finish/PROVENANCE.md": {
       "baseline": [
@@ -1889,11 +2404,23 @@
         420
       ],
       "candidate": [
-        "aa89b47a06623ef27462242df005ffcae8f6973f31b2642b17b52b04fa407966",
+        "2b2a11b9c65b999a482ce1f502f5baf3efbccc96adddc35eb76ba57bc71bba6f",
         420
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "flow-finish/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
+        420
+      ],
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
+      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
     },
     "flow-finish/docs/agents/counter-model-evidence.md": {
       "baseline": [
@@ -1901,11 +2428,98 @@
         420
       ],
       "candidate": [
-        "8125b01e3d36c2f44fcdb08e787bd93228c4b7fec48fca906f3fb1a78be6f0c7",
+        "73b6a768054f00989f608a0cf3c2574f8e758946361f1d1a36f6ef8e5b080c34",
         420
       ],
-      "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
-      "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
+      "source_commit": "175b1f0610fab77a498bb8bf17bd3503ba6c0e5f",
+      "reason": "#2136 Codex final-pass fixes: reviewer limit on every verdict, clean re-review counts, escalation flags, evidence-procedure pass rules"
+    },
+    "flow-finish/docs/agents/issue-contract.md": {
+      "baseline": [
+        "b05cf3e2942d766df1eea844ac560f7c5549eb2530f4ac641649d1f05175dd1f",
+        420
+      ],
+      "candidate": [
+        "30767f88d55ff9cf42c60562b2103764fe1c2f74c789166e876078f88cef731f",
+        420
+      ],
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
+    },
+    "flow-finish/lib/copilot.py": {
+      "baseline": null,
+      "candidate": [
+        "255289f6fe188cdb35861ed50bbcf00096700be7dadb91fa45d60d291cf81ca7",
+        420
+      ],
+      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+    },
+    "flow-finish/lib/counter_model/MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "flow-finish/lib/counter_model/__init__.py": {
+      "baseline": null,
+      "candidate": [
+        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        420
+      ],
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+    },
+    "flow-finish/lib/counter_model/adapter.py": {
+      "baseline": null,
+      "candidate": [
+        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "flow-finish/lib/counter_model/agy.py": {
+      "baseline": null,
+      "candidate": [
+        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        420
+      ],
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+    },
+    "flow-finish/lib/counter_model/claude.py": {
+      "baseline": null,
+      "candidate": [
+        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        420
+      ],
+      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+    },
+    "flow-finish/lib/counter_model/codex.py": {
+      "baseline": null,
+      "candidate": [
+        "81b3abb752790516fc4c4c7f9f0bf79c3a6e5db6104dcd8c15d1392c3989e6ab",
+        420
+      ],
+      "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "flow-finish/reference.md": {
+      "baseline": [
+        "443852d1b063cdfe796b3a174d51435a81509809b889ad4e30976e3112223ffd",
+        420
+      ],
+      "candidate": [
+        "4e44a7049f178cfdde0bd6e5229ae06958fdc531a0cfda962e974931f768dca8",
+        420
+      ],
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards. Issue #1877: route PR creation through fix capture"
     },
     "flow-finish/scripts/SHA256SUMS": {
       "baseline": [
@@ -1913,11 +2527,11 @@
         420
       ],
       "candidate": [
-        "f15d0165559146148de38af64d6c48c8c1724a9d59d44e956bf60a19cbf96fc9",
+        "36afcde1e575812f350fb4c4c4b87ef5f5d511363adcb8b6a54acf269204f927",
         420
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -1925,12 +2539,11 @@
         493
       ],
       "candidate": [
-        "ee3eb4a0ed57132d403a6e525e21904097fa83466d674f230bd69bbe06600514",
+        "f459e5f68226ee88104cdd9693ca4ce12277a05abc9326d43b22c0da6b5003cd",
         493
       ],
-      "source_path": "scripts/codex-skill-sync.py",
-      "source_commit": "d7773c727415bf8baa1ed779f65276deeaae2ca7",
-      "reason": "Bundled generator source changes only by the six owner-approved retired CPP checkout exception rows (owner ruling https://github.com/cooneycw/claude-power-pack/issues/1889#issuecomment-7205593196) and the owner-approved UNPACKAGED_FAMILIES line adding \"agy\" (#2023, option A: https://github.com/cooneycw/claude-power-pack/issues/2023#issuecomment-7648773968); transform behavior and modes are unchanged. Earlier attribution commit: bfc98e51e7e91639f566125a9ee2d7a69fccd537."
+      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
+      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
     },
     "flow-finish/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -1947,11 +2560,11 @@
         493
       ],
       "candidate": [
-        "7012e8c19bf5b14dbbf8020039d2251c828b7e55973f8b5ea784012dce129ea4",
+        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
         493
       ],
-      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundled writer uses the sealed Kyle model and effort projection."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -1959,11 +2572,11 @@
         493
       ],
       "candidate": [
-        "9e69b5c3a1d43060e4b23f90164d425b2eb22688923c0a0fe24a3d4a15ea0d17",
+        "062ad1d4a8ae155059b52ac093eee4c26f48793889a26a1690c1f56a6d9b2299",
         493
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
     },
     "flow-finish/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -1980,11 +2593,110 @@
         420
       ],
       "candidate": [
-        "a3d03016e5d3ebea8f428abfe30f4fd10a894a9d1902195ff780d275e11fb41b",
+        "5d02b8a81878ceb1e65acdfe0ebadad23c0463289d60727d0b547a2b7ec398c1",
         420
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "flow-merge/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
+        420
+      ],
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
+      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
+    },
+    "flow-merge/docs/agents/issue-contract.md": {
+      "baseline": [
+        "b05cf3e2942d766df1eea844ac560f7c5549eb2530f4ac641649d1f05175dd1f",
+        420
+      ],
+      "candidate": [
+        "30767f88d55ff9cf42c60562b2103764fe1c2f74c789166e876078f88cef731f",
+        420
+      ],
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
+    },
+    "flow-merge/lib/copilot.py": {
+      "baseline": null,
+      "candidate": [
+        "255289f6fe188cdb35861ed50bbcf00096700be7dadb91fa45d60d291cf81ca7",
+        420
+      ],
+      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+    },
+    "flow-merge/lib/counter_model/MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "flow-merge/lib/counter_model/__init__.py": {
+      "baseline": null,
+      "candidate": [
+        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        420
+      ],
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+    },
+    "flow-merge/lib/counter_model/adapter.py": {
+      "baseline": null,
+      "candidate": [
+        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "flow-merge/lib/counter_model/agy.py": {
+      "baseline": null,
+      "candidate": [
+        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        420
+      ],
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+    },
+    "flow-merge/lib/counter_model/claude.py": {
+      "baseline": null,
+      "candidate": [
+        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        420
+      ],
+      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+    },
+    "flow-merge/lib/counter_model/codex.py": {
+      "baseline": null,
+      "candidate": [
+        "81b3abb752790516fc4c4c7f9f0bf79c3a6e5db6104dcd8c15d1392c3989e6ab",
+        420
+      ],
+      "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "flow-merge/reference.md": {
+      "baseline": [
+        "6d8e966aa763461a31acfc554cc81346279fcb1201e00380b94171a5ee56b2cb",
+        420
+      ],
+      "candidate": [
+        "5d32546179aca185c9c986e0800b330a17f7749471e965f02f99b772ca321387",
+        420
+      ],
+      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "flow-merge/scripts/SHA256SUMS": {
       "baseline": [
@@ -1992,11 +2704,11 @@
         420
       ],
       "candidate": [
-        "4d62773756b105cfa3f223010ad6f35cb65b45a9551678c8c1d0380c7af5a794",
+        "4b4d32411467daac2d950865796c4a1642ec513676faf51a86abeccf1f695af8",
         420
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2013,11 +2725,11 @@
         493
       ],
       "candidate": [
-        "7012e8c19bf5b14dbbf8020039d2251c828b7e55973f8b5ea784012dce129ea4",
+        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
         493
       ],
-      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundled writer uses the sealed Kyle model and effort projection."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2025,11 +2737,23 @@
         493
       ],
       "candidate": [
-        "9e69b5c3a1d43060e4b23f90164d425b2eb22688923c0a0fe24a3d4a15ea0d17",
+        "062ad1d4a8ae155059b52ac093eee4c26f48793889a26a1690c1f56a6d9b2299",
         493
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
+    },
+    "flow-merge/scripts/flow-worktree-claim.sh": {
+      "baseline": [
+        "f19d52a9e3479545df31cc371f356f06b03583df404659396cf43b51f13f4629",
+        493
+      ],
+      "candidate": [
+        "6365312eb060bda76fa9969eed6a00a70642858bc71412476d02f25b28a56309",
+        493
+      ],
+      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
+      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
     },
     "flow-merge/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2061,17 +2785,194 @@
       "source_commit": "e5fa9b3d5b9891ec7608ade8c645eea3bd12aeaa",
       "reason": "CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged."
     },
+    "flow-register/reference.md": {
+      "baseline": [
+        "e9cbf6b79fc2c1e12b924a5474f2048bdd3e8e0a273b98a9b30b5578f68a7ad3",
+        420
+      ],
+      "candidate": [
+        "931ee7eccb99839a3cb0c395d01fd0b15c00483e294a1565bebcd10a979fec19",
+        420
+      ],
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
+    },
+    "flow-register/scripts/SHA256SUMS": {
+      "baseline": [
+        "2c3634fabb3ca202428ec4095ad6644eba95b8261fec57af3577fa1baecd0262",
+        420
+      ],
+      "candidate": [
+        "892834c09fb2be7405f061c970306e3340fc8d7df9702f3f51fdbf60577f56cc",
+        420
+      ],
+      "source_commit": "263fe826d3207ad55ab12c0d11539cf70c898412",
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+    },
+    "flow-register/scripts/flow-driver-capability.sh": {
+      "baseline": [
+        "439d8e012be0936bee854aea7a17894d7ce2e013a2e2b1509950c062a9009d50",
+        493
+      ],
+      "candidate": [
+        "ff7cdf2d929bcc892ae236c64e56e61dbc2f9fa52cbfaa16e0f731c488d452bf",
+        493
+      ],
+      "source_commit": "cdbc4f1c7a9b9706c588ecb3f505af036dfbfbe2",
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+    },
+    "flow-register/scripts/flow-wave-mailbox.sh": {
+      "baseline": [
+        "7f70d57e313f185a244b053f98a2a334e79c4b31d357c98388ffaf8b7bbf01eb",
+        493
+      ],
+      "candidate": [
+        "e237e0d2f34a9d5cdf88c9aa0b6f87255bc478f8aae06f94c0bfe7341cd7ddd8",
+        493
+      ],
+      "source_commit": "263fe826d3207ad55ab12c0d11539cf70c898412",
+      "reason": "Re-attribute #2057 mailbox after non-whitespace read fix"
+    },
+    "flow-register/scripts/flow-wave-registry.sh": {
+      "baseline": [
+        "b365f5a6e9e81bfc807fda9287202ba2d00209336cd86c4b7b792b6343829e04",
+        493
+      ],
+      "candidate": [
+        "a1763a0ced75ec8b76fa5702dc94343a973600e0f96b1d80baf4158e3f5e5d48",
+        493
+      ],
+      "source_commit": "5e0a8ab7cc790f01f383790f1f969c6f7d9ed9cb",
+      "reason": "Re-attribute #2057 wave helpers after -- end-of-options fix"
+    },
     "flow-repair/PROVENANCE.md": {
       "baseline": [
         "f0ca5cf5f18e1f90349e5927482b1fa8729c171fe68f0ec29a4e69fd311ac3db",
         420
       ],
       "candidate": [
-        "3d2613c7fdf6583e9563179d71d06fa7a2a5c25ea343aad890031b9ccb25edfe",
+        "63e349be46c26f9342e16e00af099c0f9f91ad8ea4c33de013bf3b54f07c8b30",
         420
       ],
-      "source_commit": "e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072",
-      "reason": "Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The runner named by .claude/commands/flow/repair.md adds scripts/codex-auto-run.sh, scripts/flow-worktree-guard.sh and scripts/gate-lib.sh to the provenance list. Earlier attribution commit: 2720480d6e68654ad254f13f0000a9a045d70705. CPP #2029 strict follow-up: The flow-repair provenance records the shared child-environment helper dependency."
+      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
+      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+    },
+    "flow-repair/lib/agy_run.MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "0b9219f1f14b9643dd05021fd13eab335a6c3e60975b13308ffebd5f07071a95",
+        420
+      ],
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
+    },
+    "flow-repair/lib/agy_run.py": {
+      "baseline": null,
+      "candidate": [
+        "f2bdaf7eb7d4e3b7a6891fce99eabdaf7fd738a6c64c061d36260680815d95a8",
+        420
+      ],
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
+    },
+    "flow-repair/lib/claude_run.MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "4282938d41ffd343e2058ff367a71085374413ce87fef6d31c574d971047b34c",
+        420
+      ],
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh. #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
+    },
+    "flow-repair/lib/claude_run.py": {
+      "baseline": null,
+      "candidate": [
+        "dd55751374e814d002af891b54c056654bdd0d51c3c69f0795d1f30410e34eb4",
+        420
+      ],
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh. #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
+    },
+    "flow-repair/lib/copilot.py": {
+      "baseline": null,
+      "candidate": [
+        "255289f6fe188cdb35861ed50bbcf00096700be7dadb91fa45d60d291cf81ca7",
+        420
+      ],
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+    },
+    "flow-repair/lib/counter_model/MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "flow-repair/lib/counter_model/__init__.py": {
+      "baseline": null,
+      "candidate": [
+        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        420
+      ],
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+    },
+    "flow-repair/lib/counter_model/adapter.py": {
+      "baseline": null,
+      "candidate": [
+        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "flow-repair/lib/counter_model/agy.py": {
+      "baseline": null,
+      "candidate": [
+        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        420
+      ],
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+    },
+    "flow-repair/lib/counter_model/claude.py": {
+      "baseline": null,
+      "candidate": [
+        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        420
+      ],
+      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+    },
+    "flow-repair/lib/counter_model/codex.py": {
+      "baseline": null,
+      "candidate": [
+        "81b3abb752790516fc4c4c7f9f0bf79c3a6e5db6104dcd8c15d1392c3989e6ab",
+        420
+      ],
+      "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "flow-repair/lib/qwen_run.MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "328ef2db4b9176f4aabaf4c6a9c9fbef5c7bf829a216dd50919f43f8491c42aa",
+        420
+      ],
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed) #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
+    },
+    "flow-repair/lib/qwen_run.py": {
+      "baseline": null,
+      "candidate": [
+        "479a52a638a058716e03b769d55f7f3874f6342e4b71e6ea8c798cc216fbe0c2",
+        420
+      ],
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed) #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
     "flow-repair/reference.md": {
       "baseline": [
@@ -2079,11 +2980,11 @@
         420
       ],
       "candidate": [
-        "c48e7cb2900fced84c4be443397b7c93f8ba09acd6c923a892fd7c556bf88733",
+        "ee37dc6f59307d7225c8760e65cddbb33caef5a40242c64f5e4afd03ba80f89b",
         420
       ],
-      "source_commit": "2720480d6e68654ad254f13f0000a9a045d70705",
-      "reason": "Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. Earlier branch attribution commit: 1a7420f69c9848da97286a8ecdc11c8ee82a6db0. The flow-repair reference names the auto runner within the command word budget. CPP #2024/#2025: The flow-repair reference mirrors the new runner mention in .claude/commands/flow/repair.md."
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-repair/scripts/SHA256SUMS": {
       "baseline": [
@@ -2091,11 +2992,29 @@
         420
       ],
       "candidate": [
-        "e2d63194b39e66e8ec2c0c745949bf13d86baeb6b8a12a09be79a249e8877ad3",
+        "2f2cfb48fbede1d160142471eeb74bbc73b0202d3343f83b02f20ddda2fe73a6",
         420
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+    },
+    "flow-repair/scripts/agy-run.py": {
+      "baseline": null,
+      "candidate": [
+        "b3fd08385ac4859cf80d3a8de911576205caa3cca0a210c33963800764af1823",
+        493
+      ],
+      "source_commit": "b33b466c74a95649a22c866f70a0e56d81173175",
+      "reason": "issue #2111 pass 2: scripts/agy-run.py gained its HOST-SURFACE declaration (the bundled runner and its SHA256SUMS)"
+    },
+    "flow-repair/scripts/claude-run.py": {
+      "baseline": null,
+      "candidate": [
+        "c4f4d67a7e909d008e2f13540ba6099e7ff7aaf5c8db60edcba856b8ced334b3",
+        493
+      ],
+      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
+      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
     },
     "flow-repair/scripts/codex-auto-run.sh": {
       "baseline": null,
@@ -2115,17 +3034,47 @@
       "source_commit": "20eeed41edf8408fca2cf80dac607c7e8bede297",
       "reason": "CPP #2029 strict follow-up: The flow-repair bundle includes the implementation runner's shared config admission and scoped Git resets. Earlier attribution commit: e0e8f38c413f2c735bbc0cc2ad93f7507bf0a072. CPP #2029 managed child home: The flow-repair copy prepares a filtered private Codex home with an access-only login. Earlier attribution commit: a687b94f6cda8eb66830bf968cf0281a9b3d9979. CPP #2029 final placement and cleanup: The implementation helper chooses a stable private parent, gives jobs their own process group and sweeps stale private homes. Earlier attribution commit: 649c4f6a4e9e61332425dba9e74de5e0c8e1fd2f. CPP #2029 preflight base integrity and bounded reap: The shared helper escalates a stuck process group from TERM to KILL after a bounded wait. Earlier attribution commit: a1741af63df65373a771676ef02efb4253290649. CPP #2029 capture admission: The shared helper stages captures and base, and restores prior evidence on launch failure. Earlier attribution commit: 0f0c7646935c7d221505eecbefbb70b2df49e930. CPP #2029 launch exclusion and cleanup: The shared helper locks the worktree and capture, guards rollback by file identity, and sweeps stale staging. Earlier attribution commit: 39df0f2e52da92c081888aa9bba2753dac26f2fd. CPP #2029 child lock lifetime: The launched implementation child inherits the lock descriptors until its process exits. Earlier attribution commit: 66b8ea353937bb1bf5c6689aeca750f6a5b0bd88. CPP #2029 verified lock descriptors: The bundled launcher verifies empty, singly linked owner-private lock files before inheriting their descriptors. Earlier attribution commit: 67bf9d2e7a55f27efeef9d79c509a1afdb528142. CPP #2029 strict environment follow-up: The shared helper verifies external configuration keys and places private homes outside the caller home. Earlier attribution commit: e9e2083dde8d602cd3808f385bb28aca5b7fe99b. CPP #2029 early Python admission: The bundled helper names a missing interpreter before staging private homes or implementation captures. Earlier attribution commit: 5bfa571f00d63b05d589092a6c872594d00fb499. CPP #2029: close inherited nonstandard file descriptors in Codex review invocations. Earlier attribution commit: d3d8349f35e43b33eb3dfa33d3857341ef6bbefb. CPP #2029: refuse to launch Codex review when file-descriptor enumeration is incomplete."
     },
+    "flow-repair/scripts/counter-model-codex-projection.json": {
+      "baseline": null,
+      "candidate": [
+        "5163b209961457152ea801a3c399de5bcf99288a13648d3fc15e38db4f052903",
+        420
+      ],
+      "source_commit": "a3586e2c832cc4a20941e3cd98490486fcaca12e",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+    },
+    "flow-repair/scripts/counter-model-receipt.py": {
+      "baseline": null,
+      "candidate": [
+        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
+        493
+      ],
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+    },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
         "dca2e0c8025c09bfdccc2dd8b9376e12fd7f5a378035c62124a3c2587635a171",
         493
       ],
       "candidate": [
-        "9f3070bd60f133fbec7822b54f786b222d0b24aee77f8b64bebc97a6f9b42b69",
+        "9061a1db5ab2d6984056fae7f617e058937892b906a238e15d6de7bd669bbfa7",
         493
       ],
-      "source_commit": "51cd82b2d1e8d0df7146fb7a4ab0897871d16f9b",
-      "reason": "Approved #2048 finish-gate scratch root: flow-finish-gate.sh sources the new scripts/gate-tmp.sh, which the bundler now ships beside it; checksum rows derive from the same Make build."
+      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
+      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+    },
+    "flow-repair/scripts/flow-preflight.py": {
+      "baseline": [
+        "7f19b3a4e171180dced1742d54be8e09f6399d82bdcfba611c5ded634e00a0f3",
+        493
+      ],
+      "candidate": [
+        "1d9f3990508b40f405f006da39795d763bde25bf68eaf08077f8362b6c75dc9b",
+        493
+      ],
+      "source_commit": "0a049f86daac796385e95d46aee8e705014e0559",
+      "reason": "CPP #2115: AGY session identity in flow helpers and AGY review/receipt instructions in flow/auto.md and flow/finish.md."
     },
     "flow-repair/scripts/flow-worktree-guard.sh": {
       "baseline": null,
@@ -2145,17 +3094,170 @@
       "source_commit": "d736b667eaf6d710b79ac7fa90aba055b94dbc99",
       "reason": "Earlier branch attribution commit: 7fc1bd1cf78feef34cee0197590891a0120c1d5b. CPP #2024/#2025 changed the bundled review environment and added codex-auto-run.sh with its paired guard to the flow-repair package. CPP #2024/#2025: The new scripts/codex-auto-run.sh dependency on scripts/flow-worktree-guard.sh also bundles its existing scripts/gate-lib.sh dependency."
     },
+    "flow-repair/scripts/qwen-run.py": {
+      "baseline": null,
+      "candidate": [
+        "1542dd6eb2b7b2f7811ed89709ab8de64f86de549978997de9484437aa602e93",
+        493
+      ],
+      "source_commit": "aa410a4f97ebdbcbf3769dab834f39b46c60124d",
+      "reason": "Pass 6 unconditional sys.path.insert(0) in qwen-run.py (#2079)"
+    },
+    "flow-start/scripts/SHA256SUMS": {
+      "baseline": [
+        "9538f5dd8fd0ac00fbef2f216e90929789e91d674831c6bb0b3f7ed2389124ff",
+        420
+      ],
+      "candidate": [
+        "34bbacc94a86eae43d142afa1682b344bb3b016b2eed601c19df218f2e0a2078",
+        420
+      ],
+      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
+      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
+    },
+    "flow-start/scripts/flow-preflight.py": {
+      "baseline": [
+        "7f19b3a4e171180dced1742d54be8e09f6399d82bdcfba611c5ded634e00a0f3",
+        493
+      ],
+      "candidate": [
+        "1d9f3990508b40f405f006da39795d763bde25bf68eaf08077f8362b6c75dc9b",
+        493
+      ],
+      "source_commit": "0a049f86daac796385e95d46aee8e705014e0559",
+      "reason": "CPP #2115: AGY session identity in flow helpers and AGY review/receipt instructions in flow/auto.md and flow/finish.md."
+    },
+    "flow-start/scripts/flow-worktree-claim.sh": {
+      "baseline": [
+        "f19d52a9e3479545df31cc371f356f06b03583df404659396cf43b51f13f4629",
+        493
+      ],
+      "candidate": [
+        "6365312eb060bda76fa9969eed6a00a70642858bc71412476d02f25b28a56309",
+        493
+      ],
+      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
+      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
+    },
+    "flow-wave/reference.md": {
+      "baseline": [
+        "84b649bc16e9193b005522a38312421ea62aa783f9bb92278eb03e0c9e962892",
+        420
+      ],
+      "candidate": [
+        "ee8e8ca61e72b13c60f91065d52fd62910c749de1fca73f5867c9fcd8ebd7dc3",
+        420
+      ],
+      "source_commit": "cdbc4f1c7a9b9706c588ecb3f505af036dfbfbe2",
+      "reason": "Re-attribute #2057 wave helpers after merging origin/main"
+    },
+    "flow-wave/scripts/SHA256SUMS": {
+      "baseline": [
+        "8a94a92b38c8dbdc4faeb752a3f1bcd95b5fd3126fd6730dcd45183197fb81d5",
+        420
+      ],
+      "candidate": [
+        "dabf1ffca721bd1f17cdea68ceacf751c127513f346361d17238ac78aa5cb1a3",
+        420
+      ],
+      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
+      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
+    },
+    "flow-wave/scripts/flow-driver-capability.sh": {
+      "baseline": [
+        "439d8e012be0936bee854aea7a17894d7ce2e013a2e2b1509950c062a9009d50",
+        493
+      ],
+      "candidate": [
+        "ff7cdf2d929bcc892ae236c64e56e61dbc2f9fa52cbfaa16e0f731c488d452bf",
+        493
+      ],
+      "source_commit": "cdbc4f1c7a9b9706c588ecb3f505af036dfbfbe2",
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+    },
+    "flow-wave/scripts/flow-wave-mailbox.sh": {
+      "baseline": [
+        "7f70d57e313f185a244b053f98a2a334e79c4b31d357c98388ffaf8b7bbf01eb",
+        493
+      ],
+      "candidate": [
+        "e237e0d2f34a9d5cdf88c9aa0b6f87255bc478f8aae06f94c0bfe7341cd7ddd8",
+        493
+      ],
+      "source_commit": "263fe826d3207ad55ab12c0d11539cf70c898412",
+      "reason": "Re-attribute #2057 mailbox after non-whitespace read fix"
+    },
+    "flow-wave/scripts/flow-wave-registry.sh": {
+      "baseline": [
+        "b365f5a6e9e81bfc807fda9287202ba2d00209336cd86c4b7b792b6343829e04",
+        493
+      ],
+      "candidate": [
+        "a1763a0ced75ec8b76fa5702dc94343a973600e0f96b1d80baf4158e3f5e5d48",
+        493
+      ],
+      "source_commit": "5e0a8ab7cc790f01f383790f1f969c6f7d9ed9cb",
+      "reason": "Re-attribute #2057 wave helpers after -- end-of-options fix"
+    },
+    "flow-wave/scripts/flow-worktree-claim.sh": {
+      "baseline": [
+        "f19d52a9e3479545df31cc371f356f06b03583df404659396cf43b51f13f4629",
+        493
+      ],
+      "candidate": [
+        "6365312eb060bda76fa9969eed6a00a70642858bc71412476d02f25b28a56309",
+        493
+      ],
+      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
+      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
+    },
+    "github-issue-create/docs/agents/issue-contract.md": {
+      "baseline": [
+        "f9d7c9136869adfcd66a07c8a53518556f8f7d70be218ce6cfb1b9193cd30b58",
+        420
+      ],
+      "candidate": [
+        "600c0d62f92d61622596f63ae3a10dc8dbcdc98918a9d3e102fc27564e96b0f9",
+        420
+      ],
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
+    },
+    "lane-create/docs/agents/issue-contract.md": {
+      "baseline": [
+        "f9d7c9136869adfcd66a07c8a53518556f8f7d70be218ce6cfb1b9193cd30b58",
+        420
+      ],
+      "candidate": [
+        "600c0d62f92d61622596f63ae3a10dc8dbcdc98918a9d3e102fc27564e96b0f9",
+        420
+      ],
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
+    },
+    "lane-update/docs/agents/issue-contract.md": {
+      "baseline": [
+        "f9d7c9136869adfcd66a07c8a53518556f8f7d70be218ce6cfb1b9193cd30b58",
+        420
+      ],
+      "candidate": [
+        "600c0d62f92d61622596f63ae3a10dc8dbcdc98918a9d3e102fc27564e96b0f9",
+        420
+      ],
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
+    },
     "monthly-create/PROVENANCE.md": {
       "baseline": [
         "2800fd24a63298a389664e3b17905c4f98c3cefa158f9bc1c669cd1b6ab451eb",
         420
       ],
       "candidate": [
-        "ac80875612411695437d166148cac12dd6afc31a3bb0a8f1765c04f412eeb764",
+        "6c7e4f389b32fb032c500681e40b87f10537086dc1c5c81b6fc393f07c471dd4",
         420
       ],
-      "source_commit": "c38ca2494bf35552b196f0b21b9d396e4b63d91e",
-      "reason": "R3a #1863 selected-report kind persistence changes the bundled receipt/yield helper inputs; monthly-create declares its canonical sibling dependency. Exact input-byte attribution only; pinned generator, parser and historical members remain unchanged. Earlier attribution commit: b5d3f3b27211710140d27973082b1588c39e5fbf. CPP #2028: bundle provenance records the new projection file."
+      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
     "monthly-create/SKILL.md": {
       "baseline": [
@@ -2169,17 +3271,104 @@
       "source_commit": "14eaf192bd8036dc111203582aa81351a11763ac",
       "reason": "Compact the literal monthly kind-reader dependency note to stay within the existing command word budget; helper payload and scope remain unchanged."
     },
+    "monthly-create/docs/agents/closing-report-contract.md": {
+      "baseline": [
+        "7455eec24314561935d90455a266f8eccb6a9bb6e5516461081ab3b2586edf3f",
+        420
+      ],
+      "candidate": [
+        "e37fb93954bf2130a0b9760b95a35fabf37579c00a7b89fabf3c4dca32032d8b",
+        420
+      ],
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
+      "reason": "Issue #1877: bundle the shared fix PR capture procedure"
+    },
+    "monthly-create/docs/agents/issue-contract.md": {
+      "baseline": [
+        "b05cf3e2942d766df1eea844ac560f7c5549eb2530f4ac641649d1f05175dd1f",
+        420
+      ],
+      "candidate": [
+        "30767f88d55ff9cf42c60562b2103764fe1c2f74c789166e876078f88cef731f",
+        420
+      ],
+      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
+      "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
+    },
+    "monthly-create/lib/copilot.py": {
+      "baseline": null,
+      "candidate": [
+        "255289f6fe188cdb35861ed50bbcf00096700be7dadb91fa45d60d291cf81ca7",
+        420
+      ],
+      "source_commit": "45964de796280b18eb46ff99b569df5ccac5345b",
+      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+    },
+    "monthly-create/lib/counter_model/MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "monthly-create/lib/counter_model/__init__.py": {
+      "baseline": null,
+      "candidate": [
+        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        420
+      ],
+      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
+      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+    },
+    "monthly-create/lib/counter_model/adapter.py": {
+      "baseline": null,
+      "candidate": [
+        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        420
+      ],
+      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
+      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+    },
+    "monthly-create/lib/counter_model/agy.py": {
+      "baseline": null,
+      "candidate": [
+        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        420
+      ],
+      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
+      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+    },
+    "monthly-create/lib/counter_model/claude.py": {
+      "baseline": null,
+      "candidate": [
+        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        420
+      ],
+      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
+      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+    },
+    "monthly-create/lib/counter_model/codex.py": {
+      "baseline": null,
+      "candidate": [
+        "81b3abb752790516fc4c4c7f9f0bf79c3a6e5db6104dcd8c15d1392c3989e6ab",
+        420
+      ],
+      "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
+      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
     "monthly-create/scripts/SHA256SUMS": {
       "baseline": [
         "e132557d0e8aec70f6c1cc84d804e5f9c805ea63ceedbfa46992df3adee3bb26",
         420
       ],
       "candidate": [
-        "62b14fb3244c53749cac48ff3bb138841674fe1a580217f236a8c6fa4bb1d235",
+        "b89d5b3d1cdcf8337d9c5d314123df9e59ec3fb3ee6d135db032ddf768f59cb8",
         420
       ],
-      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundle manifest tracks the changed writer and new projection bytes."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2193,11 +3382,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "7012e8c19bf5b14dbbf8020039d2251c828b7e55973f8b5ea784012dce129ea4",
+        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
         493
       ],
-      "source_commit": "9cc6ab9cd6ab3cb9ca1f0a66197a883e86f54dc8",
-      "reason": "CPP #2019 / PR #2020: accept only the historical and final repaired Kyle #2869 reader seals (fc833b79 and be60d8e4); checksum rows derive from independently matching frozen/current-generator outputs on the same canonical inputs. Earlier attribution commit: 50568fc02fad8039ff4dd0af0fd2e97859097990. CPP #2028: the bundled writer uses the sealed Kyle model and effort projection."
+      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
+      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [
@@ -2205,11 +3394,35 @@
         493
       ],
       "candidate": [
-        "def49a1c935441cbbfae67f8452061f4028f70cbdf1ca16d81161c35296eb389",
+        "c62d51a164fa817fe6a6ebf065b350c442e18e4670e152638522c3fa5ffcd222",
         493
       ],
-      "source_commit": "200ec30ae07210a4e55f3e1afb566a2b123e0a92",
-      "reason": "R3c #1926 adds scope-less conventional fix: and fix!: titles through one shared collection/rendering predicate. This extends R3b #1925 exact-commit receipt archive input evolution. Exact input-byte attribution only; pinned generator, parser, historical members and attribution row set remain unchanged."
+      "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
+      "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
+    },
+    "project-next/scripts/SHA256SUMS": {
+      "baseline": [
+        "65dfdedb1637696b4a2dc9aa243bf16ae2a05e6b5b9912bc3d2bed132bb8abe0",
+        420
+      ],
+      "candidate": [
+        "3f59959b2264252c2f4f874838cb5ca2904ef96277957022ae318e3293f1104f",
+        420
+      ],
+      "source_commit": "0a049f86daac796385e95d46aee8e705014e0559",
+      "reason": "CPP #2115: AGY session identity in flow helpers and AGY review/receipt instructions in flow/auto.md and flow/finish.md."
+    },
+    "project-next/scripts/flow-preflight.py": {
+      "baseline": [
+        "7f19b3a4e171180dced1742d54be8e09f6399d82bdcfba611c5ded634e00a0f3",
+        493
+      ],
+      "candidate": [
+        "1d9f3990508b40f405f006da39795d763bde25bf68eaf08077f8362b6c75dc9b",
+        493
+      ],
+      "source_commit": "0a049f86daac796385e95d46aee8e705014e0559",
+      "reason": "CPP #2115: AGY session identity in flow helpers and AGY review/receipt instructions in flow/auto.md and flow/finish.md."
     },
     "secrets-get/SKILL.md": {
       "baseline": [

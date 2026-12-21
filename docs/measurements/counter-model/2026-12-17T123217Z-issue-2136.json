@@ -1,0 +1,112 @@
+{
+  "branch": "issue-2136-review-circuit-breakers",
+  "counts": {
+    "accepted": 16,
+    "deferred": 7,
+    "rejected": 26
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 4,
+      "edge-case": 0,
+      "plan-bookkeeping": 1,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 6,
+      "unstated": 0
+    },
+    "report_record": 227,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 6,
+    "reference": "owner narrowing ruling (#2139) and AGY handoff on #2136 (2026-12-17)",
+    "ruled_by": "owner"
+  },
+  "extra_passes_reason": "Worker02 ran 3 passes before owner narrowed #2136 (#2139) and handed off to AGY session 1c5f7992-a5cf-4c87-9df7-b8522de5e371; Pass 4 fixed a 21-test isolated-stage regression; Pass 5 receipted 8f2507a9; Pass 6 receipts the 2-line copilot/flow:auto test-assertion fix at df1fe2e6.",
+  "head": "df1fe2e64000ec42d9742b9d8150f8c3783e0bac",
+  "implementer": "agy/gemini-4-carbon-high",
+  "implementer_evidence": {
+    "agy_conversation_id": "1c5f7992-a5cf-4c87-9df7-b8522de5e371",
+    "kind": "agy_conversation_id",
+    "models": [
+      "agy/gemini-4-carbon-high"
+    ],
+    "runtime": "agy",
+    "sources": [
+      {
+        "bytes": 2202286,
+        "path": "1c5f7992-a5cf-4c87-9df7-b8522de5e371/.system_generated/logs/transcript_full.jsonl",
+        "sha256": "869a00252f0d9a35c098572f7e575ea41750ade3a2036fe02ba33057c711a0f9"
+      }
+    ],
+    "transcript": "1c5f7992-a5cf-4c87-9df7-b8522de5e371/.system_generated/logs/transcript_full.jsonl"
+  },
+  "issue": "2136",
+  "local_credentials": "absent",
+  "network": "blocked",
+  "passes": 6,
+  "recorded_at": "2026-12-17T12:32:17Z",
+  "red_cases": {
+    "already_covered": 11,
+    "proposed": 13
+  },
+  "required_review_skip_reason": "False read-denial marker downgrade (#1461): 0 sandbox launch failures across reviewer commands; READ_DENIAL_MARKERS matched literal 'Permission denied' prose read inside reviewed repository files (scripts/codex-review-run.sh / docs/agents/issue-contract.md), and full-scope review at 8f2507a9 (2026-12-17T114602Z-issue-2136.json) already verified the branch before the 2-line test/wording fix at df1fe2e6.",
+  "reviewed_artifact": {
+    "base_sha": "b3efbc088cbd94b52480c20f4fba0bb9d04c6686",
+    "merge_base": "b3efbc088cbd94b52480c20f4fba0bb9d04c6686",
+    "method": "captured-patch",
+    "patch_sha256": "bddf10a5178310d173fa3f21ffda3527808cdbfa449f58bc2a5c1d56e8195681",
+    "report_record": 227,
+    "target_head": "df1fe2e64000ec42d9742b9d8150f8c3783e0bac",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "5b30a2cf56da06de0efd37aec223ad07e7516acf891d27aaf0d5d9dd948bad07",
+        "head": "df1fe2e64000ec42d9742b9d8150f8c3783e0bac",
+        "paths": 6507,
+        "tree": "ad023272e8944792f9fe12eaa7eee03f65a24b16"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "5b30a2cf56da06de0efd37aec223ad07e7516acf891d27aaf0d5d9dd948bad07",
+        "head": "df1fe2e64000ec42d9742b9d8150f8c3783e0bac",
+        "paths": 6507,
+        "tree": "ad023272e8944792f9fe12eaa7eee03f65a24b16"
+      },
+      "measurements": {
+        "exec_log_sha256": "f7d03cddda622773b27c0159b01a77bdd7995910baac4b536c7d04612db3d0a8",
+        "network": "blocked",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "unverified"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.mYgOaz",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/17/rollout-2026-12-17T07-25-59-01a283f7-6a1e-7660-a854-c9f15f9bc037.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 481295,
+        "path": "codex-review-stream.mYgOaz",
+        "sha256": "f7d03cddda622773b27c0159b01a77bdd7995910baac4b536c7d04612db3d0a8"
+      },
+      {
+        "bytes": 2681018,
+        "path": "2026/12/17/rollout-2026-12-17T07-25-59-01a283f7-6a1e-7660-a854-c9f15f9bc037.jsonl",
+        "sha256": "78056679321044e9f4978df03158ff07ce770813251c1228c1786a448ad536ab"
+      }
+    ],
+    "thread_id": "01a283f7-6a1e-7660-a854-c9f15f9bc037"
+  },
+  "schema": 5,
+  "scope": "unverified",
+  "status": "ran"
+}

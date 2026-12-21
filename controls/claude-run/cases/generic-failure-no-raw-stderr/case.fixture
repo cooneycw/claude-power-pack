@@ -1,0 +1,1 @@
+{"case":"generic-failure-no-raw-stderr","scenario":{"stderr":"PLANTED-RAW-CLAUDE-STDERR: token=secret-77\n","exit":1},"refusal":"claude exited 1 (raw stderr omitted)","forbid_refusal":["PLANTED-RAW-CLAUDE-STDERR","secret-77"]}

@@ -1,0 +1,1 @@
+{"label": "final", "fixture": "delta-low-outside", "run": 1, "kind": "suppress", "rule": "pass2", "ran": true, "exit": 0, "findings": [], "expect": {"forbidden": "banner|locali[sz]|TODO", "max_severity": null}, "ok": true}

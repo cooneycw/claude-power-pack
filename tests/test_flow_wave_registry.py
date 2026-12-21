@@ -5330,3 +5330,134 @@ class TestObservedWritesCatchTheUndeclaredCollision:
         self._register_pair(tmp_path, origin, worker_a, worker_b)
         p = _run(tmp_path, "list", "--wave", "cpp", live=f"{SELF_PID}:{OTHER_PID}")
         assert "overlapping FILE LANES" not in p.stdout, p.stdout
+
+
+# ---------------------------------------------------------------------------
+# Issue #2072: a Codex role's wake route. Measured: a Codex session is woken by
+# its sender's `codex queue`, never by its own shell watch, so the roster must
+# show the ROUTE for such a role and must never present one as reachable when
+# no route exists on this host.
+# ---------------------------------------------------------------------------
+
+CODEX_THREAD = "00000000-2072-7000-8000-00000000c0de"  # synthetic, never a real thread
+
+
+def _codex_bin(tmp: Path) -> Path:
+    stub = tmp / "bin" / "codex"
+    stub.parent.mkdir(exist_ok=True)
+    stub.write_text(f"#!/bin/bash\nprintf '%s\\n' \"$*\" >> {tmp / 'codex-calls'}\nexit 0\n")
+    stub.chmod(0o755)
+    return stub
+
+
+@requires_mailbox
+class TestCodexWakeRoute:
+    def test_register_records_the_codex_thread_from_the_environment(self, tmp_path: Path) -> None:
+        p = _run(tmp_path, "register", "cx", "--wave", "w2072", "--cwd", str(tmp_path),
+                 extra_env={"CODEX_THREAD_ID": CODEX_THREAD})
+        assert _detail(p, "FLOW_WAVE_CODEX_THREAD") == CODEX_THREAD
+        g = _run(tmp_path, "get", "cx", "--wave", "w2072", live=SELF_PID)
+        assert _detail(g, "FLOW_WAVE_CODEX_THREAD") == CODEX_THREAD
+
+    def test_a_non_codex_registration_records_none(self, tmp_path: Path) -> None:
+        p = _run(tmp_path, "register", "cl", "--wave", "w2072", "--cwd", str(tmp_path))
+        assert _detail(p, "FLOW_WAVE_CODEX_THREAD") == "-"
+
+    def test_a_claude_re_registration_clears_the_thread(self, tmp_path: Path) -> None:
+        """Measured every registration, never preserved: a Claude session
+        taking over a role a Codex session held is not a Codex role."""
+        _run(tmp_path, "register", "r", "--wave", "w2072", "--cwd", str(tmp_path),
+             extra_env={"CODEX_THREAD_ID": CODEX_THREAD})
+        _run(tmp_path, "release", "r", "--wave", "w2072", live=SELF_PID)
+        _run(tmp_path, "register", "r", "--wave", "w2072", "--cwd", str(tmp_path))
+        g = _run(tmp_path, "get", "r", "--wave", "w2072", live=SELF_PID)
+        assert _detail(g, "FLOW_WAVE_CODEX_THREAD") == "-"
+
+    def test_a_malformed_thread_value_is_not_recorded(self, tmp_path: Path) -> None:
+        p = _run(tmp_path, "register", "cx", "--wave", "w2072", "--cwd", str(tmp_path),
+                 extra_env={"CODEX_THREAD_ID": "abc; rm -rf /"})
+        assert _detail(p, "FLOW_WAVE_CODEX_THREAD") == "-"
+
+    def _roster(self, tmp_path: Path, codex_bin: str, *extra: str):
+        _run(tmp_path, "register", "cx", "--wave", "w2072", "--cwd", str(tmp_path / "a"),
+             extra_env={"CODEX_THREAD_ID": CODEX_THREAD})
+        _run(tmp_path, "register", "cl", "--wave", "w2072", "--cwd", str(tmp_path / "b"),
+             pid=OTHER_PID, session=OTHER_SESSION)
+        stub = _codex_bin(tmp_path)
+        # The send must queue against the fixture's stub, never a real codex,
+        # and must see the registering pids as live (the sender refuses to
+        # queue a not-live Codex role, #2072 review pass 2).
+        pinned = {
+            "FLOW_WAVE_CODEX_BIN": str(stub),
+            "FLOW_WAVE_SOCK_DIR": str(tmp_path / "socks"),
+            "FLOW_WAVE_HOST": HOST,
+            "FLOW_WAVE_LIVE_PIDS": f"{SELF_PID}:{OTHER_PID}",
+            "FLOW_WAVE_PID_STARTTIMES": f"{SELF_PID}=witness-{SELF_PID}:{OTHER_PID}=witness-{OTHER_PID}",
+        }
+        saved = {k: os.environ.get(k) for k in pinned}
+        os.environ.update(pinned)
+        try:
+            for role in ("cx", "cl"):
+                _mailbox(tmp_path, "send", "--to", role, "--wave", "w2072", "--body", "go")
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        return _run(tmp_path, "list", "--wave", "w2072", *extra,
+                    live=f"{SELF_PID}:{OTHER_PID}",
+                    extra_env={"FLOW_WAVE_CODEX_BIN": codex_bin})
+
+    def test_roster_shows_codex_queue_and_does_not_count_it_unarmed(self, tmp_path: Path) -> None:
+        p = self._roster(tmp_path, str(_codex_bin(tmp_path)))
+        cx = next(ln for ln in p.stdout.splitlines() if ln.strip().startswith("cx ->"))
+        cl = next(ln for ln in p.stdout.splitlines() if ln.strip().startswith("cl ->"))
+        assert "wake=codex-queue" in cx and "watch=" not in cx
+        # Only the fixture's stub was ever invoked, and only for the Codex role.
+        calls = (tmp_path / "codex-calls").read_text().splitlines()
+        assert len(calls) == 1 and CODEX_THREAD in calls[0], calls
+        assert "watch=ABSENT" in cl
+        # Only the Claude role with no watch counts.
+        assert _detail(p, "FLOW_WAVE_WATCH_UNARMED") == "1"
+
+    def test_roster_never_presents_a_codex_role_reachable_without_a_route(
+        self, tmp_path: Path
+    ) -> None:
+        """Red case: no codex CLI on the host means nothing can wake the Codex
+        role. It must render PASSIVE and count as unarmed."""
+        assert not (tmp_path / "no-such-codex").exists()  # precondition: no CLI there
+        p = self._roster(tmp_path, str(tmp_path / "no-such-codex"))
+        cx = next(ln for ln in p.stdout.splitlines() if ln.strip().startswith("cx ->"))
+        assert "wake=PASSIVE" in cx
+        assert _detail(p, "FLOW_WAVE_WATCH_UNARMED") == "2"
+        assert "codex PASSIVE" in p.stdout
+
+    def test_json_roster_carries_the_wake_route(self, tmp_path: Path) -> None:
+        p = self._roster(tmp_path, str(_codex_bin(tmp_path)), "--json")
+        doc = _json_payload(p)
+        assert doc["cx"]["wake_route"] == "codex-queue"
+        assert doc["cx"]["codex_thread"] == CODEX_THREAD
+        assert doc["cl"]["wake_route"] == "shell-watch"
+
+
+@requires_mailbox
+def test_a_passive_codex_role_is_flagged_before_any_mail(tmp_path: Path) -> None:
+    """Counter-model review pass 2 (#2072): the roster read before the first
+    assignment must already say a Codex role cannot be woken."""
+    _run(tmp_path, "register", "cx", "--wave", "w2072pre", "--cwd", str(tmp_path),
+         extra_env={"CODEX_THREAD_ID": CODEX_THREAD})
+    assert not (tmp_path / "reg" / "w2072pre").exists() or not any(
+        (tmp_path / "reg" / "w2072pre").glob("outbox-*")
+    )  # precondition: no mailbox traffic in this wave
+    missing = tmp_path / "no-such-codex"
+    assert not missing.exists()  # precondition: no CLI there
+    p = _run(tmp_path, "list", "--wave", "w2072pre", live=SELF_PID,
+             extra_env={"FLOW_WAVE_CODEX_BIN": str(missing)})
+    cx = next(ln for ln in p.stdout.splitlines() if ln.strip().startswith("cx ->"))
+    assert "wake=PASSIVE" in cx
+    assert _detail(p, "FLOW_WAVE_WATCH_UNARMED") == "1"
+    ok = _run(tmp_path, "list", "--wave", "w2072pre", live=SELF_PID,
+              extra_env={"FLOW_WAVE_CODEX_BIN": str(_codex_bin(tmp_path))})
+    assert _detail(ok, "FLOW_WAVE_WATCH_UNARMED") == "0"
+    assert "wake=codex-queue" in ok.stdout

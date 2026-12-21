@@ -33,7 +33,11 @@ Schemas 1-4 retain historical shape validation, without a corpus migration.
 #: NEGATIVE-CONTROL: controls/counter-model-required-review
 #: NEGATIVE-CONTROL: controls/counter-model-honest-labels
 #: NEGATIVE-CONTROL: controls/counter-model-facts
+#: NEGATIVE-CONTROL: controls/counter-model-delta-base
 #: NEGATIVE-CONTROL: controls/counter-model-facts-fetch
+#: NEGATIVE-CONTROL: controls/counter-model-gateway
+#: NEGATIVE-CONTROL: controls/counter-model-adapter
+#: NEGATIVE-CONTROL: controls/counter-model-agy
 
 WRITING, VALIDATING, AND ENROLMENT
 ---------------------------------
@@ -65,6 +69,52 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
+
+_REPO_ROOT = str(Path(__file__).resolve().parents[1])
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from lib.counter_model import (  # noqa: E402
+    AGY_PLACEHOLDER_MODELS as _AGY_PLACEHOLDER_MODELS,
+)
+from lib.counter_model import (  # noqa: E402
+    NO_ROLLOUT_HINT as _NO_ROLLOUT_HINT,
+)
+from lib.counter_model import (  # noqa: E402
+    AdapterRegistry,
+    AdapterRequest,
+    AdapterResult,
+    EvidenceRefused,
+    EvidenceUnknown,
+    build_default_registry,
+)
+from lib.counter_model import (  # noqa: E402
+    bare_model as _bare_model,
+)
+from lib.counter_model import (  # noqa: E402
+    codex_rollout_identity as _codex_rollout_identity,
+)
+from lib.counter_model import (  # noqa: E402
+    default_claude_projects_dir as _default_claude_projects_dir,
+)
+from lib.counter_model import (  # noqa: E402
+    default_codex_sessions_dir as _default_codex_sessions_dir,
+)
+from lib.counter_model import (  # noqa: E402
+    derive_implementer_from_session as _derive_implementer_from_session,
+)
+from lib.counter_model import (  # noqa: E402
+    is_valid_relative_posix_path as _is_valid_relative_posix_path,
+)
+from lib.counter_model import (  # noqa: E402
+    redact_home_account as _redact_home_account,
+)
+from lib.counter_model import (  # noqa: E402
+    snapshot_jsonl as _snapshot,
+)
+from lib.counter_model import (  # noqa: E402
+    strict_records as _strict_records,
+)
 
 SCHEMA = 1
 # Current scalar writers use schema 2 for extra_passes_reason (#1495).
@@ -160,12 +210,26 @@ SCOPES = ("full", "diff-only", "unverified")
 #: the CLI requires --scope on every write regardless of date and only
 #: `validate()` - reading historical files - consults this cutoff.
 SCOPE_REQUIRED_FROM = "2026-10-17T00:00:00Z"
-#: Output fragments that mean a command RAN and was DENIED a read (issue #1461).
-#: An ordinary non-zero exit is NOT a denial - a `grep` with no match also exits
-#: 1 and streams exactly like a refused `cat` (measured, codex-cli 0.162.1) - so
-#: only the text separates them. The reviewer runs under LC_ALL=C, so coreutils
-#: and the shell print these in this form.
-READ_DENIAL_MARKERS = ("permission denied", "operation not permitted")
+# Offline compatibility only. New writes enforce the floor even with --at.
+DISPOSITIONS_REQUIRED_FROM = datetime(2026, 12, 20, 16, 48, 28, tzinfo=timezone.utc)
+# LC_ALL=C diagnostics. Match a whole line so a source literal, diff marker,
+# indented log message or policy verdict does not become a refused read.
+_DENIED = r"(?:Permission denied|Operation not permitted)"
+_GIT_DIAGNOSTIC = r"(?:fatal|error|warning): "
+_READ_DIAGNOSTIC = re.compile(
+    r"(?:"
+    rf'{_GIT_DIAGNOSTIC}open\("(?P<git_path>.+)"\)'
+    r"|(?:(?:cat|ls|grep|rg|sed|awk|head|tail|nl|wc|find|stat|sort|cut|less): "
+    r"(?:(?:(?:fatal: )?cannot open file|cannot (?:open directory|access|open|statx?|read symbolic link|read:)"
+    r"|can't read|failed to open) )?"
+    r"|(?:/[^: ]*/)?(?:ba|da|z)?sh: (?:(?:line )?\d+: )?(?:cannot open |cd: )?"
+    rf"|{_GIT_DIAGNOSTIC}(?:(?:failed|unable) to (?:read|access|open|stat)"
+    r"|could not open directory|cannot open(?: or read)?|open) )"
+    r"(?P<path>.+?)(?: for reading)?"
+    rf"): {_DENIED}(?: \(os error \d+\))?"
+    rf"|PermissionError: \[Errno (?:1|13)\] {_DENIED}: (?P<python_path>.+)",
+    re.IGNORECASE,
+)
 # /codex:code_review's pre-run CODEX_REVIEW_NETWORK verdict (issue #1450).
 NETWORKS = ("blocked", "open", "unverified")
 # /codex:code_review's CODEX_REVIEW_LOCAL_CREDENTIALS verdict (issue #1459).
@@ -1335,17 +1399,59 @@ def _mid_run_sandbox_failures(exec_text: str) -> tuple[int, int]:
     return failures, examined
 
 
-def _mid_run_read_denials(exec_text: str) -> int:
-    """Commands that RAN and were denied a read, by their own output (issue #1461).
+def _plain_content_read(item: dict, line: str) -> bool:
+    """Recognize simple successful displays that can print whole diagnostics.
 
-    `_mid_run_sandbox_failures` sees only a sandbox that could not launch. A
-    claim of `full` is also false when the reviewer's read of some path was
-    REFUSED partway through - a different path, a policy that changed - and that
-    command launched fine and exited 1. Such a denial is counted; an ordinary
-    non-zero exit is not, because it is indistinguishable by exit code from a
-    `grep` that found nothing. A file whose CONTENT says "Permission denied" is a
-    false denial; it downgrades `full`, which errs safe.
+    Stay narrow: a pipeline, expansion or second command can mask a real
+    read failure. Never infer success for those from the final exit code.
     """
+    command = item.get("command")
+    if item.get("exit_code") != 0 or not isinstance(command, str):
+        return False
+    try:
+        argv = shlex.split(command)
+        if len(argv) == 3 and Path(argv[0]).name in ("bash", "sh") and argv[1] in ("-lc", "-c"):
+            command = argv[2]
+    except ValueError:
+        return False
+    if re.fullmatch(r"git log(?: [\w./%=,:@ -]+)?", command):
+        # Git itself can print a warning while still returning success.
+        return not line.startswith(("warning:", "error:", "fatal:"))
+    return bool(re.fullmatch(r"(?:cat|sed -n [0-9,]+p) [\w./ -]+", command))
+
+
+def _checkout_read_denial(line: str, root: Path) -> bool:
+    match = _READ_DIAGNOSTIC.fullmatch(line)
+    if not match:
+        return False
+    target = match["git_path"] or match["path"] or match["python_path"]
+    # Unknown utility wording can precede an absolute operand. Attribute the
+    # operand itself, including its closing quote, before testing ownership.
+    operand = re.search(r"""\s(['"`]?)(/.*)""", target)
+    if not target.startswith(("/", "'", '"', "`")):
+        if operand:
+            target = operand[1] + operand[2]
+        elif ": " in target:
+            # Recognize explicit relative operands after an unknown prefix.
+            # Do not anchor diagnostic wording itself in the checkout.
+            candidate = target.rsplit(": ", 1)[1]
+            if candidate.startswith(("./", "../", "'", '"', "`")):
+                target = candidate
+    if (target[0], target[-1]) in (("'", "'"), ('"', '"'), ("`", "'")):
+        target = target[1:-1]
+    # Lexical ownership: the named entry may be unreadable or a symlink.
+    # Do not probe the filesystem using paths printed by the reviewer.
+    return bool(target) and Path(os.path.abspath(target)).is_relative_to(root)
+
+
+def _mid_run_read_denials(exec_text: str) -> int:
+    """Count commands with a read diagnostic naming a path in this checkout.
+
+    Codex combines stdout and stderr. Outside simple displays, treat an
+    entire diagnostic conservatively even if it might be printed content.
+    """
+    cwd = Path.cwd()
+    root = next((p for p in (cwd, *cwd.parents) if (p / ".git").exists()), cwd)
     denials = 0
     for line in exec_text.split("\n"):
         if not line.strip():
@@ -1366,237 +1472,17 @@ def _mid_run_read_denials(exec_text: str) -> int:
         if item.get("exit_code") in (-1, None):
             continue
         output = item.get("aggregated_output")
-        if isinstance(output, str) and any(m in output.lower() for m in READ_DENIAL_MARKERS):
+        if isinstance(output, str) and any(
+            _checkout_read_denial(line, root) and not _plain_content_read(item, line)
+            for line in output.splitlines()
+        ):
             denials += 1
     return denials
-
-
-def _default_codex_sessions_dir() -> Path:
-    codex_home = os.environ.get("CODEX_HOME")
-    if codex_home:
-        return Path(codex_home) / "sessions"
-    return Path.home() / ".codex" / "sessions"
-
-
-def _eligible_assistant_model(record: object) -> str | None:
-    """The model an assistant-message record declares as its OWN identity.
-
-    ELIGIBILITY IS STRUCTURAL, and that is the whole point of this function
-    (issue #1109). A transcript record is allowed to supply an implementer only
-    when it IS an assistant message and the value is read from the one field
-    where an assistant's own identity lives - `message.model`. Every other
-    `"model"` in the file belongs to something else: the arguments the
-    assistant passed to a tool, a tool result, session metadata. Those describe
-    what was ASKED FOR, never who answered.
-
-    Returns the declared string unchanged - trimming and sentinel handling are
-    the caller's, because "this record declares an identity" and "that identity
-    is real-shaped" are different questions and collapsing them here would hide
-    a sentinel-only transcript behind a no-assistant-records diagnostic.
-    """
-    if not isinstance(record, dict) or record.get("type") != "assistant":
-        return None
-    # A SIDECHAIN record is a sub-agent speaking, not the implementing session
-    # (issue #1269). The current harness writes those to
-    # `<session>/subagents/agent-*.jsonl`, which the stem lookup never opens;
-    # an older layout wrote them INLINE, where the last-wins rule below would
-    # hand the implementer identity to whichever sub-agent answered last.
-    if record.get("isSidechain") is True:
-        return None
-    message = record.get("message")
-    if not isinstance(message, dict):
-        return None
-    model = message.get("model")
-    # A non-string model is not an identity. `isinstance(True, int)` is the
-    # usual trap here; strings have no such alias, so a plain check suffices.
-    return model if isinstance(model, str) else None
-
-
-def _is_harness_synthesised(record: dict) -> bool:
-    """Whether Claude Code wrote this assistant record itself, with no model run.
-
-    The harness records an API error or an interrupt notice as an assistant
-    message with `model: "<synthetic>"` (issue #1615). One such record in a long
-    session used to refuse the whole implementer set, because the #1584 rule
-    refuses any turn whose author is unresolved - rightly, since an unknown
-    author may be a model the receipt would omit.
-
-    This exempts only that one known label, and only when the record's own
-    usage shows no model ran: input and output token counts present, and EVERY
-    number anywhere in usage zero - cache reads and writes included, because a
-    cached prompt is still a model call (counter-model review). A novel
-    sentinel, a blank, or a `<synthetic>` record missing usage or counting any
-    usage stays unresolved and still refuses. On this host all 469
-    `<synthetic>` records had exactly this shape.
-    """
-    message = record.get("message")
-    if _eligible_assistant_model(record) != "<synthetic>" or not isinstance(message, dict):
-        return False
-    usage = message.get("usage")
-    if not isinstance(usage, dict):
-        return False
-    if any(type(usage.get(key)) is not int for key in ("input_tokens", "output_tokens")):
-        return False
-
-    def all_zero(value: object) -> bool:
-        if isinstance(value, dict):
-            return all(all_zero(v) for v in value.values())
-        if isinstance(value, list):
-            return all(all_zero(v) for v in value)
-        if isinstance(value, bool) or value is None or isinstance(value, str):
-            return True
-        if isinstance(value, (int, float)):
-            return value == 0
-        return False
-
-    return all_zero(usage)
-
-
-def _derive_implementer_from_session(
-    session_id: str, projects_dir: Path
-) -> tuple[str | None, str | None]:
-    """Derive the latest real model from the implementing Claude session.
-
-    WHY THIS PARSES INSTEAD OF SEARCHING (issue #1109). This used to regex the
-    whole transcript for `"model": "..."` and keep the last hit. A transcript
-    is not a bag of strings: it also records every tool call the assistant
-    made, arguments included, and some of those arguments are themselves named
-    `model`. On this host `mcp__substrate__add_worker` carries
-    `input.model: "opus"`, so a session whose last action was spawning a worker
-    recorded `claude/opus` as its own implementer - an identity that came out
-    of a REQUEST, not out of the assistant. Worse, deleting the real
-    `message.model` changed nothing: the decoy answered either way, so the
-    absence of an identity was indistinguishable from having one.
-
-    There is deliberately NO fallback to the old scan. A fallback would restore
-    exactly the fabrication this refuses, on the path reached when something has
-    already gone wrong.
-    """
-    try:
-        matches = sorted(
-            path
-            for path in projects_dir.rglob("*.jsonl")
-            if path.stem == session_id and path.is_file()
-        )
-    except OSError as exc:
-        return None, f"cannot search Claude projects directory {projects_dir}: {exc}"
-    if not matches:
-        return None, (
-            f"no transcript matching session_id {session_id!r} under Claude "
-            f"projects directory {projects_dir}"
-        )
-    if len(matches) > 1:
-        return None, (
-            f"multiple transcripts matching session_id {session_id!r} under Claude "
-            f"projects directory {projects_dir}"
-        )
-
-    transcript = matches[0]
-    try:
-        transcript_text = transcript.read_text(encoding="utf-8")
-    except (OSError, UnicodeError) as exc:
-        return None, f"cannot read matching transcript {transcript}: {exc}"
-    records = 0
-    unparseable = 0
-    eligible = 0
-    model = None
-    # `split("\n")`, NEVER `splitlines()` (counter-model review of this change).
-    # JSONL is newline-delimited and `\n` is its only delimiter, but
-    # `str.splitlines()` also breaks on U+0085, U+2028, U+2029, \v, \f and the
-    # ASCII file/group/record separators - every one of which is legal RAW
-    # inside a JSON string. A record whose text merely CONTAINS one would be
-    # torn into fragments, so a single valid assistant turn became "2 records,
-    # 2 unparseable" and a mid-session switch silently reported the OLDER
-    # model: unrelated message content deciding the identity verdict, which is
-    # the exact defect class #1109 exists to close. Not hypothetical - 1 of 120
-    # real transcripts on this host already carries 19 such characters.
-    for line in transcript_text.split("\n"):
-        if not line.strip():
-            continue
-        records += 1
-        try:
-            record = json.loads(line)
-        except ValueError:
-            # A truncated or corrupt line is COUNTED, not silently dropped and
-            # not pattern-matched. The old scan would happily lift a `"model"`
-            # out of a half-written record; a line this parser cannot read is a
-            # line it knows nothing about, and it says so in the census below.
-            unparseable += 1
-            continue
-        declared = _eligible_assistant_model(record)
-        if declared is None:
-            continue
-        eligible += 1
-        value = declared.strip()
-        # THE DOCUMENTED RULE: the LAST eligible assistant model wins, so a
-        # genuine mid-session model switch is preserved rather than pinned to
-        # whatever answered first. Sentinels (`<synthetic>`) and blanks are
-        # declarations without an identity - they are eligible records, so
-        # their presence is reported, but they never overwrite a real value.
-        if value and not value.startswith("<"):
-            model = _bare_model(value)
-    if model is None:
-        return None, (
-            f"matching transcript {transcript} contains no real-shaped model entry "
-            f"(read {records} record(s); {unparseable} unparseable; "
-            f"{eligible} eligible assistant message(s) with a declared model). "
-            f"An implementer is taken only from an assistant message's own "
-            f"'message.model'; nested tool arguments cannot supply one."
-        )
-    return f"claude/{model}", None
-
-
-def _default_claude_projects_dir() -> Path:
-    return Path.home() / ".claude" / "projects"
-
-
-class EvidenceUnknown(ValueError):
-    """Evidence could not establish an identity or reviewed artifact."""
-
-
-class EvidenceRefused(ValueError):
-    """Readable evidence establishes a violated boundary."""
 
 
 def _evidence_error(exc: Exception) -> None:
     verdict = "REFUSED" if isinstance(exc, EvidenceRefused) else "UNKNOWN"
     print(f"COUNTER_MODEL_EVIDENCE: {verdict} - {exc}", file=sys.stderr)
-
-
-def _snapshot(path: Path, root: Path | None = None) -> tuple[dict, list[dict], str]:
-    """Hash exactly the bytes parsed, not a later read of a growing session."""
-    try:
-        raw = path.read_bytes()
-    except OSError as exc:
-        raise EvidenceUnknown(f"cannot read evidence {path}: {exc}") from exc
-    records, error = _strict_records(raw.decode("utf-8"))
-    if error:
-        raise EvidenceUnknown(f"unreadable evidence {path}: {error}")
-    assert records is not None
-    return (
-        {
-            "path": path.relative_to(root).as_posix() if root else path.name,
-            "sha256": hashlib.sha256(raw).hexdigest(),
-            "bytes": len(raw),
-        },
-        records,
-        raw.decode("utf-8"),
-    )
-
-
-#: Appended when NO Codex rollout is found for a thread (issue #1710). It names
-#: a thing to check, not a diagnosis: the three causes read the same from here.
-_NO_ROLLOUT_HINT = (
-    "; first check whether the run was launched with `codex exec --ephemeral`, "
-    "which writes no rollout (re-run it without that flag); a wrong thread id "
-    "or a moved sessions directory reads the same way"
-)
-
-
-def _one(paths: list[Path], description: str) -> Path:
-    if len(paths) != 1:
-        raise EvidenceUnknown(f"expected one {description}, found {len(paths)}")
-    return paths[0]
 
 
 def _codex_stream_thread(records: list[dict]) -> tuple[str | None, str | None]:
@@ -1609,18 +1495,6 @@ def _codex_stream_thread(records: list[dict]) -> tuple[str | None, str | None]:
     if error or runtime != "codex":
         return None, error or "not a Codex stream"
     return ids[0], None
-
-
-def _codex_rollout_identity(records: list[dict], expected: str | None = None) -> str:
-    headers = [r.get("payload") for r in records if r.get("type") == "session_meta"]
-    if len(headers) != 1 or not isinstance(headers[0], dict):
-        raise EvidenceUnknown("rollout requires exactly one session_meta id")
-    ident = headers[0].get("id")
-    if not isinstance(ident, str) or not ident.strip():
-        raise EvidenceUnknown("rollout requires exactly one valid session_meta id")
-    if expected is not None and ident != expected:
-        raise EvidenceUnknown(f"rollout session_meta id {ident!r} does not match selected thread {expected!r}")
-    return ident
 
 
 # Receiver for Kyle #2863. Independently reviewed consumer pins, never values
@@ -1639,6 +1513,8 @@ CODEX_MODEL_PROJECTION_MAX_BYTES = 256 * 1024
 CODEX_MODEL_PROJECTION_REFUSAL = "codex_model_projection_mismatch"
 CODEX_MODEL_PROJECTION_ROOT = Path(__file__).resolve().parents[1]
 CODEX_MODEL_PROJECTION_PATH = CODEX_MODEL_PROJECTION_ROOT / "scripts" / "counter-model-codex-projection.json"
+COUNTER_MODEL_LIB_ROOT = Path(__file__).resolve().parents[1]
+COUNTER_MODEL_LIB_MANIFEST = COUNTER_MODEL_LIB_ROOT / "lib" / "counter_model" / "MANIFEST.sha256"
 FACTS_RECORDS = {
     "session_meta", "turn_context", "response_item", "world_state", "token_usage_record",
     "compacted", "event_msg", "dynamic_tools_updated", "inter_agent_communication",
@@ -1932,102 +1808,301 @@ def _validate_facts_evidence(evidence: dict, head: object, identities: list) -> 
     # checks cannot re-authenticate this record; the writer must fetch it above.
 
 
+def _copilot_library():
+    # Lazy so historical/native receipts remain readable without this optional
+    # new adapter's library. The installed bundle must carry its paired lib/.
+    root = str(Path(__file__).resolve().parents[1])
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    import lib.copilot as copilot
+    return copilot
+
+
+def _valid_relative_posix_cwd(value: object) -> bool:
+    """Bounded relative POSIX worktree path (no leading '/', no '..', no backslashes or drive letters)."""
+    if not isinstance(value, str) or not value:
+        return False
+    if value == ".":
+        return True
+    if value.startswith("/") or "\\" in value or ":" in value or "\x00" in value:
+        return False
+    parts = value.split("/")
+    return all(bool(p) and p not in (".", "..") for p in parts)
+
+
+def _gateway_implementer_checkout_binding(
+    args: argparse.Namespace, packet: dict,
+) -> tuple[str, str, str]:
+    """Bind a copilot-exec/1 implementer packet to the implementing git worktree and artifact tree."""
+    top = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"],
+        text=True, capture_output=True, check=False,
+    )
+    if top.returncode != 0 or not top.stdout.strip():
+        raise EvidenceRefused("gateway implementer receipt requires a git checkout")
+    try:
+        checkout_root = Path(top.stdout.strip()).resolve(strict=True)
+    except (RuntimeError, OSError) as exc:
+        raise EvidenceRefused("implementing checkout root could not be resolved") from exc
+
+    receipt_dir = getattr(args, "dir", None)
+    if receipt_dir:
+        dir_path = Path(receipt_dir)
+        probe_dir = dir_path if dir_path.is_dir() else dir_path.parent
+        if probe_dir.is_dir():
+            dir_top = subprocess.run(
+                ["git", "-C", str(probe_dir), "rev-parse", "--show-toplevel"],
+                text=True, capture_output=True, check=False,
+            )
+            if dir_top.returncode == 0 and dir_top.stdout.strip():
+                try:
+                    if Path(dir_top.stdout.strip()).resolve(strict=True) != checkout_root:
+                        raise EvidenceRefused(
+                            "gateway implementer receipt directory disagrees with implementing checkout"
+                        )
+                except (RuntimeError, OSError) as exc:
+                    raise EvidenceRefused("receipt directory checkout could not be resolved") from exc
+
+    raw_cwd = packet.get("cwd")
+    if not isinstance(raw_cwd, str) or not raw_cwd or not Path(raw_cwd).is_absolute():
+        raise EvidenceRefused("gateway exec packet requires an absolute cwd")
+    try:
+        packet_cwd = Path(raw_cwd).resolve(strict=True)
+    except (RuntimeError, OSError) as exc:
+        raise EvidenceRefused("gateway exec packet cwd does not exist or could not be resolved") from exc
+    if not packet_cwd.is_dir():
+        raise EvidenceRefused("gateway exec packet cwd must be an existing directory")
+    if not packet_cwd.is_relative_to(checkout_root):
+        raise EvidenceRefused("gateway exec packet cwd is outside the implementing checkout")
+    in_wt = subprocess.run(
+        ["git", "-C", str(packet_cwd), "rev-parse", "--is-inside-work-tree"],
+        text=True, capture_output=True, check=False,
+    )
+    if in_wt.returncode != 0 or in_wt.stdout.strip() != "true":
+        raise EvidenceRefused("gateway exec packet cwd is not inside a git worktree")
+    cwd_top = subprocess.run(
+        ["git", "-C", str(packet_cwd), "rev-parse", "--show-toplevel"],
+        text=True, capture_output=True, check=False,
+    )
+    if cwd_top.returncode != 0 or not cwd_top.stdout.strip():
+        raise EvidenceRefused("gateway exec packet cwd does not belong to this git checkout")
+    try:
+        if Path(cwd_top.stdout.strip()).resolve(strict=True) != checkout_root:
+            raise EvidenceRefused("gateway exec packet cwd belongs to a different git checkout")
+    except (RuntimeError, OSError) as exc:
+        raise EvidenceRefused("gateway exec packet checkout root could not be resolved") from exc
+
+    source = packet.get("source")
+    if not isinstance(source, dict):
+        raise EvidenceRefused("gateway exec packet is missing git source binding")
+    src_root = source.get("root")
+    head_before = source.get("head_before")
+    tree_after = source.get("tree_after")
+    if not isinstance(src_root, str) or not src_root or not Path(src_root).is_absolute():
+        raise EvidenceRefused("gateway exec packet source root is missing or invalid")
+    try:
+        if Path(src_root).resolve(strict=False) != checkout_root:
+            raise EvidenceRefused("gateway exec packet source root disagrees with implementing checkout")
+    except (RuntimeError, OSError) as exc:
+        raise EvidenceRefused("gateway exec packet source root could not be resolved") from exc
+    if not isinstance(head_before, str) or not re.fullmatch(r"[0-9a-f]{40}", head_before):
+        raise EvidenceRefused("gateway exec packet source head_before is missing or invalid")
+    if not isinstance(tree_after, str) or not re.fullmatch(r"[0-9a-f]{40}", tree_after):
+        raise EvidenceRefused("gateway exec packet source tree_after is missing or invalid")
+
+    target_head = getattr(args, "head", None) or "HEAD"
+    if not isinstance(target_head, str) or target_head.startswith("-"):
+        raise EvidenceRefused("reviewed head is invalid")
+    anc = subprocess.run(
+        ["git", "-C", str(checkout_root), "merge-base", "--is-ancestor", "--", head_before, target_head],
+        text=True, capture_output=True, check=False,
+    )
+    if anc.returncode != 0:
+        raise EvidenceRefused("gateway exec packet head_before is not an ancestor of the reviewed commit")
+    target_tree = subprocess.run(
+        ["git", "-C", str(checkout_root), "rev-parse", "--verify", f"{target_head}^{{tree}}"],
+        text=True, capture_output=True, check=False,
+    )
+    if target_tree.returncode != 0 or target_tree.stdout.strip() != tree_after:
+        raise EvidenceRefused("gateway exec packet tree_after disagrees with the reviewed commit tree")
+
+    cwd_rel = packet_cwd.relative_to(checkout_root).as_posix()
+    if not _valid_relative_posix_cwd(cwd_rel):
+        raise EvidenceRefused("gateway exec packet relative cwd is invalid")
+    return cwd_rel, head_before, tree_after
+
+
+def _gateway_adapter(
+    args: argparse.Namespace, path: Path, *, role: str = "reviewer",
+) -> tuple[list[str], dict, list[dict]]:
+    """#2036/#2065 own-key endpoint; committed producer qualification is pending."""
+    copilot = _copilot_library()
+    raw = path.read_bytes()
+    if len(raw) > 16 * 1024 * 1024:
+        raise EvidenceUnknown("gateway run packet exceeds its size budget")
+    try:
+        packet = copilot.strict_json_loads(raw, context="gateway run packet")
+    except copilot.CopilotUnavailable as exc:
+        raise EvidenceUnknown("gateway run packet is malformed or exceeds safety limits") from exc
+    if not isinstance(packet, dict):
+        raise EvidenceUnknown("gateway run packet must be a JSON object")
+    expected_verb = "code-review" if role == "reviewer" else "exec"
+    try:
+        raw_run_id = packet.get("run_id")
+        if not isinstance(raw_run_id, str):
+            raise EvidenceUnknown(f"gateway {role} requires a canonical run id and {expected_verb} packet")
+        run_id = str(uuid.UUID(raw_run_id))
+        if (run_id != raw_run_id or packet.get("verb") != expected_verb
+                or type(packet.get("version")) is not int or packet["version"] != 1):
+            raise EvidenceUnknown(f"gateway {role} requires a canonical run id and {expected_verb} packet")
+        if role == "implementer" and packet.get("schema") != "copilot-exec/1":
+            raise EvidenceUnknown("gateway implementer requires a copilot-exec/1 packet")
+        identity = copilot.gateway_identity(packet["gateway_evidence"], run_id, packet["requested_model"],
+                                           packet["gateway_status_before"])
+        if role == "implementer" and packet.get("identity") != identity:
+            raise EvidenceRefused("gateway exec packet identity disagrees with authenticated gateway record")
+        # Authoritative at WRITE only. Retained validation is structural and
+        # never claims to authenticate a hand-written or modified receipt.
+        live = copilot.gateway_json(dict(os.environ), "/v1/receipts/" + run_id)
+        if not copilot.same_json(live, packet["gateway_evidence"]):
+            raise EvidenceRefused("gateway run evidence differs from its authenticated record")
+        raw_records = packet.get("records")
+        if not isinstance(raw_records, list) or not raw_records or not all(isinstance(r, dict) for r in raw_records):
+            raise EvidenceUnknown("gateway run packet records are missing or malformed")
+        try:
+            stream_text = "\n".join(json.dumps(record) for record in raw_records)
+        except (TypeError, ValueError, RecursionError) as exc:
+            raise EvidenceUnknown("gateway run packet records could not be serialized") from exc
+        if role == "reviewer":
+            answer, records = copilot.parse_child_stream(stream_text, run_id)
+            if answer != packet.get("answer"):
+                raise EvidenceRefused("gateway review answer disagrees with its retained child stream")
+        else:
+            answer, records, tools = copilot.parse_exec_stream(stream_text, run_id)
+            if answer != packet.get("answer") or tools != packet.get("tools"):
+                raise EvidenceRefused("gateway exec output disagrees with its retained child stream")
+    except copilot.CopilotUnavailable as exc:
+        raise EvidenceUnknown("upstream identity unavailable; no receipt claimed") from exc
+    source = {"path": path.name, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}
+    evidence = {
+        "runtime": "claude", "kind": "gateway_log", "session_id": run_id,
+        "gateway_log": path.name, "models": [identity], "sources": [source],
+        "gateway_evidence": packet["gateway_evidence"], "gateway_status_before": packet["gateway_status_before"],
+        "requested_model": packet["requested_model"],
+    }
+    if role == "reviewer":
+        args.gateway_review_packet = packet
+        evidence["snapshot_sha256"] = packet["snapshot_sha256"]
+    else:
+        cwd_rel, head_before, tree_after = _gateway_implementer_checkout_binding(args, packet)
+        evidence["verb"] = "exec"
+        evidence["cwd_rel"] = cwd_rel
+        evidence["head_before"] = head_before
+        evidence["tree_after"] = tree_after
+    return [identity], evidence, records
+
+
+def _adapter_registry() -> AdapterRegistry:
+    """Built-in runtime-evidence adapter registry (Claude and Codex; #1929)."""
+    return build_default_registry(
+        codex_implementer_models=rollout_implementer_models,
+        codex_reviewer_model=rollout_turn_model,
+        codex_flow_scope_model=_flow_scope_model,
+    )
+
+
 def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list[dict]]:
     """Role-neutral evidence selection. No adapter accepts a model argument."""
-    selectors = [
-        (kind, getattr(args, f"{role}_{kind}", None))
-        for kind in ("thread_id", "rollout", "session_id", "exec_log", "facts")
-    ]
-    selected = [(kind, value) for kind, value in selectors if value is not None and value != ""]
+    registry = _adapter_registry()
+    selector_order = tuple(dict.fromkeys((
+        "thread_id",
+        "rollout",
+        "session_id",
+        "exec_log",
+        "facts",
+        "gateway_log",
+        *sorted(registry.selector_kinds()),
+    )))
+    selectors = [(kind, getattr(args, f"{role}_{kind}", None)) for kind in selector_order]
+    selected: list[tuple[str, object]] = []
+    for kind, value in selectors:
+        if value is None:
+            continue
+        if isinstance(value, str) and not value.strip():
+            # Built-in shell wrappers pass `--implementer-session-id ""` when the env var is empty (#1472).
+            if role == "implementer" and kind in ("session_id", "thread_id"):
+                continue
+            raise EvidenceUnknown(f"{role} evidence selector {kind!r} must be non-empty")
+        selected.append((kind, value))
     if not selected and role == "implementer":
         runtime, ident, error = _implementer_source(args)
         if error:
             raise EvidenceUnknown(error)
-        selected = [("thread_id" if runtime == "codex" else "session_id", ident)]
+        selector_by_runtime = {
+            "codex": "thread_id",
+            "claude": "session_id",
+            "agy": "agy_conversation_id",
+        }
+        selected = [(selector_by_runtime[runtime], ident)]
     if len(selected) != 1:
         raise EvidenceUnknown(f"{role} requires exactly one evidence selector (thread, rollout, session or exec log)")
     kind, value = selected[0]
+    if kind == "gateway_log":
+        if role not in ("reviewer", "implementer"):
+            raise EvidenceRefused("gateway evidence describes only a reviewer or implementer")
+        return _gateway_adapter(args, value, role=role)
     if kind == "facts":
         if role != "implementer":
             raise EvidenceRefused("facts evidence only describes a Codex implementer")
         models, facts_evidence = _read_implementer_facts(value, args.head)
         return models, facts_evidence, []
     sources: list[dict] = []
-    runtime = "claude" if kind == "session_id" else "codex"
+    pre_observed_paths: list[Path] = []
+    resolved_runtime: str | None
     stream: list[dict] = []
     if kind == "exec_log":
         source, stream, _ = _snapshot(value)
         sources.append(source)
-        runtime, error = _stream_harness(stream)
+        pre_observed_paths.append(Path(value))
+        resolved_runtime, error = _stream_harness(stream)
         if error:
             raise EvidenceUnknown(error)
-        if runtime == "codex":
+        if resolved_runtime == "codex":
             value, error = _codex_stream_thread(stream)
             if error:
                 raise EvidenceUnknown(error)
-    if runtime == "codex":
-        root = args.codex_sessions_dir or _default_codex_sessions_dir()
-        if kind == "rollout":
-            path = value
-            source, records, text = _snapshot(path)
-            value = _codex_rollout_identity(records)
-        else:
-            rollouts = [p for p in root.rglob("*.jsonl") if p.name.endswith(f"{value}.jsonl")]
-            if not rollouts:
-                raise EvidenceUnknown(f"expected one Codex rollout for {value!r}, found 0{_NO_ROLLOUT_HINT}")
-            path = _one(rollouts, f"Codex rollout for {value!r}")
-            source, records, text = _snapshot(path, root)
-            _codex_rollout_identity(records, value)
-        sources.append(source)
-        flow_scope = None
+    else:
+        resolved_runtime = registry.runtime_for_selector(kind)
+        if resolved_runtime is None:
+            raise EvidenceUnknown(f"runtime evidence adapter unavailable for selector {kind!r}")
+    assert resolved_runtime is not None
+    runtime = resolved_runtime
+    if registry.has(runtime):
+        options: dict[str, object] = {
+            "claude_projects_dir": getattr(args, "claude_projects_dir", None),
+            "codex_sessions_dir": getattr(args, "codex_sessions_dir", None),
+            "agy_brain_dir": getattr(args, "agy_brain_dir", None),
+        }
         if role == "implementer" and getattr(args, "implementer_flow_run", None):
-            model, flow_scope = _flow_scope_model(text, value, args)
-            models, error = [model], None
-        elif role == "implementer":
-            models, error = rollout_implementer_models(text)
-        else:
-            model, error = rollout_turn_model(text)
-            models = [model] if model else None
-        if error or not models:
-            raise EvidenceUnknown(error or "Codex rollout has no model")
-        evidence = {"thread_id": value, "rollout": source["path"]}
-        if flow_scope:
-            evidence["flow_scope"] = flow_scope
-        identities = [f"codex/{model}" for model in models]
-    elif runtime == "claude":
-        root = args.claude_projects_dir or _default_claude_projects_dir()
-        path = _one([p for p in root.rglob("*.jsonl") if p.stem == value], f"Claude transcript for {value!r}")
-        source, records, text = _snapshot(path, root)
-        sources.append(source)
-        models = set()
-        for record in records:
-            if record.get("type") != "assistant":
-                continue
-            if _is_harness_synthesised(record):
-                continue
-            model = _eligible_assistant_model(record)
-            if model is None or not model.strip() or model.strip().startswith("<"):
-                raise EvidenceUnknown(
-                    "contains no real-shaped model entry; nested tool arguments cannot supply one "
-                    f"(read {len(records)} record(s); 0 unparseable; "
-                    f"{sum(r.get('type') == 'assistant' for r in records)} eligible; "
-                    f"unresolved assistant turn declared model {model!r}, and an unresolved "
-                    "turn is refused rather than dropped)"
-                )
-            models.add(_bare_model(model.strip()))
-        if not models or (role == "reviewer" and len(models) != 1):
-            raise EvidenceUnknown(
-                "contains no real-shaped model entry or has ambiguous reviewer models "
-                f"(read {len(records)} record(s); 0 unparseable; "
-                f"{sum(r.get('type') == 'assistant' for r in records)} eligible)"
-            )
-        identities = [f"claude/{model}" for model in sorted(models)]
-        evidence = {"session_id": value, "transcript": source["path"]}
-    elif runtime == "qwen-code":
+            options["flow_args"] = args
+        result: AdapterResult = registry.derive(
+            runtime,
+            AdapterRequest(
+                role=role,
+                selector_kind=kind,
+                selector_value=value,
+                options=options,
+                pre_sources=tuple(sources),
+                pre_observed_paths=tuple(pre_observed_paths),
+                snapshot_fn=_snapshot,
+            ),
+        )
+        return list(result.models), result.evidence, result.records
+    if runtime == "qwen-code":
         root = args.qwen_projects_dir or Path.home() / ".qwen" / "projects"
         model, evidence, error = _derive_qwen_code(stream, root)
-        if error:
-            raise EvidenceUnknown(error)
+        if error or model is None or evidence is None:
+            raise EvidenceUnknown(error or "Qwen evidence unavailable")
         source, records, _ = _snapshot(root / evidence["transcript"], root)
         actual = {r.get("model") for r in records if r.get("type") == "assistant"}
         if actual != {model.removeprefix("qwen-code/")}:
@@ -2038,8 +2113,8 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
         data_home = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
         path = args.opencode_db or Path(data_home) / "opencode" / "opencode.db"
         model, evidence, error = _derive_opencode(stream, path)
-        if error:
-            raise EvidenceUnknown(error)
+        if error or model is None or evidence is None:
+            raise EvidenceUnknown(error or "OpenCode evidence unavailable")
         # A SQLite database can have live WAL pages. Hash the actual selected
         # session rows, not the possibly stale main database file.
         import sqlite3
@@ -2083,58 +2158,6 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
 
 
 #: The stand-in for the host account in a recorded evidence path.
-HOME_ACCOUNT_PLACEHOLDER = "user"
-
-
-def _redact_home_account(recorded: str, home: Path | None = None) -> str:
-    """Replace the host account's name in a recorded evidence path (issue #1689).
-
-    Claude and Qwen name a project's transcript directory after the session's
-    working directory, so a path relative to the projects directory still
-    begins `-home-<account>-...`. A receipt is committed to a public
-    repository; the account name and home layout of the machine a review ran on
-    are not evidence and do not belong in it. The sha256 beside the path is
-    what identifies the consumed bytes. The recorded path is a pointer for a
-    reader on the producing host, who can still find the file by its session id.
-
-    Only the home directory's own encoding is replaced, wherever it starts a
-    path component: an account name that happens to appear elsewhere in a file
-    name is left alone, because rewriting it would damage a real name.
-    """
-    home = home or Path.home()
-    plain = home.as_posix()
-    if not plain.startswith("/") or home.name in ("", HOME_ACCOUNT_PLACEHOLDER):
-        return recorded
-    neutral = (home.parent / HOME_ACCOUNT_PLACEHOLDER).as_posix()
-    out = recorded.replace(plain, neutral)
-    # Claude encodes EVERY non-alphanumeric character of the working directory
-    # as a dash, not only the separators: the home of `user.name` becomes
-    # `-home-user-name`. Matching only the slash form left such an account in
-    # the record (counter-model review, #1689). Both encodings are tried,
-    # because not every producer is known to share Claude's rule.
-    neutral_encoded = re.sub(r"[^A-Za-z0-9]", "-", neutral)
-    encodings = dict.fromkeys((re.sub(r"[^A-Za-z0-9]", "-", plain), plain.replace("/", "-")))
-    parts = []
-    for part in out.split("/"):
-        for encoded in encodings:
-            if part == encoded or part.startswith(encoded + "-"):
-                part = neutral_encoded + part[len(encoded):]
-                break
-        parts.append(part)
-    return "/".join(parts)
-
-
-#: A trailing context-window tag: `claude-opus-5-5[1m]` is `claude-opus-5-5`
-#: with a larger window, not a second model (issue #1710). Exactly one tag of
-#: digits then `k` or `m`, at the very end, directly after the name.
-_CONTEXT_WINDOW_TAG = re.compile(r"(?<=[^\]\s/])\[[0-9]+[km]\]\Z")
-
-
-def _bare_model(name: str) -> str:
-    """A model name without its context-window tag. Nothing else is removed."""
-    return _CONTEXT_WINDOW_TAG.sub("", name)
-
-
 def _model_key(identity: str) -> str:
     """What two identities are compared by: the model name, without the harness
     prefix and without a context-window tag. Recorded names are not aliases:
@@ -2168,12 +2191,12 @@ def _independence_detail(reviewer: str, implementer: str) -> str:
 
 def _review_inputs(records: list[dict], runtime: str) -> list[tuple[int, str]]:
     """Keep one input per runtime message, with its chronological position."""
+    registry = _adapter_registry()
+    if registry.has(runtime):
+        return registry.get(runtime).review_inputs(records)
     inputs = []
     for index, r in enumerate(records):
-        if runtime == "codex":
-            message = r.get("payload", {}) if r.get("type") == "response_item" else {}
-        else:
-            message = r.get("message", {}) if r.get("type") == "user" else {}
+        message = r.get("message", {}) if r.get("type") == "user" else {}
         if message.get("role") != "user":
             continue
         content = message.get("parts", []) if runtime == "qwen-code" else message.get("content", [])
@@ -2190,141 +2213,25 @@ def _review_inputs(records: list[dict], runtime: str) -> list[tuple[int, str]]:
     return inputs
 
 
-def _codex_exec_command(source: object) -> str | None:
-    """Recognize a direct, awaited shell call whose returned object is emitted.
-
-    This is a deliberately bounded JS grammar, not a search for command-looking
-    substrings. Quoted examples, conditionals, arbitrary text() and transformed
-    results cannot establish which shell call produced the output.
-    """
-    if not isinstance(source, str):
-        return None
-    match = re.fullmatch(
-        r"\s*text\s*\(\s*await\s+tools\.exec_command\s*\(\s*(\{.*\})\s*\)\s*\)\s*;?\s*",
-        source, re.S,
-    )
-    if not match:
-        return None
-    # Tokenize before quoting JS object keys, so key-looking text inside a
-    # string remains untouched. Only JSON values and bare object keys qualify.
-    raw = match.group(1)
-    tokens = []
-    position = 0
-    token = re.compile(
-        r'\s*("(?:[^"\\\x00-\x1f]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*"'
-        r'|[A-Za-z_$][\w$]*|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[{}\[\]:,])'
-    )
-    while position < len(raw):
-        part = token.match(raw, position)
-        if not part:
-            if raw[position:].strip():
-                return None
-            break
-        tokens.append(part.group(1))
-        position = part.end()
-    normalized = "".join(
-        json.dumps(value) if re.fullmatch(r"[A-Za-z_$][\w$]*", value)
-        and index + 1 < len(tokens) and tokens[index + 1] == ":" else value
-        for index, value in enumerate(tokens)
-    )
-    try:
-        args = json.loads(normalized)
-    except ValueError:
-        return None
-    return args.get("cmd") if isinstance(args, dict) and isinstance(args.get("cmd"), str) else None
-
-
-def _codex_exec_output(output: object) -> str | None:
-    """Read the captured completed exec envelope and its single shell result."""
-    if (not isinstance(output, list) or len(output) != 2
-            or not all(isinstance(part, dict) and part.get("type") == "input_text"
-                       and isinstance(part.get("text"), str) for part in output)):
-        return None
-    if not re.fullmatch(r"Script completed\nWall time [0-9.]+ seconds\nOutput:\n", output[0]["text"]):
-        return None
-    try:
-        result = json.loads(output[1]["text"])
-    except ValueError:
-        return None
-    if (isinstance(result, dict) and type(result.get("exit_code")) is int
-            and result["exit_code"] == 0 and isinstance(result.get("output"), str)):
-        return result["output"]
-    return None
-
-
 def _review_commands(records: list[dict], runtime: str) -> list[tuple[str, str]]:
     """Supported runtime command/results only, never assistant prose or user text."""
+    registry = _adapter_registry()
+    if registry.has(runtime):
+        return registry.get(runtime).review_commands(records)
     commands = []
     calls: dict[str, str] = {}
-    exec_calls: dict[str, str | None] = {}
 
     def remember(call_id: object, command: object) -> None:
         if not isinstance(call_id, str) or not call_id.strip():
             raise EvidenceUnknown("runtime command requires a nonempty call id")
         if not isinstance(command, str):
             raise EvidenceUnknown("runtime command requires string command text")
-        if call_id in calls or call_id in exec_calls:
+        if call_id in calls:
             raise EvidenceUnknown("ambiguous duplicate pending runtime command id")
         calls[call_id] = command
 
     for r in records:
-        if runtime == "codex":
-            p = r.get("payload", {})
-            if r.get("type") == "response_item" and p.get("type") == "custom_tool_call":
-                command = _codex_exec_command(p.get("input")) if p.get("name") == "exec" else None
-                call_id = p.get("call_id")
-                # Unsupported calls still own their ids. Ignoring one could
-                # attach its output to a supported pending call with that id.
-                remember(call_id, command if command is not None else "")
-                calls.pop(call_id)
-                exec_calls[call_id] = command
-                continue
-            if r.get("type") == "response_item" and p.get("type") == "custom_tool_call_output":
-                command = exec_calls.pop(p.get("call_id"), None)
-                output = _codex_exec_output(p.get("output"))
-                if command is not None and output is not None:
-                    commands.append((command, output))
-                continue
-            if (
-                r.get("type") == "response_item"
-                and p.get("type") == "function_call"
-                and p.get("name") in ("exec_command", "functions.exec_command", "shell_command")
-            ):
-                try:
-                    arg = json.loads(p["arguments"])
-                except (KeyError, ValueError, TypeError):
-                    continue
-                remember(p.get("call_id"), arg.get("cmd", arg.get("command")))
-            elif (
-                r.get("type") == "response_item"
-                and p.get("type") == "function_call_output"
-                and p.get("call_id") in calls
-            ):
-                command = calls.pop(p["call_id"])
-                out = p.get("output")
-                if isinstance(out, str):
-                    try:
-                        result = json.loads(out)
-                    except ValueError:
-                        result = None
-                    if (
-                        isinstance(result, dict)
-                        and type(result.get("exit_code")) is int and result["exit_code"] == 0
-                        and isinstance(result.get("output"), str)
-                    ):
-                        commands.append((command, result["output"]))
-            elif r.get("type") == "event_msg":
-                item = p.get("item", {})
-                argv = item.get("command")
-                if (
-                    item.get("type") == "CommandExecution"
-                    and type(item.get("exit_code")) is int and item["exit_code"] == 0
-                    and isinstance(argv, list)
-                    and len(argv) == 3
-                    and argv[:2] == ["/bin/bash", "-lc"]
-                ):
-                    commands.append((argv[2], item.get("aggregated_output", "")))
-        elif runtime == "qwen-code":
+        if runtime == "qwen-code":
             for part in r.get("message", {}).get("parts", []):
                 call = part.get("functionCall", {})
                 if r.get("type") == "assistant" and call.get("name") == "run_shell_command":
@@ -2338,26 +2245,6 @@ def _review_commands(records: list[dict], runtime: str) -> list[tuple[str, str]]
                     matched = re.search(r"\nOutput: (.*?)\nError: \(none\)\nExit Code: 0\n", output, re.S)
                     if result.get("status") == "success" and matched:
                         commands.append((command, matched.group(1)))
-        elif runtime == "claude":
-            message = r.get("message", {})
-            for part in message.get("content", []) if isinstance(message.get("content"), list) else []:
-                if not isinstance(part, dict):
-                    continue
-                if (
-                    r.get("type") == "assistant"
-                    and part.get("type") == "tool_use"
-                    and part.get("name") in ("Bash", "run_shell_command")
-                ):
-                    remember(part.get("id"), part.get("input", {}).get("command"))
-                elif (
-                    r.get("type") == "user"
-                    and part.get("type") == "tool_result"
-                    and part.get("tool_use_id") in calls
-                ):
-                    command = calls.pop(part["tool_use_id"])
-                    content = part.get("content")
-                    if not part.get("is_error") and isinstance(content, str):
-                        commands.append((command, content))
         elif runtime == "opencode" and r.get("type") == "tool_use":
             p = r.get("part", {})
             state = p.get("state", {})
@@ -2372,10 +2259,10 @@ def _review_commands(records: list[dict], runtime: str) -> list[tuple[str, str]]
 
 
 def _review_report_text(record: dict, runtime: str) -> str:
-    if runtime == "codex":
-        message = record.get("payload", {}) if record.get("type") == "response_item" else {}
-        content = message.get("content", []) if message.get("role") == "assistant" else []
-    elif runtime == "opencode":
+    registry = _adapter_registry()
+    if registry.has(runtime):
+        return registry.get(runtime).review_report_text(record)
+    if runtime == "opencode":
         content = [record.get("part", {})] if record.get("type") == "text" else []
     else:
         message = record.get("message", {}) if record.get("type") == "assistant" else {}
@@ -2534,6 +2421,12 @@ def _read_review_tree(args: argparse.Namespace) -> dict:
     elif labels["network"] != "unverified":
         raise EvidenceRefused("review without network probe must remain network-unverified")
     # The caller's narrower scope is retained; observations can never upgrade it.
+    if "review_delta" in observation and type(observation["review_delta"]) is not bool:
+        raise EvidenceRefused("review tree observation review_delta must be a boolean")
+    if "review_delta" in labels and type(labels["review_delta"]) is not bool:
+        raise EvidenceRefused("review tree measurements review_delta must be a boolean")
+    if (observation.get("review_delta") is True or labels.get("review_delta") is True) and args.scope == "full":
+        raise EvidenceRefused("required review refuses scope=full on a delta (--since) review observation")
     rank = {"unverified": 0, "diff-only": 1, "full": 2}
     args.scope = min((args.scope, labels["scope"]), key=rank.__getitem__)
     args.network = labels["network"]
@@ -2562,11 +2455,24 @@ def _bind_review_tree(observation: dict, binding: dict) -> None:
 
 def review_label_problems(receipt: dict, observation: object) -> list[str]:
     labels = observation.get("measurements") if isinstance(observation, dict) else None
-    if not isinstance(labels, dict) or labels.get("scope") not in SCOPES or labels.get("network") not in NETWORKS:
+    if (
+        not isinstance(observation, dict)
+        or not isinstance(labels, dict)
+        or labels.get("scope") not in SCOPES
+        or labels.get("network") not in NETWORKS
+    ):
         return ["review tree observation requires measured scope/network"]
     bad = []
     ranks = {"unverified": 0, "diff-only": 1, "full": 2}
     declared_scope = receipt.get("scope")
+    if ("review_delta" in observation and type(observation["review_delta"]) is not bool) or (
+        "review_delta" in labels and type(labels["review_delta"]) is not bool
+    ):
+        bad.append("review tree observation review_delta must be a boolean")
+    elif (observation.get("review_delta") is True or labels.get("review_delta") is True) and (
+        declared_scope == "full" or labels["scope"] == "full"
+    ):
+        bad.append("delta review observation cannot satisfy full review scope")
     if (ranks.get(declared_scope, 3) if isinstance(declared_scope, str) else 3) > ranks[labels["scope"]]:
         bad.append("receipt scope exceeds measured review scope")
     if receipt.get("network") != labels["network"]:
@@ -2609,16 +2515,447 @@ def review_limitation_problems(receipt: dict) -> list[str]:
     return []
 
 
-def required_review_problems(receipt: dict) -> list[str]:
+def gateway_claim(receipt: dict) -> bool:
+    """Whether a receipt claims gateway evidence, by EITHER route (#2038).
+
+    One predicate for offline validation and for finish enrolment, so the
+    gate that lets work through is never looser than validate: an evidence
+    object of kind gateway_log, or a read-only-snapshot artifact.
+    """
+    return any(
+        isinstance(receipt.get(f"{role}_evidence"), dict)
+        and receipt[f"{role}_evidence"].get("kind") == "gateway_log"
+        for role in ("reviewer", "implementer")
+    ) or (isinstance(receipt.get("reviewed_artifact"), dict)
+          and receipt["reviewed_artifact"].get("method") == "read-only-snapshot")
+
+
+_MODERN_ARTIFACT_BINDING_KEYS = frozenset({
+    "review_delta",
+    "target_head",
+    "base_sha",
+    "merge_base",
+    "patch_sha256",
+    "method",
+    "report_record",
+    "snapshot_sha256",
+    "plan_record_move",
+    "default_ref",
+})
+_INVALID_REF_SUBSTRINGS = ("..", "@{", "//", "\\", "~", "^", ":", "?", "*", "[")
+
+
+def _is_valid_branch_ref_syntax(ref: object) -> bool:
+    """Syntax check for an exact Git branch reference (never a revision expression)."""
+    if not isinstance(ref, str) or ref != ref.strip() or not ref:
+        return False
+    if ref == "refs/remotes/origin/HEAD":
+        return False
+    if not (ref.startswith("refs/remotes/origin/") or ref.startswith("refs/heads/")):
+        return False
+    tail = ref[len("refs/remotes/origin/") :] if ref.startswith("refs/remotes/origin/") else ref[len("refs/heads/") :]
+    if not tail or tail.startswith("/") or tail.endswith("/") or tail.endswith(".lock") or tail.endswith("."):
+        return False
+    if any(sub in ref for sub in _INVALID_REF_SUBSTRINGS):
+        return False
+    if any(ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in ref):
+        return False
+    if any(part.startswith(".") or part.endswith(".lock") for part in ref.split("/")):
+        return False
+    return True
+
+
+def _offline_git_env() -> dict[str, str]:
+    env = {
+        **os.environ,
+        "GIT_NO_LAZY_FETCH": "1",
+        "GIT_ALLOW_PROTOCOL": "",
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_OPTIONAL_LOCKS": "0",
+    }
+    try:
+        count = max(0, int(env.get("GIT_CONFIG_COUNT", "0")))
+    except ValueError:
+        count = 0
+    env["GIT_CONFIG_COUNT"] = str(count + 1)
+    env[f"GIT_CONFIG_KEY_{count}"] = "protocol.allow"
+    env[f"GIT_CONFIG_VALUE_{count}"] = "never"
+    return env
+
+
+def _delta_scope_problems(receipt: dict) -> list[str]:
+    """Refuse full-scope claims bound to a delta (--since) review base (#2137)."""
+    artifact = receipt.get("reviewed_artifact")
+    if not isinstance(artifact, dict) or "review_delta" not in artifact:
+        return []
+    flag = artifact["review_delta"]
+    if type(flag) is not bool:
+        return ["required review: reviewed_artifact.review_delta must be a boolean"]
+    if flag and receipt.get("scope") == "full":
+        base_sha = artifact.get("base_sha", "<unknown>")
+        return [
+            f"required review refuses scope=full on a delta (--since) review base "
+            f"(base_sha {base_sha} is not the default-branch merge-base)"
+        ]
+    return []
+
+
+def _git_is_repo(cwd: Path) -> bool:
+    try:
+        res = subprocess.run(
+            ["git", "-c", "protocol.allow=never", "rev-parse", "--git-dir"],
+            cwd=cwd,
+            env=_offline_git_env(),
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return res.returncode == 0
+
+
+def _git_commit_exists(cwd: Path, sha: str) -> bool:
+    try:
+        res = subprocess.run(
+            ["git", "-c", "protocol.allow=never", "rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}"],
+            cwd=cwd,
+            env=_offline_git_env(),
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return res.returncode == 0 and res.stdout.strip() == sha
+
+
+def _resolve_receipt_repo_root(path: Path) -> Path | None:
+    try:
+        res = subprocess.run(
+            [
+                "git",
+                "-c",
+                "protocol.allow=never",
+                "-C",
+                str(path.resolve().parent),
+                "rev-parse",
+                "--show-toplevel",
+            ],
+            env=_offline_git_env(),
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if res.returncode == 0 and res.stdout.strip():
+        return Path(res.stdout.rstrip("\n"))
+    return None
+
+
+def _canonical_git_diff(
+    merge_base: str,
+    target: str,
+    *,
+    cwd: Path | None = None,
+    offline: bool = False,
+    full_index: bool = True,
+    reset_abbrev: bool = True,
+) -> bytes:
+    """Fixed presentation flags keep the review patch independent of host git config."""
+    diff_env = _offline_git_env() if offline else dict(os.environ)
+    diff_env.pop("GIT_DIFF_OPTS", None)
+    diff_env.pop("GIT_EXTERNAL_DIFF", None)
+    return subprocess.check_output(
+        [
+            "git",
+            "-c",
+            "core.quotePath=true",
+            *(["-c", "core.abbrev=auto"] if not full_index and reset_abbrev else []),
+            "-c",
+            "diff.noprefix=false",
+            "-c",
+            "diff.mnemonicPrefix=false",
+            "-c",
+            "diff.indentHeuristic=true",
+            "-c",
+            "diff.suppressBlankEmpty=false",
+            *(["-c", "protocol.allow=never"] if offline else []),
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-color",
+            "--no-renames",
+            "--no-relative",
+            "--ignore-submodules=none",
+            "--submodule=short",
+            "--unified=3",
+            "--inter-hunk-context=0",
+            f"-O{os.devnull}",
+            "--diff-algorithm=myers",
+            *(["--full-index"] if full_index else []),
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            "--binary",
+            merge_base,
+            target,
+            "--",
+        ],
+        cwd=cwd,
+        env=diff_env,
+        stderr=subprocess.PIPE,
+    )
+
+
+def _artifact_identity_problems(receipt: dict) -> list[str]:
+    """Pin modern artifact bindings to schema 5 and require complete identities (#2137)."""
+    artifact = receipt.get("reviewed_artifact")
+    has_modern_keys = isinstance(artifact, dict) and bool(set(artifact) & _MODERN_ARTIFACT_BINDING_KEYS)
+    if receipt.get("schema") != SCHEMA_ADAPTERS:
+        if has_modern_keys:
+            return [
+                f"required review: modern reviewed_artifact binding fields require schema {SCHEMA_ADAPTERS}"
+            ]
+        if receipt.get("scope") == "full":
+            return [
+                f"required review: full-scope merge evidence requires schema {SCHEMA_ADAPTERS} "
+                "with complete reviewed_artifact identities"
+            ]
+        return []
+    if not isinstance(artifact, dict):
+        return ["required review: schema-5 receipt requires reviewed_artifact object"]
+    for key in ("target_head", "base_sha", "merge_base"):
+        val = artifact.get(key)
+        if not (isinstance(val, str) and re.fullmatch(r"[0-9a-f]{40}", val)):
+            return [f"required review: reviewed_artifact requires full 40-hex {key}"]
+    if artifact.get("target_head") != receipt.get("head"):
+        return ["required review: reviewed_artifact.target_head disagrees with receipt head"]
+    patch_sha = artifact.get("patch_sha256")
+    if not (isinstance(patch_sha, str) and re.fullmatch(r"[0-9a-f]{64}", patch_sha)):
+        return ["required review: reviewed_artifact requires 64-hex patch_sha256"]
+    if "default_ref" in artifact and not _is_valid_branch_ref_syntax(artifact.get("default_ref")):
+        return [
+            "required review: reviewed_artifact.default_ref must name an exact git branch ref "
+            "(no revision expressions)"
+        ]
+    if receipt.get("scope") == "full" and isinstance(artifact.get("tree_observation"), dict):
+        obs = artifact["tree_observation"]
+        for when in ("before", "after"):
+            side = obs.get(when)
+            if not isinstance(side, dict) or side.get("head") != artifact.get("target_head"):
+                return [
+                    f"required review: full-scope tree_observation.{when}.head disagrees with "
+                    "reviewed_artifact.target_head"
+                ]
+    return []
+
+
+def _live_delta_scope_problems(receipt: dict, *, repo_root: Path | None = None) -> list[str]:
+    """Independently verify base_sha, merge_base, patch_sha256, and default-branch merge-base (#2137)."""
+    if receipt.get("scope") != "full":
+        return []
+    artifact = receipt.get("reviewed_artifact")
+    if not isinstance(artifact, dict):
+        return ["required review: full-scope merge evidence requires reviewed_artifact identities"]
+    target_head = artifact.get("target_head")
+    base_sha = artifact.get("base_sha")
+    merge_base = artifact.get("merge_base")
+    patch_sha256 = artifact.get("patch_sha256")
+    if not (
+        isinstance(target_head, str)
+        and re.fullmatch(r"[0-9a-f]{40}", target_head)
+        and isinstance(base_sha, str)
+        and re.fullmatch(r"[0-9a-f]{40}", base_sha)
+        and isinstance(merge_base, str)
+        and re.fullmatch(r"[0-9a-f]{40}", merge_base)
+        and isinstance(patch_sha256, str)
+        and re.fullmatch(r"[0-9a-f]{64}", patch_sha256)
+    ):
+        return [
+            "required review: full-scope merge evidence requires complete "
+            "target_head, base_sha, merge_base, and patch_sha256"
+        ]
+    has_delta_field = "review_delta" in artifact
+    cwd = repo_root if repo_root is not None else Path.cwd()
+    if not _git_is_repo(cwd):
+        return [
+            "required review: cannot verify full-scope delta base outside an available git repository"
+        ]
+    for label, sha in (("target_head", target_head), ("base_sha", base_sha), ("merge_base", merge_base)):
+        if not _git_commit_exists(cwd, sha):
+            return [
+                f"required review: cannot verify full-scope delta base because "
+                f"{label} {sha} is unavailable in git history"
+            ]
+    obs = artifact.get("tree_observation")
+    if not isinstance(obs, dict):
+        return ["required review is missing before/after tree observation and measured labels"]
+    for when in ("before", "after"):
+        side = obs.get(when)
+        if not isinstance(side, dict) or side.get("head") != target_head:
+            return [
+                f"required review: full-scope tree_observation.{when}.head disagrees with "
+                "reviewed_artifact.target_head"
+            ]
+    tree_res = subprocess.run(
+        ["git", "-c", "protocol.allow=never", "rev-parse", "--verify", "--quiet", f"{target_head}^{{tree}}"],
+        cwd=cwd,
+        env=_offline_git_env(),
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    actual_tree = tree_res.stdout.strip()
+    if tree_res.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", actual_tree):
+        return [
+            f"required review: cannot verify committed tree for target_head {target_head} in git history"
+        ]
+    for when in ("before", "after"):
+        observed_tree = obs[when].get("tree")
+        if observed_tree != actual_tree:
+            return [
+                f"required review: full-scope tree_observation.{when}.tree ({observed_tree}) "
+                f"disagrees with committed tree {actual_tree} of target_head {target_head}"
+            ]
+    mb_res = subprocess.run(
+        ["git", "-c", "protocol.allow=never", "merge-base", base_sha, target_head],
+        cwd=cwd,
+        env=_offline_git_env(),
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    derived_mb = mb_res.stdout.strip()
+    if mb_res.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", derived_mb):
+        return [
+            f"required review: cannot compute merge-base({base_sha}, {target_head}) in git history"
+        ]
+    if derived_mb != merge_base:
+        return [
+            f"required review: recorded merge_base {merge_base} disagrees with "
+            f"git merge-base({base_sha}, {target_head}) = {derived_mb}"
+        ]
+    try:
+        derived_patch = _canonical_git_diff(derived_mb, target_head, cwd=cwd, offline=True)
+    except (OSError, subprocess.SubprocessError):
+        return [
+            f"required review: cannot compute canonical diff({derived_mb}, {target_head})"
+        ]
+    if hashlib.sha256(derived_patch).hexdigest() != patch_sha256:
+        legacy_match = False
+        if not has_delta_field:
+            for reset_abbrev in (True, False):
+                try:
+                    legacy_patch = _canonical_git_diff(
+                        derived_mb,
+                        target_head,
+                        cwd=cwd,
+                        offline=True,
+                        full_index=False,
+                        reset_abbrev=reset_abbrev,
+                    )
+                except (OSError, subprocess.SubprocessError):
+                    continue
+                if hashlib.sha256(legacy_patch).hexdigest() == patch_sha256:
+                    legacy_match = True
+                    break
+        if not legacy_match:
+            return [
+                f"required review: recorded patch_sha256 disagrees with canonical diff({derived_mb}, {target_head})"
+            ]
+    claimed_default = artifact.get("default_ref") if "default_ref" in artifact else None
+    try:
+        authoritative_default, default_mb = _resolve_authoritative_default_merge_base(
+            target_head, cwd=cwd, offline=True
+        )
+    except EvidenceUnknown as exc:
+        return [f"required review: {exc}"]
+    if claimed_default is not None:
+        if not isinstance(claimed_default, str) or not _is_valid_branch_ref_syntax(claimed_default):
+            return [
+                "required review: reviewed_artifact.default_ref must name an exact git branch ref "
+                "(no revision expressions)"
+            ]
+        if claimed_default != authoritative_default:
+            return [
+                f"required review: reviewed_artifact.default_ref {claimed_default!r} disagrees with "
+                f"authoritative default branch {authoritative_default!r}"
+            ]
+    actual_delta = derived_mb != default_mb
+    if has_delta_field and type(artifact["review_delta"]) is bool:
+        recorded_flag = artifact["review_delta"]
+        if recorded_flag != actual_delta:
+            return [
+                f"required review refuses scope=full on a delta (--since) review base "
+                f"(merge_base {derived_mb} != default-branch merge-base {default_mb}; "
+                f"review_delta={recorded_flag!r})"
+            ]
+    if actual_delta:
+        return [
+            f"required review refuses scope=full on a delta (--since) review base "
+            f"(merge_base {derived_mb} != default-branch merge-base {default_mb})"
+        ]
+    return []
+
+
+def _is_archival_default_branch_record(
+    receipt: dict, path: Path | None, repo_root: Path | None
+) -> bool:
+    """True iff `path` is an untouched pre-#2137 receipt already committed on the default branch.
+
+    Preserves deterministic offline archival validation of historical merged records regardless
+    of whether squashed branch commits remain in local `.git/objects`, while NEVER excusing
+    current branch merge-evidence evaluation (`evaluate_enrolment`) or any new/modified file.
+    """
+    if path is None or repo_root is None or not path.is_file() or not _git_is_repo(repo_root):
+        return False
+    artifact = receipt.get("reviewed_artifact")
+    if isinstance(artifact, dict) and "review_delta" in artifact:
+        return False
+    try:
+        resolved_file = path.resolve()
+        resolved_root = repo_root.resolve()
+        expected_rel = Path(RECEIPT_DIR) / path.name
+        if resolved_file.relative_to(resolved_root) != expected_rel:
+            return False
+        disk_bytes = resolved_file.read_bytes()
+        default_ref = _resolve_authoritative_default_ref(cwd=resolved_root, offline=True)
+    except (OSError, ValueError, EvidenceUnknown):
+        return False
+    git_rel = expected_rel.as_posix()
+    res = subprocess.run(
+        ["git", "-c", "protocol.allow=never", "show", f"{default_ref}:{git_rel}"],
+        cwd=resolved_root,
+        env=_offline_git_env(),
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+    return res.returncode == 0 and res.stdout == disk_bytes
+
+
+def required_review_problems(
+    receipt: dict, *, repo_root: Path | None = None, archival: bool = False
+) -> list[str]:
     """Contextual enrolment policy; standalone historical shape is unchanged."""
     limitation_problems = review_limitation_problems(receipt)
     if limitation_problems:
         return limitation_problems
     if receipt.get("status") != "ran":
         return []
-    if any(isinstance(receipt.get(f"{role}_evidence"), dict)
-           and receipt[f"{role}_evidence"].get("kind") == "rollout_facts"
-           for role in ("implementer", "reviewer")):
+    delta_problems = _delta_scope_problems(receipt)
+    if delta_problems:
+        return delta_problems
+    if gateway_claim(receipt) or any(
+            isinstance(receipt.get(f"{role}_evidence"), dict)
+            and receipt[f"{role}_evidence"].get("kind") == "rollout_facts"
+            for role in ("implementer", "reviewer")):
         # Enrolment intentionally does not authenticate to Kyle. Check the
         # entire facts receipt shape/digests, not just the presence of a scope.
         # The non-required inner validation cannot recurse into this policy.
@@ -2632,6 +2969,13 @@ def required_review_problems(receipt: dict) -> list[str]:
                 + review_label_problems(receipt, artifact["tree_observation"]))
     if problems:
         return ["required review: " + problem for problem in problems]
+    if not archival:
+        identity_problems = _artifact_identity_problems(receipt)
+        if identity_problems:
+            return identity_problems
+        live_delta_problems = _live_delta_scope_problems(receipt, repo_root=repo_root)
+        if live_delta_problems:
+            return live_delta_problems
     limits = []
     if receipt.get("scope") != "full":
         limits.append("scope=" + str(receipt.get("scope", "unverified")))
@@ -2651,15 +2995,71 @@ def required_review_problems(receipt: dict) -> list[str]:
 def cmd_review_tree(args: argparse.Namespace) -> int:
     try:
         state = review_tree_state()
+        default_ref: str | None = getattr(args, "default_ref", None)
+        if default_ref is not None:
+            default_ref = default_ref.strip()
+            if not _is_valid_branch_ref_syntax(default_ref):
+                raise EvidenceUnknown(
+                    "--default-ref must name an exact branch ref under refs/remotes/origin/ or refs/heads/ "
+                    "(revision expressions are refused)"
+                )
+            exact_res = subprocess.run(
+                ["git", "show-ref", "--verify", "--quiet", default_ref],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            if exact_res.returncode != 0:
+                raise EvidenceUnknown(f"--default-ref {default_ref} is not an existing exact branch reference")
+            auth_ref, _ = _resolve_authoritative_default_merge_base(state["head"], cwd=Path.cwd())
+            if default_ref != auth_ref:
+                raise EvidenceRefused(
+                    f"--default-ref {default_ref} disagrees with authoritative default branch {auth_ref}"
+                )
+        review_delta = bool(getattr(args, "review_delta", False))
         if args.before:
             initial = json.loads(args.before.read_text(encoding="utf-8"))
+            if "review_delta" in initial and type(initial["review_delta"]) is not bool:
+                raise EvidenceRefused("before-review observation review_delta must be a boolean")
+            effective_delta = review_delta or (initial.get("review_delta") is True)
+            if effective_delta and args.scope == "full":
+                raise EvidenceRefused("delta (--since) review observation cannot claim scope=full")
+            prior_default = initial.get("default_ref")
+            if prior_default is not None:
+                if not _is_valid_branch_ref_syntax(prior_default):
+                    raise EvidenceRefused("before-review observation carries an invalid default_ref")
+                auth_now, _ = _resolve_authoritative_default_merge_base(state["head"], cwd=Path.cwd())
+                if prior_default != auth_now:
+                    raise EvidenceRefused(
+                        f"review-tree default_ref ({prior_default}) disagrees with "
+                        f"authoritative default branch ({auth_now})"
+                    )
+            if prior_default is not None and default_ref is not None and prior_default != default_ref:
+                raise EvidenceRefused(
+                    f"review-tree default_ref changed during review ({prior_default} -> {default_ref})"
+                )
+            effective_default = default_ref if default_ref is not None else prior_default
+            measurements = measured_review_labels(
+                args.scope,
+                args.network,
+                args.exec_log.read_bytes().decode("utf-8") if args.exec_log else None,
+            )
+            if effective_delta:
+                measurements["review_delta"] = True
             observation = {"version": 1, "before": initial["before"], "after": state,
-                           "measurements": measured_review_labels(
-                               args.scope, args.network,
-                               args.exec_log.read_bytes().decode("utf-8") if args.exec_log else None)}
+                           "measurements": measurements}
+            if effective_delta:
+                observation["review_delta"] = True
+            if effective_default is not None:
+                observation["default_ref"] = effective_default
             problems = review_tree_problems(observation, require_clean=False)
         else:
             observation, problems = {"version": 1, "before": state}, []
+            if review_delta:
+                observation["review_delta"] = True
+            if default_ref is not None:
+                observation["default_ref"] = default_ref
         encoded = json.dumps(observation, indent=2) + "\n"
         if args.output:
             args.output.write_text(encoded, encoding="utf-8")
@@ -2673,39 +3073,561 @@ def cmd_review_tree(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _git_artifact(base_ref: str, target_ref: str = "HEAD") -> tuple[dict, bytes]:
+def _clear_verified_default_config(*, cwd: Path | None = None, mark_failed: bool = False) -> None:
+    for key in (
+        "counterModel.verifiedDefaultRef",
+        "counterModel.verifiedDefaultOid",
+        "counterModel.defaultAuthorityFailed",
+    ):
+        try:
+            subprocess.run(
+                ["git", "config", "--local", "--unset-all", key],
+                cwd=cwd,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+    if mark_failed:
+        try:
+            subprocess.run(
+                ["git", "config", "--local", "counterModel.defaultAuthorityFailed", "true"],
+                cwd=cwd,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
+def _materialize_online_diff_objects(default_ref: str, *, declared_branch: str | None = None) -> None:
+    """Materialize trees/blobs required for offline canonical diff verification in partial clones (#2137)."""
+    cwd = Path.cwd()
+    head_res = subprocess.run(
+        ["git", "-c", "protocol.allow=never", "rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
+        env=_offline_git_env(),
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    if head_res.returncode != 0:
+        return
+    head_oid = head_res.stdout.strip()
+    if not re.fullmatch(r"[0-9a-f]{40}", head_oid):
+        return
+    target_branch = (declared_branch or "").strip() or os.environ.get("CI_COMMIT_SOURCE_BRANCH", "").strip() or None
+    if target_branch is None:
+        sym_head = subprocess.run(
+            ["git", "-c", "protocol.allow=never", "symbolic-ref", "--quiet", "--short", "HEAD"],
+            env=_offline_git_env(),
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        if sym_head.returncode == 0 and sym_head.stdout.strip():
+            target_branch = sym_head.stdout.strip()
+    pairs: set[tuple[str, str]] = set()
+    mb_head = subprocess.run(
+        ["git", "-c", "protocol.allow=never", "merge-base", default_ref, head_oid],
+        env=_offline_git_env(),
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    if mb_head.returncode == 0 and re.fullmatch(r"[0-9a-f]{40}", mb_head.stdout.strip()):
+        pairs.add((mb_head.stdout.strip(), head_oid))
+    receipt_dir = Path(RECEIPT_DIR)
+    if target_branch is not None and receipt_dir.is_dir():
+        for rec_file in sorted(receipt_dir.glob("*.json")):
+            try:
+                rec = json.loads(rec_file.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if (
+                not isinstance(rec, dict)
+                or rec.get("branch") != target_branch
+                or rec.get("status") != "ran"
+                or rec.get("scope") != "full"
+            ):
+                continue
+            art = rec.get("reviewed_artifact")
+            if not isinstance(art, dict):
+                continue
+            th = art.get("target_head")
+            mb = art.get("merge_base")
+            if not (
+                isinstance(th, str)
+                and re.fullmatch(r"[0-9a-f]{40}", th)
+                and isinstance(mb, str)
+                and re.fullmatch(r"[0-9a-f]{40}", mb)
+            ):
+                continue
+            if not (_git_commit_exists(cwd, th) and _git_commit_exists(cwd, mb)):
+                continue
+            anc = subprocess.run(
+                ["git", "-c", "protocol.allow=never", "merge-base", "--is-ancestor", th, head_oid],
+                env=_offline_git_env(),
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            if anc.returncode != 0:
+                continue
+            pairs.add((mb, th))
+    for mb_oid, th_oid in sorted(pairs):
+        tree_check = subprocess.run(
+            ["git", "cat-file", "-e", f"{th_oid}^{{tree}}"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        if tree_check.returncode != 0:
+            raise EvidenceUnknown(f"could not materialize committed tree for {th_oid}")
+        try:
+            _canonical_git_diff(mb_oid, th_oid, offline=False)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise EvidenceUnknown(f"could not materialize diff objects for {mb_oid}..{th_oid}") from exc
+
+
+def cmd_prepare_default_ref(args: argparse.Namespace) -> int:
+    """Establish and record origin's advertised default branch in local Git metadata (#2137)."""
+    remote = (getattr(args, "remote", None) or "origin").strip()
+    do_fetch = bool(getattr(args, "fetch", False))
+    if not remote or "/" in remote or remote.startswith("-"):
+        _evidence_error(EvidenceUnknown(f"invalid remote name {remote!r}"))
+        return EXIT_INVALID
+    try:
+        ls_res = subprocess.run(
+            ["git", "ls-remote", "--symref", remote, "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        if ls_res.returncode != 0:
+            raise EvidenceUnknown(f"cannot query {remote} for its advertised default branch")
+        adv_name: str | None = None
+        adv_oid: str | None = None
+        for line in ls_res.stdout.splitlines():
+            m_ref = re.match(r"^ref:\s+refs/heads/([^\s]+)\s+HEAD$", line)
+            if m_ref:
+                adv_name = m_ref.group(1)
+            m_oid = re.match(r"^([0-9a-f]{40})\s+HEAD$", line)
+            if m_oid:
+                adv_oid = m_oid.group(1)
+        if not (adv_name and adv_oid):
+            raise EvidenceUnknown(f"remote {remote!r} did not advertise a symbolic default branch")
+        default_ref = f"refs/remotes/{remote}/{adv_name}"
+        if remote == "origin" and not _is_valid_branch_ref_syntax(default_ref):
+            raise EvidenceUnknown(f"advertised default branch {default_ref!r} is not a valid branch reference")
+        cur_oid_res = subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", f"{default_ref}^{{commit}}"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        if cur_oid_res.returncode != 0 or cur_oid_res.stdout.strip() != adv_oid:
+            if not do_fetch:
+                raise EvidenceUnknown(
+                    f"tracking ref {default_ref} is missing or not synchronized to advertised tip {adv_oid}"
+                )
+            fetch_res = subprocess.run(
+                ["git", "fetch", "--quiet", remote, f"refs/heads/{adv_name}:{default_ref}"],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+            recheck = subprocess.run(
+                ["git", "rev-parse", "--verify", "--quiet", f"{default_ref}^{{commit}}"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            if fetch_res.returncode != 0 or recheck.returncode != 0 or recheck.stdout.strip() != adv_oid:
+                raise EvidenceUnknown(
+                    f"tracking ref {default_ref} could not be synchronized to advertised tip {adv_oid}"
+                )
+        if do_fetch:
+            _materialize_online_diff_objects(default_ref, declared_branch=getattr(args, "branch", None))
+        subprocess.run(
+            ["git", "symbolic-ref", f"refs/remotes/{remote}/HEAD", default_ref],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        if remote == "origin":
+            subprocess.run(
+                ["git", "config", "--local", "--unset-all", "counterModel.defaultAuthorityFailed"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            subprocess.run(
+                ["git", "config", "--local", "counterModel.verifiedDefaultRef", default_ref],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            subprocess.run(
+                ["git", "config", "--local", "counterModel.verifiedDefaultOid", adv_oid],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+    except (EvidenceUnknown, OSError, subprocess.SubprocessError) as exc:
+        if remote == "origin":
+            _clear_verified_default_config(mark_failed=True)
+        _evidence_error(exc)
+        return EXIT_INVALID
+    print(f"COUNTER_MODEL_DEFAULT_REF: {default_ref} {adv_oid}")
+    return EXIT_OK
+
+
+_UNAMBIGUOUS_FALLBACK_BRANCHES = ("main", "master")
+
+
+def _resolve_local_origin_path(url: str, cwd: Path | None) -> Path | None:
+    """Return an existing local directory for file:// or plain local paths; never SCP/network URLs."""
+    from urllib.parse import unquote
+
+    stripped = url.strip()
+    if not stripped:
+        return None
+    if stripped.startswith("file://"):
+        parsed = urlsplit(stripped)
+        if parsed.scheme != "file" or parsed.netloc not in ("", "localhost") or not parsed.path:
+            return None
+        candidate = Path(unquote(parsed.path))
+    else:
+        if ":" in stripped:
+            return None
+        raw = Path(stripped)
+        base = cwd if cwd is not None else Path.cwd()
+        candidate = raw if raw.is_absolute() else (base / raw)
+    try:
+        return candidate.resolve(strict=True) if candidate.is_dir() else None
+    except OSError:
+        return None
+
+
+def _is_configured_local_origin_url(url: str) -> bool:
+    stripped = url.strip()
+    if not stripped:
+        return False
+    if stripped.startswith("file://"):
+        return True
+    return ":" not in stripped
+
+
+def _resolve_authoritative_default_ref(
+    *,
+    cwd: Path | None = None,
+    claimed_default_ref: str | None = None,
+    offline: bool = False,
+) -> str:
+    """Independently resolve the repository's authoritative default-branch ref (#2137).
+
+    Shared between archival and live required verification so neither path trusts
+    incomplete cached metadata, unverified non-conventional symbolic refs, or a
+    fall-through after a failed local-origin probe.
+    """
+    base_git_env = _offline_git_env() if offline else None
+
+    def _run_git(*argv: str, allow_file_protocol: bool = False) -> subprocess.CompletedProcess[str]:
+        if allow_file_protocol:
+            cmd = ["git", "-c", "protocol.allow=never", "-c", "protocol.file.allow=always", *argv]
+            env = {**_offline_git_env(), "GIT_ALLOW_PROTOCOL": "file"}
+        elif offline:
+            cmd = ["git", "-c", "protocol.allow=never", *argv]
+            env = base_git_env
+        else:
+            cmd = ["git", *argv]
+            env = None
+        return subprocess.run(
+            cmd,
+            cwd=cwd,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+
+    def _exact_commit(ref: str) -> str | None:
+        if not _is_valid_branch_ref_syntax(ref):
+            return None
+        if _run_git("show-ref", "--verify", "--quiet", ref).returncode != 0:
+            return None
+        rev = _run_git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+        oid = rev.stdout.strip()
+        return oid if rev.returncode == 0 and re.fullmatch(r"[0-9a-f]{40}", oid) else None
+
+    if claimed_default_ref is not None:
+        cref = claimed_default_ref.strip()
+        if _exact_commit(cref) is None:
+            raise EvidenceUnknown(
+                f"claimed default-branch ref {claimed_default_ref!r} is not an existing exact branch reference"
+            )
+
+    sym = _run_git("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
+    if sym.returncode not in (0, 1):
+        raise EvidenceUnknown("default-branch symbolic-ref could not be read")
+    sym_ref = sym.stdout.strip() if sym.returncode == 0 and sym.stdout.strip() else None
+
+    cfg_failed_res = _run_git("config", "--local", "--get", "counterModel.defaultAuthorityFailed")
+    if cfg_failed_res.returncode == 0 and cfg_failed_res.stdout.strip().lower() == "true":
+        raise EvidenceUnknown(
+            "online default-branch authority preparation failed; refresh origin and re-run prepare-default-ref"
+        )
+    cfg_ref_res = _run_git("config", "--local", "--get", "counterModel.verifiedDefaultRef")
+    cfg_ref = cfg_ref_res.stdout.strip() if cfg_ref_res.returncode == 0 and cfg_ref_res.stdout.strip() else None
+    cfg_oid_res = _run_git("config", "--local", "--get", "counterModel.verifiedDefaultOid")
+    cfg_oid = cfg_oid_res.stdout.strip() if cfg_oid_res.returncode == 0 and cfg_oid_res.stdout.strip() else None
+
+    url_res = _run_git("config", "--get", "remote.origin.url")
+    raw_origin_url = url_res.stdout if url_res.returncode == 0 else ""
+    local_origin = _resolve_local_origin_path(raw_origin_url, cwd) if url_res.returncode == 0 else None
+    if url_res.returncode == 0 and local_origin is None and _is_configured_local_origin_url(raw_origin_url):
+        raise EvidenceUnknown(
+            f"configured local origin {raw_origin_url.strip()!r} is unavailable; cannot verify default branch"
+        )
+
+    default_ref: str | None = None
+    if local_origin is not None:
+        try:
+            ls_res = _run_git(
+                "ls-remote",
+                "--symref",
+                local_origin.as_uri(),
+                "HEAD",
+                allow_file_protocol=True,
+            )
+        except subprocess.SubprocessError as exc:
+            raise EvidenceUnknown("local origin default-branch probe timed out or failed") from exc
+        if ls_res.returncode != 0:
+            raise EvidenceUnknown(
+                "local origin default-branch probe failed or attempted a non-file transport"
+            )
+        adv_name: str | None = None
+        adv_oid: str | None = None
+        for line in ls_res.stdout.splitlines():
+            m_ref = re.match(r"^ref:\s+refs/heads/([^\s]+)\s+HEAD$", line)
+            if m_ref:
+                adv_name = m_ref.group(1)
+            m_oid = re.match(r"^([0-9a-f]{40})\s+HEAD$", line)
+            if m_oid:
+                adv_oid = m_oid.group(1)
+        if not (adv_name and adv_oid):
+            raise EvidenceUnknown("local origin did not advertise a symbolic default branch")
+        adv_ref = f"refs/remotes/origin/{adv_name}"
+        if sym_ref is not None and sym_ref != adv_ref:
+            raise EvidenceUnknown(
+                f"stale refs/remotes/origin/HEAD ({sym_ref}) disagrees with "
+                f"origin's advertised default branch ({adv_ref})"
+            )
+        if cfg_ref is not None and cfg_ref != adv_ref:
+            raise EvidenceUnknown(
+                f"configured counterModel.verifiedDefaultRef ({cfg_ref}) disagrees with "
+                f"origin's advertised default branch ({adv_ref})"
+            )
+        if cfg_oid is not None and cfg_oid != adv_oid:
+            raise EvidenceUnknown(
+                f"configured counterModel.verifiedDefaultOid ({cfg_oid}) disagrees with "
+                f"origin's advertised tip ({adv_oid})"
+            )
+        fetched_oid = _exact_commit(adv_ref)
+        if fetched_oid != adv_oid:
+            raise EvidenceUnknown(
+                f"default-branch tracking ref {adv_ref} is missing or behind origin's advertised tip"
+            )
+        default_ref = adv_ref
+    elif cfg_ref is not None or cfg_oid is not None:
+        if not cfg_ref or not cfg_oid:
+            raise EvidenceUnknown(
+                "incomplete counterModel.verifiedDefault* metadata; both verifiedDefaultRef and "
+                "verifiedDefaultOid are required"
+            )
+        if not re.fullmatch(r"[0-9a-f]{40}", cfg_oid):
+            raise EvidenceUnknown("configured counterModel.verifiedDefaultOid is not a 40-hex commit OID")
+        actual_cfg_oid = _exact_commit(cfg_ref) if cfg_ref.startswith("refs/remotes/origin/") else None
+        if actual_cfg_oid is None:
+            raise EvidenceUnknown(
+                f"configured counterModel.verifiedDefaultRef {cfg_ref!r} is not an existing origin tracking branch"
+            )
+        if sym_ref is not None and sym_ref != cfg_ref:
+            raise EvidenceUnknown(
+                f"refs/remotes/origin/HEAD ({sym_ref}) disagrees with "
+                f"verified default branch ({cfg_ref})"
+            )
+        if actual_cfg_oid != cfg_oid:
+            raise EvidenceUnknown(
+                f"default-branch tracking ref {cfg_ref} ({actual_cfg_oid}) moved from verified tip "
+                f"{cfg_oid}; re-run prepare-default-ref"
+            )
+        default_ref = cfg_ref
+    else:
+        remote_refs_res = _run_git("for-each-ref", "--format=%(refname)", "refs/remotes/origin")
+        if remote_refs_res.returncode != 0:
+            raise EvidenceUnknown("remote default-branch references could not be read")
+        remote_refs = [
+            r.strip()
+            for r in remote_refs_res.stdout.splitlines()
+            if r.strip() and r.strip() != "refs/remotes/origin/HEAD"
+        ]
+        allowed_remote = {f"refs/remotes/origin/{name}" for name in _UNAMBIGUOUS_FALLBACK_BRANCHES}
+        present_conventional = [r for r in remote_refs if r in allowed_remote]
+        if sym_ref is not None:
+            if not sym_ref.startswith("refs/remotes/origin/"):
+                raise EvidenceUnknown(
+                    f"default-branch symbolic-ref refs/remotes/origin/HEAD -> {sym_ref} "
+                    "is outside refs/remotes/origin/"
+                )
+            if _exact_commit(sym_ref) is None:
+                raise EvidenceUnknown(
+                    f"default-branch symbolic-ref refs/remotes/origin/HEAD -> {sym_ref} "
+                    "does not resolve to a commit"
+                )
+            if sym_ref not in allowed_remote:
+                raise EvidenceUnknown(
+                    f"unverified refs/remotes/origin/HEAD ({sym_ref}) names a non-conventional branch; "
+                    "establish verified default branch via prepare-default-ref"
+                )
+            if len(present_conventional) > 1:
+                raise EvidenceUnknown(
+                    "unverified refs/remotes/origin/HEAD with competing conventional default branches ("
+                    + ", ".join(present_conventional)
+                    + "); establish verified default branch via prepare-default-ref"
+                )
+            default_ref = sym_ref
+        else:
+            if remote_refs:
+                if len(remote_refs) == 1 and remote_refs[0] in allowed_remote:
+                    default_ref = remote_refs[0]
+                else:
+                    raise EvidenceUnknown(
+                        "ambiguous or unestablished remote default-branch candidates without "
+                        "refs/remotes/origin/HEAD: " + ", ".join(remote_refs)
+                    )
+            else:
+                local_refs_res = _run_git("for-each-ref", "--format=%(refname)", "refs/heads")
+                if local_refs_res.returncode != 0:
+                    raise EvidenceUnknown("local branch references could not be read")
+                local_refs = [r.strip() for r in local_refs_res.stdout.splitlines() if r.strip()]
+                head_sym = _run_git("symbolic-ref", "--quiet", "HEAD")
+                cur_head = head_sym.stdout.strip() if head_sym.returncode == 0 else ""
+                allowed_local = {f"refs/heads/{name}" for name in _UNAMBIGUOUS_FALLBACK_BRANCHES}
+                candidate_locals = [
+                    r for r in local_refs if not (r == cur_head and r not in allowed_local)
+                ]
+                if len(candidate_locals) == 1 and candidate_locals[0] in allowed_local:
+                    default_ref = candidate_locals[0]
+                elif len(candidate_locals) > 1:
+                    raise EvidenceUnknown(
+                        "ambiguous local default-branch candidates: " + ", ".join(candidate_locals)
+                    )
+
+    if default_ref is None:
+        raise EvidenceUnknown(
+            "cannot determine default-branch merge-base for delta check "
+            "(expected origin/HEAD or an unambiguous default branch)"
+        )
+    if claimed_default_ref is not None and claimed_default_ref.strip() != default_ref:
+        raise EvidenceUnknown(
+            f"claimed default-branch ref {claimed_default_ref.strip()!r} disagrees with "
+            f"authoritative default branch {default_ref!r}"
+        )
+    return default_ref
+
+
+def _resolve_authoritative_default_merge_base(
+    target: str,
+    *,
+    cwd: Path | None = None,
+    claimed_default_ref: str | None = None,
+    offline: bool = False,
+) -> tuple[str, str]:
+    """Independently resolve (authoritative_default_ref, merge_base) for delta-base detection (#2137)."""
+    default_ref = _resolve_authoritative_default_ref(
+        cwd=cwd, claimed_default_ref=claimed_default_ref, offline=offline
+    )
+    cmd = ["git", *(["-c", "protocol.allow=never"] if offline else []), "merge-base", default_ref, target]
+    mb = subprocess.run(
+        cmd,
+        cwd=cwd,
+        env=_offline_git_env() if offline else None,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    merge_base_sha = mb.stdout.strip()
+    if mb.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", merge_base_sha):
+        raise EvidenceUnknown(
+            f"cannot compute default-branch merge-base between {default_ref} and {target}"
+        )
+    return default_ref, merge_base_sha
+
+
+def _default_branch_merge_base(
+    target: str,
+    *,
+    cwd: Path | None = None,
+    verified_default_ref: str | None = None,
+    offline: bool = False,
+) -> str:
+    """Resolve merge-base(<default-branch>, target) for delta-base detection (#2137)."""
+    _, merge_base_sha = _resolve_authoritative_default_merge_base(
+        target, cwd=cwd, claimed_default_ref=verified_default_ref, offline=offline
+    )
+    return merge_base_sha
+
+
+def _git_artifact(
+    base_ref: str,
+    target_ref: str = "HEAD",
+    *,
+    require_default_branch: bool = True,
+    verified_default_ref: str | None = None,
+) -> tuple[dict, bytes]:
     def git(*argv: str) -> bytes:
         return subprocess.check_output(["git", *argv], stderr=subprocess.PIPE)
 
     target = git("rev-parse", "--verify", f"{target_ref}^{{commit}}").decode().strip()
     base = git("rev-parse", "--verify", f"{base_ref}^{{commit}}").decode().strip()
     merge_base = git("merge-base", base, target).decode().strip()
-    # Fixed flags make the exact artifact independent of host git presentation
-    # config (external diff, colour, prefixes, quotePath and rename detection).
-    patch = git(
-        "-c",
-        "core.quotePath=true",
-        "diff",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--no-color",
-        "--no-renames",
-        "--no-relative",
-        "--ignore-submodules=none",
-        "--submodule=short",
-        "--src-prefix=a/",
-        "--dst-prefix=b/",
-        "--binary",
-        merge_base,
-        target,
-        "--",
-    )
-    binding = {
+    review_delta: bool | None = None
+    if require_default_branch:
+        default_merge_base = _default_branch_merge_base(
+            target, verified_default_ref=verified_default_ref
+        )
+        review_delta = merge_base != default_merge_base
+    patch = _canonical_git_diff(merge_base, target)
+    binding: dict[str, object] = {
         "target_head": target,
         "base_sha": base,
         "merge_base": merge_base,
         "patch_sha256": hashlib.sha256(patch).hexdigest(),
     }
+    if review_delta is not None:
+        binding["review_delta"] = review_delta
+    if verified_default_ref is not None:
+        binding["default_ref"] = verified_default_ref
     return binding, patch
 
 
@@ -2750,9 +3672,43 @@ def _plan_record_candidates(tip: str, issue: object) -> tuple[list[tuple[str, li
     return candidates, []
 
 
+_TRUSTED_PROMPT_START = (
+    "\n\nBefore inspecting the change, if repository execution is available, "
+    "execute exactly 'git rev-parse HEAD' as a separate shell tool call and retain its result."
+)
+_TRUSTED_PROMPT_END = "\n\nJudge the change against its approved scope:"
+
+
+def _has_trusted_delta_control_prompt(text: str) -> bool:
+    """Detect codex-review-run.sh's --since control block outside patch frames, --context, and --prior-findings."""
+    if text.startswith("diff --git "):
+        return False
+    without_frames = re.sub(
+        r"(?ms)^<(stdin|cpp-review-patch)>\n.*?^</\1>(?=\n|\Z)",
+        "",
+        text,
+    )
+    start = without_frames.rfind(_TRUSTED_PROMPT_START)
+    if start < 0:
+        return False
+    end = without_frames.find(_TRUSTED_PROMPT_END, start)
+    if end < 0:
+        return False
+    return "The diff on stdin holds only the fix commits since " in without_frames[start:end]
+
+
 def _artifact_binding(args: argparse.Namespace, evidence: dict, records: list[dict]) -> dict:
+    if evidence.get("kind") == "gateway_log":
+        return _gateway_artifact_binding(args, evidence, records)
     observation = _read_review_tree(args)
-    binding, patch = _git_artifact(args.review_base, args.head or "HEAD")
+    verified_default = (
+        observation.get("default_ref")
+        if isinstance(observation, dict) and isinstance(observation.get("default_ref"), str)
+        else None
+    )
+    binding, patch = _git_artifact(
+        args.review_base, args.head or "HEAD", verified_default_ref=verified_default
+    )
     target = binding["target_head"]
     moved: list[str] = []
     # Earlier heads are looked at only when the evidence does not name the
@@ -2768,7 +3724,9 @@ def _artifact_binding(args: argparse.Namespace, evidence: dict, records: list[di
         if "patches" not in cache:
             found = []
             for commit, paths in walk()[0]:
-                earlier, earlier_patch = _git_artifact(args.review_base, commit)
+                earlier, earlier_patch = _git_artifact(
+                    args.review_base, commit, verified_default_ref=verified_default
+                )
                 found.append((earlier, paths, earlier_patch))
             cache["patches"] = found
         return cache["patches"]  # type: ignore[return-value]
@@ -2784,6 +3742,37 @@ def _artifact_binding(args: argparse.Namespace, evidence: dict, records: list[di
     start_index, report_index = _review_report_window(records, evidence["runtime"])
     records = records[start_index:report_index]
     binding["report_record"] = report_index + 1
+
+    def _collect_patch_frames(allow_any_raw_codex_diff: bool) -> tuple[list[tuple[int, int, bytes]], bool]:
+        found_frames: list[tuple[int, int, bytes]] = []
+        saw_trusted_delta_prompt = False
+        for message_index, text in _review_inputs(records, evidence["runtime"]):
+            if _has_trusted_delta_control_prompt(text):
+                saw_trusted_delta_prompt = True
+            input_frames: list[tuple[int, int, bytes]] = []
+            raw = text.encode("utf-8", "surrogateescape") if evidence["runtime"] == "codex" else b""
+            if raw and (
+                raw == patch
+                or (
+                    raw.startswith(b"diff --git ")
+                    and (allow_any_raw_codex_diff or any(raw == p for _, _, p in earlier_patches()))
+                )
+            ):
+                input_frames.append((message_index, 0, raw))
+            for opening, closing in (("<stdin>\n", "</stdin>"), ("<cpp-review-patch>\n", "</cpp-review-patch>")):
+                starts = list(re.finditer(r"(?m)^" + re.escape(opening), text))
+                if not starts:
+                    continue
+                ends = list(re.finditer(r"(?m)^" + re.escape(closing) + r"(?=\n|\Z)", text))
+                if len(starts) != 1 or len(ends) != 1 or ends[0].start() < starts[0].end():
+                    raise EvidenceUnknown("ambiguous captured reviewer patch framing")
+                captured_text = text[starts[0].end():ends[0].start()]
+                input_frames.append((message_index, starts[0].start(), captured_text.encode("utf-8")))
+            if len(input_frames) > 1:
+                raise EvidenceUnknown("competing captured patch frames within one review input")
+            found_frames.extend(input_frames)
+        return found_frames, saw_trusted_delta_prompt
+
     if args.scope == "full":
         heads = [
             output.strip()
@@ -2799,36 +3788,31 @@ def _artifact_binding(args: argparse.Namespace, evidence: dict, records: list[di
             match = [(commit, paths) for commit, paths in walk()[0] if commit == heads[-1]]
             if not match:
                 raise EvidenceRefused("reviewer runtime HEAD probe names a different head" + beyond())
-            binding.update(_git_artifact(args.review_base, match[0][0])[0])
+            earlier_binding, patch = _git_artifact(
+                args.review_base, match[0][0], verified_default_ref=verified_default
+            )
+            binding.update(earlier_binding)
             moved = match[0][1]
+        if binding.get("review_delta") is True:
+            raise EvidenceRefused(
+                f"required review refuses scope=full on a delta (--since) review base "
+                f"(base_sha {binding['base_sha']} is not the default-branch merge-base)"
+            )
+        full_frames, saw_trusted_delta_prompt = _collect_patch_frames(allow_any_raw_codex_diff=True)
+        if saw_trusted_delta_prompt:
+            raise EvidenceRefused(
+                "required review refuses scope=full on a delta (--since) review rollout"
+            )
+        if full_frames:
+            captured_full = max(full_frames, key=lambda frame: (frame[0], frame[1]))[2]
+            if captured_full != patch:
+                raise EvidenceRefused(
+                    "captured reviewer patch differs from the full-scope review-base diff; "
+                    "a delta review cannot be rebound as scope=full"
+                )
         binding["method"] = "runtime-head"
     else:
-        patches = []
-        for message_index, text in _review_inputs(records, evidence["runtime"]):
-            input_frames = []
-            # Native Codex can persist stdin without transport framing. Only
-            # exact, nonempty canonical bytes establish that raw capture.
-            raw = text.encode("utf-8", "surrogateescape") if evidence["runtime"] == "codex" else b""
-            # Only an input that is itself a diff can be an earlier head's patch.
-            if raw and (raw == patch or (raw.startswith(b"diff --git ")
-                                         and any(raw == p for _, _, p in earlier_patches()))):
-                input_frames.append((message_index, 0, raw))
-            # Keep strict framing for the supported explicit transports.
-            for opening, closing in (("<stdin>\n", "</stdin>"), ("<cpp-review-patch>\n", "</cpp-review-patch>")):
-                starts = list(re.finditer(r"(?m)^" + re.escape(opening), text))
-                if not starts:
-                    continue
-                ends = list(re.finditer(r"(?m)^" + re.escape(closing) + r"(?=\n|\Z)", text))
-                if len(starts) != 1 or len(ends) != 1 or ends[0].start() < starts[0].end():
-                    raise EvidenceUnknown("ambiguous captured reviewer patch framing")
-                # A patch of this very reader contains the literal strings
-                # '</stdin>' and '</cpp-review-patch>'. Hunk lines have a diff
-                # prefix; only standalone transport lines delimit the frame.
-                captured = text[starts[0].end():ends[0].start()]
-                input_frames.append((message_index, starts[0].start(), captured.encode("utf-8")))
-            if len(input_frames) > 1:
-                raise EvidenceUnknown("competing captured patch frames within one review input")
-            patches.extend(input_frames)
+        patches, _ = _collect_patch_frames(allow_any_raw_codex_diff=False)
         if not patches:
             raise EvidenceUnknown(
                 "missing captured reviewer patch: pass the exact canonical diff on stdin or in a "
@@ -2856,6 +3840,51 @@ def _artifact_binding(args: argparse.Namespace, evidence: dict, records: list[di
         binding["plan_record_move"] = {"head": target, "paths": moved}
     args.head = binding["target_head"]
     _bind_review_tree(observation, binding)
+    return binding
+
+
+def _gateway_artifact_binding(args: argparse.Namespace, evidence: dict, records: list[dict]) -> dict:
+    """Bind the launcher's read-only committed snapshot, without a child Bash probe."""
+    packet = args.gateway_review_packet
+    claimed = packet["reviewed_artifact"]
+    observation = claimed["tree_observation"]
+    if args.scope != "full" or args.network != "unverified" or args.local_credentials != "unknown":
+        raise EvidenceRefused("gateway snapshot requires full scope with network unverified and credentials unknown")
+    problems = review_tree_problems(observation)
+    if problems or observation.get("measurements") != measured_review_labels("full", "unverified"):
+        raise EvidenceRefused("gateway snapshot has invalid before/after observations")
+    binding, patch = _git_artifact(args.review_base, args.head or "HEAD")
+    if any(claimed.get(key) != value for key, value in binding.items()) or packet["review_patch"] != patch.decode():
+        raise EvidenceRefused("gateway snapshot does not bind the current reviewed artifact")
+    if packet["source"] != {"head": observation["before"]["head"], "tree": observation["before"]["tree"]}:
+        raise EvidenceRefused("gateway source identity disagrees with the review observations")
+    if claimed.get("method") != "read-only-snapshot" or claimed.get("snapshot_sha256") != evidence["snapshot_sha256"]:
+        raise EvidenceRefused("gateway snapshot digest or binding method disagrees")
+    if (not isinstance(evidence["snapshot_sha256"], str)
+            or not re.fullmatch(r"[a-f0-9]{64}", evidence["snapshot_sha256"])):
+        raise EvidenceRefused("gateway snapshot requires a SHA-256 digest")
+    copilot = _copilot_library()
+    # copilot.private_temporary: a 0700 mkdtemp outside every checkout, not a
+    # fixed "/tmp" (#2036 review, B108). Scratch placement only; the receipt's
+    # bytes do not depend on it. Its refusal surfaces exactly as a snapshot
+    # refusal already does, so no existing failure path changes either.
+    with copilot.private_temporary("cpp-gateway-bind-") as temporary:
+        snapshot = temporary / "source"
+        try:
+            copilot.snapshot(Path.cwd(), snapshot)
+            if copilot.snapshot_digest(snapshot) != evidence["snapshot_sha256"]:
+                raise EvidenceRefused("gateway snapshot bytes disagree with the reviewed committed tree")
+        finally:
+            copilot.remove_snapshot(snapshot)
+    _, report = _review_report_window(records, "claude")
+    # #2038 review: the report this receipt counts must be the answer the
+    # command relayed to the user, not an earlier assistant draft.
+    if _review_report_text(records[report], "claude").strip() != str(packet.get("answer", "")).strip():
+        raise EvidenceRefused("gateway review report differs from the answer the command relayed")
+    binding.update({"method": "read-only-snapshot", "snapshot_sha256": evidence["snapshot_sha256"],
+                    "report_record": report + 1})
+    _bind_review_tree(observation, binding)
+    args.head = binding["target_head"]
     return binding
 
 
@@ -2954,6 +3983,143 @@ def build(args: argparse.Namespace) -> dict:
     return receipt
 
 
+def _validate_role_adapter_evidence(
+    role: str,
+    evidence: object,
+    identities: list[object],
+    registry: AdapterRegistry,
+    source: str,
+) -> list[str]:
+    """Validate structured adapter evidence for one role (shared by schema-5 ran and custom skipped)."""
+    bad: list[str] = []
+
+    def require(ok: bool, message: str) -> None:
+        if not ok:
+            bad.append(f"{source}: {message}")
+
+    if not isinstance(evidence, dict):
+        require(False, f"missing {role}_evidence object")
+        return bad
+    runtime = evidence.get("runtime")
+    kind = evidence.get("kind")
+    registered = registry.get(runtime) if isinstance(runtime, str) and registry.has(runtime) else None
+    allowed_runtimes = set(registry.runtimes()) | {"qwen-code", "opencode"}
+    allowed_kinds = set(registry.selector_kinds()) | {"exec_log"}
+    require(
+        isinstance(runtime, str) and runtime in allowed_runtimes,
+        f"{role} has an unsupported evidence runtime",
+    )
+    require(
+        isinstance(kind, str) and kind in allowed_kinds,
+        f"{role} has an unsupported evidence kind",
+    )
+    if registered is not None:
+        require(role in registered.supported_roles, f"{role} evidence role is not supported by runtime")
+        require(
+            isinstance(kind, str) and kind in registered.selector_kinds,
+            f"{role} evidence kind does not match runtime",
+        )
+    else:
+        require(
+            runtime in ("qwen-code", "opencode") and kind == "exec_log",
+            f"{role} evidence kind does not match runtime",
+        )
+    require(evidence.get("models") == identities, f"{role} evidence models disagree with receipt identities")
+    require(
+        all(isinstance(i, str) and i.startswith(f"{runtime}/") for i in identities),
+        f"{role} identities disagree with evidence runtime",
+    )
+    require(
+        all(isinstance(i, str) and bool(_model_key(i).strip())
+            and not _model_key(i).strip().startswith("<") for i in identities),
+        f"{role} requires a real nonempty model identity",
+    )
+    if runtime == "agy":
+        require(
+            all(
+                isinstance(i, str)
+                and _bare_model(_model_key(i).strip()).lower() not in _AGY_PLACEHOLDER_MODELS
+                for i in identities
+            ),
+            f"{role} AGY identity must not be a placeholder model",
+        )
+    keys = registered.required_evidence_keys if registered is not None else ("session_id",)
+    if (
+        registered is not None
+        and isinstance(kind, str)
+        and kind not in registry.path_selector_kinds()
+        and kind != "exec_log"
+    ):
+        keys = tuple(dict.fromkeys((*keys, kind)))
+    for key in keys:
+        require(
+            isinstance(evidence.get(key), str) and bool(evidence[key].strip()), f"{role} evidence missing {key}"
+        )
+    sources = evidence.get("sources")
+    require(isinstance(sources, list) and bool(sources), f"{role} evidence requires consumed sources")
+    if isinstance(sources, list):
+        expected = 2 if kind == "exec_log" else 1
+        require(len(sources) == expected, f"{role} evidence requires {expected} consumed source(s)")
+        paths = [item.get("path") for item in sources if isinstance(item, dict)]
+        pointer = (
+            registered.evidence_pointer_key
+            if registered is not None
+            else ("database" if runtime == "opencode" else "transcript")
+        )
+        require(isinstance(evidence.get(pointer), str) and evidence[pointer] in paths,
+                f"{role} {pointer} must identify a consumed source")
+        if runtime == "agy" and kind == "agy_transcript":
+            require(
+                "agy_conversation_id" not in evidence,
+                f"{role} agy_transcript evidence must not carry agy_conversation_id",
+            )
+        if runtime == "agy" and kind == "agy_conversation_id":
+            conv_id = evidence.get("agy_conversation_id")
+            transcript = evidence.get("transcript")
+            valid_conv = (
+                isinstance(conv_id, str)
+                and bool(conv_id)
+                and conv_id == conv_id.strip()
+                and "\x00" not in conv_id
+                and "/" not in conv_id
+                and "\\" not in conv_id
+                and ".." not in conv_id
+                and conv_id != "."
+            )
+            require(valid_conv, f"{role} agy_conversation_id must be a single bounded path segment")
+            if valid_conv and isinstance(conv_id, str):
+                expected_transcripts = (
+                    f"{conv_id}/.system_generated/logs/transcript_full.jsonl",
+                    f"{conv_id}/.system_generated/logs/transcript.jsonl",
+                )
+                require(
+                    transcript in expected_transcripts,
+                    f"{role} agy_conversation_id must match the leading segment of its recorded transcript path",
+                )
+        if kind == "exec_log":
+            require(isinstance(evidence.get("exec_log"), str) and evidence["exec_log"] in paths,
+                    f"{role} exec_log must identify a consumed source")
+        if "flow_scope" in evidence:
+            require(role == "implementer" and runtime == "codex", "fresh-flow proof requires a Codex implementer")
+    for item in sources if isinstance(sources, list) else []:
+        if not isinstance(item, dict):
+            require(False, f"{role} evidence source must be an object")
+            continue
+        path = item.get("path")
+        require(
+            _is_valid_relative_posix_path(path),
+            f"{role} source path must be relative and bounded",
+        )
+        require(
+            isinstance(item.get("sha256"), str) and bool(re.fullmatch(r"[0-9a-f]{64}", item["sha256"])),
+            f"{role} source requires sha256",
+        )
+        require(
+            type(item.get("bytes")) is int and item["bytes"] > 0, f"{role} source requires positive byte length"
+        )
+    return bad
+
+
 def _validate_adapters(receipt: dict, source: str, implementers: list[str], reviewer: object) -> list[str]:
     bad = []
 
@@ -2965,7 +4131,8 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
     require(type(receipt.get("schema")) is int, "schema 5 version must be an integer")
     require("direction" not in receipt, "schema 5 selects evidence per role, not direction")
     reviewer_evidence = receipt.get("reviewer_evidence")
-    for role, identities in (("implementer", implementers), ("reviewer", [reviewer])):
+    registry = _adapter_registry()
+    for role, identities in (("implementer", list(implementers)), ("reviewer", [reviewer])):
         evidence = receipt.get(f"{role}_evidence")
         if not isinstance(evidence, dict):
             require(False, f"missing {role}_evidence object")
@@ -2975,67 +4142,60 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
         if kind == "rollout_facts":
             try:
                 _facts_require(role == "implementer", "facts evidence only describes a Codex implementer")
-                _validate_facts_evidence(evidence, receipt.get("head"), identities)
+                _validate_facts_evidence(evidence, receipt.get("head"), [str(i) for i in identities])
             except (EvidenceUnknown, EvidenceRefused) as exc:
                 require(False, str(exc))
             continue
-        require(
-            isinstance(runtime, str) and runtime in ("codex", "claude", "qwen-code", "opencode"),
-            f"{role} has an unsupported evidence runtime",
-        )
-        require(
-            isinstance(kind, str) and kind in ("thread_id", "rollout", "session_id", "exec_log"),
-            f"{role} has an unsupported evidence kind",
-        )
-        require(
-            (runtime == "codex" and kind in ("thread_id", "rollout", "exec_log"))
-            or (runtime == "claude" and kind == "session_id")
-            or (runtime in ("qwen-code", "opencode") and kind == "exec_log"),
-            f"{role} evidence kind does not match runtime",
-        )
-        require(evidence.get("models") == identities, f"{role} evidence models disagree with receipt identities")
-        require(
-            all(isinstance(i, str) and i.startswith(f"{runtime}/") for i in identities),
-            f"{role} identities disagree with evidence runtime",
-        )
-        require(all(isinstance(i, str) and bool(_model_key(i).strip())
-                    and not _model_key(i).strip().startswith("<") for i in identities),
-                f"{role} requires a real nonempty model identity")
-        keys = ("thread_id", "rollout") if runtime == "codex" else ("session_id",)
-        for key in keys:
-            require(
-                isinstance(evidence.get(key), str) and bool(evidence[key].strip()), f"{role} evidence missing {key}"
-            )
-        sources = evidence.get("sources")
-        require(isinstance(sources, list) and bool(sources), f"{role} evidence requires consumed sources")
-        if isinstance(sources, list):
-            expected = 2 if kind == "exec_log" else 1
-            require(len(sources) == expected, f"{role} evidence requires {expected} consumed source(s)")
-            paths = [item.get("path") for item in sources if isinstance(item, dict)]
-            pointer = "rollout" if runtime == "codex" else "database" if runtime == "opencode" else "transcript"
-            require(isinstance(evidence.get(pointer), str) and evidence[pointer] in paths,
-                    f"{role} {pointer} must identify a consumed source")
-            if kind == "exec_log":
-                require(isinstance(evidence.get("exec_log"), str) and evidence["exec_log"] in paths,
-                        f"{role} exec_log must identify a consumed source")
-            if "flow_scope" in evidence:
-                require(role == "implementer" and runtime == "codex", "fresh-flow proof requires a Codex implementer")
-        for item in sources if isinstance(sources, list) else []:
-            if not isinstance(item, dict):
-                require(False, f"{role} evidence source must be an object")
-                continue
-            path = item.get("path")
-            require(
-                isinstance(path, str) and bool(path) and not Path(path).is_absolute() and ".." not in Path(path).parts,
-                f"{role} source path must be relative and bounded",
-            )
-            require(
-                isinstance(item.get("sha256"), str) and bool(re.fullmatch(r"[0-9a-f]{64}", item["sha256"])),
-                f"{role} source requires sha256",
-            )
-            require(
-                type(item.get("bytes")) is int and item["bytes"] > 0, f"{role} source requires positive byte length"
-            )
+        if kind == "gateway_log":
+            require(role in ("reviewer", "implementer") and runtime == "claude",
+                    "gateway evidence is a Claude gateway role only")
+            require(evidence.get("models") == identities, "gateway evidence models disagree with receipt identities")
+            try:
+                copilot = _copilot_library()
+                identity = copilot.gateway_identity(
+                    evidence.get("gateway_evidence"), evidence.get("session_id"), evidence.get("requested_model"),
+                    evidence.get("gateway_status_before", {}),
+                )
+                require(identities == [identity], "gateway upstream model disagrees with receipt identity")
+            except (ValueError, KeyError, TypeError):
+                require(False, "gateway upstream identity unavailable or mismatched")
+            pointer = evidence.get("gateway_log")
+            require(isinstance(pointer, str) and bool(pointer) and Path(pointer).name == pointer
+                    and pointer not in (".", ".."), "gateway log pointer must be a bounded source name")
+            sources = evidence.get("sources")
+            require(isinstance(sources, list) and len(sources) == 1,
+                    "gateway evidence requires one consumed run packet")
+            if isinstance(sources, list) and len(sources) == 1 and isinstance(sources[0], dict):
+                item = sources[0]
+                require(item.get("path") == pointer, "gateway log must identify its consumed source")
+                require(isinstance(item.get("sha256"), str)
+                        and bool(re.fullmatch(r"[0-9a-f]{64}", item["sha256"])), "gateway source requires sha256")
+                require(type(item.get("bytes")) is int and item["bytes"] > 0, "gateway source requires byte length")
+            else:
+                require(False, "gateway evidence source must be an object")
+            if role == "reviewer":
+                require(isinstance(evidence.get("snapshot_sha256"), str)
+                        and bool(re.fullmatch(r"[0-9a-f]{64}", evidence["snapshot_sha256"])),
+                        "gateway evidence requires snapshot digest")
+            else:
+                require(evidence.get("verb") == "exec", "gateway implementer evidence requires exec verb")
+                cwd_rel = evidence.get("cwd_rel")
+                require(
+                    _valid_relative_posix_cwd(cwd_rel),
+                    "gateway implementer evidence requires bounded relative POSIX cwd",
+                )
+                require(
+                    isinstance(evidence.get("head_before"), str)
+                    and bool(re.fullmatch(r"[0-9a-f]{40}", evidence["head_before"])),
+                    "gateway implementer evidence requires head_before commit digest",
+                )
+                require(
+                    isinstance(evidence.get("tree_after"), str)
+                    and bool(re.fullmatch(r"[0-9a-f]{40}", evidence["tree_after"])),
+                    "gateway implementer evidence requires tree_after tree digest",
+                )
+            continue
+        bad.extend(_validate_role_adapter_evidence(role, evidence, identities, registry, source))
     if isinstance(reviewer, str):
         for implementing in implementers:
             require(
@@ -3060,12 +4220,53 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
             and bool(re.fullmatch(r"[0-9a-f]{64}", artifact["patch_sha256"])),
             "reviewed_artifact requires patch_sha256",
         )
-        method = "runtime-head" if receipt.get("scope") == "full" else "captured-patch"
+        gateway = isinstance(reviewer_evidence, dict) and reviewer_evidence.get("kind") == "gateway_log"
+        method = ("read-only-snapshot" if gateway else "runtime-head"
+                  if receipt.get("scope") == "full" else "captured-patch")
         require(artifact.get("method") == method, "reviewed artifact method disagrees with review scope")
+        for delta_problem in _delta_scope_problems(receipt):
+            require(False, delta_problem)
+        if "default_ref" in artifact:
+            require(
+                _is_valid_branch_ref_syntax(artifact.get("default_ref")),
+                "reviewed_artifact.default_ref must name an exact git branch ref",
+            )
+        if gateway and isinstance(reviewer_evidence, dict):
+            require(receipt.get("scope") == "full", "gateway snapshot review requires full scope")
+            require(artifact.get("snapshot_sha256") == reviewer_evidence.get("snapshot_sha256"),
+                    "reviewed gateway snapshot disagrees with its evidence")
+            # #2038 review: observations that agree with EACH OTHER are not
+            # enough - both must observe the artifact's own target head.
+            observation = artifact.get("tree_observation")
+            sides = [observation.get(side) if isinstance(observation, dict) else None for side in ("before", "after")]
+            require(all(isinstance(side, dict) and side.get("head") == artifact.get("target_head") for side in sides),
+                    "gateway review observations must both name the reviewed artifact's target head")
         if "tree_observation" in artifact:
             observation = artifact["tree_observation"]
             bad.extend(f"{source}: {problem}" for problem in review_tree_problems(observation))
             bad.extend(f"{source}: {problem}" for problem in review_label_problems(receipt, observation))
+        implementer_evidence = receipt.get("implementer_evidence")
+        if (
+            isinstance(implementer_evidence, dict)
+            and implementer_evidence.get("kind") == "gateway_log"
+            and "plan_record_move" not in artifact
+        ):
+            observation = artifact.get("tree_observation")
+            require(
+                isinstance(observation, dict),
+                "gateway implementer receipt requires tree_observation matching tree_after",
+            )
+            if isinstance(observation, dict):
+                sides = [observation.get(side) for side in ("before", "after")]
+                require(
+                    all(
+                        isinstance(side, dict)
+                        and side.get("head") == artifact.get("target_head")
+                        and side.get("tree") == implementer_evidence.get("tree_after")
+                        for side in sides
+                    ),
+                    "gateway implementer tree_after disagrees with reviewed artifact tree observation",
+                )
         if "plan_record_move" in artifact:
             # Issue #1862: commits after the reviewed head that touch only this
             # issue's plan record. Shape only - the writer derived it from git.
@@ -3124,7 +4325,26 @@ def selected_report_kind_counts(receipt: dict) -> dict[str, int] | None:
     return dict(kinds) if isinstance(kinds, dict) else None
 
 
-def validate(receipt: dict, source: str = "<receipt>", *, required: bool = False) -> list[str]:
+def _historical_dispositions(stamp: object) -> bool:
+    """Only a known timestamp before #2166 qualifies for compatibility."""
+    if not isinstance(stamp, str):
+        return False
+    try:
+        recorded = datetime.fromisoformat(stamp)
+    except ValueError:
+        return False
+    return recorded.tzinfo is not None and recorded < DISPOSITIONS_REQUIRED_FROM
+
+
+def validate(
+    receipt: dict,
+    source: str = "<receipt>",
+    *,
+    required: bool = False,
+    repo_root: Path | None = None,
+    archival: bool = False,
+    new_write: bool = False,
+) -> list[str]:
     """SHAPE only. Returns a list of problems; empty means well-formed."""
     bad: list[str] = []
 
@@ -3142,12 +4362,28 @@ def validate(receipt: dict, source: str = "<receipt>", *, required: bool = False
     if type(receipt.get("schema")) is not int:
         return [f"{source}: schema must be an integer version"]
     if required:
-        bad.extend(f"{source}: {problem}" for problem in required_review_problems(receipt))
+        bad.extend(
+            f"{source}: {problem}"
+            for problem in required_review_problems(receipt, repo_root=repo_root, archival=archival)
+        )
     reason = receipt.get("required_review_skip_reason")
     if reason is not None and not (isinstance(reason, str) and reason.strip()):
         bad.append(f"{source}: required_review_skip_reason must be an explicit nonblank reason")
     bad.extend(f"{source}: {problem}" for problem in review_limitation_problems(receipt))
     bad.extend(f"{source}: {problem}" for problem in kind_count_problems(receipt))
+    # #2038 review: the gateway sealing and snapshot guards live on the
+    # adapters schema. A receipt that CLAIMS gateway evidence under any other
+    # schema would skip them, so the claim itself pins the schema.
+    if gateway_claim(receipt) and receipt.get("schema") != SCHEMA_ADAPTERS:
+        bad.append(f"{source}: gateway evidence requires schema {SCHEMA_ADAPTERS}")
+    if (
+        isinstance(receipt.get("reviewed_artifact"), dict)
+        and (set(receipt["reviewed_artifact"]) & _MODERN_ARTIFACT_BINDING_KEYS)
+        and receipt.get("schema") != SCHEMA_ADAPTERS
+    ):
+        bad.append(
+            f"{source}: modern reviewed_artifact binding fields require schema {SCHEMA_ADAPTERS}"
+        )
     legacy = receipt.get("schema") == SCHEMA
     adapters = receipt.get("schema") == SCHEMA_ADAPTERS
     has_extra_reason = "extra_passes_reason" in receipt
@@ -3355,20 +4591,29 @@ def validate(receipt: dict, source: str = "<receipt>", *, required: bool = False
                 bad.append(f"{source}: local_credentials {local!r} not in {LOCAL_CREDENTIALS}")
 
         if has_implementer_set:
-            # Schema 4 is the Codex-rollout representation. This check is
-            # independent of direction: on a delegated lane Codex is the
-            # implementer, but a hand-built Qwen/OpenCode set must not acquire a
-            # representation their writers cannot derive.
-            if not implementers or any(not item.startswith("codex/") for item in implementers):
-                bad.append(
-                    f"{source}: schema 4 is recorded only for codex/ implementers "
-                    "derived from one complete retained rollout"
-                )
-            if not _names(receipt.get("implementer_evidence"), ("thread_id", "rollout")):
-                bad.append(
-                    f"{source}: schema 4 requires implementer_evidence naming the Codex "
-                    "thread and rollout from which the implementer set was derived"
-                )
+            # Schema 4 is the Codex-rollout representation, plus registered custom-adapter
+            # skipped multi-model receipts (#1886) which are validated by
+            # _validate_role_adapter_evidence below. Hand-built Qwen/OpenCode sets remain refused.
+            ev_obj = receipt.get("implementer_evidence")
+            ev_rt = ev_obj.get("runtime") if isinstance(ev_obj, dict) else None
+            reg = _adapter_registry()
+            custom_skipped_set = (
+                status == "skipped"
+                and isinstance(ev_rt, str)
+                and ev_rt not in ("claude", "codex")
+                and reg.has(ev_rt)
+            )
+            if not custom_skipped_set:
+                if not implementers or any(not item.startswith("codex/") for item in implementers):
+                    bad.append(
+                        f"{source}: schema 4 is recorded only for codex/ implementers "
+                        "derived from one complete retained rollout"
+                    )
+                if not _names(receipt.get("implementer_evidence"), ("thread_id", "rollout")):
+                    bad.append(
+                        f"{source}: schema 4 requires implementer_evidence naming the Codex "
+                        "thread and rollout from which the implementer set was derived"
+                    )
 
         if delegated:
             # A delegated receipt exists BECAUSE a review happened: the supervising
@@ -3414,10 +4659,22 @@ def validate(receipt: dict, source: str = "<receipt>", *, required: bool = False
                     "Claude session; the supervising session is the reviewer"
                 )
         elif "implementer_evidence" in receipt:
-            # On the default direction it is recorded ONLY for a Codex implementer
-            # (issue #1453), whose identity was read from its own thread's rollout.
+            # On the default direction it is recorded for a Codex implementer
+            # (issue #1453) or a registered custom runtime adapter on skipped receipts (#1929).
             # A Claude implementer is derived from its transcript and carries none.
-            if not implementers or any(not item.startswith("codex/") for item in implementers):
+            evidence = receipt.get("implementer_evidence")
+            ev_runtime = evidence.get("runtime") if isinstance(evidence, dict) else None
+            registry = _adapter_registry()
+            registered = (
+                registry.get(ev_runtime)
+                if isinstance(ev_runtime, str) and ev_runtime not in ("claude", "codex") and registry.has(ev_runtime)
+                else None
+            )
+            if registered is not None and status == "skipped":
+                bad.extend(
+                    _validate_role_adapter_evidence("implementer", evidence, list(implementers), registry, source)
+                )
+            elif not implementers or any(not item.startswith("codex/") for item in implementers):
                 bad.append(
                     f"{source}: 'implementer_evidence' on the default direction is "
                     "recorded only for a codex/ implementer (issue #1453); a Claude "
@@ -3427,6 +4684,19 @@ def validate(receipt: dict, source: str = "<receipt>", *, required: bool = False
                 bad.append(
                     f"{source}: a codex implementer's implementer_evidence must name a "
                     "non-empty 'thread_id' and 'rollout'"
+                )
+        elif status == "skipped":
+            registry = _adapter_registry()
+            custom_runtimes = set(registry.runtimes()) - {"claude", "codex"}
+            claimed_custom = [
+                ident.split("/", 1)[0]
+                for ident in implementers
+                if "/" in ident and ident.split("/", 1)[0] in custom_runtimes
+            ]
+            if claimed_custom:
+                bad.append(
+                    f"{source}: registered adapter runtime {claimed_custom[0]!r} requires "
+                    "implementer_evidence on skipped receipts"
                 )
     if status == "skipped":
         if receipt.get("skip_reason") not in SKIP_REASONS:
@@ -3486,6 +4756,17 @@ def validate(receipt: dict, source: str = "<receipt>", *, required: bool = False
             v = counts.get(key)
             if not isinstance(v, int) or isinstance(v, bool) or v < 0:
                 bad.append(f"{source}: counts.{key} is {v!r}, expected a non-negative int")
+
+        # Dispositions span all passes. The selected report sets a lower
+        # bound only when it was parsed and all three counts are valid.
+        kinds = selected_report_kind_counts(receipt)
+        if (kinds is not None and (new_write or not _historical_dispositions(receipt.get("recorded_at")))
+                and all(type(counts.get(key)) is int for key in COUNTS)):
+            total = sum(counts[key] for key in COUNTS)
+            findings = sum(kinds.values())
+            if total < findings:
+                bad.append(f"{source}: {total} dispositions for {findings} selected report findings "
+                           "(counts_by_kind) - account for every finding")
 
     red = receipt.get("red_cases")
     if not isinstance(red, dict):
@@ -3670,27 +4951,6 @@ def _stream_records(text: str) -> tuple[list[dict], int]:
     return records, damaged
 
 
-def _strict_records(text: str) -> tuple[list[dict] | None, str | None]:
-    """Every non-blank line a JSON object, or a refusal (counter-model review).
-
-    For a PERSISTED record (Qwen Code's transcript), not a stream: no stderr is
-    written into it, so there is nothing to skip, and a damaged line - whatever
-    it starts with - could have been an assistant record naming another model.
-    """
-    records: list[dict] = []
-    for number, line in enumerate(text.split("\n"), start=1):
-        if not line.strip():
-            continue
-        try:
-            record = json.loads(line)
-        except ValueError:
-            return None, f"line {number} is not JSON"
-        if not isinstance(record, dict):
-            return None, f"line {number} is not a JSON object"
-        records.append(record)
-    return records, None
-
-
 #: Session identifiers as each harness writes them (measured): Qwen Code a UUID,
 #: OpenCode `ses_` plus an alphanumeric id. Checked BEFORE any lookup, so an id
 #: is never used as a pattern (counter-model review).
@@ -3863,7 +5123,8 @@ def _implementer_source(args: argparse.Namespace) -> tuple[str, str, str | None]
         return "codex", args.implementer_thread_id, None
     claude_id = os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()
     codex_id = os.environ.get("CODEX_THREAD_ID", "").strip()
-    if claude_id and codex_id:
+    agy_id = os.environ.get("ANTIGRAVITY_CONVERSATION_ID", "").strip()
+    if claude_id and codex_id and not agy_id:
         return "", "", (
             "ambiguous implementer: both CLAUDE_CODE_SESSION_ID and CODEX_THREAD_ID "
             "are set (a codex process launched from a Claude session sees both). "
@@ -3871,14 +5132,30 @@ def _implementer_source(args: argparse.Namespace) -> tuple[str, str, str | None]
             '--implementer-thread-id "$CODEX_THREAD_ID" if Codex implemented, or '
             '--implementer-session-id "$CLAUDE_CODE_SESSION_ID" if Claude did'
         )
-    if claude_id:
-        return "claude", claude_id, None
-    if codex_id:
-        return "codex", codex_id, None
+    active_env = [
+        (name, rt, val)
+        for name, rt, val in (
+            ("CLAUDE_CODE_SESSION_ID", "claude", claude_id),
+            ("CODEX_THREAD_ID", "codex", codex_id),
+            ("ANTIGRAVITY_CONVERSATION_ID", "agy", agy_id),
+        )
+        if val
+    ]
+    if len(active_env) > 1:
+        names = ", ".join(name for name, _, _ in active_env)
+        return "", "", (
+            f"ambiguous implementer: multiple session variables are set ({names}). "
+            "Name the session that wrote the change explicitly with "
+            "--implementer-agy-conversation-id, --implementer-thread-id, or --implementer-session-id"
+        )
+    if len(active_env) == 1:
+        _, rt, val = active_env[0]
+        return rt, val, None
     return "", "", (
         "missing implementer identity; supply --implementer-session-id (a Claude "
-        "session) or --implementer-thread-id (a Codex session), or run where "
-        "CLAUDE_CODE_SESSION_ID or CODEX_THREAD_ID is set"
+        "session), --implementer-thread-id (a Codex session), or "
+        "--implementer-agy-conversation-id (an AGY conversation), or run where "
+        "CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID, or ANTIGRAVITY_CONVERSATION_ID is set"
     )
 
 
@@ -3933,11 +5210,8 @@ def cmd_write(args: argparse.Namespace) -> int:
                 print(
                     f"counter-model-receipt: NOTE - downgrading scope 'full' to "
                     f"'unverified': {denials} command(s) in {args.reviewer_exec_log} "
-                    "printed a read-denial marker ('Permission denied' / 'Operation "
-                    "not permitted'), so read access could not be verified for the "
-                    "whole review (issue #1461). The marker may be a refused read or "
-                    "file CONTENT that contains the phrase; this cannot tell them "
-                    "apart, and downgrades either way",
+                    "printed a read diagnostic naming a checkout path, so read access could not be verified "
+                    "for the whole review (issue #1461)",
                     file=sys.stderr,
                 )
                 args.scope = "unverified"
@@ -3960,28 +5234,51 @@ def cmd_write(args: argparse.Namespace) -> int:
         args.reviewer_evidence = None
 
     if not adapters:
-        side, ident, error = _implementer_source(args)
-        if error is not None:
-            print(f"counter-model-receipt: {error}", file=sys.stderr)
-            return EXIT_INVALID
-        if side == "codex":
-            sessions_dir = args.codex_sessions_dir or _default_codex_sessions_dir()
-            implementer, evidence, error = _derive_codex_from_thread(
-                ident, sessions_dir, role="implementer",
-                flow_args=args if getattr(args, "implementer_flow_run", None) else None,
-                implementer_set=not getattr(args, "implementer_flow_run", None),
-            )
-            if error is not None:
-                print(f"counter-model-receipt: implementer thread: {error}", file=sys.stderr)
+        registry = _adapter_registry()
+        explicit_custom = [
+            kind
+            for kind in _role_selector_kinds(registry, "implementer")
+            if kind not in ("session_id", "thread_id", "rollout", "exec_log", "facts")
+            and getattr(args, f"implementer_{kind}", None) is not None
+        ]
+        if explicit_custom:
+            try:
+                implementing, args.implementer_evidence, _ = _adapter(args, "implementer")
+                args.implementer = implementing[0] if len(implementing) == 1 else implementing
+            except (EvidenceUnknown, OSError, UnicodeError, ValueError, TypeError, KeyError, AttributeError) as exc:
+                _evidence_error(exc)
                 return EXIT_INVALID
-            args.implementer_evidence = evidence
         else:
-            projects_dir = args.claude_projects_dir or _default_claude_projects_dir()
-            implementer, error = _derive_implementer_from_session(ident, projects_dir)
+            side, ident, error = _implementer_source(args)
             if error is not None:
                 print(f"counter-model-receipt: {error}", file=sys.stderr)
                 return EXIT_INVALID
-        args.implementer = implementer
+            if side == "agy":
+                try:
+                    implementing, args.implementer_evidence, _ = _adapter(args, "implementer")
+                    args.implementer = implementing[0] if len(implementing) == 1 else implementing
+                except (EvidenceUnknown, OSError, UnicodeError, ValueError, TypeError, KeyError, AttributeError) as exc:
+                    _evidence_error(exc)
+                    return EXIT_INVALID
+            elif side == "codex":
+                sessions_dir = args.codex_sessions_dir or _default_codex_sessions_dir()
+                implementer, evidence, error = _derive_codex_from_thread(
+                    ident, sessions_dir, role="implementer",
+                    flow_args=args if getattr(args, "implementer_flow_run", None) else None,
+                    implementer_set=not getattr(args, "implementer_flow_run", None),
+                )
+                if error is not None:
+                    print(f"counter-model-receipt: implementer thread: {error}", file=sys.stderr)
+                    return EXIT_INVALID
+                args.implementer_evidence = evidence
+                args.implementer = implementer
+            else:
+                projects_dir = args.claude_projects_dir or _default_claude_projects_dir()
+                implementer, error = _derive_implementer_from_session(ident, projects_dir)
+                if error is not None:
+                    print(f"counter-model-receipt: {error}", file=sys.stderr)
+                    return EXIT_INVALID
+                args.implementer = implementer
 
     if adapters:
         try:
@@ -4006,7 +5303,7 @@ def cmd_write(args: argparse.Namespace) -> int:
         )
 
     receipt = build(args)
-    problems = validate(receipt, "new receipt", required=getattr(args, "required", False))
+    problems = validate(receipt, "new receipt", required=getattr(args, "required", False), new_write=True)
     if problems:
         for p in problems:
             print(f"counter-model-receipt: {p}", file=sys.stderr)
@@ -4109,7 +5406,7 @@ def cmd_review_patch(args: argparse.Namespace) -> int:
         if dirty:
             raise EvidenceRefused("commit the issue's implementation checkpoint "
                                   "before producing a receipt-bound review patch")
-        _, patch = _git_artifact(args.base, args.head or "HEAD")
+        _, patch = _git_artifact(args.base, args.head or "HEAD", require_default_branch=False)
     except (EvidenceUnknown, EvidenceRefused, OSError, subprocess.SubprocessError) as exc:
         _evidence_error(exc)
         return EXIT_INVALID
@@ -4149,8 +5446,14 @@ def cmd_parse(args: argparse.Namespace) -> int:
     return EXIT_INVALID if verdict in (PARSE_UNPARSEABLE, PARSE_FORMAT_MISMATCH) else EXIT_OK
 
 
-def render_receipt(receipt: dict, *, required: bool = False) -> str:
-    problems = validate(receipt, required=required)
+def render_receipt(
+    receipt: dict,
+    *,
+    required: bool = False,
+    repo_root: Path | None = None,
+    archival: bool = False,
+) -> str:
+    problems = validate(receipt, required=required, repo_root=repo_root, archival=archival)
     if problems:
         raise EvidenceUnknown("; ".join(problems))
 
@@ -4179,11 +5482,14 @@ def render_receipt(receipt: dict, *, required: bool = False) -> str:
     reason = receipt.get("required_review_skip_reason")
     policy = "advisory; not merge approval"
     if required:
-        policy = "honestly skipped: " + text(reason) if reason else "accepted"
-        if receipt.get("review_limitations") and not reason:
-            policy = "accepted with limitation: network not measured (no probe)"
-        elif not measured and not reason:
-            policy += " (historical record; not reverified)"
+        if archival and not reason:
+            policy = "archival record on default branch (not current merge approval)"
+        else:
+            policy = "honestly skipped: " + text(reason) if reason else "accepted"
+            if receipt.get("review_limitations") and not reason:
+                policy = "accepted with limitation: network not measured (no probe)"
+            elif not measured and not reason:
+                policy += " (historical record; not reverified)"
     counts = receipt.get("counts", {})
     evidence = receipt.get("implementer_evidence")
     facts_note = []
@@ -4209,7 +5515,13 @@ def render_receipt(receipt: dict, *, required: bool = False) -> str:
 def cmd_render(args: argparse.Namespace) -> int:
     try:
         receipt = json.loads(args.receipt.read_text(encoding="utf-8"))
-        print(render_receipt(receipt, required=args.required), end="")
+        repo_root = _resolve_receipt_repo_root(args.receipt)
+        archival = (
+            _is_archival_default_branch_record(receipt, args.receipt, repo_root)
+            if args.required
+            else False
+        )
+        print(render_receipt(receipt, required=args.required, repo_root=repo_root, archival=archival), end="")
         print("Receipt: " + args.receipt.name)
     except (OSError, UnicodeError, ValueError, TypeError, AttributeError) as exc:
         print(f"counter-model-receipt: {exc}", file=sys.stderr)
@@ -4219,7 +5531,11 @@ def cmd_render(args: argparse.Namespace) -> int:
 
 
 def cmd_validate(args: argparse.Namespace) -> int:
-    paths = sorted(Path(args.dir).glob("*.json"))
+    single = getattr(args, "file", None)
+    if single is not None:
+        paths = [Path(single)]
+    else:
+        paths = sorted(Path(args.dir).glob("*.json"))
     if not paths:
         # AN EMPTY DIRECTORY IS NOT A CLEAN RESULT. "No receipts" and "no runs
         # with problems" are different facts; conflating them is how the
@@ -4231,18 +5547,38 @@ def cmd_validate(args: argparse.Namespace) -> int:
         return EXIT_INVALID
 
     problems: list[str] = []
+    archival_count = 0
     for path in paths:
         try:
             receipt = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             problems.append(f"{path}: unreadable ({exc})")
             continue
-        problems.extend(validate(receipt, str(path), required=args.required))
+        repo_root = _resolve_receipt_repo_root(path) if args.required else None
+        archival = (
+            _is_archival_default_branch_record(receipt, path, repo_root)
+            if args.required and isinstance(receipt, dict)
+            else False
+        )
+        if archival:
+            archival_count += 1
+        problems.extend(
+            validate(receipt, str(path), required=args.required, repo_root=repo_root, archival=archival)
+        )
 
     print(f"COUNTER_MODEL_EXAMINED: {len(paths)}")
+    if args.required and archival_count > 0:
+        print(f"COUNTER_MODEL_ARCHIVAL_EXAMINED: {archival_count}")
+        print(f"COUNTER_MODEL_LIVE_EXAMINED: {len(paths) - archival_count}")
     for p in problems:
         print(f"COUNTER_MODEL_PROBLEM: {p}")
-    print(f"COUNTER_MODEL_RECEIPTS: {'invalid' if problems else 'ok'}")
+    if problems:
+        verdict_label = "invalid"
+    elif args.required and archival_count > 0:
+        verdict_label = "archival-ok" if archival_count == len(paths) else "mixed-archival-ok"
+    else:
+        verdict_label = "ok"
+    print(f"COUNTER_MODEL_RECEIPTS: {verdict_label}")
     return EXIT_INVALID if problems else EXIT_OK
 
 
@@ -4285,8 +5621,15 @@ def _enrolment_display(value: str) -> str:
 
 
 def _enrolment_git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["git", *args], cwd=root, capture_output=True,
-                          text=True, timeout=30, check=False)
+    return subprocess.run(
+        ["git", *args],
+        cwd=root,
+        env=_offline_git_env(),
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
 
 
 def evaluate_enrolment(root: Path, branch: str | None, mode: str) -> EnrolmentAnswer:
@@ -4408,7 +5751,7 @@ def evaluate_enrolment(root: Path, branch: str | None, mode: str) -> EnrolmentAn
             return EnrolmentAnswer(
                 "unknown", f"unknown: receipt {filename} has status '{shown}', which is neither 'ran' nor 'skipped'")
         if receipt.get("scope") or mode == "gate":
-            policy = required_review_problems(receipt)
+            policy = required_review_problems(receipt, repo_root=root)
             if policy:
                 return EnrolmentAnswer("unknown", "unknown: " + _enrolment_display("; ".join(policy)))
         passes = receipt.get("passes")
@@ -4500,7 +5843,265 @@ def cmd_rollout_model(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def main() -> int:
+def _extract_error_message(obj: object) -> str | None:
+    if isinstance(obj, str):
+        cleaned = " ".join(obj.replace("\u2028", " ").replace("\u2029", " ").split())
+        if cleaned:
+            return cleaned
+    if isinstance(obj, dict):
+        for key in ("message", "error", "detail"):
+            nested = _extract_error_message(obj.get(key))
+            if nested:
+                return nested
+    return None
+
+
+def extract_codex_stream_errors(
+    exec_text: str, *, max_items: int = 20, max_chars: int = 4096
+) -> list[str]:
+    """Extract bounded top-level structured error messages from a Codex JSONL stream (#2117).
+
+    Splits strictly on ``\\n`` (matching ``_strict_records``) so valid JSON string
+    literals containing U+2028 or U+2029 are never broken across pseudo-lines.
+    """
+    seen: dict[str, None] = {}
+    for raw_line in exec_text.split("\n"):
+        line = raw_line.strip("\r \t")
+        if not line:
+            continue
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(rec, dict):
+            continue
+        rtype = rec.get("type")
+        msg: str | None = None
+        if rtype in ("error", "turn.failed"):
+            msg = _extract_error_message(rec.get("error")) or _extract_error_message(
+                rec.get("message")
+            )
+        elif rtype == "item.completed":
+            item = rec.get("item")
+            if isinstance(item, dict) and item.get("type") == "error":
+                msg = _extract_error_message(item.get("message")) or _extract_error_message(
+                    item.get("error")
+                )
+        if msg:
+            seen.setdefault(msg, None)
+            if len(seen) >= max_items:
+                break
+    out: list[str] = []
+    used = 0
+    for item_msg in seen:
+        clipped = item_msg[: max(0, max_chars - used)]
+        if not clipped:
+            break
+        out.append(clipped)
+        used += len(clipped) + 1
+        if used >= max_chars:
+            break
+    return out
+
+
+_ASK_KNOWN_FILES = (".codex-ask-owner", "answer.txt", "stream.jsonl", "stderr.txt", "exit")
+_REROUTE_ARROW_RE = re.compile(r"model\s+rerouted\s*:.*?->\s*([^\s,;)\"']+)", re.IGNORECASE)
+
+
+def _unprefixed_codex_model(value: str) -> str:
+    stripped = value.strip()
+    return stripped.split("/", 1)[1] if stripped.startswith("codex/") else stripped
+
+
+def _stream_rerouted_targets(records: list[dict]) -> set[str]:
+    """Return unprefixed target model names from any `model rerouted` notices in `records` (#2117)."""
+    targets: set[str] = set()
+    for rec in records:
+        rtype = rec.get("type")
+        if rtype in ("model.rerouted", "model_rerouted"):
+            for key in ("to_model", "target_model", "rerouted_model", "model"):
+                val = rec.get(key)
+                if isinstance(val, str) and val.strip():
+                    targets.add(_unprefixed_codex_model(val))
+                    break
+            else:
+                targets.add("<ambiguous-reroute>")
+        elif rtype == "item.completed":
+            item = rec.get("item")
+            if isinstance(item, dict) and item.get("type") == "error":
+                msg = item.get("message")
+                if isinstance(msg, str) and "model rerouted" in msg.lower():
+                    m = _REROUTE_ARROW_RE.search(msg)
+                    if m:
+                        targets.add(_unprefixed_codex_model(m.group(1)))
+                    else:
+                        targets.add("<ambiguous-reroute>")
+    return targets
+
+
+def _read_regular_capture_file(path: Path, label: str) -> tuple[str | None, str | None]:
+    """Read an optional regular non-symlink capture file without following symlinks or FIFOs."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return None, None
+    except OSError as exc:
+        return None, f"cannot stat capture file {label}: {exc.strerror or exc}"
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+        return None, f"refusing non-regular or symlinked capture file {label}"
+    try:
+        return path.read_text(encoding="utf-8", errors="replace"), None
+    except OSError as exc:
+        return None, f"cannot read capture file {label}: {exc.strerror or exc}"
+
+
+def cmd_codex_ask_relay(args: argparse.Namespace) -> int:
+    """Validate an owned `/codex:ask` capture directory, relay its attributed result, and clean up (#2117)."""
+    home_raw = os.environ.get("HOME", "")
+    if not home_raw:
+        print("ERROR: HOME is unset or missing", file=sys.stderr)
+        return EXIT_INVALID
+    home_dir = Path(home_raw)
+    ask_root = home_dir / ".cache" / "cpp-codex-ask"
+    ask_dir: Path = args.ask_dir
+    try:
+        root_st = os.lstat(ask_root)
+        dir_st = os.lstat(ask_dir)
+    except OSError:
+        print("ERROR: ASK_DIR is missing or not an owned codex-ask capture directory", file=sys.stderr)
+        return EXIT_INVALID
+    if (
+        not stat.S_ISDIR(root_st.st_mode)
+        or stat.S_ISLNK(dir_st.st_mode)
+        or not stat.S_ISDIR(dir_st.st_mode)
+    ):
+        print("ERROR: ASK_DIR is missing or not an owned codex-ask capture directory", file=sys.stderr)
+        return EXIT_INVALID
+    try:
+        if ask_dir.parent.resolve(strict=True) != ask_root.resolve(strict=True):
+            print("ERROR: ASK_DIR is missing or not an owned codex-ask capture directory", file=sys.stderr)
+            return EXIT_INVALID
+    except OSError:
+        print("ERROR: ASK_DIR is missing or not an owned codex-ask capture directory", file=sys.stderr)
+        return EXIT_INVALID
+    owner_marker = ask_dir / ".codex-ask-owner"
+    try:
+        owner_st = os.lstat(owner_marker)
+    except OSError:
+        print("ERROR: ASK_DIR is missing or not an owned codex-ask capture directory", file=sys.stderr)
+        return EXIT_INVALID
+    if stat.S_ISLNK(owner_st.st_mode) or not stat.S_ISREG(owner_st.st_mode):
+        print("ERROR: ASK_DIR is missing or not an owned codex-ask capture directory", file=sys.stderr)
+        return EXIT_INVALID
+
+    for name in ("exit", "stream.jsonl", "stderr.txt", "answer.txt"):
+        candidate = ask_dir / name
+        try:
+            cst = os.lstat(candidate)
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            print(f"ERROR: cannot inspect capture file {name}: {exc.strerror or exc}", file=sys.stderr)
+            return EXIT_INVALID
+        if stat.S_ISLNK(cst.st_mode):
+            print(f"ERROR: refusing symlinked capture file {name}", file=sys.stderr)
+            return EXIT_INVALID
+        if not stat.S_ISREG(cst.st_mode):
+            print(f"ERROR: refusing non-regular capture file {name}", file=sys.stderr)
+            return EXIT_INVALID
+
+    def _clean_capture() -> None:
+        for fname in _ASK_KNOWN_FILES:
+            fpath = ask_dir / fname
+            try:
+                fst = os.lstat(fpath)
+                if not stat.S_ISLNK(fst.st_mode) and stat.S_ISREG(fst.st_mode):
+                    fpath.unlink()
+            except OSError:
+                pass
+        try:
+            ask_dir.rmdir()
+        except OSError:
+            pass
+
+    exit_text, exit_err = _read_regular_capture_file(ask_dir / "exit", "exit")
+    stream_text, stream_err = _read_regular_capture_file(ask_dir / "stream.jsonl", "stream.jsonl")
+    stderr_text, stderr_err = _read_regular_capture_file(ask_dir / "stderr.txt", "stderr.txt")
+    answer_text, answer_err = _read_regular_capture_file(ask_dir / "answer.txt", "answer.txt")
+
+    read_errors = [err for err in (exit_err, stream_err, stderr_err, answer_err) if err is not None]
+    raw_exit = (exit_text or "").strip()
+    codex_exit = int(raw_exit) if raw_exit and raw_exit.isascii() and raw_exit.isdigit() else 1
+
+    if codex_exit != 0 or read_errors or not answer_text or not answer_text.strip():
+        fail_code = codex_exit if (codex_exit != 0 and 1 <= codex_exit <= 125) else EXIT_INVALID
+        if codex_exit != 0:
+            print(f"ERROR: Codex exited {codex_exit}", file=sys.stderr)
+        elif read_errors:
+            print("ERROR: failed to read codex-ask capture artifacts", file=sys.stderr)
+        else:
+            print("ERROR: Codex exited 0 without producing a non-empty answer.txt", file=sys.stderr)
+        for rerr in read_errors:
+            print(f"capture error: {rerr}", file=sys.stderr)
+        if stream_text:
+            for msg in extract_codex_stream_errors(stream_text):
+                print(f"stream error: {msg}", file=sys.stderr)
+        if stderr_text:
+            used = 0
+            for idx, line in enumerate(stderr_text.split("\n")):
+                line_clean = line.rstrip("\r")
+                if idx == 0 and not line_clean and stderr_text == "":
+                    break
+                if idx >= 40 or used >= 4096:
+                    break
+                if line_clean or idx < len(stderr_text.split("\n")) - 1:
+                    clipped = line_clean[: max(0, 4096 - used)]
+                    print(clipped, file=sys.stderr)
+                    used += len(clipped) + 1
+        _clean_capture()
+        return fail_code
+
+    thread_id = ""
+    model = ""
+    if stream_text is not None:
+        records, rec_err = _strict_records(stream_text)
+        if not rec_err:
+            tid, tid_err = _codex_stream_thread(records)
+            if not tid_err and tid and not any(ch.isspace() or not ch.isprintable() for ch in tid):
+                thread_id = tid
+                sessions_dir = args.sessions_dir or _default_codex_sessions_dir()
+                derived, _ev, m_err = _derive_codex_from_thread(
+                    thread_id, sessions_dir, "reviewer"
+                )
+                if not m_err and isinstance(derived, str):
+                    reroutes = _stream_rerouted_targets(records)
+                    if not reroutes or reroutes == {_unprefixed_codex_model(derived)}:
+                        model = derived
+
+    print(f"CODEX_ASK_THREAD={thread_id}")
+    print(f"===== Codex ({model or 'model unverified'}) answer =====")
+    if answer_text:
+        sys.stdout.write(answer_text if answer_text.endswith("\n") else answer_text + "\n")
+    _clean_capture()
+    return EXIT_OK
+
+
+def _role_selector_kinds(registry: AdapterRegistry, role: str) -> tuple[str, ...]:
+    """Deterministic selector kinds supported on the CLI for one role (#1929)."""
+    legacy: tuple[str, ...] = ("facts", "gateway_log") if role == "implementer" else ("gateway_log",)
+    registered = [kind for r, kind, _ in registry.cli_selector_specs() if r == role]
+    return tuple(dict.fromkeys((
+        "thread_id",
+        "rollout",
+        "session_id",
+        "exec_log",
+        *legacy,
+        *registered,
+    )))
+
+
+def main(argv: list[str] | None = None) -> int:
+    registry = _adapter_registry()
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -4556,10 +6157,21 @@ def main() -> int:
         help="Claude session from which to derive the IMPLEMENTING model "
              "(defaults to $CLAUDE_CODE_SESSION_ID)",
     )
+    def _nonempty_path(raw: str) -> Path:
+        if not raw.strip():
+            raise argparse.ArgumentTypeError("path must be non-empty")
+        return Path(raw)
+
     w.add_argument(
         "--claude-projects-dir",
         type=Path,
         help="Claude projects root (defaults to ~/.claude/projects)",
+    )
+    w.add_argument(
+        "--agy-brain-dir",
+        type=_nonempty_path,
+        help="AGY brain root (defaults to $AGY_BRAIN_DIR, $ANTIGRAVITY_APP_DATA_DIR/brain, "
+             "or ~/.gemini/antigravity-cli/brain)",
     )
     w.add_argument(
         "--implementer-exec-log",
@@ -4585,9 +6197,40 @@ def main() -> int:
     )
     w.add_argument("--reviewer-thread-id", help="derive reviewer from its own Codex rollout")
     w.add_argument("--reviewer-rollout", type=Path, help="explicit reviewer Codex rollout file")
+    w.add_argument("--reviewer-gateway-log", type=Path,
+                   help="read-only Copilot run packet; WRITE re-fetches own-session gateway evidence")
+    w.add_argument("--implementer-gateway-log", type=Path,
+                   help="Copilot exec run packet; WRITE re-fetches own-session gateway evidence")
     w.add_argument("--implementer-rollout", type=Path, help="explicit implementer Codex rollout file")
     w.add_argument("--implementer-facts", type=Path,
                    help="closed Kyle derived facts; WRITE requires authenticated immutable-record fetch and comparison")
+    builtin_selector_flags = {
+        "--implementer-thread-id",
+        "--implementer-session-id",
+        "--implementer-rollout",
+        "--implementer-exec-log",
+        "--implementer-facts",
+        "--implementer-gateway-log",
+        "--reviewer-thread-id",
+        "--reviewer-session-id",
+        "--reviewer-rollout",
+        "--reviewer-exec-log",
+        "--reviewer-gateway-log",
+    }
+    path_selector_kinds = registry.path_selector_kinds()
+    for role, kind, flag in registry.cli_selector_specs():
+        if flag not in builtin_selector_flags:
+            if kind in path_selector_kinds:
+                w.add_argument(
+                    flag,
+                    type=_nonempty_path,
+                    help=f"derive {role} from registered adapter file selector {kind!r}",
+                )
+            else:
+                w.add_argument(
+                    flag,
+                    help=f"derive {role} from registered adapter selector {kind!r}",
+                )
     w.add_argument("--required", action="store_true",
                    help="enforce REQUIRED-review scope/network policy on this new receipt")
     w.add_argument("--review-tree", type=Path, help="before/after observations produced around this review")
@@ -4637,7 +6280,32 @@ def main() -> int:
     observe.add_argument("--scope", choices=SCOPES, default="unverified")
     observe.add_argument("--network", choices=NETWORKS, default="unverified")
     observe.add_argument("--exec-log", type=Path)
+    observe.add_argument(
+        "--default-ref",
+        help="verified default-branch reference established during review preparation",
+    )
+    observe.add_argument(
+        "--review-delta",
+        action="store_true",
+        help="mark this review observation as a delta (--since) pass (#2137)",
+    )
     observe.set_defaults(func=cmd_review_tree)
+
+    prep_def = sub.add_parser(
+        "prepare-default-ref",
+        help="verify origin's advertised default branch online and record it in local Git metadata (#2137)",
+    )
+    prep_def.add_argument("--remote", default="origin")
+    prep_def.add_argument(
+        "--fetch",
+        action="store_true",
+        help="explicitly fetch the advertised default branch refspec (for detached/restricted CI checkouts)",
+    )
+    prep_def.add_argument(
+        "--branch",
+        help="target branch whose winning receipt diff objects should be materialized (#2137)",
+    )
+    prep_def.set_defaults(func=cmd_prepare_default_ref)
 
     patch = sub.add_parser("review-patch", help="emit the exact committed review artifact on stdout")
     patch.add_argument("--base", default="origin/main")
@@ -4655,6 +6323,7 @@ def main() -> int:
 
     v = sub.add_parser("validate", help="check the shape of every committed receipt")
     v.add_argument("--dir", default=str(RECEIPT_DIR))
+    v.add_argument("--file", type=Path, help="validate a single receipt file instead of scanning --dir")
     v.add_argument("--required", action="store_true", help="also enforce REQUIRED-review scope/network policy")
     v.set_defaults(func=cmd_validate)
 
@@ -4687,33 +6356,57 @@ def main() -> int:
     rm.add_argument("--role", default="reviewer")
     rm.set_defaults(func=cmd_rollout_model)
 
-    args = ap.parse_args()
+    relay = sub.add_parser(
+        "codex-ask-relay",
+        help="validate an owned /codex:ask capture directory, relay attributed output, and clean up (#2117)",
+    )
+    relay.add_argument("--ask-dir", type=Path, required=True)
+    relay.add_argument("--sessions-dir", type=Path)
+    relay.set_defaults(func=cmd_codex_ask_relay)
+
+    args = ap.parse_args(argv)
+    impl_kinds = _role_selector_kinds(registry, "implementer")
+    rev_kinds = _role_selector_kinds(registry, "reviewer")
     if args.cmd == "write" and getattr(args, "implementer_flow_run", None):
         if args.status != "ran" or not args.implementer_thread_id or args.implementer_exec_log:
             ap.error("--implementer-flow-run requires a ran default-direction Codex --implementer-thread-id")
     if args.cmd == "write":
         args.direction = DIRECTION_DEFAULT
-        for role in ("implementer", "reviewer"):
-            supplied = [getattr(args, f"{role}_{kind}", None)
-                        for kind in ("thread_id", "rollout", "session_id", "exec_log", "facts")]
-            if sum(bool(value) for value in supplied) > 1:
+        for role, kinds in (("implementer", impl_kinds), ("reviewer", rev_kinds)):
+            supplied: list[object] = []
+            for kind in kinds:
+                val = getattr(args, f"{role}_{kind}", None)
+                if val is None:
+                    continue
+                if isinstance(val, str) and not val.strip():
+                    # Built-in shell wrappers pass `--implementer-session-id ""` / `--implementer-thread-id ""`
+                    # when the env var is unset (#1472); registered custom & reviewer selectors never inherit env.
+                    if role == "implementer" and kind in ("session_id", "thread_id"):
+                        continue
+                    ap.error(f"--{role}-{kind.replace('_', '-')} must be non-empty")
+                supplied.append(val)
+            if len(supplied) > 1:
                 ap.error(f"{role} evidence selectors cannot be combined; name exactly one source")
-        if args.implementer_exec_log and not any((args.reviewer_session_id, args.reviewer_thread_id,
-                                                args.reviewer_rollout, args.reviewer_exec_log)):
+        has_reviewer = any(getattr(args, f"reviewer_{kind}", None) is not None for kind in rev_kinds)
+        if args.implementer_exec_log and not has_reviewer:
             args.reviewer_session_id = os.environ.get("CLAUDE_CODE_SESSION_ID")
-        if args.status == "ran" and not any((args.reviewer_session_id, args.reviewer_thread_id,
-                                            args.reviewer_rollout, args.reviewer_exec_log)):
-            ap.error("--status ran requires reviewer evidence: --reviewer-exec-log, "
-                     "--reviewer-thread-id, --reviewer-rollout or --reviewer-session-id")
+            has_reviewer = bool(args.reviewer_session_id)
+        if args.status == "ran" and not has_reviewer:
+            rev_flags = ", ".join(f"--reviewer-{k.replace('_', '-')}" for k in rev_kinds)
+            ap.error(f"--status ran requires reviewer evidence: {rev_flags}")
     if args.cmd == "write" and args.implementer_session_id and args.implementer_thread_id:
         ap.error("--implementer-session-id (Claude) and --implementer-thread-id (Codex) "
                  "name two different implementers; pass the one that wrote the change")
     if args.cmd == "write" and args.status == "skipped":
-        if args.implementer_facts:
+        if args.implementer_facts is not None:
             ap.error("--implementer-facts requires --status ran and an explicit --head")
-        if args.implementer_rollout:
+        if args.implementer_rollout is not None:
             ap.error("--implementer-rollout requires --status ran; a Codex skip uses --implementer-thread-id")
-        if any((args.implementer_exec_log, args.reviewer_session_id, args.reviewer_thread_id, args.reviewer_rollout)):
+        if args.implementer_exec_log is not None or any(
+            getattr(args, f"reviewer_{kind}", None) is not None
+            for kind in rev_kinds
+            if kind != "exec_log"
+        ):
             ap.error("reviewer/exec evidence requires --status ran; no review happened on a skip")
     if args.cmd == "write" and args.status == "skipped" and not args.reason:
         ap.error("--status skipped requires --reason")

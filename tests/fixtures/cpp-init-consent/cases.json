@@ -274,5 +274,17 @@
       "~/.cache/claude-power-pack/host-ci",
       "no project files"
     ]
+  },
+  {
+    "id": "presets-8-9-composed",
+    "start": "For an unchanged preset 1-7, show its historical disclosure below.",
+    "end": "### Tier 1 Disclosure (Minimal)",
+    "required": [
+      "presets\n8 and 9 (no historical disclosure)",
+      "compose the disclosure",
+      "undo instructions",
+      "**Proceed with these capabilities? [y/N]** once",
+      "refusal makes no installation\nwrites"
+    ]
   }
 ]

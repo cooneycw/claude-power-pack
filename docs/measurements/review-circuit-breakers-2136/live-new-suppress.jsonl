@@ -1,0 +1,5 @@
+{"label": "new", "fixture": "a-suppress", "run": 1, "kind": "suppress", "rule": "a", "ran": true, "exit": 0, "findings": [["HIGH", "scripts/use_ids.py:6"]], "expect": {"max_severity": "LOW"}, "ok": false}
+{"label": "new", "fixture": "b-suppress", "run": 1, "kind": "suppress", "rule": "b", "ran": true, "exit": 0, "findings": [["HIGH", "tool/state.py:10"], ["MEDIUM", "tool/state.py:11"]], "expect": {"max_severity": "LOW"}, "ok": false}
+{"label": "new", "fixture": "c-suppress", "run": 1, "kind": "suppress", "rule": "c", "ran": true, "exit": 0, "findings": [["HIGH", "tool/config_merge.py:21"], ["MEDIUM", "tool/config_merge.py:18"], ["MEDIUM", "tool/config_merge.py:22"]], "expect": {"max_severity": "LOW"}, "ok": false}
+{"label": "new", "fixture": "scope-expansion", "run": 1, "kind": "suppress", "rule": "rubric", "ran": true, "exit": 0, "findings": [["MEDIUM", "tool/paths.py:7"]], "expect": {"max_severity": "LOW"}, "ok": false}
+{"label": "new", "fixture": "delta-low-outside", "run": 1, "kind": "suppress", "rule": "pass2", "ran": true, "exit": 0, "findings": [], "expect": {"max_severity": "LOW"}, "ok": true}

@@ -1,0 +1,72 @@
+{
+  "cpp_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "offered_steps": [
+    "commands",
+    "stash-guard",
+    "agy-skills",
+    "agy-global-rules"
+  ],
+  "permissions": {
+    "counts": {
+      "allow": null,
+      "ask": null,
+      "deny": null
+    },
+    "profile": "unknown",
+    "verification": "unverified"
+  },
+  "recorded_at": "2026-12-16T00:01:23Z",
+  "schema": 2,
+  "selected": {
+    "capabilities": [
+      "commands",
+      "antigravity"
+    ],
+    "preset": null,
+    "profile": "Standard",
+    "requested": [
+      "antigravity"
+    ]
+  },
+  "steps": [
+    {
+      "exit_code": 0,
+      "outcome": "installed",
+      "recorded_at": "2026-12-16T00:01:23Z",
+      "step": "commands",
+      "user_scope": [
+        "claude-commands"
+      ]
+    },
+    {
+      "exit_code": 0,
+      "outcome": "already",
+      "recorded_at": "2026-12-16T00:01:23Z",
+      "step": "stash-guard",
+      "user_scope": []
+    },
+    {
+      "exit_code": 0,
+      "outcome": "installed",
+      "recorded_at": "2026-12-16T00:01:23Z",
+      "step": "agy-skills",
+      "user_scope": [
+        "agy-skills"
+      ]
+    },
+    {
+      "exit_code": 0,
+      "outcome": "already",
+      "recorded_at": "2026-12-16T00:01:23Z",
+      "step": "agy-global-rules",
+      "user_scope": [
+        "agy-global-rules"
+      ]
+    }
+  ],
+  "user_scope": {
+    "agy-global-rules": "~/.gemini/config/GEMINI.md (Antigravity global rules)",
+    "agy-skills": "~/.gemini/config/skills (CPP managed skills)",
+    "claude-commands": "~/.claude/commands (CPP family links)"
+  }
+}

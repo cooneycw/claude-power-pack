@@ -73,6 +73,15 @@ if [ -f "$case_dir/RUN-ON-THE-REAL-REPO-PATH" ]; then
         echo "FLOW_FINISH_GATE_CONTROL: unavailable - could not enter $case_dir"
         exit 2
     }
+    gate_tmp=$(mktemp -d "${TMPDIR:-/tmp}/flow-finish-gate-tmp.XXXXXX") || {
+        echo "FLOW_FINISH_GATE_CONTROL: unavailable - could not create a private scratch parent"
+        exit 2
+    }
+    trap 'rm -rf "$gate_tmp"' EXIT INT TERM
+    chmod 0700 "$gate_tmp" || {
+        echo "FLOW_FINISH_GATE_CONTROL: unavailable - could not secure the scratch parent"
+        exit 2
+    }
     # SAY WHICH PATH WAS TAKEN. Without this the marker is unobservable from the
     # verdict - a BAD case reds on either path, so a marker that silently stopped
     # working would leave a case NAMED for the real path while quietly running
@@ -81,7 +90,8 @@ if [ -f "$case_dir/RUN-ON-THE-REAL-REPO-PATH" ]; then
     echo "FLOW_FINISH_GATE_CONTROL_PATH: real-repo"
     # Fixture gates must not read the host's service admission flag.
     [ ! -e "$case_dir/no-coordination-admission" ] || exit 2
-    CPP_COORDINATION_ADMISSION_FILE="$case_dir/no-coordination-admission" \
+    TMPDIR="$gate_tmp" CPP_GATE_TMP_BUDGET_GIB=1 CPP_GATE_TMP_INODE_BUDGET=1000 \
+        CPP_COORDINATION_ADMISSION_FILE="$case_dir/no-coordination-admission" \
         PATH="$case_dir/bin:$PATH" FLOW_GATE_CPP_DIR="$(_cpp_dir "$case_dir")" bash "$gate"
     exit $?
 fi
@@ -90,11 +100,17 @@ fi
 # that silently runs fewer cases is the unscanned-reads-as-clean failure this
 # repository has a verdict for, and the failure modes here are real: a full or
 # read-only TMPDIR, or a copy that cannot complete.
-work=$(mktemp -d "${TMPDIR:-/tmp}/flow-finish-gate-control.XXXXXX") || {
+base=$(mktemp -d "${TMPDIR:-/tmp}/flow-finish-gate-control.XXXXXX") || {
     echo "FLOW_FINISH_GATE_CONTROL: unavailable - could not create an isolated directory"
     exit 2
 }
-trap 'rm -rf "$work"' EXIT INT TERM
+trap 'rm -rf "$base"' EXIT INT TERM
+work="$base/work"
+gate_tmp="$base/tmp"
+if ! mkdir -p "$work" "$gate_tmp" || ! chmod 0700 "$gate_tmp"; then
+    echo "FLOW_FINISH_GATE_CONTROL: unavailable - could not prepare the isolated directory"
+    exit 2
+fi
 if ! cp -R "$case_dir"/. "$work"/; then
     echo "FLOW_FINISH_GATE_CONTROL: unavailable - could not populate the isolated directory"
     exit 2
@@ -122,8 +138,8 @@ cd "$work" || {
 echo "FLOW_FINISH_GATE_CONTROL_PATH: isolated"
 # Isolating cwd does not isolate the admission flag inherited through HOME.
 [ ! -e "$work/no-coordination-admission" ] || exit 2
-# A small scratch-root budget (#2048), so a case is decided by its recipe and
-# never by this host's free disk.
-CPP_COORDINATION_ADMISSION_FILE="$work/no-coordination-admission" \
+# A private scratch parent and small budget (#2048, #2073), so a case is
+# decided by its recipe and never by this host's free disk or live neighbours.
+TMPDIR="$gate_tmp" CPP_COORDINATION_ADMISSION_FILE="$work/no-coordination-admission" \
     CPP_GATE_TMP_BUDGET_GIB=1 CPP_GATE_TMP_INODE_BUDGET=1000 \
     PATH="$work/bin:$PATH" FLOW_GATE_CPP_DIR="$(_cpp_dir "$work")" bash "$gate"

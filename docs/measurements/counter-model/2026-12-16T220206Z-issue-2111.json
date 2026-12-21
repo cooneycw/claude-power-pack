@@ -1,0 +1,111 @@
+{
+  "branch": "issue-2111-cpp-init-harness-paths",
+  "counts": {
+    "accepted": 77,
+    "deferred": 26,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 0,
+      "edge-case": 0,
+      "plan-bookkeeping": 0,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 0,
+      "unstated": 0
+    },
+    "report_record": 46,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 8,
+    "reference": "orchestrator rulings for #2111, 2026-12-16 (escalated passes 4-8; narrowings after passes 5 and 6; owner ruling 'ship as is, defer 8' after pass 7; gate-fix delta pass 8 binding the final head), Kyle master job K1385",
+    "ruled_by": "kyle-cli-helper_v4"
+  },
+  "extra_passes_reason": "passes 1-5 raised HIGHs; passes 4-7 escalated by the orchestrator with two narrowings; the owner ruled to ship as is and defer pass 7's 8 MEDIUMs (#2128-#2131, documented as known limitations in docs/scripts/cpp-harness-probe.md); the finish gate then failed two tests also red at d8601ae4, fixed in 2ebb1b8a (anchor regeneration, echo rewording); escalated delta pass 8 on that diff (base 8655ffa8) found nothing",
+  "head": "2ebb1b8a7117bf6945d435439e69eb38f3c6d832",
+  "implementer": "claude/claude-opus-5-5",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "616a0514-e6bd-44a6-a5d8-71eb28d39feb",
+    "sources": [
+      {
+        "bytes": 25907756,
+        "path": "-home-user-Projects/616a0514-e6bd-44a6-a5d8-71eb28d39feb.jsonl",
+        "sha256": "ffea668f4527c8dbb32073c0306d5dced5d0fa53a2946d3ca3a145eb0971690f"
+      }
+    ],
+    "transcript": "-home-user-Projects/616a0514-e6bd-44a6-a5d8-71eb28d39feb.jsonl"
+  },
+  "issue": "2111",
+  "local_credentials": "absent",
+  "network": "blocked",
+  "passes": 8,
+  "recorded_at": "2026-12-16T22:02:06Z",
+  "red_cases": {
+    "already_covered": 10,
+    "proposed": 16
+  },
+  "reviewed_artifact": {
+    "base_sha": "8655ffa8f2115f5ec34cdde48d9dfc6d9af33114",
+    "merge_base": "8655ffa8f2115f5ec34cdde48d9dfc6d9af33114",
+    "method": "runtime-head",
+    "patch_sha256": "53f9c008d93c8dda05275fe069d98e87603e2833948a6d60a76159273d020d99",
+    "report_record": 46,
+    "target_head": "2ebb1b8a7117bf6945d435439e69eb38f3c6d832",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "bc619218fb7fd925706816c4b169f2e74149c129d7a82039e6d5c16b2d26dec9",
+        "head": "2ebb1b8a7117bf6945d435439e69eb38f3c6d832",
+        "paths": 6382,
+        "tree": "e834371c3fc04f763422c929ec9f8e24de2875e4"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "bc619218fb7fd925706816c4b169f2e74149c129d7a82039e6d5c16b2d26dec9",
+        "head": "2ebb1b8a7117bf6945d435439e69eb38f3c6d832",
+        "paths": 6382,
+        "tree": "e834371c3fc04f763422c929ec9f8e24de2875e4"
+      },
+      "measurements": {
+        "exec_log_sha256": "c80746462459dad1f88169cf1748e87be4612588c32f28756b9fb24fd2f24981",
+        "network": "blocked",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.wVB5JD",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/16/rollout-2026-12-16T17-01-23-01a280df-d68b-7390-91d8-9bf7556a1106.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 67301,
+        "path": "codex-review-stream.wVB5JD",
+        "sha256": "c80746462459dad1f88169cf1748e87be4612588c32f28756b9fb24fd2f24981"
+      },
+      {
+        "bytes": 254877,
+        "path": "2026/12/16/rollout-2026-12-16T17-01-23-01a280df-d68b-7390-91d8-9bf7556a1106.jsonl",
+        "sha256": "3527fb83ed08ba99dbec4a090f2fd0e211aae62dde3c7a88094a3aec78a21c6a"
+      }
+    ],
+    "thread_id": "01a280df-d68b-7390-91d8-9bf7556a1106"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}

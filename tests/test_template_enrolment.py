@@ -138,6 +138,7 @@ def test_real_trusted_checker_checks_consumer_ancestry(tmp_path, receipt):
     (cpp / "scripts").mkdir()
     for name in ("flow-finish-gate.sh", "counter-model-receipt.py", "gate-lib.sh", "coordination-admission.sh"):
         shutil.copy2(root / "scripts" / name, cpp / "scripts" / name)
+    shutil.copytree(root / "lib" / "counter_model", cpp / "lib" / "counter_model")
     git_at(cpp, "add", ".")
     git_at(cpp, "commit", "-qm", "trusted checker")
     pin = git_at(cpp, "rev-parse", "HEAD")

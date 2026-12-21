@@ -1,0 +1,1 @@
+{"case":"not-signed-in","scenario":{"auth_exit":1,"logged_in":false,"auth_stderr":"Not logged in; PLANTED-AUTH-STDERR\n"},"refusal":"claude is not signed in on this host; sign in interactively with claude auth login, then retry","forbid_refusal":["PLANTED-AUTH-STDERR","planted-account@example.invalid"],"witness":"no-model-run"}

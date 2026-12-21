@@ -1,0 +1,111 @@
+{
+  "branch": "issue-2108-host-update-partial-ci",
+  "counts": {
+    "accepted": 8,
+    "deferred": 3,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 0,
+      "edge-case": 2,
+      "plan-bookkeeping": 0,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 0,
+      "unstated": 0
+    },
+    "report_record": 105,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 6,
+    "reference": "orchestrator message 2026-12-16: #2119 option C, per-call 240 s, delta pass 6, cap 6",
+    "ruled_by": "kyle-cli-helper_v4"
+  },
+  "extra_passes_reason": "measured per-call updater bound under CI load",
+  "head": "5e7f8fa50341c49016930f6452e0e96e9aa28b7a",
+  "implementer": "claude/claude-opus-5-5",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "15ce0852-ae2c-4729-8d05-33c6cdc7a209",
+    "sources": [
+      {
+        "bytes": 7000600,
+        "path": "-home-user-Projects/15ce0852-ae2c-4729-8d05-33c6cdc7a209.jsonl",
+        "sha256": "b7042dc3a034cb9b50d99162868a7c935e53e20335114a58d7cbc532774c6125"
+      }
+    ],
+    "transcript": "-home-user-Projects/15ce0852-ae2c-4729-8d05-33c6cdc7a209.jsonl"
+  },
+  "issue": "2108",
+  "local_credentials": "absent",
+  "network": "blocked",
+  "passes": 6,
+  "recorded_at": "2026-12-16T14:26:26Z",
+  "red_cases": {
+    "already_covered": 24,
+    "proposed": 24
+  },
+  "reviewed_artifact": {
+    "base_sha": "2079b9ebd99632ddf4a48e74673fdd626c794bbc",
+    "merge_base": "2079b9ebd99632ddf4a48e74673fdd626c794bbc",
+    "method": "runtime-head",
+    "patch_sha256": "9afe2af44b5557bae8a9f4e2a1c3ef78ed03fb28ee3ee482cc4439cc8d2cf8e5",
+    "report_record": 105,
+    "target_head": "5e7f8fa50341c49016930f6452e0e96e9aa28b7a",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "4d2ccc0924f218e3d668da9f400848663e88fa38b6c4d029b2fb26777a78bc6b",
+        "head": "5e7f8fa50341c49016930f6452e0e96e9aa28b7a",
+        "paths": 6359,
+        "tree": "3c69b33dff6a6b97f8081b01ffbc8c3973f4d7f5"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "4d2ccc0924f218e3d668da9f400848663e88fa38b6c4d029b2fb26777a78bc6b",
+        "head": "5e7f8fa50341c49016930f6452e0e96e9aa28b7a",
+        "paths": 6359,
+        "tree": "3c69b33dff6a6b97f8081b01ffbc8c3973f4d7f5"
+      },
+      "measurements": {
+        "exec_log_sha256": "e6ead20ee08105246e878efac52ea149e0d2e5b297c8ef7d0430986b1da5cee5",
+        "network": "blocked",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.3OFmHt",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/16/rollout-2026-12-16T09-24-08-01a27f3d-362f-7700-85f9-23a750fcc4ce.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 214958,
+        "path": "codex-review-stream.3OFmHt",
+        "sha256": "e6ead20ee08105246e878efac52ea149e0d2e5b297c8ef7d0430986b1da5cee5"
+      },
+      {
+        "bytes": 704769,
+        "path": "2026/12/16/rollout-2026-12-16T09-24-08-01a27f3d-362f-7700-85f9-23a750fcc4ce.jsonl",
+        "sha256": "7437dc3568ce843ea6d1d1dd1e1d79f0371541c71cc6ca549ccc91b576a8c8c3"
+      }
+    ],
+    "thread_id": "01a27f3d-362f-7700-85f9-23a750fcc4ce"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}

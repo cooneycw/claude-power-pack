@@ -1,0 +1,71 @@
+{
+  "gate": "scripts/qwen-mcp.py",
+  "invocation": [
+    "uv",
+    "run",
+    "python",
+    "controls/qwen-mcp/run-case.py",
+    "{gate}",
+    "{case}"
+  ],
+  "good_exit": 0,
+  "good_signal": "^QWEN_MCP: current$",
+  "detect_signal": "^QWEN_MCP: (unsupported-transport|stale|hand-edited|unmanaged|absent)$",
+  "unknown_signal": "^QWEN_MCP: unknown$",
+  "limits": "Real scripts/qwen-mcp.py against disposable homes covering valid stdio + Streamable HTTP (httpUrl) registrations, foreign neighbor and top-level key preservation ($version, userPrefs), legacy SSE url transport rejection, missing owned key, hand-edit protection, unowned collision protection, and symlinked settings.json. Static config fidelity never claims live MCP server health.",
+  "cases": [
+    {
+      "name": "good-valid-registration",
+      "input": "cases/good-valid-registration",
+      "expect": "GOOD",
+      "expected_exit": 0
+    },
+    {
+      "name": "good-merge-preserves-foreign",
+      "input": "cases/good-merge-preserves-foreign",
+      "expect": "GOOD",
+      "expected_exit": 0
+    },
+    {
+      "name": "bad-stale-sse-transport",
+      "input": "cases/bad-stale-sse-transport",
+      "expect": "BAD",
+      "expected_exit": 1
+    },
+    {
+      "name": "bad-missing-owned-key",
+      "input": "cases/bad-missing-owned-key",
+      "expect": "BAD",
+      "expected_exit": 1
+    },
+    {
+      "name": "bad-hand-edited",
+      "input": "cases/bad-hand-edited",
+      "expect": "BAD",
+      "expected_exit": 1
+    },
+    {
+      "name": "bad-foreign-collision",
+      "input": "cases/bad-foreign-collision",
+      "expect": "BAD",
+      "expected_exit": 1
+    },
+    {
+      "name": "unknown-corrupt-or-symlink",
+      "input": "cases/unknown-corrupt-or-symlink",
+      "expect": "UNKNOWN",
+      "expected_exit": 4,
+      "anchor_expect": "clean",
+      "anchor_expect_reason": "Constructed blind verifier ignores symlinks and corrupt settings.json."
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "constructed",
+      "origin": "scripts/qwen-mcp.py",
+      "path": "anchors/constructed-always-current.py",
+      "sha256": "0e1f53dc7ed527e6d45bcb1a8da0d92cda3b87a957c507840a771b663d2f5628",
+      "why": "Constructed blind check always reports QWEN_MCP: current without examining settings.json, ownership, transport, or symlinks; delegates --merge to real gate for the GOOD merge case."
+    }
+  ]
+}

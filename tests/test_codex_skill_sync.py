@@ -2493,6 +2493,11 @@ def test_flow_checks_lib_closure_is_the_three_files_it_actually_runs():
     assertion fails against the pre-fix `scripts/codex-skill-sync.py`
     (commit 3672b12), which bundles all 29 `lib/cicd/*.py` files for these
     two scripts.
+
+    #2036 adds `lib/copilot.py` for the gateway-log adapter, and #1929 extracts
+    the minimal Claude/Codex runtime-evidence adapter interface into
+    `lib/counter_model/` (4 files). The point of the test is unchanged - the
+    cicd half is still three files, never the whole package.
     """
     mod = codex_skill_sync
     got = mod.find_bundled_libs(["execution-evidence-verify.py", "counter-model-receipt.py"])
@@ -2500,6 +2505,12 @@ def test_flow_checks_lib_closure_is_the_three_files_it_actually_runs():
         "lib/cicd/__init__.py",
         "lib/cicd/evidence.py",
         "lib/cicd/state.py",
+        "lib/copilot.py",
+        "lib/counter_model/__init__.py",
+        "lib/counter_model/adapter.py",
+        "lib/counter_model/agy.py",
+        "lib/counter_model/claude.py",
+        "lib/counter_model/codex.py",
     }, f"the minimal runtime closure changed shape; got {sorted(got)}"
 
 
@@ -3446,7 +3457,7 @@ _FROZEN_PARSER_SHA = "e807b3bb918ab46fed38e27a979956896fa0f5543221798ad80c75d9c0
 # family the owner approved (e.g. "copilot", #2036), append it to this tuple
 # and to the generator's line in the same order - a data change, not a guard
 # rewrite. A family on the line but not in this tuple fails the guard.
-_APPROVED_UNPACKAGED_FAMILIES = ("agy",)
+_APPROVED_UNPACKAGED_FAMILIES = ("agy", "copilot", "claude")
 _FROZEN_UNPACKAGED_FAMILIES = ("spec", "codex", "qwen", "gemma")
 
 
@@ -3720,7 +3731,7 @@ NO_VERDICT_PHRASE = "no `FLOW_FINISH_GATE:` verdict line"
 
 #: Where the gate is run, by skill: how many invocations each generated skill
 #: carries. A change to this population is a test failure, never a silent one.
-GATE_SITES = {"flow-auto": 2, "flow-finish": 2, "flow-merge": 1, "flow-check": 2}
+GATE_SITES = {"flow-auto": 3, "flow-finish": 2, "flow-merge": 1, "flow-check": 2}
 REPORT_ONLY_ARGS = ("--check-summary", "--plan check")
 
 

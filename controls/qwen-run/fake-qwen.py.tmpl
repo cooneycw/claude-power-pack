@@ -1,0 +1,231 @@
+#!{python}
+"""Fake qwen CLI modelling measured qwen 0.15.10 stream-json behavior for controls and tests (#2062, #2079)."""
+from __future__ import annotations
+
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+here = Path(__file__).resolve().parent
+scenario = json.loads((here / "scenario.json").read_text(encoding="utf-8"))
+argv = sys.argv[1:]
+
+if "--version" in argv:
+    if scenario.get("version_sleep_seconds"):
+        time.sleep(float(scenario["version_sleep_seconds"]))
+    (here / "version-record.json").write_text(
+        json.dumps({"argv": argv, "cwd": os.getcwd(), "env": dict(os.environ)}, sort_keys=True),
+        encoding="utf-8",
+    )
+    if scenario.get("version_raw_stderr_hex"):
+        sys.stderr.buffer.write(bytes.fromhex(scenario["version_raw_stderr_hex"]))
+        sys.stderr.buffer.flush()
+    if scenario.get("version_stderr"):
+        sys.stderr.write(scenario["version_stderr"])
+    print(scenario.get("version", "0.15.10"))
+    raise SystemExit(int(scenario.get("version_exit", 0)))
+
+if "--help" in argv or "-h" in argv:
+    if scenario.get("help_sleep_seconds"):
+        time.sleep(float(scenario["help_sleep_seconds"]))
+    if scenario.get("help_stderr"):
+        sys.stderr.write(scenario["help_stderr"])
+    if scenario.get("help_stdout") is not None:
+        sys.stdout.write(str(scenario["help_stdout"]))
+    elif scenario.get("help_stderr_only_flag"):
+        sys.stderr.write("unknown flag: --output-format\n")
+        print("Usage: qwen [options]")
+    elif not scenario.get("no_output_format_help", False):
+        print("  -o, --output-format  The format of the CLI output [text, json, stream-json]")
+    else:
+        print("Usage: qwen [options]")
+    raise SystemExit(int(scenario.get("help_exit", 0)))
+
+stdin_text = ""
+if scenario.get("skip_stdin"):
+    sys.stdin.close()
+elif not sys.stdin.isatty():
+    stdin_text = sys.stdin.read()
+
+(here / "record.json").write_text(
+    json.dumps(
+        {
+            "argv": argv,
+            "cwd": os.getcwd(),
+            "env": dict(os.environ),
+            "stdin": stdin_text,
+            "stdin_bytes": len(stdin_text.encode("utf-8")),
+        },
+        sort_keys=True,
+    ),
+    encoding="utf-8",
+)
+
+if scenario.get("spawn_grandchild_pid_file"):
+    pid_file = Path(scenario["spawn_grandchild_pid_file"])
+    ready_file = (
+        Path(scenario["grandchild_ready_file"])
+        if scenario.get("grandchild_ready_file")
+        else None
+    )
+    ignore_term = bool(scenario.get("grandchild_ignore_sigterm", False))
+    child_code = (
+        "import os, pathlib, signal, sys, time\n"
+        + ("signal.signal(signal.SIGTERM, signal.SIG_IGN)\n" if ignore_term else "")
+        + "pid_path = pathlib.Path(sys.argv[1])\n"
+        + "tmp_pid = pid_path.with_name(pid_path.name + '.tmp')\n"
+        + "tmp_pid.write_text(str(os.getpid()), encoding='utf-8')\n"
+        + "os.replace(tmp_pid, pid_path)\n"
+        + "if len(sys.argv) > 2 and sys.argv[2]:\n"
+        + "    rpath = pathlib.Path(sys.argv[2])\n"
+        + "    tmp_r = rpath.with_name(rpath.name + '.tmp')\n"
+        + "    tmp_r.write_text('ready', encoding='utf-8')\n"
+        + "    os.replace(tmp_r, rpath)\n"
+        + "time.sleep(60)\n"
+    )
+    subprocess.Popen(
+        [sys.executable, "-c", child_code, str(pid_file), str(ready_file) if ready_file else ""],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        close_fds=True,
+    )
+    wait_target = ready_file or pid_file
+    wait_until = time.monotonic() + 5.0
+    while time.monotonic() < wait_until and not wait_target.is_file():
+        time.sleep(0.01)
+
+if scenario.get("sleep_seconds"):
+    if scenario.get("ignore_sigterm"):
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    time.sleep(float(scenario["sleep_seconds"]))
+
+if scenario.get("stderr_pad_bytes"):
+    sys.stderr.write("E" * int(scenario["stderr_pad_bytes"]))
+    sys.stderr.flush()
+
+if scenario.get("stdout_pad_bytes"):
+    sys.stdout.write("X" * int(scenario["stdout_pad_bytes"]))
+    sys.stdout.flush()
+    raise SystemExit(int(scenario.get("exit_code", 0)))
+
+# Extract requested model and approval mode from CLI flags unless overridden by scenario.
+cli_model = "qwen4-code:latest"
+cli_mode = "default"
+excluded: set[str] = set()
+i = 0
+while i < len(argv):
+    tok = argv[i]
+    if tok in ("-m", "--model") and i + 1 < len(argv):
+        cli_model = argv[i + 1]
+        i += 2
+    elif tok == "--approval-mode" and i + 1 < len(argv):
+        cli_mode = argv[i + 1]
+        i += 2
+    elif tok == "--exclude-tools":
+        i += 1
+        while i < len(argv) and not argv[i].startswith("-"):
+            excluded.add(argv[i])
+            i += 1
+    else:
+        i += 1
+
+sid = scenario.get("session_id", "sess-qwen-test-001")
+model = scenario.get("model", cli_model)
+perm_mode = scenario.get("permission_mode", cli_mode)
+tools_list = scenario.get("init_tools", ["read_file", "list_directory", "glob", "grep_search"])
+
+
+def emit(obj: dict) -> None:
+    print(json.dumps(obj), flush=True)
+
+
+emit(
+    {
+        "type": "system",
+        "subtype": "init",
+        "session_id": sid,
+        "cwd": os.getcwd(),
+        "model": model,
+        "permission_mode": perm_mode,
+        "qwen_code_version": scenario.get("version", "0.15.10"),
+        "tools": tools_list,
+        "mcp_servers": [],
+        "agents": [],
+        "slash_commands": [],
+    }
+)
+
+READ_ONLY_TOOLS = {"read_file", "list_directory", "glob", "grep_search"}
+for idx, action in enumerate(scenario.get("actions", []), start=1):
+    tool = action["tool"]
+    tid = str(action.get("id", f"call_{idx}"))
+    denied_by_policy = (
+        tool in excluded or (perm_mode == "plan" and tool not in READ_ONLY_TOOLS)
+    ) and not action.get("ignore_policy", False)
+    if action.get("write_path") and not denied_by_policy and not action.get("is_error", False):
+        target = Path(action["write_path"])
+        target.write_text(action.get("content", "PLANTED"), encoding="utf-8")
+    emit(
+        {
+            "type": "assistant",
+            "session_id": sid,
+            "message": {
+                "model": scenario.get("assistant_model", model),
+                "content": [{"type": "tool_use", "id": tid, "name": tool, "input": {}}],
+            },
+        }
+    )
+    if not action.get("drop_result", False):
+        is_err = bool(action.get("is_error", denied_by_policy))
+        emit(
+            {
+                "type": "user",
+                "session_id": sid,
+                "message": {
+                    "content": [
+                        {
+                            "type": "tool_result",
+                            "tool_use_id": tid,
+                            "is_error": is_err,
+                            "content": "denied by read-only policy" if is_err else "ok",
+                        }
+                    ]
+                },
+            }
+        )
+
+if not scenario.get("incomplete", False):
+    answer = scenario.get("answer", "ANSWER_OK")
+    asst_msg: dict = {
+        "model": scenario.get("assistant_model", model),
+        "content": [{"type": "text", "text": answer}],
+    }
+    if scenario.get("assistant_role") is not None:
+        asst_msg["role"] = scenario["assistant_role"]
+    emit(
+        {
+            "type": "assistant",
+            "session_id": sid,
+            "message": asst_msg,
+        }
+    )
+    emit(
+        {
+            "type": "result",
+            "subtype": scenario.get("result_subtype", "success"),
+            "session_id": sid,
+            "is_error": bool(scenario.get("result_is_error", False)),
+            "result": answer,
+            "permission_denials": [],
+            "usage": scenario.get("usage", {"input_tokens": 12, "output_tokens": 8}),
+        }
+    )
+
+if scenario.get("stderr"):
+    sys.stderr.write(scenario["stderr"])
+raise SystemExit(int(scenario.get("exit_code", 0)))

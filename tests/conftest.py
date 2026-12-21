@@ -9,7 +9,7 @@ import shutil
 import sys
 import tempfile
 import textwrap
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 import pytest
@@ -250,6 +250,17 @@ def _build_codex_skills(config: pytest.Config) -> None:
     os.environ[_CODEX_SKILLS_BUILT_ENV] = str(REPO_ROOT)
 
 
+@pytest.fixture(scope="session", autouse=True)
+def isolate_flow_wave_session_env() -> Iterator[None]:
+    """Keep host Codex/AGY harness env vars out of session and module fixtures (#2057)."""
+    with pytest.MonkeyPatch.context() as mp:
+        mp.delenv("CODEX_THREAD_ID", raising=False)
+        mp.delenv("ANTIGRAVITY_CONVERSATION_ID", raising=False)
+        mp.delenv("FLOW_WAVE_AGY_PID", raising=False)
+        mp.delenv("FLOW_WAVE_AGY_ANCESTOR_PID", raising=False)
+        yield
+
+
 @pytest.fixture(autouse=True)
 def isolate_flow_wave_lineage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep host sockets and session hooks out of tests unless explicitly supplied."""
@@ -257,6 +268,19 @@ def isolate_flow_wave_lineage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     assert not missing.exists(), "precondition: the default lineage path does not exist"
     monkeypatch.setenv("FLOW_WAVE_SOCK_DIR", str(missing))
     monkeypatch.setenv("FLOW_WAVE_SESSION_PIDS", str(missing))
+    # A suite run from inside a Codex or AGY session inherits CODEX_THREAD_ID
+    # or ANTIGRAVITY_CONVERSATION_ID, which the registry records and the
+    # mailbox acts on (#2072, #2057). Host harness identity stays out unless a
+    # test supplies it.
+    monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
+    monkeypatch.delenv("ANTIGRAVITY_CONVERSATION_ID", raising=False)
+    monkeypatch.delenv("FLOW_WAVE_AGY_PID", raising=False)
+    monkeypatch.delenv("FLOW_WAVE_AGY_ANCESTOR_PID", raising=False)
+    # ...and no test may reach the host's real `codex queue` by accident: a
+    # stray send to a Codex role would start a real, tool-capable turn in
+    # whatever session owns that thread (counter-model review, #2072). Tests
+    # that exercise the queue point this at their own stub.
+    monkeypatch.setenv("FLOW_WAVE_CODEX_BIN", str(missing / "codex"))
 
 
 @pytest.fixture

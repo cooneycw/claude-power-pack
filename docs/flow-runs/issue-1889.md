@@ -1031,3 +1031,55 @@ B2b-2a only: a default-refusing native-probe authorization gate. No real agy lau
 
 Scope: ~19 files, ~600-800 lines, Tier 3.
 Risks: record format may not match what the owner will sign (recorded reference, not cryptographic proof); real native callbacks stay unregistered/untested until B2b-2b and must use measured syntax (agy now 1.5.29 vs probed 1.5.14); large Tier-3 PR with ~25 min full gate.
+
+<!-- flow-run n=8 id=f85b2b1f8913497da9dca7a4b19f243e -->
+## Run 8
+
+- Run-id:            f85b2b1f8913497da9dca7a4b19f243e
+- Run-start:         da6a0ccb3aa6a1ff2f5da4e23d066d624a4813f6
+- Issue:             #1889
+- Base SHA:          da6a0ccb3aa6a1ff2f5da4e23d066d624a4813f6
+- Necessity verdict: Partially addressed
+- Approval:          granted
+- Approver:          the owner (cooneycw), in-session reply "approved" to the Step 3 ELI5 report
+- Recorded at:       2026-12-13T00:11:42Z
+
+### Section B evidence
+commits: adf70c29 (#1908), b1cd1f16 (#1912), 6a0d153b (#1919), d3484def (#1922), 7cf22cfb (#2044); since #2044 only 841b6388 (#2058) and 3a29a9fa (#2069) touched AGY code (lib/agy_run.py, 1.5.30 pin, reused here).
+PRs: #1908, #1911, #1912, #1914, #1919, #1922, #2044 merged on this issue; neighbours #2054, #2058, #2069.
+dup/super: none; #1886, #1890, #1891, #1892 are later AGY steps. No sibling worktree with unpushed commits on these paths.
+
+### Section C - the approved plan
+B2b-2b: harden the gate (deferred items 1-13 from the 2026-12-11 comments) and register ambient-session callbacks for version, help and skill-run. login and dedicated setup stay unregistered (unknown). Live run after review under an owner-typed ruling comment, at most 6 live agy calls, results in an issue comment. #1889 stays open (Refs).
+
+1. `lib/host_update/probe_authority.py` - (lane, operation)-keyed callbacks receiving the validated binding; required clock and invoke-time head re-read; RecursionError/ValueError refuse with fixed reasons; resolved ruling path, parent symlinks refused; verdict text "record validated".
+2. `lib/host_update/probe_ruling.py` - new: gh api verification of the cited comment (on #1889, repository-owner author, exact run/head binding line, not superseded); unreachable is unknown.
+3. `lib/host_update/probe_native.py` - new: ambient-lane version/help/skill-run callbacks reusing agy_run.resolve_agy/child_env and the 1.5.30 pin; sanitized results only.
+4. `scripts/agy-native-probe.py` - register callbacks; refuse on dirty tracked gate files or a wrong toplevel; one gate line from the final decision.
+5. `tests/test_agy_native_probe_gate.py` - refusal matrix in both lanes and for login; per-lane recording callbacks; JSON/symlink cases; default head from a linked worktree and a fixture depth-1 filter=tree:0 clone.
+6. `tests/test_agy_native_probe_callbacks.py` - new: fake agy on PATH; exact argv; version-mismatch refusal; sanitized output; subprocess check that check mode touches no HOME/credential paths.
+7. `controls/agy-native-probe-gate/control.json` - BAD cases pinned to exit 1 plus exact reason; new dedicated-lane and login BAD cases (case files under controls/agy-native-probe-gate/cases/).
+8. `docs/scripts/agy-native-probe.md` - record format, comment verification, registered steps, readers.
+9. `docs/flow-runs/issue-1889.lanes-demonstrated.md` - correct the CI git wording and Toolchain row.
+10. `.specify/specs/antigravity-host-update/spec.md` - B2b-2b acceptance status; login/setup named gap.
+11. `docs/measurements/host-update-adapters.md` - red/green and control results.
+
+Scope: ~11 files (plus control case files), ~700-1000 lines, Tier 3.
+Risks: author check proves the owner's account posted, not the owner (agent never posts rulings; verdict wording downgraded); skill-run depends on the agy 1.5.30 stream format (fails closed); gh api outage yields unknown.
+
+### Lanes for this change
+
+| Lane | Answer | Note |
+|---|---|---|
+| Checkout | will test | main checkout / linked worktree fixture repos for default head resolution |
+| Harness | not covered | no Claude/Codex install output changes; the AGY live run is manual under a ruling, not CI |
+| Driver | not applicable | no flow driver or command surface changes |
+| Coordination | not applicable | no Kyle dependency |
+| CI provider | not applicable | unchanged Woodpecker PR CI |
+| Project state | not applicable | no repository-adopted file is read; the ruling record present/absent/malformed is the gate's own input and is tested |
+| Toolchain version | will test | CI's pinned uv and Python (PR CI) / the host or container's installed versions (local gate); no version matrix |
+| Clone shape | will test | full clone / fixture-owned depth-1 filter=tree:0 clone |
+| Run location | will test | invoked from the CPP root / from another directory |
+| Gate target | not applicable | no consumer interpreter policy change |
+| Wave role state | not applicable | no lifecycle registry changes |
+| Reader: negative-control harness, make smoke, CLI Decision use, live-run issue comment reader | will test | controls and tests consume the verdict lines |

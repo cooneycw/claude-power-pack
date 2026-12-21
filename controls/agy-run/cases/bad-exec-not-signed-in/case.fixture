@@ -1,0 +1,1 @@
+{"case":"bad-exec-not-signed-in","subcommand":"exec","scenario":{"login_status":1,"login_stdout":"Signed in as secret-user@example.invalid\n","login_stderr":"SECRET_RAW_LOGIN_STDERR_MARKER\n"},"refusal":"not signed in on this host","forbid_refusal":["secret-user@example.invalid","SECRET_RAW_LOGIN_STDERR_MARKER"],"witness":"no-model-run","max_seconds":5}

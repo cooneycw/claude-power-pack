@@ -9,15 +9,21 @@ printf 'base\n' > base.txt
 git add -A
 git commit -qm base
 reviewed=$(git rev-parse HEAD)
-python3 - "$reviewed" <<'PYCASE'
-import json, pathlib, sys
+reviewed_tree=$(git rev-parse 'HEAD^{tree}')
+python3 - "$reviewed" "$reviewed_tree" <<'PYCASE'
+import hashlib, json, pathlib, sys
 r=json.loads(pathlib.Path("receipt-input.json").read_text())
 r.update(head=sys.argv[1],branch="master")
 a=r.get("reviewed_artifact")
 if isinstance(a,dict):
  a["target_head"]=r["head"]
+ a["base_sha"]=r["head"]
+ a["merge_base"]=r["head"]
+ a["patch_sha256"]=hashlib.sha256(b"").hexdigest()
  if "tree_observation" in a:
-  for when in ("before","after"):a["tree_observation"][when]["head"]=r["head"]
+  for when in ("before","after"):
+   a["tree_observation"][when]["head"]=r["head"]
+   a["tree_observation"][when]["tree"]=sys.argv[2]
 path=pathlib.Path("docs/measurements/counter-model/receipt.json")
 path.parent.mkdir(parents=True)
 path.write_text(json.dumps(r,indent=2)+"\n")

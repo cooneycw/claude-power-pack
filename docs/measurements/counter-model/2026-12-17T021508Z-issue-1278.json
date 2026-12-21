@@ -1,0 +1,106 @@
+{
+  "branch": "release/16.0.1",
+  "counts": {
+    "accepted": 3,
+    "deferred": 0,
+    "rejected": 1
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 0,
+      "edge-case": 0,
+      "plan-bookkeeping": 0,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 0,
+      "unstated": 0
+    },
+    "report_record": 97,
+    "scope": "selected_report"
+  },
+  "head": "64e4fcdbb58e04828217943a573d5880ed94c41d",
+  "implementer": "claude/claude-opus-5-5",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "616a0514-e6bd-44a6-a5d8-71eb28d39feb",
+    "sources": [
+      {
+        "bytes": 28089233,
+        "path": "-home-user-Projects/616a0514-e6bd-44a6-a5d8-71eb28d39feb.jsonl",
+        "sha256": "66db20b69106ee38c888d170c5514461fa5f8ec49990a63c3e2a3a1d228b0760"
+      }
+    ],
+    "transcript": "-home-user-Projects/616a0514-e6bd-44a6-a5d8-71eb28d39feb.jsonl"
+  },
+  "issue": "1278",
+  "local_credentials": "absent",
+  "network": "blocked",
+  "passes": 2,
+  "recorded_at": "2026-12-17T02:15:08Z",
+  "red_cases": {
+    "already_covered": 0,
+    "proposed": 0
+  },
+  "required_review_skip_reason": "scope measured unverified from a false read denial: the only marker is the quoted phrase 'permission denied' inside merged commit-message text (PR #2134's body) printed by git log at stream line 22, exit 0; no read was refused",
+  "reviewed_artifact": {
+    "base_sha": "ac3d868591410215f7af1c17bd5f37af1e65757f",
+    "merge_base": "ac3d868591410215f7af1c17bd5f37af1e65757f",
+    "method": "captured-patch",
+    "patch_sha256": "0f734528c269fa5aceec690bcd8ef8c97c19d675ac5ad41cfa4d193e3371d73f",
+    "report_record": 97,
+    "target_head": "64e4fcdbb58e04828217943a573d5880ed94c41d",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "d69bc31e53e8416c08359733df888f03abcccd165b03b200d8eabaa1ec3429c9",
+        "head": "64e4fcdbb58e04828217943a573d5880ed94c41d",
+        "paths": 6395,
+        "tree": "651de57be3e7874ee79befcb1ac78bdd4f21675a"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "d69bc31e53e8416c08359733df888f03abcccd165b03b200d8eabaa1ec3429c9",
+        "head": "64e4fcdbb58e04828217943a573d5880ed94c41d",
+        "paths": 6395,
+        "tree": "651de57be3e7874ee79befcb1ac78bdd4f21675a"
+      },
+      "measurements": {
+        "exec_log_sha256": "e0a7693a2eb44368e3e9ea6e13235f951f235eb12913f03a26be828d65fb0465",
+        "network": "blocked",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "unverified"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.nkHy6k",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/16/rollout-2026-12-16T21-12-31-01a281c5-c3ae-77b0-a36b-9ab10a97ed51.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 165972,
+        "path": "codex-review-stream.nkHy6k",
+        "sha256": "e0a7693a2eb44368e3e9ea6e13235f951f235eb12913f03a26be828d65fb0465"
+      },
+      {
+        "bytes": 492170,
+        "path": "2026/12/16/rollout-2026-12-16T21-12-31-01a281c5-c3ae-77b0-a36b-9ab10a97ed51.jsonl",
+        "sha256": "8cf6cc22ce77c427087c9cbe6c60d55c3469a8e1f198d150b39c0c7794814116"
+      }
+    ],
+    "thread_id": "01a281c5-c3ae-77b0-a36b-9ab10a97ed51"
+  },
+  "schema": 5,
+  "scope": "unverified",
+  "status": "ran"
+}

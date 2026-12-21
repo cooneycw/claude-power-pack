@@ -11,7 +11,7 @@
   "detect_signal": "^CPP Installation Incomplete$",
   "unknown_signal": "\\ACPP_INSTALL_RECEIPT: (?:no receipt|unreadable or invalid receipt)[^\\n]*\\n?\\Z|^CPP_INSTALL_CONTROL: unknown - ",
   "unavailable_signal": "^CPP_INSTALL_CONTROL: unavailable - ",
-  "limits": "Exercises the actual wizard persistence/summary branch in an owned temporary project, substituting only the helper path and explicit fixture revision. Fixed metadata only; no model, installer, real credentials, host writes or network. BAD inputs are a nonzero exit mislabeled installed, an offered step without an observation, and an old green receipt behind a destination symlink which the real writer refuses. Each has a committed repaired GOOD case. UNKNOWN status cases distinguish absent and malformed records. Recorded state is historical evidence, not current connectivity. The always-complete anchor is constructed, not a historical pre-fix artifact. A summary read fault after successful persistence must still produce the wizard incomplete verdict; its repaired case preserves the saved file.",
+  "limits": "Exercises the actual wizard persistence/summary branch in an owned temporary project, substituting only the helper path and explicit fixture revision. Fixed metadata only; no model, installer, real credentials, host writes or network. BAD inputs are a nonzero exit mislabeled installed, an offered step without an observation, an old green receipt behind a destination symlink which the real writer refuses, a summary read fault, and real Antigravity plan->write->summary->status round-trips covering incomplete setup, missing dependency, missing required step, and missing user-scope reference. Each has a committed repaired GOOD case. UNKNOWN status cases distinguish absent and malformed records. Recorded state is historical evidence, not current connectivity. The always-complete anchor is constructed, not a historical pre-fix artifact. An absent harness claim is BAD when a fake agy is on the writer's PATH and GOOD when agy is hidden from it (#2111); the writer's own probe, not the claim, decides.",
   "cases": [
     {
       "name": "good-complete",
@@ -72,6 +72,66 @@
       "name": "good-repaired-summary",
       "input": "cases/good-repaired-summary",
       "expect": "GOOD"
+    },
+    {
+      "name": "bad-antigravity-incomplete",
+      "input": "cases/bad-antigravity-incomplete",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-antigravity-missing-dependency",
+      "input": "cases/bad-antigravity-missing-dependency",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-antigravity-missing-step",
+      "input": "cases/bad-antigravity-missing-step",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-antigravity-missing-reference",
+      "input": "cases/bad-antigravity-missing-reference",
+      "expect": "BAD"
+    },
+    {
+      "name": "good-repaired-antigravity",
+      "input": "cases/good-repaired-antigravity",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-qwen-incomplete",
+      "input": "cases/bad-qwen-incomplete",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-qwen-missing-dependency",
+      "input": "cases/bad-qwen-missing-dependency",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-qwen-missing-step",
+      "input": "cases/bad-qwen-missing-step",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-qwen-missing-reference",
+      "input": "cases/bad-qwen-missing-reference",
+      "expect": "BAD"
+    },
+    {
+      "name": "good-repaired-qwen",
+      "input": "cases/good-repaired-qwen",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-claimed-absent-agy",
+      "input": "cases/bad-claimed-absent-agy",
+      "expect": "BAD"
+    },
+    {
+      "name": "good-absent-agy",
+      "input": "cases/good-absent-agy",
+      "expect": "GOOD"
     }
   ],
   "anchors": [
@@ -80,7 +140,7 @@
       "sha": "no-check",
       "origin": "scripts/cpp-install-receipt.py",
       "path": "anchors/always-complete.py",
-      "sha256": "83ae310d98f5257ceb16c28711e9047aa3ba435020605976680ab51011a4fc00",
+      "sha256": "957369ab30ca159eed9137cec8105bdb08c6f086b1c2a5acaf4eff75ea541e56",
       "why": "Constructed substitute retains absent/malformed status detection but its writer and summary always declare complete, ignoring persistence, exit codes and offered observations. Thus only the intended outcome/consumer blindness differs on all four BAD inputs; known GOOD and UNKNOWN cases remain identical. No historical no-receipt helper exists to vendor."
     }
   ],

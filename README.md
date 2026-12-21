@@ -1,13 +1,13 @@
 # Claude Power Pack
 
-**v15.1.0** - Managed Codex runners, projected receipt model choices, and merge coordination through main CI for [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and Codex.
+**v16.1.0** - Packaged Antigravity command skills for `codex` and `flow` (41 Option B packages) with Antigravity session identity in flow helpers and counter-model receipts, `/cpp:init` Antigravity install path and Copilot capability with probe-checked absent harnesses, counter-model review circuit breakers and delta-base merge guard, and fixes for `/codex:ask` stream attribution, `claude-run` `rate_limit_event` frames, empty Antigravity MCP config, and source-snapshot git timeouts, for [Claude Code](https://docs.anthropic.com/en/docs/claude-code), Codex, and Antigravity.
 
 ## What It Does
 
 - **Workflow commands** (`/flow:auto`, `/flow:start`, `/flow:eli5`, `/flow:finish`) - Issue-driven development with worktrees, a pre-implementation ELI5 plan/necessity approval gate that cannot be bypassed (#775), quality gates, automated PR lifecycle, and CI verification. The necessity gate also ships standalone as [eli5-gate](https://github.com/cooneycw/eli5-gate) - installable without CPP via `/plugin marketplace add cooneycw/eli5-gate` or `npx skills add cooneycw/eli5-gate`; CPP vendors its canonical core (file gate improvements there)
 - **Lanes and monthly review** (`/lane:create`, `/lane:update`, `/monthly:create`, `/monthly:review`) - a project lists the ways its work runs (checkout, harness, driver, coordination, CI provider, project state); a plan says which it will test and the closing record says which were demonstrated. `/project:next` carries a monthly review line.
 - **Wave orchestration** (`/flow:wave`, `/flow:register`, `/flow:sync`) - dependency-ordered issue waves with per-driver capability declarations and durable mailbox delivery. Assignment-bound receipts and finite deadlines make completion recoverable when a message is lost, including rework and merge. The coordinator must arrange deadline checks and establish a shared receipt store; the helper does not install a scheduler. See the [receipt-store and deadline contract](docs/agents/flow-wave-completion.md).
-- **Managed host skills** - Refresh existing Claude links/topic copies, Codex skills and Antigravity topic copies at one CPP revision, preserving foreign or edited content and reporting components that remain non-current. Pi has separate topic build/install/verify support. Command-derived Antigravity skills and broader rules/MCP integration remain follow-ups.
+- **Managed host skills and Antigravity Option B** - `scripts/cpp-host-update.py` refreshes existing Claude links/topic copies, Codex skills, Antigravity Option B skills and global rules (`~/.gemini/config/GEMINI.md`, with read-only AGY MCP drift check), and Qwen skills at one CPP revision, preserving foreign or edited content and reporting non-current components. AGY key-scoped MCP merges (`~/.gemini/config/mcp_config.json`) run via `scripts/mcp-drift.py --antigravity --agy-merge` (or `/cpp:init`), Qwen global rules (`~/.qwen/QWEN.md`) sync via `scripts/qwen-global-rules.py`, and Pi has separate topic build/install/verify support. See [Antigravity setup and recovery](docs/ANTIGRAVITY_SETUP.md) for measured paths, recovery playbooks, and honest parity limits.
 - **MCP servers** extending Claude Code's capabilities:
   - **Second Opinion** - Multi-model code review via external LLMs (Gemini, OpenAI, Anthropic), served by the external `cooneycw/mcp-second-opinion` repo and registered at user scope by `/cpp:init` (streamable-http)
   - **Browser automation** - upstream `@playwright/mcp` server (npx/stdio, no container), registered by `/cpp:init`
@@ -48,21 +48,24 @@ Existing CPP marketplace users should run `/plugin uninstall <family>@cpp` for e
 
 `/cpp:update` refreshes installed artifacts as well as the checkout. It runs one
 revision-bound refresh for existing Claude command/helper links, Claude topic
-copies, Codex skills and Antigravity topic copies, even when pulling source
-changes nothing. Shared results identify copies and links separately and retain
-per-component conflicts. Unexpected personal content stays preserved. Differing
-legacy Codex copies require an explicit scoped adoption choice with recoverable
-originals; identical current legacy output initializes ownership without a
-question. A current checkout alone does not prove installed copies are current.
-See [host-managed artifacts](docs/HOST_MANAGED_ARTIFACTS.md).
+copies, Codex skills, Antigravity Option B skills/global rules, and Qwen skills,
+even when pulling source changes nothing. Shared results identify copies and links
+separately and retain per-component conflicts. Unexpected personal content stays
+preserved. Differing legacy Codex copies require an explicit scoped adoption choice
+with recoverable originals; identical current legacy output initializes ownership
+without a question. A current checkout alone does not prove installed copies are
+current. See [host-managed artifacts](docs/HOST_MANAGED_ARTIFACTS.md) and
+[Antigravity setup](docs/ANTIGRAVITY_SETUP.md).
 
 ### Host setup
 
 `/cpp:init` selects independent host-install capabilities: commands, scripts,
-MCP servers, CI/CD host checks, Codex, Qwen, Gemma and optional extras. The seven
-historical tiers remain quick-start presets. Real prerequisites are resolved
-without forcing unrelated components: Codex needs commands and scripts; local
-model lanes need commands. Custom Codex + Gemma includes commands, runtime
+MCP servers, CI/CD host checks, Codex, Qwen, Gemma, Antigravity, Copilot and optional
+extras. The historical tiers remain quick-start presets. Real prerequisites are resolved
+without forcing unrelated components: Codex, Antigravity and Copilot need commands and
+scripts (scripts brings the permission profile); Qwen and Gemma need commands. Antigravity and
+Copilot are optional harnesses: an absent `agy` or gateway is recorded as a supported
+absence, and `/cpp:init` never contacts a Copilot gateway (use `/copilot:status`). Custom Codex + Gemma includes commands, runtime
 scripts and the local seam without CI/CD or Claude MCP setup. Each optional
 extra keeps its own consent question. See the [capability and preset table](.claude/commands/cpp/help.md#installation-capabilities-and-presets).
 
@@ -81,6 +84,7 @@ Depending on the selected capabilities, host setup includes:
 - **Secrets provisioning** - AWS Secrets Manager access for Woodpecker CI keys (`essent-ai`) and the `CPP_MEMORIES_DSN` common-memory DSN; fetched directly via the AWS SDK/CLI.
 - **Host CI capabilities** - The selected `cicd` capability (legacy CI/CD preset) probes each registered provider independently and writes `<projects>/.claude/cpp-host.json`. Project consumers show the recorded timestamp and readiness; missing, inaccessible and container-unavailable evidence stays unknown. Refresh the host record when current capability matters.
 - **Bootstrap prerequisites** - bash 4.4 or newer first on PATH (macOS ships 3.2: `brew install bash`), `jq`, and the optional spec-kit CLI (`specify`, the engine behind `/spec:adopt`). `/cpp:init`, `/cpp:update` and `/flow:doctor` report a bash below that floor, and `/flow:auto` refuses to start on one.
+- **Antigravity Option B setup** - Opt-in `antigravity` capability installs 41 self-contained topic/command skills under `~/.gemini/config/skills/`, global rules `~/.gemini/config/GEMINI.md` (with optional `~/.gemini/config/GEMINI.local.md` under a 23,800-byte ceiling), and optional key-scoped MCP merges into `~/.gemini/config/mcp_config.json`, without touching foreign artifacts or AGY credentials. See [`docs/ANTIGRAVITY_SETUP.md`](docs/ANTIGRAVITY_SETUP.md).
 - **Permission census hook + flow allowlist** - registers the observe-only PermissionRequest census hook and merges the read-only `/flow:*` allowlist - including the audited flow helper-script rules that make `/flow:auto` Phase 1 prompt-free (issue #581) - into `~/.claude/settings.json` (both user-confirmed).
 
 `/cpp:update` refreshes those same host artifacts. See [`docs/HOST_MANAGED_ARTIFACTS.md`](docs/HOST_MANAGED_ARTIFACTS.md) for the full inventory.
@@ -122,7 +126,7 @@ claude-power-pack/
   codex/skills/         Generated Codex SKILL.md skills, second harness surface (#555)
   codex/cpp-memory.md   Curated Codex /cpp-memory prompt (#433; flat codex/prompts/ retired #556)
   lib/host_update/      Shared ownership, preservation and host-update adapters
-  antigravity/skills/   Ignored portable AGY topic build output
+  antigravity/skills/   Ignored portable AGY topic and command skill build output
   pi/skills/           Ignored portable Pi topic build output
   lib/creds/            Secrets management library
   lib/security/         Security scanning library
@@ -242,6 +246,63 @@ had no GitHub Release; later releases include the published
 [v13.0.0 release](https://github.com/cooneycw/claude-power-pack/releases/tag/v13.0.0).
 Further release/tag decisions remain the operator checkpoint
 tracked at [#1278](https://github.com/cooneycw/claude-power-pack/issues/1278).
+
+### v16.1.0 (2026-12-19)
+
+A minor release with eleven delivery PRs since `v16.0.0` (`#2118`, `#2119`,
+`#2121`, `#2126`, `#2132`, `#2134`, `#2141`, `#2142`, `#2143`, `#2147`,
+`#2152`; consolidates the untagged `16.0.1` checkpoint from `#2135`). No
+required migration for existing consumer pins: re-run `/cpp:update` to pick up
+the changed helpers and packaged skills (upgraders on `flow-helpers-install.sh`
+hosts should note `#2113`; Woodpecker enrolment consumers - and GitHub Actions
+enrolment consumers with non-conventional or competing `origin/main` +
+`origin/master` refs - should keep their existing pin until `#2161` lands). See
+[CHANGELOG.md](CHANGELOG.md) for full details and known limitations.
+
+- **Antigravity packaged command skills and session identity (`#2109`, `#2115`)**:
+  `codex-code_review`, `codex-ask`, `flow-auto`, `flow-start`, `flow-finish`,
+  and `flow-merge` ship as packaged Option B skills (41 Antigravity packages),
+  and `flow-preflight.py`, `flow-worktree-claim.sh`, `flow-plan-record.py`, and
+  `counter-model-receipt.py` recognise `ANTIGRAVITY_CONVERSATION_ID`.
+- **Counter-model review circuit breakers and delta-base merge guard (`#2136`, `#2137`)**:
+  shared `REVIEW_POLICY` rubric, canonical triage/Pass-2 stop/deferral bundling
+  rules in `docs/agents/issue-contract.md`, opt-in `codex-review-run.sh --since`,
+  and offline default-branch merge-base verification (after online
+  `prepare-default-ref [--fetch]` preparation) refusing `--since` delta
+  reviews as `scope=full` merge evidence.
+- **`/cpp:init` Antigravity install path and Copilot capability (`#2111`)**:
+  `scripts/cpp-harness-probe.py` checks each harness CLI; an absent `agy` or
+  Copilot gateway is a supported install.
+- **Fixes (`#2117`, `#2105`, `#2108`, `#2112`, `#2107`)**: stream-attributed
+  `/codex:ask` model lookup and guarded `${CLAUDE_PLUGIN_ROOT:+...}` fallbacks;
+  `claude-run` accepts `rate_limit_event` frames; `cpp-host-update` source git
+  bound sized from measurement; an empty `mcp_config.json` means no MCP
+  configured; a `flow-wave` mailbox test race is removed.
+
+### v16.0.0 (2026-12-13)
+
+A major release introducing gate-owned scratch roots with a free-space floor,
+Antigravity second-opinion and command-skill surfaces, read-only Copilot
+commands with gateway model evidence, and host Codex wave-worker wake via
+`codex queue`.
+
+- **Finish gate scratch ownership (`#2048`, `#2073`)**. Run `/flow:repair` to
+  install `scripts/gate-tmp.sh` beside `flow-finish-gate.sh`. With Python 3,
+  gate mode checks free space and inodes before starting work. If the gate
+  refuses a group- or world-writable `TMPDIR` without the sticky bit, use a
+  private `0700` directory or a sticky `/tmp`.
+- **Antigravity surfaces (`#2023`, `#2068`, `#2071`, `#2056`, `#1889`):**
+  `/agy:ask` and `/agy:code_review` (pinned to `agy 1.5.30` with forced
+  `AGY_CLI_DISABLE_AUTO_UPDATE=true`), declared-inventory command-skill
+  packaging for Antigravity, and default-refusing native probe gating with
+  verified ruling comments.
+- **Copilot gateway commands (`#2036`):** `/copilot:ask` and
+  `/copilot:code_review` with gateway model evidence and controls.
+- **Codex wave wake (`#2072`):** host Codex wave workers now wake idle Codex
+  sessions via `codex queue` through `flow-wave-mailbox.sh`.
+
+See [CHANGELOG.md](CHANGELOG.md#1600---2026-12-13) for the full delivery
+inventory and required consumer actions.
 
 ### v15.1.0 (2026-12-11)
 

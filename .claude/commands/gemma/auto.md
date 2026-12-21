@@ -194,7 +194,7 @@ replace example 42 with the literal assigned issue number:
 ~/.claude/scripts/flow-plan-record.py read-issue 42
 ```
 
-On exit 127 try `${CLAUDE_PLUGIN_ROOT}/scripts/flow-plan-record.py`, then the
+On exit 127 try `${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/flow-plan-record.py}`, then the
 CPP-checkout copy; no usable helper means STOP. The parent orchestration
 session owns the run, not the delegated exec thread. Relay `read-issue` exit 4
 as unresolved; an already-fetched exact body may use `--body-file`.
@@ -620,7 +620,7 @@ and ages this verdict before it does. Carry them as literals, like a PR number;
 a shell variable does not survive to Step 6.
 
 (Exit 127 - the helper family is not installed: fall back to
-`${CLAUDE_PLUGIN_ROOT}/scripts/lane-serveability-check.sh`, else the
+`${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/lane-serveability-check.sh}`, else the
 CPP-checkout copy; either may prompt once. Tell the user to run **`/flow:repair`**
 to restore the prompt-free lane. If no copy exists at all, say the lane was NOT
 verified as serveable rather than proceeding silently.)
@@ -840,7 +840,7 @@ block above printed, exactly as Step 1's verify gate does:
 ```
 
 (Exit 127 - the helper family is not installed: fall back to
-`${CLAUDE_PLUGIN_ROOT}/scripts/delegated-run-check.sh`, else the CPP-checkout
+`${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/delegated-run-check.sh}`, else the CPP-checkout
 copy (either may prompt once); tell the user to run **`/flow:repair`** to
 restore the prompt-free lane. If NO copy exists anywhere, treat the run as
 UNASSESSABLE and stop - do NOT fall back to the exit code alone. On this lane
@@ -1089,41 +1089,46 @@ Step 5/8: Review Complete
 
 Gemma Diff Review:
   Files changed: 3
-  Correctness: PASS - all acceptance criteria addressed
-  Conventions: PASS - matches existing code style
-  Security: PASS - no vulnerabilities detected
-  Completeness: PASS - tests included
-
-Issues found: 0
-
-Proceeding to quality gates...
+  Correctness, conventions, security, completeness: PASS
 ```
+
+From Pass 2, get one read-only referee opinion on contested CRITICAL/HIGH
+before editing or re-prompting.
 
 If review finds CRITICAL issues that a re-prompt cannot fix (fundamentally
 wrong approach), STOP and report. Offer to re-prompt Gemma, escalate to
 `/qwen:auto` or `/codex:auto`, or hand off to manual implementation.
+
+Triage under the issue contract's [Review triage and deferral](../../../docs/agents/issue-contract.md)
+rules. Rejecting a CRITICAL/HIGH needs the approver or a second counter-model
+opinion; only the approver accepts a limitation.
+Any verdict: an injection, traversal or cross-principal-write change also
+needs a second reviewer (agy or pr-steward).
+Stop after Pass 2 when zero CRITICAL/HIGH remain. Write the receipt below once,
+after triage and the receipt-binding final pass (full scope, final head):
+`--passes` counts every review; past 2 add `--extra-pass-reason`, past 3 also
+`--escalated-by`, `--escalation-ref` and `--raised-cap`.
 
 4. **Record the review as a counter-model receipt (issues #1383, #1454).** This
    review IS the cross-model review for this lane - OpenCode implemented, this
    Claude session reviewed - and the finish gate refuses a PR whose branch
    carries no receipt. Select independent per-role evidence (schema 5): the writer derives
    the implementer from the Step 4 OpenCode stream and its own database (`~/.local/share/opencode/opencode.db`, read-only), and the reviewer
-   from this session's transcript. It refuses rather than guesses when the
-   stream, the record or the schema is not the one it measured. Never record it
-   as a skip, and never as a `/codex:code_review` run. Only in a repository that
-   already keeps receipts:
+   from this session's transcript. It refuses rather than guesses on mismatched
+   stream, record, or schema. Never record as a skip or `/codex:code_review` run.
+   Only in an enrolled repository:
 
    ```bash
    CM_RECEIPT=~/.claude/scripts/counter-model-receipt.py
-   [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT}/scripts/counter-model-receipt.py"
-   if [ -d docs/measurements/counter-model ] && [ -f "$CM_RECEIPT" ]; then
+   [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"
+   if [ -d docs/measurements/counter-model ] && [ -n "$CM_RECEIPT" ] && [ -f "$CM_RECEIPT" ]; then
        python3 "$CM_RECEIPT" write --dir docs/measurements/counter-model \
            --issue "$ISSUE_NUM" --branch "$(git branch --show-current)" --status ran \
            --implementer-exec-log "$GEMMA_OUTPUT" \
            --reviewer-session-id "$CLAUDE_CODE_SESSION_ID" \
            --scope full --review-base origin/main \
            --network unverified --local-credentials unknown \
-           --accepted <findings fixed> --rejected <n> --deferred <n>
+           --passes <n> --accepted <findings fixed> --rejected <n> --deferred <n>
        git add docs/measurements/counter-model/*.json
    fi
    ```
@@ -1439,10 +1444,12 @@ diffs.
    - Note the Gemma model tag as implementer in the commit body
      (e.g., `Implemented-By: gemma4-code:latest via OpenCode (headless)`)
 
-2. **Push** the branch:
+2. **Push**:
    ```bash
    git push -u origin "$BRANCH"
    ```
+
+Follow [Fix PR capture](../../../docs/agents/closing-report-contract.md).
 
 3. **Create PR** if no PR exists:
    ```bash
@@ -1471,7 +1478,8 @@ diffs.
 
 5. **Route supplemental findings (parent only), before reporting or cleanup:**
    Apply [/flow:auto Step 5b](../flow/auto.md#step-5b-route-supplemental-findings-to-the-nit-store)
-   to every retained finding, including deferred review findings. Resolve bare:
+   to every retained finding. Review findings route by the issue contract's [Review triage and deferral](../../../docs/agents/issue-contract.md)
+   rules first: post no LOW or rejected one. Resolve bare:
 
    ```bash
    ~/.claude/scripts/nit-store-resolve.sh
@@ -1480,12 +1488,14 @@ diffs.
    Act on `NIT_STORE_STATUS`: `ok` means post one finding per comment to the
    returned store in its returned repository:
    `gh issue comment <NIT_STORE> --repo <NIT_STORE_REPO> --body "<one finding>"`.
-   `none` (exit 1) means file a normal issue instead, with explicit `--repo`.
+   `none` (exit 1) means file other findings as a normal issue, with explicit
+   `--repo`; carry a review MEDIUM unrouted in the closing report.
    `unknown` (exit 3), or a missing helper: post nowhere; report the finding as
    unrouted and carry it verbatim in the closing report. `unknown` is not `none`.
    Each record states file:line or command, defect, why it matters, and source
-   issue or PR; it must stand alone. Live correctness, security, or data-loss
-   problems get their own issue. The store is an inbox; recording is disposition,
+   issue or PR; it must stand alone. A review HIGH, or a live correctness, security,
+   or data-loss defect found outside review, gets an issue - one per file or
+   subsystem, bundled, after a duplicate check. A review MEDIUM never does. The store is an inbox; recording is disposition,
    not a fix. The closing report names each finding with its comment/issue link,
    and discloses `NIT_STORE_SOURCE=search`. Nothing to store is ordinary; say so.
    GitHub writes belong to the parent, never the child.

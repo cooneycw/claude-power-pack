@@ -1,0 +1,4 @@
+{
+  "scenario": "oversize",
+  "why": "Exact 23,801-byte rules (1 byte above the hard 23,800-byte AGY ceiling) with tail sentinel must fail closed as oversize (exit 3), proving the ceiling cannot be relaxed to 24,000 bytes."
+}

@@ -1,5 +1,6 @@
 {
   "scope": "diff-only",
   "network": "unverified",
-  "receipt_fixture": true
+  "receipt_fixture": true,
+  "detect_contains": "required review has scope=diff-only, network=unverified; an explicit honest-skip reason is required"
 }

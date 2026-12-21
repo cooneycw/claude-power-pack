@@ -23,6 +23,7 @@ CHECK_IDS = ("gh", "uv", "cpp_python", "bash", "user.name", "user.email", "codex
 # 4.0 for `;&` and associative arrays, 4.3 for `wait -n` and namerefs, and 4.4 for
 # "${empty[@]}" under `set -u`, which is what stops install-drift.sh on older bash.
 BASH_FLOOR = (4, 4)
+VALID_AGY_CONVERSATION_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z-]{0,63}$")
 
 
 def parse_checks(value):
@@ -172,15 +173,31 @@ def engine_check(harness, engine, home):
         if harness == "auto":
             native = [
                 name
-                for name, key in (("codex", "CODEX_THREAD_ID"), ("claude", "CLAUDE_CODE_SESSION_ID"))
+                for name, key in (
+                    ("codex", "CODEX_THREAD_ID"),
+                    ("claude", "CLAUDE_CODE_SESSION_ID"),
+                    ("agy", "ANTIGRAVITY_CONVERSATION_ID"),
+                )
                 if os.environ.get(key)
             ]
             if len(native) != 1:
                 return check(
-                    "engine", "unknown", "Active harness is ambiguous", "Pass --harness claude or --harness codex"
+                    "engine",
+                    "unknown",
+                    "Active harness is ambiguous",
+                    "Pass --harness claude, --harness codex, or --harness agy",
+                )
+            if native[0] == "agy" and not VALID_AGY_CONVERSATION_RE.fullmatch(
+                os.environ["ANTIGRAVITY_CONVERSATION_ID"]
+            ):
+                return check(
+                    "engine",
+                    "unknown",
+                    "Invalid ANTIGRAVITY_CONVERSATION_ID",
+                    "ANTIGRAVITY_CONVERSATION_ID must match ^[0-9A-Za-z][0-9A-Za-z-]{0,63}$",
                 )
             harness = native[0]
-        if harness == "claude":
+        if harness in ("claude", "agy"):
             engine = home / ".claude/scripts/project-next.py"
         else:
             engine = (
@@ -370,7 +387,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--repo", default=".")
-    parser.add_argument("--harness", choices=("auto", "claude", "codex"), default="auto")
+    parser.add_argument("--harness", choices=("auto", "claude", "codex", "agy"), default="auto")
     parser.add_argument("--engine")
     parser.add_argument(
         "--checks",

@@ -29,14 +29,7 @@ fi
 
 ## Step 1b: Check Checkout Freshness
 
-The checkout found above is the single source for every CPP helper on this host:
-`~/.claude/scripts` links into its `scripts/`, and kyle session containers mount
-it live. A checkout behind `origin/main` means every session runs superseded
-helpers, and it advances only when something pulls (issue #1282).
-
-**`/cpp:status` now fetches.** The helper runs `git fetch origin main` against
-the checkout, which updates its `origin/main` remote-tracking ref - never the
-working tree, so no helper changes under a running session.
+`~/.claude/scripts` links into this checkout, so a stale checkout leaves every session on superseded helpers (#1282). **`/cpp:status` now fetches** `origin/main` without touching the working tree.
 
 ```bash
 if [ -n "$CPP_DIR" ]; then
@@ -44,48 +37,25 @@ if [ -n "$CPP_DIR" ]; then
 fi
 ```
 
-The last line is the verdict. Report it as written:
-
-- `current` - `[x]`
-- `behind N` - `[~]`, with the listed commits; suggest `/cpp:update`
-- `ahead N` / `diverged (...)` - `[~]`: local commits on the checkout that
-  `origin/main` does not have, a different warning from being behind
-- `unknown: <reason>` - `[~]` with the reason. **Never render it as current.**
-  A read-only checkout (a kyle container's view) reads
-  `unknown: fetch failed (checkout not writable)`, because counting against
-  whatever `origin/main` the host last fetched would be a stale number
-
-A `Branch:` line naming anything other than `main` is its own warning: a primary
-checkout left on a feature branch serves that branch's helpers to every session.
+Last line is the verdict: `current` (`[x]`), `behind N` (`[~]`, suggest `/cpp:update`), `ahead N`/`diverged` (`[~]`), or `unknown: <reason>` (`[~]`, never render as current). A non-`main` `Branch:` is a separate warning.
 
 ## Step 1c: Read this project's install receipt
 
 ```bash
+# CPP_STATUS_RECEIPT_BEGIN
 if [ -n "$CPP_DIR" ]; then
   python3 "$CPP_DIR/scripts/cpp-install-receipt.py" status --project-dir "$PWD" --cpp-dir "$CPP_DIR"
+  CPP_RECEIPT_RC=$?
+  # The harness lines are informational; the block keeps the status verdict's exit code.
+  python3 "$CPP_DIR/scripts/cpp-install-receipt.py" harness --project-dir "$PWD"
+  (exit "$CPP_RECEIPT_RC")
 else
   echo "CPP_INSTALL_RECEIPT: unverified - CPP checkout unavailable"
 fi
+# CPP_STATUS_RECEIPT_END
 ```
 
-Report its verdict literally and separately from the live component checks:
-
-- `no receipt`: no installation record for this project; it does not prove
-  components are absent. Suggest `/cpp:init` to record them.
-- `unreadable or invalid receipt`: an existing record could not be examined;
-  do not describe it as absent or installed.
-- `receipt says failed`: at least one recorded step is `FAILED`.
-- `receipt stale (CPP revision differs)`: the recorded CPP revision differs
-  from this checkout. This can appear alongside failed/incomplete outcomes;
-  retain both. Suggest `/cpp:init` to re-observe and refresh the record.
-- `receipt incomplete` / `receipt complete`: describe recorded outcomes only,
-  not present-day connectivity or readiness. Read-only status never rewrites it.
-
-The schema-versioned project record contains only selections, offered step IDs, fixed step and
-reference identifiers, outcomes, timestamps and permission counts. User-scope
-components are references to shared installations, not copies of settings or
-credentials. Keep the receipt verdict in the final status summary even if a
-later live probe reports a different result; identify the two observations.
+Each `CPP_INSTALL_HARNESS: <cap> <state> managed=...` line gives that harness's recorded state - `unselected`, `absent` (probe-confirmed, a supported install), `failed` (its CLI/gateway row is FAILED or unverified), `verified`, `skipped`, `present` or `unknown` - and is reported as is in the summary rows. Report the receipt verdict verbatim and separately from live checks (read-only status never rewrites it): `no receipt` (suggest `/cpp:init`), `unreadable or invalid receipt`, `receipt says failed`, `receipt stale (CPP revision differs)` (retain alongside other outcomes), or `receipt incomplete`/`receipt complete` (recorded outcomes only, not live connectivity). Keep the receipt verdict in the final summary alongside live probes.
 
 ## Step 2: Check Commands capability (Minimal)
 
@@ -189,63 +159,23 @@ fi
 Check if Linux kernel and swap parameters are optimally configured:
 
 ```bash
-# Only check on Linux
 if [ "$(uname)" = "Linux" ]; then
-  echo ""
-  echo "Workstation Tuning (bash-prep):"
-
+  echo ""; echo "Workstation Tuning (bash-prep):"
   TUNING_ISSUES=0
-
-  # Swap
-  SWAP_MB=$(awk '/SwapTotal/ { printf "%d", $2 / 1024 }' /proc/meminfo)
-  if (( SWAP_MB >= 2048 )); then
-    echo "  [x] Swap: ${SWAP_MB} MB"
-  else
-    echo "  [ ] Swap: ${SWAP_MB} MB (recommended: 2048+ MB)"
-    TUNING_ISSUES=$((TUNING_ISSUES + 1))
-  fi
-
-  # Swappiness
-  VAL=$(sysctl -n vm.swappiness 2>/dev/null || echo "unknown")
-  if [ "$VAL" = "10" ]; then
-    echo "  [x] vm.swappiness = $VAL"
-  else
-    echo "  [ ] vm.swappiness = $VAL (recommended: 10)"
-    TUNING_ISSUES=$((TUNING_ISSUES + 1))
-  fi
-
-  # VFS cache pressure
-  VAL=$(sysctl -n vm.vfs_cache_pressure 2>/dev/null || echo "unknown")
-  if [ "$VAL" = "50" ]; then
-    echo "  [x] vm.vfs_cache_pressure = $VAL"
-  else
-    echo "  [ ] vm.vfs_cache_pressure = $VAL (recommended: 50)"
-    TUNING_ISSUES=$((TUNING_ISSUES + 1))
-  fi
-
-  # Inotify watches
-  VAL=$(sysctl -n fs.inotify.max_user_watches 2>/dev/null || echo "0")
-  if (( VAL >= 524288 )); then
-    echo "  [x] fs.inotify.max_user_watches = $VAL"
-  else
-    echo "  [ ] fs.inotify.max_user_watches = $VAL (recommended: 524288)"
-    TUNING_ISSUES=$((TUNING_ISSUES + 1))
-  fi
-
-  # Inotify instances
-  VAL=$(sysctl -n fs.inotify.max_user_instances 2>/dev/null || echo "0")
-  if (( VAL >= 512 )); then
-    echo "  [x] fs.inotify.max_user_instances = $VAL"
-  else
-    echo "  [ ] fs.inotify.max_user_instances = $VAL (recommended: 512)"
-    TUNING_ISSUES=$((TUNING_ISSUES + 1))
-  fi
-
-  if (( TUNING_ISSUES > 0 )); then
-    echo "  Status: $TUNING_ISSUES issue(s) - run: bash ~/.claude/scripts/bash-prep.sh"
-  else
-    echo "  Status: Optimal"
-  fi
+  _chk() {
+    local l="$1" v="$2" op="$3" want="$4"
+    if { [ "$op" = "=" ] && [ "$v" = "$want" ]; } || { [ "$op" = ">=" ] && (( v >= want )); }; then
+      echo "  [x] $l = $v"
+    else
+      echo "  [ ] $l = $v (recommended: $want)"; TUNING_ISSUES=$((TUNING_ISSUES + 1))
+    fi
+  }
+  _chk "Swap MB" "$(awk '/SwapTotal/ { printf "%d", $2 / 1024 }' /proc/meminfo)" ">=" 2048
+  _chk "vm.swappiness" "$(sysctl -n vm.swappiness 2>/dev/null || echo unknown)" "=" 10
+  _chk "vm.vfs_cache_pressure" "$(sysctl -n vm.vfs_cache_pressure 2>/dev/null || echo unknown)" "=" 50
+  _chk "fs.inotify.max_user_watches" "$(sysctl -n fs.inotify.max_user_watches 2>/dev/null || echo 0)" ">=" 524288
+  _chk "fs.inotify.max_user_instances" "$(sysctl -n fs.inotify.max_user_instances 2>/dev/null || echo 0)" ">=" 512
+  (( TUNING_ISSUES > 0 )) && echo "  Status: $TUNING_ISSUES issue(s) - run: bash ~/.claude/scripts/bash-prep.sh" || echo "  Status: Optimal"
 fi
 ```
 
@@ -262,10 +192,7 @@ else
   echo "[ ] uv: not installed"
 fi
 
-# CPP ships no local MCP server projects. The second-opinion server is external
-# (the cooneycw/mcp-second-opinion repo), registered at user scope as a
-# streamable-http client (CPP ships no .mcp.json entry for it, #1256). Browser automation is upstream @playwright/mcp (npx/stdio).
-# Tavily web search/extract/crawl/map is upstream tavily-mcp (npx/stdio).
+# External MCP wiring only (#1256).
 echo ""
 echo "MCP Server Projects:"
 echo "  [-] none bundled (second-opinion is external, user scope; playwright and tavily via npx/stdio)"
@@ -301,10 +228,7 @@ else
   echo "  [ ] Codex CLI: not installed"
 fi
 
-# Capability readiness (issue #1290). Registered is not usable: a playwright
-# registration can fail to connect, and the reachability curl this replaced read
-# `http://127.0.0.1:8080}/mcp` out of `${SECOND_OPINION_URL:-...}/mcp` - brace
-# included - so it could never report a reachable server.
+# Capability readiness (#1290): registered does not prove reachable/usable.
 echo ""
 echo "Capability Readiness:"
 if [ -n "$CPP_DIR" ]; then
@@ -341,53 +265,34 @@ DISCOVERED_LEGACY_SYSTEMD_UNITS="$(
 )"
 LEGACY_SYSTEMD_FOUND=0
 for unit in $DISCOVERED_LEGACY_SYSTEMD_UNITS; do
-  USER_PATH="$HOME/.config/systemd/user/${unit}.service"
-  SYSTEM_PATH="/etc/systemd/system/${unit}.service"
-
-  USER_ACTIVE=$(systemctl --user is-active "$unit" 2>/dev/null || true)
-  USER_ENABLED=$(systemctl --user is-enabled "$unit" 2>/dev/null || true)
-  if [ -f "$USER_PATH" ] || [ "$USER_ACTIVE" = "active" ] || [ "$USER_ENABLED" = "enabled" ]; then
-    LEGACY_SYSTEMD_FOUND=1
-    if [ "$USER_ACTIVE" = "active" ]; then
-      echo "  [!] user:$unit active, enabled=${USER_ENABLED:-unknown} - run /cpp:update to remove the legacy unit"
+  for scope in user system; do
+    if [ "$scope" = user ]; then
+      UPATH="$HOME/.config/systemd/user/${unit}.service"; ACT=$(systemctl --user is-active "$unit" 2>/dev/null || true); ENA=$(systemctl --user is-enabled "$unit" 2>/dev/null || true)
     else
-      echo "  [~] user:$unit active=${USER_ACTIVE:-inactive}, enabled=${USER_ENABLED:-unknown} - run /cpp:update to remove legacy unit"
+      UPATH="/etc/systemd/system/${unit}.service"; ACT=$(systemctl is-active "$unit" 2>/dev/null || true); ENA=$(systemctl is-enabled "$unit" 2>/dev/null || true)
     fi
-  fi
-
-  SYSTEM_ACTIVE=$(systemctl is-active "$unit" 2>/dev/null || true)
-  SYSTEM_ENABLED=$(systemctl is-enabled "$unit" 2>/dev/null || true)
-  if [ -f "$SYSTEM_PATH" ] || [ "$SYSTEM_ACTIVE" = "active" ] || [ "$SYSTEM_ENABLED" = "enabled" ]; then
-    LEGACY_SYSTEMD_FOUND=1
-    if [ "$SYSTEM_ACTIVE" = "active" ]; then
-      echo "  [!] system:$unit active, enabled=${SYSTEM_ENABLED:-unknown} - run /cpp:update to remove the legacy unit"
-    else
-      echo "  [~] system:$unit active=${SYSTEM_ACTIVE:-inactive}, enabled=${SYSTEM_ENABLED:-unknown} - run /cpp:update to remove legacy unit"
+    if [ -f "$UPATH" ] || [ "$ACT" = "active" ] || [ "$ENA" = "enabled" ]; then
+      LEGACY_SYSTEMD_FOUND=1
+      [ "$ACT" = "active" ] && echo "  [!] $scope:$unit active, enabled=${ENA:-unknown} - run /cpp:update to remove" || echo "  [~] $scope:$unit active=${ACT:-inactive}, enabled=${ENA:-unknown} - run /cpp:update to remove"
     fi
-  fi
+  done
 done
 if [ "$LEGACY_SYSTEMD_FOUND" -eq 0 ]; then
   echo "  none (ok)"
 fi
 
-# Check orphaned Docker MCP servers (removed from compose but still present as a
-# container, mcp-<name>:* image, or claude/codex registration). Driven by the
-# curated .claude/deprecated-mcps.yaml list of record (issue #405). This closes
-# the blind spot where a removed Docker server kept running unreported.
+# Check orphaned Docker MCP servers against .claude/deprecated-mcps.yaml (#405).
 echo ""
 echo "Orphaned Docker MCP (teardown available via /cpp:update):"
 if command -v docker &>/dev/null && [ -f "$CPP_DIR/scripts/mcp-drift.py" ]; then
-  # Capture the exit code - do NOT swallow it with `|| true`. Exit 3 means the
-  # docker inventory could not be read (permission denied / dead daemon), so an
-  # empty list means "could not look", not "nothing found" (issue #673).
+  # Capture exit code (exit 3 = unreadable docker inventory, not clean; #673).
   ORPHAN_MCPS="$(python3 "$CPP_DIR/scripts/mcp-drift.py" --list-orphans 2>/dev/null)"
   ORPHAN_RC=$?
   if [ "$ORPHAN_RC" -eq 3 ]; then
-    echo "  NOT ASSESSED - docker inventory unreadable (permission denied or daemon down)"
-    echo "      this is not 'clean': re-run with docker access, or: python3 $CPP_DIR/scripts/mcp-drift.py --check"
+    echo "  NOT ASSESSED - docker unreadable (not clean); run: python3 $CPP_DIR/scripts/mcp-drift.py --check"
   elif [ -n "$ORPHAN_MCPS" ]; then
     while IFS= read -r m; do
-      [ -n "$m" ] && echo "  [!] $m: removed from docker-compose.yml but still present - run /cpp:update to tear down"
+      [ -n "$m" ] && echo "  [!] $m: removed from docker-compose.yml - run /cpp:update to tear down"
     done <<< "$ORPHAN_MCPS"
   else
     echo "  none (ok)"
@@ -395,25 +300,46 @@ if command -v docker &>/dev/null && [ -f "$CPP_DIR/scripts/mcp-drift.py" ]; then
 else
   echo "  skipped (docker or mcp-drift.py unavailable)"
 fi
+
+echo ""
+echo "Antigravity MCP (~/.gemini/config/mcp_config.json):"
+if [ -f "$CPP_DIR/scripts/mcp-drift.py" ]; then
+  python3 "$CPP_DIR/scripts/mcp-drift.py" --antigravity >/dev/null 2>&1
+  AGY_MCP_RC=$?
+  case "$AGY_MCP_RC" in
+    0) echo "  [x] current (static config only; live server not probed)" ;;
+    5) echo "  [-] not-applicable" ;;
+    4) echo "  [!] UNKNOWN - unreadable (not clean); run: python3 $CPP_DIR/scripts/mcp-drift.py --antigravity" ;;
+    *) echo "  [!] drift ($AGY_MCP_RC) - run: python3 $CPP_DIR/scripts/mcp-drift.py --antigravity" ;;
+  esac
+else
+  echo "  skipped (mcp-drift.py unavailable)"
+fi
+
+echo ""
+echo "Qwen MCP (~/.qwen/settings.json):"
+if [ -f "$CPP_DIR/scripts/qwen-mcp.py" ]; then
+  python3 -B "$CPP_DIR/scripts/qwen-mcp.py" --check --json >/dev/null 2>&1
+  QWEN_MCP_RC=$?
+  case "$QWEN_MCP_RC" in
+    0) echo "  [x] current (static config only; live server not probed)" ;;
+    5) echo "  [-] not-applicable" ;;
+    4) echo "  [!] UNKNOWN - unreadable (not clean); run: python3 $CPP_DIR/scripts/qwen-mcp.py --check" ;;
+    *) echo "  [!] drift ($QWEN_MCP_RC) - run: python3 $CPP_DIR/scripts/qwen-mcp.py --check" ;;
+  esac
+else
+  echo "  skipped (qwen-mcp.py unavailable)"
+fi
 ```
 
-**Reading the Capability Readiness table (issue #1290).** One row each for flow,
-second-opinion and browser-qa, and one state per row. Report each state as written:
+**Capability Readiness table (#1290).** Report each row's state as written (flow, second-opinion, browser-qa):
 
-- `ready` - `[x]`, but only for the operation in the TESTED column; name what the
-  row lists as `unexamined` (for second-opinion, a review request is never made)
-- `disabled` - `[-]`: not installed or not registered; optional, and it does not
-  make any other row less ready
-- `unexamined` - `[~]`: installed, but the layer that would prove it usable was not
-  probed. **Never render it as ready.**
-- `stale-or-unknown` / `conflicting` / `unreachable` - `[!]`, with the row's `next:`
-  line. For `conflicting`, the row shows each scope's handshake; do not guess which
-  one a session reaches, and never run the `claude mcp remove` remedy without the
-  user's say-so
+- `ready` - `[x]` only for TESTED; name `unexamined` layers (second-opinion never sends a review request)
+- `disabled` - `[-]`: optional, not installed/registered
+- `unexamined` - `[~]`: installed, unprobed. **Never render as ready.**
+- `stale-or-unknown` / `conflicting` / `unreachable` - `[!]` with `next:`. Never run `claude mcp remove` without user consent
 
-The last line is `CAPABILITY_READINESS: ready|degraded|unknown`; `--json` prints the
-same rows for a machine consumer. The probes call no model and install nothing: a server
-launched through npx or uvx is reported `unexamined` rather than started.
+Last line: `CAPABILITY_READINESS: ready|degraded|unknown` (`--json` emits rows). Probes call no model, install nothing, and report npx/uvx servers `unexamined`.
 
 ## Step 5: Check Project CI/CD observations capability (CI/CD)
 
@@ -510,10 +436,7 @@ else
   echo "  [ ] OpenAI API key: not configured"
 fi
 
-# Codex's global instructions vs Claude's (issue #1441). Report-only: it never
-# writes. Anything but `current` names its own remedy on the NOTE line above the
-# verdict; relay that line, and never summarise `unknown` or `not-applicable` as
-# "in sync".
+# Codex's global instructions vs Claude's (#1441; read-only, relay NOTE, never call unknown/not-applicable in sync).
 if [ -f "$CPP_DIR/scripts/codex-global-agents.py" ]; then
   GLOBAL_AGENTS_OUT=$(python3 "$CPP_DIR/scripts/codex-global-agents.py" --check 2>&1)
   GLOBAL_AGENTS_VERDICT=$(printf '%s\n' "$GLOBAL_AGENTS_OUT" | sed -n 's/^CODEX_GLOBAL_AGENTS: //p')
@@ -524,8 +447,7 @@ if [ -f "$CPP_DIR/scripts/codex-global-agents.py" ]; then
     *) echo "  [!] Codex global instructions: ${GLOBAL_AGENTS_VERDICT}"
        printf '%s\n' "$GLOBAL_AGENTS_OUT" | grep -E '^NOTE:' | sed 's/^/      /' ;;
   esac
-  # Workspace AGENTS.md files are relayed whatever the verdict: they never change
-  # it, and a `current` global file is exactly when they are easiest to miss.
+  # Always relay workspace AGENTS.md files.
   printf '%s\n' "$GLOBAL_AGENTS_OUT" | grep -E '^WORKSPACE_AGENTS_MD:' | sed 's/^/      /' || true
 else
   echo "  [?] Codex global instructions: codex-global-agents.py not in this checkout"
@@ -557,12 +479,9 @@ else
 fi
 ```
 
-## Step 7: Check Qwen capability (Local Qwen Orchestration)
+## Step 7: Check Qwen capability
 
-Qwen is independently selectable. If the receipt selects it, report absent
-requirements as missing selected components; otherwise label absence optional
-(or selection unknown if the receipt is unreadable). It needs the Qwen Code CLI as a harness
-(no cloud API key) plus a reachable Ollama server holding the Qwen model.
+Independently selectable (report absent requirements as missing only when selected in the receipt; else optional or unknown). Needs Qwen Code CLI (no API key) plus Ollama.
 
 ```bash
 echo ""
@@ -580,24 +499,41 @@ fi
 
 # Server
 if curl -sf --max-time 5 "$QWEN_ENDPOINT/api/version" > /dev/null 2>&1; then
-  echo "  [x] Ollama server reachable at $QWEN_ENDPOINT"
-  # Model
-  if curl -sf --max-time 5 "$QWEN_ENDPOINT/api/tags" 2>/dev/null | grep -qF "\"$QWEN_MODEL\""; then
-    echo "  [x] Model present: $QWEN_MODEL"
+  echo "  [x] Ollama server reachable at configured QWEN_OLLAMA_URL (value withheld)"
+  # Model (#1263, #2045)
+  if TAGS=$(curl -sf --max-time 5 "$QWEN_ENDPOINT/api/tags" 2>/dev/null) \
+     && OUT=$(printf %s "$TAGS" | python3 -c 'import json,sys;d=json.load(sys.stdin);ms=d.get("models") if isinstance(d,dict) else None;ns=[m["name"] for m in ms] if isinstance(ms,list) and all(isinstance(m,dict) and isinstance(m.get("name"),str) and m["name"] for m in ms) else sys.exit(1);t=sys.argv[1];q=[n for n in ns if "qwen" in n.lower()];print("PRESENT" if t in ns else "MISSING "+(", ".join(q or ns) or "(none)"))' "$QWEN_MODEL" 2>/dev/null); then
+    if [ "$OUT" = PRESENT ]; then
+      echo "  [x] Model present: $QWEN_MODEL"
+    else
+      echo "  [ ] Model '$QWEN_MODEL' missing; served: ${OUT#MISSING } (set QWEN_MODEL=<one of these>; see /qwen:help)"
+    fi
   else
-    echo "  [ ] Model '$QWEN_MODEL' not on server"
+    echo "  [?] Model '$QWEN_MODEL' unknown (the model list could not be read from configured QWEN_OLLAMA_URL (value withheld))"
   fi
 else
-  echo "  [ ] Ollama server not reachable at $QWEN_ENDPOINT"
-  echo "      (serving machine: start Ollama; consumer machine: set QWEN_OLLAMA_URL)"
+  echo "  [ ] Ollama server not reachable at configured QWEN_OLLAMA_URL (value withheld)"
+  echo "      (serving: start Ollama; consumer: set QWEN_OLLAMA_URL)"
+  echo "  [?] Model '$QWEN_MODEL' unknown (endpoint unreachable - not checked)"
 fi
 
-# Commands
-QWEN_CMDS=0
-for cmd in auto exec status help; do
-  [ -f ".claude/commands/qwen/${cmd}.md" ] && QWEN_CMDS=$((QWEN_CMDS + 1))
-done
-echo "  [x] Qwen commands: $QWEN_CMDS/4 available"
+# Commands (dynamic against shipped .claude/commands/qwen/*.md)
+if [ -n "$CPP_DIR" ] && [ -d "$CPP_DIR/.claude/commands/qwen" ]; then
+  QT=0; QF=0; QU=0; QP=0
+  for src in "$CPP_DIR/.claude/commands/qwen"/*.md; do
+    [ -f "$src" ] || continue
+    cmd=$(basename "$src"); QT=$((QT + 1)); u=0; p=0
+    [ -f "$HOME/.claude/commands/qwen/$cmd" ] && u=1 && QU=$((QU + 1))
+    [ -f ".claude/commands/qwen/$cmd" ] && p=1 && QP=$((QP + 1))
+    [ "$u" -eq 1 ] || [ "$p" -eq 1 ] && QF=$((QF + 1))
+  done
+  if [ "$QT" -eq 0 ]; then echo "  [?] Qwen commands: unknown (none in $CPP_DIR/.claude/commands/qwen)"
+  elif [ "$QF" -eq "$QT" ]; then echo "  [x] Qwen commands: $QF/$QT available (user=$QU, project=$QP)"
+  elif [ "$QF" -gt 0 ]; then echo "  [~] Qwen commands: $QF/$QT available (user=$QU, project=$QP)"
+  else echo "  [ ] Qwen commands: 0/$QT installed (user=0, project=0)"; fi
+else
+  echo "  [?] Qwen commands: unknown (CPP checkout unavailable)"
+fi
 
 # Retired Codex-harness env var (issue #745)
 if [ -n "$QWEN_CODEX_PROFILE" ]; then
@@ -606,13 +542,9 @@ if [ -n "$QWEN_CODEX_PROFILE" ]; then
 fi
 ```
 
-## Step 8: Check Gemma capability (Local Gemma Orchestration)
+## Step 8: Check Gemma capability
 
-Gemma is independently selectable. If the receipt selects it, report absent
-requirements as missing selected components; otherwise label absence optional
-(or selection unknown if the receipt is unreadable). It needs the OpenCode CLI as a harness
-(no cloud API key), a reachable Ollama server holding the Gemma model, and the
-`gemma-implementer` agent profile that carries the mechanical fence.
+Independently selectable (missing only when selected in the receipt). Needs OpenCode CLI, Ollama, and the `gemma-implementer` fence.
 
 ```bash
 echo ""
@@ -664,17 +596,72 @@ done
 echo "  [x] Gemma commands: $GEMMA_CMDS/4 available"
 ```
 
-For the full readiness check - including the tool-calling smoke test that
-proves the native-API path works - run `/gemma:status`.
+For the full readiness smoke test, run `/gemma:status`.
+
+## Step 8b: Check Managed Install Drift, Antigravity, and Qwen Option B
+
+```bash
+AGY_SELECTED=auto; QWEN_SELECTED=auto
+_cap_sel() { [ -f ".claude/cpp-install.json" ] && python3 -c 'import json,sys;d=json.load(open(sys.argv[1],encoding="utf-8"));L=lambda o,k:o.get(k) if isinstance(o,dict) and isinstance(o.get(k),list) and all(isinstance(x,str) for x in o.get(k)) else [];s=d.get("selected") if isinstance(d,dict) else None;c=d.get("capabilities") if isinstance(d,dict) else None;v={x for a in (L(s,"capabilities"),L(s,"requested"),L(c,"resolved"),L(c,"requested")) for x in a};sys.exit(0 if sys.argv[2] in v else 1)' ".claude/cpp-install.json" "$1" 2>/dev/null; }
+_cap_sel antigravity && AGY_SELECTED=yes
+_cap_sel qwen && QWEN_SELECTED=yes
+if [ -n "$CPP_DIR" ] && [ -x "$CPP_DIR/scripts/install-drift.sh" ]; then
+  DRIFT_ARGS=()
+  [ -z "${CPP_INSTALL_DRIFT_AGY_SELECTED:-}" ] && [ "$AGY_SELECTED" = yes ] && DRIFT_ARGS+=(--agy-selected yes)
+  [ -z "${CPP_INSTALL_DRIFT_QWEN_SELECTED:-}" ] && [ "$QWEN_SELECTED" = yes ] && DRIFT_ARGS+=(--qwen-selected yes)
+  "$CPP_DIR/scripts/install-drift.sh" "${DRIFT_ARGS[@]}"
+fi
+if [ -n "$CPP_DIR" ] && [ -f "$CPP_DIR/scripts/antigravity-global-rules.py" ]; then
+  AGY_RULES_OUT=$(python3 -B "$CPP_DIR/scripts/antigravity-global-rules.py" --check --selected "$AGY_SELECTED" --quiet 2>&1)
+  AGY_RULES_RC=$?
+  AGY_RULES_VERDICT=$(printf '%s\n' "$AGY_RULES_OUT" | sed -n 's/^ANTIGRAVITY_GLOBAL_RULES: //p')
+  case "$AGY_RULES_RC:$AGY_RULES_VERDICT" in
+    0:current) echo "  [x] ~/.gemini/config/GEMINI.md: current" ;;
+    5:not-applicable) echo "  [-] Antigravity global rules: not-applicable" ;;
+    4:*) echo "  [!] Antigravity global rules: UNKNOWN (${AGY_RULES_VERDICT:-unreadable})" ;;
+    *) echo "  [!] Antigravity global rules: ${AGY_RULES_VERDICT:-drift} (exit $AGY_RULES_RC)" ;;
+  esac
+fi
+if [ -n "$CPP_DIR" ] && [ -f "$CPP_DIR/scripts/qwen-global-rules.py" ]; then
+  QWEN_RULES_OUT=$(python3 -B "$CPP_DIR/scripts/qwen-global-rules.py" --check --selected "$QWEN_SELECTED" --quiet 2>/dev/null)
+  QWEN_RULES_RC=$?
+  QWEN_RULES_VERDICT=$(printf '%s\n' "$QWEN_RULES_OUT" | sed -n 's/^QWEN_GLOBAL_RULES: //p')
+  case "$QWEN_RULES_RC:$QWEN_RULES_VERDICT" in
+    0:current) echo "  [x] ~/.qwen/QWEN.md: current" ;;
+    5:not-applicable) echo "  [-] Qwen global rules: not-applicable" ;;
+    4:*) echo "  [!] Qwen global rules: UNKNOWN (${QWEN_RULES_VERDICT:-unreadable})" ;;
+    *) echo "  [!] Qwen global rules: ${QWEN_RULES_VERDICT:-drift} (exit $QWEN_RULES_RC)" ;;
+  esac
+fi
+if [ -n "$CPP_DIR" ] && [ -d "$CPP_DIR/.claude/commands/agy" ]; then
+  AGY_TOTAL=0; AGY_FOUND=0; AGY_USER=0; AGY_PROJ=0
+  for src in "$CPP_DIR/.claude/commands/agy"/*.md; do
+    [ -f "$src" ] || continue
+    cmd=$(basename "$src"); AGY_TOTAL=$((AGY_TOTAL + 1))
+    u=0; p=0
+    [ -f "$HOME/.claude/commands/agy/$cmd" ] && u=1 && AGY_USER=$((AGY_USER + 1))
+    [ -f ".claude/commands/agy/$cmd" ] && p=1 && AGY_PROJ=$((AGY_PROJ + 1))
+    [ "$u" -eq 1 ] || [ "$p" -eq 1 ] && AGY_FOUND=$((AGY_FOUND + 1))
+  done
+  if [ "$AGY_TOTAL" -eq 0 ]; then
+    echo "  [?] Antigravity commands: unknown (no shipped commands in $CPP_DIR/.claude/commands/agy)"
+  elif [ "$AGY_FOUND" -eq "$AGY_TOTAL" ]; then
+    echo "  [x] Antigravity commands: $AGY_FOUND/$AGY_TOTAL available (user=$AGY_USER, project=$AGY_PROJ)"
+  elif [ "$AGY_FOUND" -gt 0 ]; then
+    echo "  [~] Antigravity commands: $AGY_FOUND/$AGY_TOTAL available (user=$AGY_USER, project=$AGY_PROJ)"
+  else
+    echo "  [ ] Antigravity commands: 0/$AGY_TOTAL installed (user=0, project=0)"
+  fi
+else
+  echo "  [?] Antigravity commands: unknown (CPP checkout unavailable)"
+fi
+```
+
+Report `antigravity skills`, `qwen skills`, `ANTIGRAVITY_GLOBAL_RULES`, and `QWEN_GLOBAL_RULES` verdicts verbatim (`current`, `DRIFT`/`absent`/`stale`, `UNKNOWN`, or `not-applicable`; never collapse `UNKNOWN` into clean).
 
 ## Step 9: Summary
 
-Based on the checks above, report:
-
-1. **Selected capabilities and preset** - Read the install receipt; keep requested/resolved capabilities and optional preset distinct from observed outcomes. Without a readable receipt, report selection unknown rather than infer a cumulative tier
-2. **MCP wiring** - second-opinion is external (cooneycw/mcp-second-opinion), registered at user scope; there is no CPP-managed container runtime
-3. **Missing selected components** - What the selected installation still requires; show unrelated project observations separately, and do not treat an unselected capability as an installation failure
-4. **Recommendation** - Suggest running `/cpp:init` if incomplete, or `/cpp:update` if legacy systemd units remain
+Report: (1) **Selected capabilities and preset** from the receipt (or unknown if unreadable; never infer a cumulative tier), (2) **MCP wiring** (external second-opinion at user scope; no CPP container runtime), (3) **Missing selected components** separately from unselected observations, and (4) **Recommendation** (`/cpp:init` if incomplete, `/cpp:update` for legacy units).
 
 Example output format:
 
@@ -682,83 +669,26 @@ Example output format:
 =================================
 CPP Installation Status
 =================================
-
 Checkout: ~/Projects/claude-power-pack (branch main)
   [~] Freshness: behind 3 (run /cpp:update)
-
-Commands:
-  [x] Commands symlinked
-  Status: Complete
-
-Scripts:
-  [x] Scripts: 5/5 installed
-  [x] Hooks: 2 hooks configured
-  [x] Permission profile: Standard
-      Auto-approve rules: ~22
-  [ ] Shell prompt: not configured
-  Status: Partial
-
-MCP:
-  [x] uv: 0.5.x
-  [x] second-opinion: registered (external cooneycw/mcp-second-opinion, user scope)
-  [x] playwright: registered (upstream @playwright/mcp, npx/stdio)
-  [x] tavily: registered (upstream tavily-mcp, npx/stdio)
-  MCP Server Wiring:
-    [x] second-opinion: registered at user scope (http://127.0.0.1:8080/mcp)
-    [-] playwright: npx/stdio - no port to probe
-    [-] tavily: npx/stdio - no port to probe
-  Legacy Systemd:
-    none (ok)
-  Status: Partial
-
-Project CI/CD observations:
-  [x] cicd.yml: configured
-  [x] Framework detected: python (uv)
-  [x] Makefile: 8 targets
-  [ ] CI pipeline: no workflows found
-  [ ] Dockerfile: not found
-  Status: Partial
-
-Codex:
-  [x] Codex CLI: 0.137.0
-  [x] codex doctor: passed
-  [x] OpenAI API key: set in environment
-  [x] Codex MCP: second-opinion registered
-  [x] Codex MCP: playwright registered
-  [x] Codex MCP: tavily registered
-  [x] Codex commands: 4/4 available
-  Status: Complete
-
-Qwen (independently selectable):
-  [x] Qwen Code CLI harness with headless stream-json support
-  [x] Ollama server reachable at http://127.0.0.1:11434
-  [x] Model present: qwen4-code:latest
-  [x] Qwen commands: 4/4 available
-  Status: Complete
-
-Gemma (independently selectable):
-  [x] OpenCode harness: 1.18.29
-  [x] Ollama server reachable at http://proxvmgemma23:11434
-  [x] Model present: gemma4-code:latest
-  [x] Provider 'gemma-ollama' configured (native /api/chat)
-  [x] Agent profile 'gemma-implementer' configured (mechanical fence)
-  [x] Gemma commands: 4/4 available
-  Status: Complete
-
+Commands: [x] symlinked (Complete)
+Scripts: [x] 5/5 installed, profile Standard; [ ] Shell prompt (Partial)
+MCP: [x] uv, second-opinion (external user scope), playwright, tavily; Legacy Systemd: none
+Project CI/CD observations: [x] cicd.yml, python (uv), Makefile; [ ] CI pipeline, Dockerfile
+Codex: [x] CLI, doctor, auth, MCP, 4/4 commands (Complete)
+Qwen: [x] harness, Ollama, model, skills, QWEN.md, MCP, {FOUND}/{TOTAL} commands (or [-] not-applicable)
+Gemma: [x] harness, Ollama, model, provider/fence, 4/4 commands (Complete)
+Antigravity: [x] skills, GEMINI.md, MCP, {FOUND}/{TOTAL} commands (or [-] not-applicable when unadopted)
+Copilot: {state from `CPP_INSTALL_HARNESS: copilot`: verified, skipped, absent (supported), failed, present, unknown, or [-] unselected; from the receipt, not a live probe}
 ---------------------------------
 Install receipt: {literal receipt verdict(s) from Step 1c}
 Selected capabilities: {requested/resolved capabilities from the receipt, or unknown}
 Preset: {recorded preset, custom, or unknown}
-MCP wiring: second-opinion external, user scope (no CPP container runtime)
-Missing: Shell prompt, CI pipeline, Dockerfile
-
+Missing: {missing selected components}
 Run /cpp:init to complete setup
 =================================
 ```
 
 ## Notes
 
-- `[x]` = Fully installed
-- `[~]` = Partially installed or needs attention
-- `[ ]` = Not installed
-- Symlinks are preferred over copied files for easier updates
+- `[x]` Installed, `[~]` Partial/attention, `[ ]` Missing, `[-]` Not applicable. Symlinks preferred.

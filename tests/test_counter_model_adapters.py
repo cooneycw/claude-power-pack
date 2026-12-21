@@ -58,6 +58,7 @@ def evidence(tmp_path: Path):
             "--no-textconv",
             "--no-color",
             "--no-renames",
+            "--full-index",
             "--src-prefix=a/",
             "--dst-prefix=b/",
             "--binary",
@@ -266,6 +267,7 @@ def write(e: dict, *args: str):
     env = os.environ.copy()
     env.pop("CODEX_THREAD_ID", None)
     env.pop("CLAUDE_CODE_SESSION_ID", None)
+    env.pop("ANTIGRAVITY_CONVERSATION_ID", None)
     if "--review-tree" not in args and "--review-tree-json" not in args:
         observation = copy.deepcopy(e["review_tree_observation"])
         scope = args[args.index("--scope") + 1] if "--scope" in args else "unverified"
@@ -526,7 +528,7 @@ def test_current_merge_base_binds_clean_updates_and_refuses_changed_patch(eviden
         (repo / "file").write_text("main context\nafter\n")
         git(repo, "add", "file")
         git(repo, "commit", "-qm", "resolve updated context")
-    fresh = subprocess.check_output(["git", "diff", "origin/main...HEAD"], cwd=repo).decode()
+    fresh = subprocess.check_output(["git", "diff", "--full-index", "origin/main...HEAD"], cwd=repo).decode()
     assert (fresh != e["patch"]) == changed_context, "negative-fixture precondition: patch bytes after update"
     result = write(e, *args)
     assert (result.returncode != 0) == changed_context, result.stderr
@@ -637,7 +639,7 @@ def test_a_diff_of_the_frame_reader_can_contain_its_own_delimiter_literals(evide
     e = evidence
     (e["repo"] / "file").write_text('reader = "</stdin>"\nclosing = "</cpp-review-patch>"\n')
     git(e["repo"], "commit", "-qam", "reader delimiter literals")
-    e["patch"] = subprocess.check_output(["git", "diff", "origin/main...HEAD"], cwd=e["repo"]).decode()
+    e["patch"] = subprocess.check_output(["git", "diff", "--full-index", "origin/main...HEAD"], cwd=e["repo"]).decode()
     assert '+reader = "</stdin>"' in e["patch"], "negative-fixture precondition: diff contains a closing literal"
     args = runtime(e, "implementer", "codex", "model-a")
     args += runtime(e, "reviewer", "claude", "model-b", patch=e["patch"])
@@ -1608,7 +1610,7 @@ def test_schema5_persists_selected_report_kinds(evidence, reviewer, case, expect
     args = runtime(e, "implementer", "codex", "model-a")
     args += runtime(e, "reviewer", reviewer, "model-b", patch=e["patch"], probe=e["head"], report=report)
     result = write(e, *args, "--scope", "full", "--passes", "3",
-                   "--extra-pass-reason", "fixture three-pass review")
+                   "--extra-pass-reason", "fixture three-pass review", "--accepted", str(sum(expected.values())))
     assert result.returncode == 0, result.stderr
     receipt = json.loads(next((e["tmp"] / "out").glob("*.json")).read_text())
     kinds = dict.fromkeys((*load().FINDING_KINDS, "unstated"), 0)
@@ -1658,3 +1660,37 @@ def test_pre_kind_schema5_receipt_still_validates():
     assert "counts_by_kind" not in receipt and receipt["schema"] == 5
     assert load().validate(receipt) == []
     assert load().selected_report_kind_counts(receipt) is None
+
+
+@requires_git
+@pytest.mark.parametrize("accepted", [0, 1, 2, 3])
+def test_disposition_floor_on_write_and_validate(evidence, accepted):
+    e = evidence
+    report = (ROOT / "tests/fixtures/counter_model/kinds-mixed.review.md").read_text()
+    assert len(load().parse_review(report)[1]) == 4
+    args = runtime(e, "implementer", "codex", "model-a")
+    args += runtime(e, "reviewer", "claude", "model-b", probe=e["head"], report=report)
+    # Even a backdated new write cannot claim the historical exception.
+    if accepted == 0:
+        args += ["--at", "2026-12-20T13:08:33Z"]
+    result = write(e, *args, "--scope", "full", "--accepted", str(accepted), "--rejected", "1", "--deferred", "1")
+    files = list((e["tmp"] / "out").glob("*.json"))
+    if accepted < 2:
+        assert result.returncode == load().EXIT_INVALID and "disposition" in result.stderr
+        assert not files
+    else:
+        assert result.returncode == 0, result.stderr
+        receipt = json.loads(files[0].read_text())
+        assert load().validate(receipt) == []
+        receipt["counts"]["accepted"] = 1
+        assert any("disposition" in problem for problem in load().validate(receipt))
+
+
+def test_disposition_floor_preserves_historical_2146():
+    path = ROOT / "docs/measurements/counter-model/2026-12-20T130833Z-issue-2146.json"
+    receipt = json.loads(path.read_text())
+    assert sum(receipt["counts"].values()) == 0
+    assert sum(receipt["counts_by_kind"]["kinds"].values()) == 7
+    assert load().validate(receipt) == []
+    receipt["recorded_at"] = "2026-12-20T16:48:28Z"
+    assert any("disposition" in problem for problem in load().validate(receipt))

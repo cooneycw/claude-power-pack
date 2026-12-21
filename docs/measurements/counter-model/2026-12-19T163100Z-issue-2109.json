@@ -1,0 +1,118 @@
+{
+  "branch": "issue-2109-agy-flow-and-codex-ask-skills",
+  "counts": {
+    "accepted": 110,
+    "deferred": 21,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 13,
+      "edge-case": 2,
+      "plan-bookkeeping": 1,
+      "security": 2,
+      "simplification": 1,
+      "test-adequacy": 2,
+      "unstated": 0
+    },
+    "report_record": 378,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 10,
+    "reference": "owner conversation ruling 2026-12-19 (go: outer bound 10 + owner triage authority)",
+    "ruled_by": "owner"
+  },
+  "extra_passes_reason": "Iterative full-scope review passes over 5 newly promoted AGY flow and codex-ask command skills; remaining out-of-scope security items filed as #2148, #2149, #2150 and edge-case hardenings deferred to #2151 at outer bound 10",
+  "head": "f083a1ffbc558f1ca3096450133b9097526ebe53",
+  "implementer_evidence": {
+    "agy_conversation_id": "1c5f7992-a5cf-4c87-9df7-b8522de5e371",
+    "kind": "agy_conversation_id",
+    "models": [
+      "agy/gemini-4-carbon-high",
+      "agy/gemini-4-neon-high"
+    ],
+    "runtime": "agy",
+    "sources": [
+      {
+        "bytes": 23752825,
+        "path": "1c5f7992-a5cf-4c87-9df7-b8522de5e371/.system_generated/logs/transcript_full.jsonl",
+        "sha256": "6025ee045708ec03fed5969b14b288975b3b102a0dcfcca96664b047b6373c5c"
+      }
+    ],
+    "transcript": "1c5f7992-a5cf-4c87-9df7-b8522de5e371/.system_generated/logs/transcript_full.jsonl"
+  },
+  "implementers": [
+    "agy/gemini-4-carbon-high",
+    "agy/gemini-4-neon-high"
+  ],
+  "issue": "2109",
+  "local_credentials": "absent",
+  "network": "blocked",
+  "passes": 10,
+  "recorded_at": "2026-12-19T16:31:00Z",
+  "red_cases": {
+    "already_covered": 22,
+    "proposed": 27
+  },
+  "reviewed_artifact": {
+    "base_sha": "eb3809eaecb0cfac214f46a7105e024b9cbf7de0",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "eb3809eaecb0cfac214f46a7105e024b9cbf7de0",
+    "method": "runtime-head",
+    "patch_sha256": "32a16fa1d556fefa4c699be6d24f2095693dfddd3df22233addfc190be1997d4",
+    "report_record": 378,
+    "review_delta": false,
+    "target_head": "f083a1ffbc558f1ca3096450133b9097526ebe53",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "3f80aa6df8cafebd08b8bf7d887ab2fe21e2fa70c57e55cecdcf897968a1ca2b",
+        "head": "f083a1ffbc558f1ca3096450133b9097526ebe53",
+        "paths": 6533,
+        "tree": "8c8f2fec7ee28ddddd03d17d3eaf3f97f4111724"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "3f80aa6df8cafebd08b8bf7d887ab2fe21e2fa70c57e55cecdcf897968a1ca2b",
+        "head": "f083a1ffbc558f1ca3096450133b9097526ebe53",
+        "paths": 6533,
+        "tree": "8c8f2fec7ee28ddddd03d17d3eaf3f97f4111724"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "f43b0dfad98f9a81f0678ca40969c86fb405018a5707ed4a4c082d17aa4a4565",
+        "network": "blocked",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.5Kk47e",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/19/rollout-2026-12-19T11-21-21-01a28f1b-9ab7-7000-8077-37eaaf5691de.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 815171,
+        "path": "codex-review-stream.5Kk47e",
+        "sha256": "f43b0dfad98f9a81f0678ca40969c86fb405018a5707ed4a4c082d17aa4a4565"
+      },
+      {
+        "bytes": 3230678,
+        "path": "2026/12/19/rollout-2026-12-19T11-21-21-01a28f1b-9ab7-7000-8077-37eaaf5691de.jsonl",
+        "sha256": "0f578ca5a372ce90e3ad5960fdea7fe58ca2668746a9a84dcc8f71f643902c38"
+      }
+    ],
+    "thread_id": "01a28f1b-9ab7-7000-8077-37eaaf5691de"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}

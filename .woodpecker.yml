@@ -358,6 +358,16 @@ steps:
           sleep 10
         done
         [ "$ok" = 1 ] || { echo "counter-model-enrolment: could not deepen the clone after 3 attempts - a fetch failure, not a finding; retry the pipeline"; exit 1; }
+        # Detached PR checkouts require origin's advertised default branch to verify default-branch merge-base (#2137).
+        main_ok=0
+        for main_try in 1 2 3; do
+          if python3 scripts/counter-model-receipt.py prepare-default-ref --fetch --branch "$CI_COMMIT_SOURCE_BRANCH"; then
+            main_ok=1
+            break
+          fi
+          sleep 10
+        done
+        [ "$main_ok" = 1 ] || { echo "counter-model-enrolment: could not fetch main reference after 3 attempts - retry the pipeline"; exit 1; }
       - bash scripts/flow-finish-gate.sh --enrolment-only --branch "$CI_COMMIT_SOURCE_BRANCH"
 
   negative-controls:

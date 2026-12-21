@@ -131,7 +131,7 @@ the inline shape prompts on every run. Invoke it BARE (#581 discipline):
 ```
 
 (Exit 127 - helper not installed: fall back to
-`${CLAUDE_PLUGIN_ROOT}/scripts/flow-finish-gate.sh` (bundled with the plugin,
+`${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/flow-finish-gate.sh}` (bundled with the plugin,
 #590), else the CPP-checkout copy; either may prompt once - tell the user to
 run **`/flow:repair`** to restore the prompt-free lane.)
 
@@ -187,15 +187,16 @@ gate running from a worktree validates against that worktree rather than through
 the stable path's symlink into the primary checkout. Where no copy resolves, the
 verdict is `unknown` and the gate reds: an unvalidatable skip is not a pass.
 
-**In a CODEX session the implementer is that session (issue #1453).** Codex
-exports `CODEX_THREAD_ID` to every command it runs, and the writer derives the
-implementer from that thread's own rollout - the same derivation it uses for a
-Codex reviewer - and records the thread and rollout as `implementer_evidence`.
-Pass it explicitly: `--implementer-thread-id "$CODEX_THREAD_ID"`. Explicitly,
-because a codex process launched from a Claude session sees BOTH
-`CODEX_THREAD_ID` and `CLAUDE_CODE_SESSION_ID`; with neither flag the writer
-refuses that ambiguity and names both flags rather than guessing. The delegated
-lane (`/codex:auto`, `--implementer-exec-log`) never consults the environment.
+**In a CODEX or AGY session the implementer is that session (#1453, #2115).**
+Codex exports `CODEX_THREAD_ID` (pass `--implementer-thread-id "$CODEX_THREAD_ID"`,
+derived from its rollout as `implementer_evidence`). AGY sessions run
+`codex-review-run.sh` (#1847) and pass
+`--implementer-agy-conversation-id "$ANTIGRAVITY_CONVERSATION_ID"` on both
+completed and skipped receipts. Pass the active harness flag explicitly: mixed
+shells can expose multiple session IDs (`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`,
+`ANTIGRAVITY_CONVERSATION_ID`), and without an explicit flag the writer refuses
+that ambiguity rather than guessing. The delegated lane (`/codex:auto`,
+`--implementer-exec-log`) never consults the environment.
 **A reviewer matching any implementing model is not a counter-model review.** A
 single-model implementation stays on schemas 1-3 with scalar `implementer`. If
 the complete retained Codex rollout contains multiple real implementer models,
@@ -428,6 +429,8 @@ git push -u origin "$BRANCH"
 
 ### Step 5: Check for Existing PR
 
+Follow [Fix PR capture](../../../docs/agents/closing-report-contract.md).
+
 ```bash
 EXISTING_PR=$(gh pr list --head "$BRANCH" --json number,url --jq '.[0]' 2>/dev/null)
 ```
@@ -436,8 +439,6 @@ EXISTING_PR=$(gh pr list --head "$BRANCH" --json number,url --jq '.[0]' 2>/dev/n
 - If no PR exists, proceed to create one.
 
 ### Step 6: Create PR
-
-Use standard PR creation:
 
 ```bash
 gh pr create \

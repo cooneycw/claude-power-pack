@@ -51,7 +51,7 @@ When the user invokes `/flow:auto <ISSUE> [PROJECT]`, perform these steps sequen
 
 **Two rules for every helper in this file (#590, #1848):**
 
-- **Missing helper (exit 127):** try `${CLAUDE_PLUGIN_ROOT}/scripts/<name>`,
+- **Missing helper (exit 127):** try `${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/<name>}`,
   then the CPP-checkout copy, and tell the user to run **`/flow:repair`**. With
   no copy, **STOP** and report it, unless the call site names another outcome.
 - **A helper that stops the run says why and what next.** Relay its lines
@@ -630,32 +630,39 @@ is written voids it. Pick up a moved base with `git merge`.
    fixed in the worktree, and the gates must see those fixes.
 
    **1a. Resolve the receipt helper** under the missing-helper rule (then
-   `${CLAUDE_PLUGIN_ROOT}/scripts/`, then the CPP checkout); with no copy, say
+   `${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/}`, then the CPP checkout); with no copy, say
    in the PR body that the review is NOT receipted:
 
    ```bash
    CM_RECEIPT=~/.claude/scripts/counter-model-receipt.py
    ```
 
-   **Before review, commit an implementation checkpoint (schema 5).** Stage
-   only the issue's owned changes, commit them, and review that committed
-   artifact. A fix touching only the plan record needs no re-review; the
-   writer records the move (#1862). See
-   [counter-model evidence](../../../docs/agents/counter-model-evidence.md).
-   A collector `CODEX_REVIEW: blocked` or missing artifact binding is a failed
-   precondition: correct what it names; retry. It is not a skip.
+   **Pre-review checkpoint (schema 5) and gates (#2146).** Commit owned changes
+   (push first if gate needs pushed head, #1706; refresh
+   `prepare-default-ref --fetch` if stale). Before Pass 1 and code-fix
+   re-reviews (skip plan-record-only edits, #1862):
 
-   **CPP qualification (#1958):** the Codex helper below qualifies once. Before
-   any alternate reviewer, run `~/.claude/scripts/codex-review-run.sh --qualify-only`
-   under the missing-helper rule. Non-CPP targets are no-ops. CPP BAD/UNKNOWN
-   blocks review; it never means reviewer-unavailable. `CI_SHAPE_TIER=image`
-   selects actual root/image qualification; local GOOD leaves root UNKNOWN.
+   ```bash
+   ~/.claude/scripts/flow-finish-gate.sh --pre-review
+   ```
+
+   Require one anchored `FLOW_FINISH_GATE:` verdict matching exit (`ok`/0,
+   `warn`/3; warn-and-proceed on `skipped`/4 if no gates). On `fail`/1, exit
+   mismatch, conflicting/interrupted output, or no `FLOW_FINISH_GATE:` verdict
+   line (gate did not run): **STOP**.
+   [Counter-model evidence](../../../docs/agents/counter-model-evidence.md);
+   `CODEX_REVIEW: blocked`: fix and retry, never skip.
+
+   **CPP qualification (#1958):** Codex qualifies once. Before alternate
+   reviewers, run `~/.claude/scripts/codex-review-run.sh --qualify-only`.
+   Non-CPP targets no-op; CPP BAD/UNKNOWN blocks review (never
+   reviewer-unavailable). `CI_SHAPE_TIER=image` runs root qualification; local
+   GOOD leaves root UNKNOWN.
 
    **Then probe the reviewer (issue #1015).** A review is skipped only when
    codex cannot run, or when the APPROVED plan is Tier 1, documentation-only,
    and says "review skipped" (owner ruling, #1850): record `skipped` with
-   reason `tier-1-docs-only` (1d). The tier claim is the approver's, through
-   that plan; nothing else checks it:
+   reason `tier-1-docs-only` (1d). The approver determines tier.
 
    ```bash
    BASE="origin/${DEFAULT_BRANCH:-main}"
@@ -678,7 +685,7 @@ is written voids it. Pick up a moved base with `git merge`.
    review) yourself and state its reviewer and verdict in the PR body alongside
    the skip (#1513 was declined); its free-form response is not a receipt.
 
-   **1b. Run the review** (Claude sessions only - a Codex lane takes the skip
+   **1b. Run the review** (Claude or AGY sessions - a Codex lane takes the skip
    above) - `/codex:code_review` is one bare call (#1847): 1a's BASE, a transcript
    OUTSIDE the checkout. Accepted: the Codex child has Claude-session trust (owner
    2026-12-10); child env is scrubbed. Its `CODEX_REVIEW:` line decides: parse only `ran`;
@@ -688,46 +695,49 @@ is written voids it. Pick up a moved base with `git merge`.
    ~/.claude/scripts/codex-review-run.sh --base origin/<default-branch> --context "issue #42: <title>" --transcript /path/to/transcript.md
    ```
 
-   **1c. Read the transcript's verdict before believing it:**
+   **1c. Parse the verdict.** Any verdict:
+   an injection, traversal or cross-principal-write change also needs a second
+   reviewer (agy or pr-steward):
 
    ```bash
    python3 "$CM_RECEIPT" parse /path/to/transcript.md
    ```
 
-   - `COUNTER_MODEL_REVIEW: findings` - first ask of each finding whether the
-     exposure is frequent or severe enough within supported use to justify a fix
-     ([proportionality](../../../docs/agents/issue-contract.md)).
-     Then triage each as accepted (fix it now,
-     under the Step-4 rules), rejected (one-line reason), deferred (nit store),
-     or, on the approver's ruling only, an [accepted limitation](../../../docs/agents/issue-contract.md#supported-scope-and-proportional-prevention).
-     One re-review after the first accepted fix. Later accepted fixes: STOP,
-     ask the approver before each further pass; never receipt unreviewed commits or false counts.
-   - `COUNTER_MODEL_REVIEW: clean` - record `ran` with zero counts.
-   - `COUNTER_MODEL_REVIEW: unparseable` (non-zero) - **This is not a clean
-     review.** Record `skipped` with reason `reviewer-unavailable`; never a
-     `ran` receipt with zeros.
+   - `COUNTER_MODEL_REVIEW: findings` - weigh frequency and severity in
+     supported use ([proportionality](../../../docs/agents/issue-contract.md)),
+     then triage under
+     [Review triage and deferral](../../../docs/agents/issue-contract.md).
+     From Pass 2, get one read-only referee opinion on contested CRITICAL/HIGH
+     before editing (accepted fixes follow Step 4).
+     Stop after Pass 2 when zero CRITICAL/HIGH remain. Merge evidence is the
+     receipt-binding final pass; never receipt unreviewed commits or false counts.
+   - `COUNTER_MODEL_REVIEW: clean` - record `ran`, keeping earlier passes' counts,
+     only after any `## Prior findings` CRITICAL/HIGH are confirmed resolved.
+   - `COUNTER_MODEL_REVIEW: unparseable` (non-zero) - **Not a clean review.**
+     Record `skipped` (`reviewer-unavailable`); never a `ran` receipt with zeros.
    - `COUNTER_MODEL_REVIEW: format-mismatch` (non-zero, issue #1259) - **the
-     review HAPPENED, so this is never a skip.** Ask the reviewer once to
-     restate its findings in the prescribed `### [SEVERITY] title` shape and
-     parse again; if it still does not comply, triage by reading and record
-     `ran` with your counts.
+     review HAPPENED, never a skip.** Ask once for the prescribed
+     `### [SEVERITY] title` shape and re-parse; if still non-compliant, triage
+     by reading and record `ran` with your counts.
 
    **1d. Write the receipt - ALWAYS, including on a skip.** Derive identities;
    never supply model names:
 
    - **Reviewer (issue #1048):** derived from the codex exec stream.
      On a skip, pass no reviewer evidence (#1046).
-   - **Implementer (issue #1047):** `--implementer-session-id
-     "$CLAUDE_CODE_SESSION_ID"`, **on the skip path too**. In a CODEX session
-     (issue #1453) pass `--implementer-thread-id "$CODEX_THREAD_ID"` explicitly;
-     with both ids visible and neither flag, the writer refuses. The delegated
-     exec selector is `--implementer-exec-log`.
-   - **`--scope`** (REQUIRED on a Codex-exec `ran` write, #1400/#1461),
-     **`--network`** (#1450), **`--local-credentials`** (#1459) and the stream:
-     read from the transcript, not by hand.
+   - **Implementer (issue #1047):** pass `--implementer-session-id "$CLAUDE_CODE_SESSION_ID"`,
+     `--implementer-thread-id "$CODEX_THREAD_ID"` (#1453), or
+     `--implementer-agy-conversation-id "$ANTIGRAVITY_CONVERSATION_ID"` (#2115),
+     **on skips too**; multiple visible ids without a flag refuse. Delegated exec:
+     `--implementer-exec-log`.
+   - **`--scope`** (REQUIRED on Codex-exec `ran`, #1400/#1461), **`--network`** (#1450),
+     **`--local-credentials`** (#1459) and stream: read from the transcript.
 
    ```bash
    m() { sed -n "s/^CODEX_REVIEW_$1: //p" /path/to/transcript.md; }
+   if [ -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ]; then IMPL=(--implementer-agy-conversation-id "$ANTIGRAVITY_CONVERSATION_ID")
+   elif [ -n "${CODEX_THREAD_ID:-}" ]; then IMPL=(--implementer-thread-id "$CODEX_THREAD_ID")
+   else IMPL=(--implementer-session-id "$CLAUDE_CODE_SESSION_ID"); fi
    python3 "$CM_RECEIPT" write --dir "$(git rev-parse --show-toplevel)/docs/measurements/counter-model" \
        --issue "$ISSUE_NUM" --branch "$BRANCH" \
        --status ran --reviewer-exec-log "$(m STREAM)" --scope "$(m SCOPE)" \
@@ -735,7 +745,7 @@ is written voids it. Pick up a moved base with `git merge`.
        --review-base "$(m BASE)" --network "$(m NETWORK)" \
        --review-tree-json "$(m TREE_STATE)" \
        --local-credentials "$(m LOCAL_CREDENTIALS)" \
-       --implementer-session-id "$CLAUDE_CODE_SESSION_ID" \
+       "${IMPL[@]}" \
        --passes 2 --accepted 3 --rejected 1 --deferred 0 \
        --red-cases-proposed 4 --red-cases-already-covered 3
    ```
@@ -847,6 +857,8 @@ is written voids it. Pick up a moved base with `git merge`.
    git push -u origin "$BRANCH"
    ```
 
+Follow [Fix PR capture](../../../docs/agents/closing-report-contract.md).
+
 5. **Create PR** - if no PR exists:
    ```bash
    gh pr create --title "type(scope): Description (${ISSUE_REF})" --body "..."
@@ -889,9 +901,9 @@ Report: `Step 5/7: Finish complete - PR #XX created`
 ### Step 5b: Route Supplemental Findings to the Nit Store
 
 A supplemental finding is anything true and worth fixing that you discovered
-while doing something else, including a deferred counter-model finding from
-item 1c (issue #1030). Do not widen this change to fix it, and do not drop it.
-Record it.
+while doing something else. Review findings route by the issue contract's
+[Review triage and deferral](../../../docs/agents/issue-contract.md) rules
+first: post no LOW or rejected one. Never widen this change or drop it.
 
 Resolve the repository's nit store with the shared resolver, bare:
 
@@ -907,7 +919,7 @@ exactly "Nit Store" (#1272, #1273). Act on `NIT_STORE_STATUS`:
   `gh issue comment <NIT_STORE> --repo <NIT_STORE_REPO> --body "<one finding>"`.
   The `--repo` is not optional. When `NIT_STORE_SOURCE=search` (an unmapped
   repository, resolved by exact title), say so in the closing report.
-- `none` (exit 1) - there is no open Nit Store. If the repository has no nit store, file the finding as a normal issue instead.
+- `none` (exit 1) - no open Nit Store: file other findings as a normal issue; carry a review MEDIUM unrouted in the closing report.
 - `unknown` (exit 3) - GitHub could not be asked, or the answer was ambiguous.
   Post nowhere. Say in the closing report that the finding is unrouted and
   carry it there verbatim, because `unknown` is not `none`.
@@ -917,13 +929,13 @@ Missing helper: handle it as `unknown`.
 - **One finding per comment.** State the file and line (or the command), what is
   wrong, why it matters, and which issue or PR you were working. The comment is
   the whole record; it is read later without your context.
-- **It is not a place to hide a defect that warrants its own ticket now.** A live
-  correctness, security, or data-loss problem gets its own issue, and the
-  closing report says so.
+- **Not a place to hide a ticket.** A review HIGH, or a live correctness, security
+  or data-loss defect found outside review, gets an issue - one per file or
+  subsystem, bundled, after a duplicate check. A review MEDIUM never does.
 - **The store is an inbox, not a backlog.** A comment is a disposition, not a fix.
 - **Name what you stored, with the comment link, in the closing report.**
 
-Having nothing to store is an ordinary outcome. Do not manufacture a finding.
+Nothing to store is an ordinary outcome. Never manufacture a finding.
 
 ---
 
@@ -939,6 +951,7 @@ Having nothing to store is an ordinary outcome. Do not manufacture a finding.
    ```bash
    BRANCH=$(git branch --show-current)
    git fetch origin main
+   python3 ~/.claude/scripts/counter-model-receipt.py prepare-default-ref --fetch
    if [[ "$(git rev-list --count HEAD..origin/main)" -gt 0 ]]; then
        echo "Branch is behind origin/main - merging main in before the squash."
        if ! git merge --no-edit origin/main; then

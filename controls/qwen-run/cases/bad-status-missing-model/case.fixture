@@ -1,0 +1,9 @@
+{
+  "command": "status",
+  "served_models": ["qwen3-coder:30b", "llama3:8b"],
+  "model": "qwen4-code:latest",
+  "expected_status": "not_ready",
+  "expect_ollama_reachable": true,
+  "expect_model_state": "missing",
+  "expect_suggested_models": ["qwen3-coder:30b"]
+}
