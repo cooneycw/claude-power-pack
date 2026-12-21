@@ -1777,11 +1777,11 @@
         420
       ],
       "candidate": [
-        "19ea840a79e3061b90b64027fb74280e4415526a6827d582517234b5c04c6355",
+        "f9eef16b720bacb71f1d0eb538c968eaf006c1a988f90dacf54075b3da225846",
         420
       ],
-      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
+      "source_commit": "1961867341d1ba6ca352a21d0f506a475643c062",
+      "reason": "Combined #2167 review policy and #2166 receipt helper in the flow-auto script checksums."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,

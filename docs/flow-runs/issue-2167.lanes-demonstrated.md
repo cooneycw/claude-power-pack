@@ -8,15 +8,22 @@ tests passed and 12 skipped. After incorporating main through `22d1a143`,
 `test_deferred_review_medium_is_reconsidered_at_rollover` failed on the
 single-precondition wording. All 167 routing tests passed with the fix.
 
+After integrating #2171, the pre-review and finish gates each passed with
+17,256 tests passed and 12 skipped. Both checked 180 registered controls.
+AGY reviewed `79d6844b` at full scope. Its receipt is the only change in
+`05dbde7e`. The subsequent merge from main at `19618673` changed the
+shared flow-auto checksums. The parity test rejected the stale digest.
+Both generators agreed on the combined output across all 492 files.
+
 | Lane | Result | Evidence |
 |---|---|---|
 | Checkout | passed | Linked worktree for both checkpoints. The main checkout was outside the edit scope. |
 | Harness | passed | Claude source procedures and generated Codex, Antigravity and Qwen packages passed their build checks at a3e89922. Live installs were outside scope. |
 | Driver | passed | `test_referee_precedes_fix_and_receipt` covered flow, AGY, Codex, Qwen, Gemma and Copilot. At dea3b4a9, `make delegated-core-check driver-parity-check command-docs-budget-check` checked four renders, 96 pairs and 116 budgets. |
 | Coordination | not run | Kyle coordination behaviour unchanged. |
-| CI provider | not run | Woodpecker PR and main runs follow review. Their results belong to those commits. |
+| CI provider | passed | [Woodpecker PR run 4407](https://woodpecker.essent-ai.com/repos/1/pipeline/4407) passed on 05dbde7e. The refreshed PR and main each need their own result. |
 | Project state | not run | No new opt-in state. |
-| Toolchain version | passed | Local uv 0.12.5 and Python 3.11.16 ran the routing tests. Pinned image execution remains a CI check. |
+| Toolchain version | passed | Local uv 0.12.5 and Python 3.11.16 ran the routing tests. PR run 4407 used the pinned Python 3.11 image for validation. |
 | Clone shape | passed | Full local history. The a3e89922 qualification also exercised depth-1 and depth-1 with filter=tree:0. |
 | Run location | passed | Repository checks from the CPP root and `make -C` for a disposable checkout at dea3b4a9. |
 | Gate target | passed | CPP's own `flow-finish-gate.sh --pre-review` ran `make verify` at a3e89922, including 180 registered controls. |
@@ -25,7 +32,7 @@ single-precondition wording. All 167 routing tests passed with the fix.
 | Source permissions | passed | Compared all 492 generated Codex files at dea3b4a9 with a fresh umask 000 checkout in a private directory. Observed 0666 and 0777 inputs, identical output bytes and passing `make codex-skills-check` on both builds. |
 | Home and temporary paths | not run | No changes to path handling. |
 | Tool discovery | passed | Host PATH via `make verify`, plus staged Git and Make in the a3e89922 local qualification. |
-| CI environment | passed | Local verification and CI=true in both isolated qualification clones. Actual Woodpecker results remain separate. |
+| CI environment | passed | Local verification and CI=true in both isolated qualification clones. Woodpecker run 4407 passed on 05dbde7e. |
 
 ## Readers
 
