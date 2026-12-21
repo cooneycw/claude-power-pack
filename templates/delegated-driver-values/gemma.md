@@ -55,6 +55,34 @@ satisfies it, and nothing passed at invocation ever does.
 **This step carries more weight than in `/codex:auto`** - a local 31B model
 produces plausible-but-wrong code at a higher rate than a frontier model.
 Review the diff line by line, not just structurally.
+
+**Pre-review tree capture (enrolled repos):** Immediately after committing the
+Step 5.1 implementation checkpoint and **BEFORE** running the standalone
+`git rev-parse HEAD` probe, inspecting the diff, or writing `## Findings`,
+capture the before-review tree observation outside the checkout in its own
+command (repeat both before- and after-review observations after any fix
+commit):
+
+```bash
+set -euo pipefail
+CM_RECEIPT=~/.claude/scripts/counter-model-receipt.py
+[ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"
+for _cm_comp in docs docs/measurements docs/measurements/counter-model; do
+    if [ -L "$_cm_comp" ] || { [ -e "$_cm_comp" ] && [ ! -d "$_cm_comp" ]; } || { [ -d "$_cm_comp" ] && [ ! -x "$_cm_comp" ]; }; then
+        echo "ERROR: unsafe receipt directory component: $_cm_comp" >&2
+        exit 1
+    fi
+done
+if [ -d docs/measurements/counter-model ]; then
+    if [ -z "$CM_RECEIPT" ] || [ ! -f "$CM_RECEIPT" ]; then
+        echo "ERROR: counter-model-receipt.py missing in enrolled repo" >&2
+        exit 1
+    fi
+    REVIEW_STATE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/gemma-review-XXXXXX")"
+    python3 "$CM_RECEIPT" review-tree --output "${REVIEW_STATE_DIR}/review-before.json"
+    printf 'REVIEW_STATE_DIR=%s\n' "$REVIEW_STATE_DIR"
+fi
+```
 <!-- slot: STEP5_REVIEW_EXTRA -->
    - Hallucination: Does it call functions, imports, or APIs that do not exist
      in this codebase? (The most common local-model failure mode.)
@@ -63,27 +91,76 @@ If review finds CRITICAL issues that a re-prompt cannot fix (fundamentally
 wrong approach), STOP and report. Offer to re-prompt Gemma, escalate to
 `/qwen:auto` or `/codex:auto`, or hand off to manual implementation.
 <!-- slot: STEP5_RECEIPT -->
-4. **Record the review as a counter-model receipt (issues #1383, #1454).** This
+4. **Record the review as a counter-model receipt (issues #1383, #1454, #2138).** This
    review IS the cross-model review for this lane - OpenCode implemented, this
    Claude session reviewed - and the finish gate refuses a PR whose branch
    carries no receipt. Select independent per-role evidence (schema 5): the writer derives
    the implementer from the Step 4 OpenCode stream and its own database (`~/.local/share/opencode/opencode.db`, read-only), and the reviewer
    from this session's transcript. It refuses rather than guesses on mismatched
    stream, record, or schema. Never record as a skip or `/codex:code_review` run.
-   Only in an enrolled repository:
+   Only in an enrolled repository. Carry forward `ISSUE_NUM`, `GEMMA_OUTPUT`,
+   and `REVIEW_STATE_DIR` (from the pre-review capture above):
 
    ```bash
+   set -euo pipefail
    CM_RECEIPT=~/.claude/scripts/counter-model-receipt.py
    [ -f "$CM_RECEIPT" ] || CM_RECEIPT="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts/counter-model-receipt.py}"
-   if [ -d docs/measurements/counter-model ] && [ -n "$CM_RECEIPT" ] && [ -f "$CM_RECEIPT" ]; then
+   for _cm_comp in docs docs/measurements docs/measurements/counter-model; do
+       if [ -L "$_cm_comp" ] || { [ -e "$_cm_comp" ] && [ ! -d "$_cm_comp" ]; } || { [ -d "$_cm_comp" ] && [ ! -x "$_cm_comp" ]; }; then
+           echo "ERROR: unsafe receipt directory component: $_cm_comp" >&2
+           exit 1
+       fi
+   done
+   if [ -d docs/measurements/counter-model ]; then
+       if [ -z "$CM_RECEIPT" ] || [ ! -f "$CM_RECEIPT" ]; then
+           echo "ERROR: counter-model-receipt.py missing in enrolled repo" >&2
+           exit 1
+       fi
+       if [ -z "${REVIEW_STATE_DIR:-}" ] || [ -L "$REVIEW_STATE_DIR" ] || [ ! -d "$REVIEW_STATE_DIR" ] || [ ! -O "$REVIEW_STATE_DIR" ]; then
+           echo "ERROR: missing or unsafe REVIEW_STATE_DIR from pre-review capture" >&2
+           exit 1
+       fi
+       REVIEW_TREE_BEFORE="${REVIEW_STATE_DIR}/review-before.json"
+       REVIEW_TREE_OBS="${REVIEW_STATE_DIR}/review-tree.json"
+       WRITE_OUT="${REVIEW_STATE_DIR}/write-receipt.out"
+       if [ -L "$REVIEW_TREE_BEFORE" ] || [ ! -f "$REVIEW_TREE_BEFORE" ]; then
+           echo "ERROR: missing or unsafe review-before.json" >&2
+           exit 1
+       fi
+       if [ -L "$REVIEW_TREE_OBS" ] || [ -e "$REVIEW_TREE_OBS" ] || [ -L "$WRITE_OUT" ] || [ -e "$WRITE_OUT" ]; then
+           echo "ERROR: stale or unsafe output path in REVIEW_STATE_DIR" >&2
+           exit 1
+       fi
+       python3 "$CM_RECEIPT" review-tree --before "$REVIEW_TREE_BEFORE" \
+           --output "$REVIEW_TREE_OBS" --scope full --network unverified
        python3 "$CM_RECEIPT" write --dir docs/measurements/counter-model \
            --issue "$ISSUE_NUM" --branch "$(git branch --show-current)" --status ran \
+           --head "$(git rev-parse HEAD)" \
            --implementer-exec-log "$GEMMA_OUTPUT" \
            --reviewer-session-id "$CLAUDE_CODE_SESSION_ID" \
+           --review-tree "$REVIEW_TREE_OBS" \
            --scope full --review-base origin/main \
-           --network unverified --local-credentials unknown \
-           --passes <n> --accepted <findings fixed> --rejected <n> --deferred <n>
-       git add docs/measurements/counter-model/*.json
+           --network unverified --review-limitation network-unprobed \
+           --local-credentials unknown --required \
+           --passes "${PASSES:-1}" --accepted <findings fixed> --rejected <n> --deferred <n> \
+           > "$WRITE_OUT"
+       NEW_RECEIPT="$(sed -n 's/^COUNTER_MODEL_RECEIPT: //p' "$WRITE_OUT")"
+       case "$NEW_RECEIPT" in
+           docs/measurements/counter-model/*.json)
+               [ "${NEW_RECEIPT#docs/measurements/counter-model/}" = "${NEW_RECEIPT##*/}" ]
+               ;;
+           *)
+               echo "ERROR: unexpected receipt path: $NEW_RECEIPT" >&2
+               exit 1
+               ;;
+       esac
+       if [ -L "$NEW_RECEIPT" ] || [ ! -f "$NEW_RECEIPT" ]; then
+           echo "ERROR: receipt writer did not emit a valid receipt file" >&2
+           exit 1
+       fi
+       python3 "$CM_RECEIPT" validate --file "$NEW_RECEIPT" --required
+       python3 "$CM_RECEIPT" validate --dir docs/measurements/counter-model
+       git add -- "$NEW_RECEIPT"
    fi
    ```
 <!-- slot: FIX_REEXEC -->
