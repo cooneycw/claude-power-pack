@@ -1397,8 +1397,8 @@ class _RealAgyHost:
     def run(self, script: Path, *args: str, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
         return self._exec(["bash", str(script), *args], env=env)
 
-    def run_bash(self, code: str, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
-        return self._exec(["bash", "-c", code], env=env)
+    def run_bash(self, code: str, env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
+        return self._exec(["bash", "-c", code, "_", *args], env=env)
 
     def _exec(self, cmd: list[str], env: dict[str, str]) -> subprocess.CompletedProcess[str]:
         assert self._proc is not None and self._proc.stdin is not None and self._proc.stdout is not None
@@ -1428,7 +1428,7 @@ def test_agy_cross_process_spoof_host_and_non_agy_callers_never_get_send_message
         assert reg_w.returncode == 0, reg_w.stderr
         kv_w = _kv(reg_w.stdout, "FLOW_WAVE_")
         assert kv_w["FLOW_WAVE_PID"] == str(agy_b.pid)
-        assert kv_w["FLOW_WAVE_AGY_ANCESTRY"] == "resolved"
+        assert kv_w["FLOW_WAVE_AGY_ANCESTRY"] == "measured"
         assert kv_w["FLOW_WAVE_LIVENESS"] == "live"
         assert kv_w["FLOW_WAVE_LIVENESS_BASIS"] == "self"
         got_w = agy_a.run(REG, "get", "--wave", wave, "--", "worker-cross", env=orch_env)
@@ -1520,33 +1520,39 @@ def test_agy_cross_process_spoof_host_and_non_agy_callers_never_get_send_message
         assert kv_ssp["FLOW_MAILBOX_NOTIFY_THREAD"] == "agy:conv-spoof-worker-2222"
         assert "send_message" not in (sent_sp.stdout + sent_sp.stderr), (sent_sp.stdout, sent_sp.stderr)
 
-        # Tampered unresolved ancestry, other-host, missing host, and unknown host with matching PID all fail closed.
+        # Tampered unresolved ancestry, legacy 'resolved' ancestry (pre-#2176 override ambiguity),
+        # other-host, missing host, and unknown host with matching PID all fail closed.
         reg_file = tmp_path / "reg" / "registry.json"
         reg_data = json.loads(reg_file.read_text(encoding="utf-8"))
         base_entry = dict(reg_data[wave]["roles"]["worker-spoof"])
+        reg_data[wave]["roles"]["worker-legacy-res"] = {
+            **base_entry, "pid": agy_a.pid, "agy_ancestry": "resolved",
+            "agy_conversation": "conv-legacy-res-2999", "socket": "agy:conv-legacy-res-2999",
+        }
         reg_data[wave]["roles"]["worker-unres-anc"] = {
             **base_entry, "pid": agy_a.pid, "agy_ancestry": "unresolved",
             "agy_conversation": "conv-unres-anc-3333", "socket": "agy:conv-unres-anc-3333",
         }
         reg_data[wave]["roles"]["worker-other-host"] = {
-            **base_entry, "pid": agy_a.pid, "host": "other-host.invalid", "agy_ancestry": "resolved",
+            **base_entry, "pid": agy_a.pid, "host": "other-host.invalid", "agy_ancestry": "measured",
             "agy_conversation": "conv-other-host-4444", "socket": "agy:conv-other-host-4444",
         }
         reg_data[wave]["roles"]["worker-empty-host"] = {
-            **base_entry, "pid": agy_a.pid, "host": "", "agy_ancestry": "resolved",
+            **base_entry, "pid": agy_a.pid, "host": "", "agy_ancestry": "measured",
             "agy_conversation": "conv-empty-host-5555", "socket": "agy:conv-empty-host-5555",
         }
         reg_data[wave]["roles"]["worker-unknown-host"] = {
-            **base_entry, "pid": agy_a.pid, "host": "unknown", "agy_ancestry": "resolved",
+            **base_entry, "pid": agy_a.pid, "host": "unknown", "agy_ancestry": "measured",
             "agy_conversation": "conv-unknown-host-6666", "socket": "agy:conv-unknown-host-6666",
         }
         reg_file.write_text(json.dumps(reg_data), encoding="utf-8")
 
         expected_targets = {
+            "worker-legacy-res": ("conv-legacy-res-2999", "live", "resolved", "agy-passive"),
             "worker-unres-anc": ("conv-unres-anc-3333", "live", "unresolved", "agy-passive"),
-            "worker-other-host": ("conv-other-host-4444", "unknown", "resolved", "unknown"),
-            "worker-empty-host": ("conv-empty-host-5555", "unknown", "resolved", "unknown"),
-            "worker-unknown-host": ("conv-unknown-host-6666", "unknown", "resolved", "unknown"),
+            "worker-other-host": ("conv-other-host-4444", "unknown", "measured", "unknown"),
+            "worker-empty-host": ("conv-empty-host-5555", "unknown", "measured", "unknown"),
+            "worker-unknown-host": ("conv-unknown-host-6666", "unknown", "measured", "unknown"),
         }
         for target, (conv, exp_live, exp_anc, exp_notify) in expected_targets.items():
             got = agy_a.run(REG, "get", "--wave", wave, "--", target, env=orch_env)
@@ -1567,33 +1573,48 @@ def test_agy_cross_process_spoof_host_and_non_agy_callers_never_get_send_message
                 assert kv_st["FLOW_MAILBOX_NOTIFY_THREAD"] == f"agy:{conv}", target
             assert "send_message" not in (sent.stdout + sent.stderr), (target, sent.stdout, sent.stderr)
 
-        lst_fc = agy_a.run(REG, "list", "--wave", wave, env=orch_env)
-        assert lst_fc.returncode == 0, lst_fc.stderr
-        for target in ("worker-cross", "worker-spoof", *expected_targets):
-            assert target in lst_fc.stdout, (target, lst_fc.stdout)
-        assert "send_message" not in (lst_fc.stdout + lst_fc.stderr), (lst_fc.stdout, lst_fc.stderr)
+        # In-use mailbox list from both different-PID AGY caller and non-AGY Claude caller must omit send_message.
+        for label, runner, env in (("diff-pid-agy-inuse", agy_a, orch_env), ("claude-inuse", None, claude_env)):
+            lst_fc = runner.run(REG, "list", "--wave", wave, env=env) if runner else _run(
+                REG, "list", "--wave", wave, env=env
+            )
+            assert lst_fc.returncode == 0, (label, lst_fc.stderr)
+            for target in ("worker-cross", "worker-spoof", *expected_targets):
+                assert target in lst_fc.stdout, (label, target, lst_fc.stdout)
+            assert "agy:conv-worker-cross-1111" in lst_fc.stdout, (label, lst_fc.stdout)
+            assert "wake=PASSIVE(agy, no watch armed)" in lst_fc.stdout, (label, lst_fc.stdout)
+            assert "send_message" not in (lst_fc.stdout + lst_fc.stderr), (label, lst_fc.stdout, lst_fc.stderr)
 
-        # Direct unit check on agy_same_instance_target: missing/ambiguous host basis fails closed (rc==1),
-        # while pid-present passes (rc==0).
-        fn_loader = f'eval "$(sed -n "/^valid_agy_conversation_id()/,/^registry_agy_target_for()/p" {MBOX} | sed "$d")"'
+        # Direct unit check on agy_same_instance_target: quoted script path, literal sed '$d', explicit load guard.
+        # Load/parse failure exits 99; predicate failure exits 1; valid measured+pid-present exits 0.
+        probe_code = (
+            'defs="$(sed -n \'/^valid_agy_conversation_id()/,/^registry_agy_target_for()/p\' "$1" | sed \'$d\')" '
+            '|| exit 99; '
+            'eval "$defs" || exit 99; '
+            'declare -F agy_same_instance_target >/dev/null || exit 99; '
+            'agy_same_instance_target "$2" "$3" "$4" "$5" "$6"'
+        )
         for bad_basis in ("", "-", "unknown", "other-host", "bogus-basis"):
             probe = agy_a.run_bash(
-                f'{fn_loader}; agy_same_instance_target "conv-peer-1" "{agy_a.pid}" "live" "{bad_basis}" "resolved"',
-                env=orch_env,
+                probe_code, orch_env, str(MBOX), "conv-peer-1", str(agy_a.pid), "live", bad_basis, "measured",
             )
             assert probe.returncode == 1, (bad_basis, probe.returncode, probe.stdout, probe.stderr)
 
+        for bad_anc in ("", "-", "unresolved", "declared", "resolved"):
+            probe = agy_a.run_bash(
+                probe_code, orch_env, str(MBOX), "conv-peer-1", str(agy_a.pid), "live", "pid-present", bad_anc,
+            )
+            assert probe.returncode == 1, (bad_anc, probe.returncode, probe.stdout, probe.stderr)
+
         good_probe = agy_a.run_bash(
-            f'{fn_loader}; agy_same_instance_target "conv-peer-1" "{agy_a.pid}" "live" "pid-present" "resolved"',
-            env=orch_env,
+            probe_code, orch_env, str(MBOX), "conv-peer-1", str(agy_a.pid), "live", "pid-present", "measured",
         )
         assert good_probe.returncode == 0, good_probe.stderr
 
         # Unknown caller host fails closed (rc==1) even with matching real agy PID and pid-present basis.
         unknown_host_env = dict(orch_env, FLOW_WAVE_HOST="unknown")
         bad_host_probe = agy_a.run_bash(
-            f'{fn_loader}; agy_same_instance_target "conv-peer-1" "{agy_a.pid}" "live" "pid-present" "resolved"',
-            env=unknown_host_env,
+            probe_code, unknown_host_env, str(MBOX), "conv-peer-1", str(agy_a.pid), "live", "pid-present", "measured",
         )
         assert bad_host_probe.returncode == 1, (bad_host_probe.returncode, bad_host_probe.stderr)
 
@@ -1615,7 +1636,7 @@ def test_agy_real_ancestry_same_pid_mixed_wave_and_returning_role(tmp_path: Path
         assert reg_orch.returncode == 0, reg_orch.stderr
         reg_sub = agy_a.run(REG, "register", "worker-sub", "--wave", wave_same, "--driver", "agy", env=sub_env)
         assert reg_sub.returncode == 0, reg_sub.stderr
-        assert _kv(reg_sub.stdout, "FLOW_WAVE_")["FLOW_WAVE_AGY_ANCESTRY"] == "resolved"
+        assert _kv(reg_sub.stdout, "FLOW_WAVE_")["FLOW_WAVE_AGY_ANCESTRY"] == "measured"
         assert _kv(reg_sub.stdout, "FLOW_WAVE_")["FLOW_WAVE_PID"] == str(agy_a.pid)
 
         same_hint = (

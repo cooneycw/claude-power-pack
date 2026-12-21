@@ -992,7 +992,7 @@ agy_same_instance_target() {
     pid-present|pid-present-witness-absent|pid-present-witness-undeterminable) ;;
     *) return 1 ;;
   esac
-  [ "$target_anc" = "resolved" ] || return 1
+  [ "$target_anc" = "measured" ] || return 1
   case "$target_pid" in
     ''|0*|*[!0-9]*) return 1 ;;
   esac

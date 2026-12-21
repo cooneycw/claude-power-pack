@@ -457,6 +457,7 @@ def _assert_generated_skill_forbids_cross_process_send_message(body: str, key: s
     assert "bootstrap conversation id to request a native reply" not in norm.lower(), key
     assert "split-brain" in norm and "#2176" in norm, key
     assert "unverified" in norm.lower(), key
+    assert re.search(r"mailbox[- ]only", norm, re.IGNORECASE), f"{key}: missing mailbox-only multi-terminal guidance"
     assert re.search(
         r"`send_message` is allowed \*\*only\*\* in single-process `--subagents` mode[^.]*"
         r"identical live `agy` ancestor PID \(`FLOW_WAVE_PID`\)",
@@ -479,10 +480,13 @@ def test_generated_wave_skills_forbid_cross_process_send_message_and_scope_to_sa
     for key in ("flow-wave", "flow-register"):
         body = skills[key].split(_PREAMBLE_LAST_LINE)[1]
         _assert_generated_skill_forbids_cross_process_send_message(body, key)
-        # Mutation controls: reversing prohibition or restoring wrapped legacy instruction must fail.
+        # Mutation controls: reversing prohibition, removing mailbox-only guidance, or restoring wrapped legacy line.
         flipped = body.replace("forbidden", "permitted").replace("never", "always")
         with pytest.raises(AssertionError):
             _assert_generated_skill_forbids_cross_process_send_message(flipped, f"{key}-flipped")
+        no_mailbox_only = re.sub(r"mailbox[- ]only", "peer-delivered", body, flags=re.IGNORECASE)
+        with pytest.raises(AssertionError):
+            _assert_generated_skill_forbids_cross_process_send_message(no_mailbox_only, f"{key}-no-mailbox-only")
         restored = body + "\nFor AGY peers use the bootstrap conversation ID\nto request a native reply.\n"
         with pytest.raises(AssertionError):
             _assert_generated_skill_forbids_cross_process_send_message(restored, f"{key}-restored")

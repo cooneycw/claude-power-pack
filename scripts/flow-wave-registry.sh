@@ -910,7 +910,7 @@ agy_same_instance_as_caller() {
   rec_host="$(printf '%s' "$e" | jq -r '.host // ""')"
   [ "$rec_host" = "$SELF_HOST" ] || return 1
   rec_anc="$(printf '%s' "$e" | jq -r '.agy_ancestry // ""')"
-  [ "$rec_anc" = "resolved" ] || return 1
+  [ "$rec_anc" = "measured" ] || return 1
   rec_pid="$(printf '%s' "$e" | jq -r '.pid // "-" | tostring')"
   case "$rec_pid" in
     ''|0*|*[!0-9]*) return 1 ;;
@@ -3242,14 +3242,19 @@ case "$VERB" in
         if { [ -n "${FLOW_WAVE_AGY_ANCESTOR_PID+x}" ] && [ -n "$FLOW_WAVE_AGY_ANCESTOR_PID" ]; } ||
            { [ -n "${FLOW_WAVE_AGY_PID+x}" ] && [ -n "$FLOW_WAVE_AGY_PID" ]; }; then
           SELF_PID="$(resolve_agy_pid)"
-          REG_AGY_ANCESTRY="declared"
+          if [ "$SELF_PID" = "-" ]; then
+            REG_AGY_ANCESTRY="unresolved"
+            echo "flow-wave-registry: WARNING - ANTIGRAVITY_CONVERSATION_ID is set, but no live 'agy' ancestor process was found; recording pid=- (liveness will read unknown until registered inside a live AGY session or with FLOW_WAVE_AGY_ANCESTOR_PID) (#2057)." >&2
+          else
+            REG_AGY_ANCESTRY="declared"
+          fi
         else
           SELF_PID="$(resolve_agy_pid_measured)"
           if [ "$SELF_PID" = "-" ]; then
             REG_AGY_ANCESTRY="unresolved"
             echo "flow-wave-registry: WARNING - ANTIGRAVITY_CONVERSATION_ID is set, but no live 'agy' ancestor process was found; recording pid=- (liveness will read unknown until registered inside a live AGY session or with FLOW_WAVE_AGY_ANCESTOR_PID) (#2057)." >&2
           else
-            REG_AGY_ANCESTRY="resolved"
+            REG_AGY_ANCESTRY="measured"
           fi
         fi
         ;;
