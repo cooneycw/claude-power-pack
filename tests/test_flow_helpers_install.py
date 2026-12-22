@@ -1009,9 +1009,12 @@ def test_checkout_install_with_tracked_modes_checks_ok(tmp_path: Path):
     shutil.which("bash") is None or shutil.which("python3") is None,
     reason="the installed merger needs bash and python3",
 )
-@pytest.mark.parametrize("coordinator_present", [True, False])
+@pytest.mark.parametrize(
+    "coordinator_present,scenario,expected",
+    [(True, "success", 0), (True, "release-unconfirmed", 75), (False, "success", 75)],
+)
 def test_installed_merger_runs_the_coordinated_lifecycle(
-    tmp_path: Path, plugin_source: Path, monkeypatch, coordinator_present: bool
+    tmp_path: Path, plugin_source: Path, monkeypatch, coordinator_present, scenario, expected
 ):
     from tests import test_gh_pr_merge as merge
     from tests import test_gh_pr_merge_coordination as coordination
@@ -1025,10 +1028,13 @@ def test_installed_merger_runs_the_coordinated_lifecycle(
     monkeypatch.setattr(merge, "SCRIPT", installed / "gh-pr-merge.sh")
     run = tmp_path / "case"
     run.mkdir()
-    result, calls = coordination.invoke(run)
+    result, calls = coordination.invoke(run, scenario)
+    assert result.returncode == expected, result.stderr
     if coordinator_present:
-        assert result.returncode == 0, result.stderr
         coordination.assert_barrier_order(calls)
+        assert "GH_PR_MERGE_MAIN_CI: success" in result.stdout
+        if scenario == "release-unconfirmed":
+            assert "wait (release unconfirmed)" in result.stderr
     else:
         assert result.returncode == 75, result.stderr
         assert "coordinator runtime unavailable" in result.stderr

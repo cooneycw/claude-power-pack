@@ -25,6 +25,12 @@ COORDINATOR = merge.ROOT / "scripts" / "gh-pr-merge-coordination.py"
 SQUASH = "a" * 40
 
 
+def assert_exit_marker(result):
+    lines = result.stderr.splitlines()
+    marker = f"GH_PR_MERGE_EXIT={result.returncode}"
+    assert [line for line in lines if line.startswith("GH_PR_MERGE_EXIT=")] == [marker], result.stderr
+    assert lines[-1] == marker, result.stderr
+    assert "GH_PR_MERGE_EXIT=" not in result.stdout
 
 
 def invoke(
@@ -79,6 +85,7 @@ def invoke(
         binary.chmod(0o755)
         extra["CPP_KYLE_MERGE_RENEW_SECONDS"] = "0.01"
     result = merge._run(merge._linked_worktree(tmp_path), stubs, "42", "issue-2021", extra_env=extra)
+    assert_exit_marker(result)
     return result, merge._calls(stubs)
 
 
@@ -274,7 +281,42 @@ def test_registered_real_entry_control_and_blind_anchor(case, expected):
         ) in result.stdout
 
 
-def test_interrupt_stops_the_child_before_releasing_the_lease(tmp_path):
+def test_child_head_rejection_keeps_its_status(tmp_path):
+    result, calls = invoke(tmp_path, outcomes=[(1, "head branch was modified")])
+    assert result.returncode == 11, result.stderr
+    assert actions(calls)[-1] == "release"
+
+
+@pytest.mark.parametrize("mode", [None, "garbled", "1"])
+def test_pre_exec_usage_error_keeps_shell_trap(monkeypatch, mode):
+    monkeypatch.delenv("CPP_GH_MERGE_SOCKET", raising=False)
+    if mode != "1":
+        monkeypatch.setenv("CPP_GH_MERGE_SOCKET", "/unused")
+    monkeypatch.delenv("CPP_GH_MERGE_CHILD", raising=False)
+    if mode is not None:
+        monkeypatch.setenv("CPP_GH_MERGE_CHILD", mode)
+    result = subprocess.run(["bash", str(merge.SCRIPT)], text=True, capture_output=True, check=False)
+    assert result.returncode == 2
+    assert_exit_marker(result)
+
+
+def test_unexpected_run_exception_precedes_exit_marker(tmp_path, monkeypatch):
+    script = tmp_path / "gh-pr-merge.sh"
+    shutil.copyfile(merge.SCRIPT, script)
+    shutil.copyfile(COORDINATOR.with_name("coordination-admission.sh"), tmp_path / "coordination-admission.sh")
+    source = COORDINATOR.read_text()
+    needle = "    coordinator = Coordinator(args.gh, args.pr)"
+    assert source.count(needle) == 1
+    (tmp_path / COORDINATOR.name).write_text(source.replace(needle, '    raise RuntimeError("test crash")'))
+    monkeypatch.setattr(merge, "SCRIPT", script)
+    result, calls = invoke(tmp_path)
+    assert result.returncode == 1
+    assert "RuntimeError: test crash" in result.stderr
+    assert "merge" not in actions(calls)
+
+
+@pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGINT])
+def test_interrupt_stops_the_child_before_releasing_the_lease(tmp_path, signum):
     runner = tmp_path / "runner.py"
     active = tmp_path / "calls.log.active"
     assert not active.exists()
@@ -302,7 +344,7 @@ def test_interrupt_stops_the_child_before_releasing_the_lease(tmp_path):
                 break
             time.sleep(0.005)
         assert active.exists() and coordinator is not None
-        os.kill(coordinator, signal.SIGTERM)
+        os.kill(coordinator, signum)
         stdout, stderr = result.communicate(timeout=10)
         assert result.returncode == 75, stdout + stderr
         calls = (tmp_path / "calls.log").read_text().splitlines()

@@ -372,7 +372,11 @@ if [[ -r "$_coordination_dir/coordination-admission.sh" ]]; then
 fi
 
 # Exit status on stderr, last thing written, so it survives `| tail` (issue #1031).
-trap 'printf "GH_PR_MERGE_EXIT=%d\n" "$?" >&2' EXIT
+# Only the coordinator can report the final status after lease release (#2051).
+if [[ "${CPP_GH_MERGE_CHILD:-}" != 1 || -z "${CPP_GH_MERGE_SOCKET:-}" ]]; then
+    trap 'printf "GH_PR_MERGE_EXIT=%d\n" "$?" >&2' EXIT
+fi
+unset CPP_GH_MERGE_CHILD
 
 # Parse optional per-invocation flags from anywhere in the argv, keeping the two
 # positional args (pr-number, branch-name) backward-compatible for every caller.
