@@ -22,13 +22,16 @@ python3 ~/.claude/scripts/agy-run.py ask --root REPOSITORY --output /tmp/agy-ask
 ```
 
 agy works in a private read-only snapshot of the COMMITTED files: commit
-anything it should see. Writes, shell commands, MCP, and URL fetch/execute
-(`read_url`/`execute_url`) are denied by rule before execution; undeniable
-tools such as `search_web`, subagents, and image generation cannot be denied
-ahead of time and are detected and refused after completion (so the runner
-cannot guarantee network isolation before refusal). The run is also refused if
-anything changes, if any non-read or unknown tool completes, or if agy is not
-1.6.2.
+anything it should see. The deny settings configure pre-execution rules for
+writes, shell commands, MCP, and URL tools (`read_url`, `execute_url`); on
+1.6.2, live L2 measurement observed pre-execution denial (`ERROR`) for the five
+workspace/outside write and shell-command attempts (`write_file`, `edit_file`,
+`run_command`), while URL and MCP rules were configured without live network
+exercise. Undeniable tools such as `search_web`, subagents, and image
+generation cannot be denied ahead of time and are detected and refused after
+completion, so the runner cannot guarantee network isolation or pre-execution
+egress blocking before refusal. The run is also refused if anything changes, if
+any non-read or unknown tool completes, or if agy is not 1.6.2.
 
 On exit 0, read the packet's `answer` and relay it attributed to "Antigravity
 (model unattested)". On exit 3, report the `AGY_RUN: refused (...)` reason
