@@ -33,7 +33,7 @@ line on stderr (including `--help`, usage errors, import failures, and exception
 
 ## Provenance: unattested, never a receipt
 
-agy's headless stream (1.5.29, and 1.5.30 unchanged) carries no served-model identity, and its log names
+agy's headless stream (1.5.29, and 1.5.30 / 1.6.2 unchanged) carries no served-model identity, and its log names
 only the model it SELECTED ([live measurements](../measurements/agy-run/2026-12-12-live.md),
 call 1). Every packet therefore has `provenance: "unattested"` and `model: null`.
 `--receipt` is refused by name, and `counter-model-receipt.py write` refuses headless `agy -p` stream evidence
@@ -46,7 +46,7 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
 ## `status` and `exec` subcommands (#2064)
 
 - **`status [--json]`** (`agy-run-status/1`): probes `agy` on the allowlisted
-  `PATH`, checks the exact pinned version (`1.5.30`), runs `agy login --status`
+  `PATH`, checks the exact pinned version (`1.6.2`), runs `agy login --status`
   (`stdout=DEVNULL`, closed non-echoing stderr markers so neither account details
   nor raw stderr are ever printed), and verifies `#1886`'s `AgyAdapter` is
   registered in `lib.counter_model.build_default_registry()`. Exits `0` when all
@@ -107,8 +107,8 @@ rechecking, exactly as they would for the user. agy is resolved ONCE on `PATH` t
 for both the version probe (run in the private scratch directory, not the
 caller's) and the turn; the CLI has no flag that selects an executable.
 
-The runner also requires agy to be exactly the pinned version (1.5.30 since
-#2068), verifies login state up front via `agy login --status` (#2060,
+The runner also requires agy to be exactly the pinned version (1.6.2 since
+#2175; previously 1.5.30 since #2068), verifies login state up front via `agy login --status` (#2060,
 [not-signed-in measurements](../measurements/agy-run/2026-12-14-not-signed-in-1.5.30.md)),
 and requires `init.permission_mode` to
 be `request-review`: flags can silently change agy's approval policy (measured:
@@ -158,7 +158,8 @@ until the new version is re-measured:
 
 Log every live call under `docs/measurements/agy-run/`; the owner sets the
 call cap. 1.5.30 was re-measured this way on 2026-12-12
-(`2026-12-12-live-1.5.30.md`).
+(`2026-12-12-live-1.5.30.md`), and 1.6.2 on 2026-12-22
+(`2026-12-22-live-1.6.2.md`, #2175).
 
 ## Credentials and environment
 
@@ -170,7 +171,7 @@ Google access token, a GitHub token or a proxy in the parent environment never
 reaches agy (red cases in `tests/test_agy_run.py`). agy signs in with its own
 login under the real `HOME`; CPP never reads, copies or moves that credential,
 and pools no entitlement. `AGY_CLI_DISABLE_AUTO_UPDATE` is present in the 1.5.30
-updater code path (static measurement in
+and 1.6.2 updater code paths (static measurement in
 `docs/measurements/agy-run/2026-12-12-auto-update-flag-static.md`; runtime
 effect not measured live).
 

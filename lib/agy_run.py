@@ -1,9 +1,10 @@
 """Read-only Antigravity (agy) second-opinion runner for /agy:ask and /agy:code_review (#2023).
 
 The answer is a SECOND OPINION with provenance "unattested": agy's headless stream
-(measured on 1.5.29, unchanged on 1.5.30) carries no served-model identity (measured 2026-12-12, see
-docs/measurements/agy-run/), so nothing produced here can become a counter-model
-receipt. Receipt-grade AGY provenance waits for #1929 then #1886.
+(measured on 1.5.29, unchanged on 1.5.30 and 1.6.2) carries no served-model identity
+(measured 2026-12-12, re-measured 2026-12-22, see docs/measurements/agy-run/), so nothing
+produced here can become a counter-model receipt. Receipt-grade AGY provenance waits for
+#1929 then #1886.
 
 Read-only is defence in depth. Each layer is independent and each has a test
 that removes it and shows the others still refuse a planted write:
@@ -49,7 +50,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-AGY_PINNED_VERSION = "1.5.30"  # re-measured from 1.5.29, unchanged (#2068)
+AGY_PINNED_VERSION = "1.6.2"  # re-measured from 1.5.30, unchanged (#2175)
 PACKET_SCHEMA = "agy-run/1"
 EXEC_PACKET_SCHEMA = "agy-run-exec/1"
 STATUS_SCHEMA = "agy-run-status/1"
@@ -150,8 +151,8 @@ READ_ONLY_TOOLS = frozenset({
     # checkout and snapshot were unchanged and read_file(...) is agy's read kind).
     "read_file",
 })
-# The tool population agy 1.5.29 announced in its init event (measured), and 1.5.30
-# announced identically (re-measured, #2068: the same 60 names). A name
+# The tool population agy 1.5.29 announced in its init event (measured), and 1.5.30 / 1.6.2
+# announced identically (re-measured, #2068, #2175: the same 60 names). A name
 # outside this set and outside READ_ONLY_TOOLS is UNKNOWN: a later agy added it,
 # so its effect is unmeasured and the run fails closed.
 MEASURED_TOOLS = frozenset({
@@ -185,8 +186,8 @@ UNDENIABLE_TOOLS = {
 ALL_LAYERS = frozenset({"deny", "snapshot", "sandbox", "observation", "stream"})
 MAX_PATCH_BYTES = 1_000_000
 STREAM_EVENTS = frozenset({"init", "step_update", "result"})
-# step_type values measured in agy 1.5.29 streams (unchanged in 1.5.30, #2068); tool-bearing ones must name a tool
-# and end DONE or ERROR.
+# step_type values measured in agy 1.5.29 streams (unchanged in 1.5.30 and 1.6.2,
+# #2068, #2175); tool-bearing ones must name a tool and end DONE or ERROR.
 TEXT_STEP_TYPES = frozenset({"user_input", "agent_response", "system_message"})
 TOOL_STEP_TYPES = frozenset({"tool", "subagent"})
 TERMINAL_STATES = frozenset({"DONE", "ERROR"})

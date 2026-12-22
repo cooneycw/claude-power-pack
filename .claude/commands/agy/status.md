@@ -6,7 +6,7 @@ allowed-tools: Bash(python3 ~/.claude/scripts/agy-run.py:*), Bash(AGY_RUNNER=*:*
 # Antigravity Status: Check AGY Readiness
 
 Check that the Antigravity CLI (`agy`) is installed at the pinned version
-(`1.5.30`), that the operator is signed in (refusing unsigned-in state by name
+(`1.6.2`), that the operator is signed in (refusing unsigned-in state by name
 without reading `agy login --status` stdout or echoing raw stderr), and that
 the `#1886` native AGY runtime-evidence adapter (`AgyAdapter`) is registered in
 `lib.counter_model`.
@@ -30,7 +30,7 @@ python3 "$AGY_RUNNER" status --json
 
 If `agy-run.py` exits `0` (`ready: true`), report:
 
-- **Antigravity CLI:** installed and matches pinned version (`1.5.30`)
+- **Antigravity CLI:** installed and matches pinned version (`1.6.2`)
 - **Antigravity login:** signed in
 - **Runtime-evidence adapter (#1886):** available (`runtime=agy`, roles `implementer, reviewer`)
 - **Status:** `READY`

@@ -8,7 +8,7 @@ if argv == ["--version"]:
     (here / "version-record.json").write_text(json.dumps({{"env": dict(os.environ)}}))
     if scenario.get("version_stderr"):
         sys.stderr.write(scenario["version_stderr"])
-    print(scenario.get("version", "1.5.30"))
+    print(scenario.get("version", "1.6.2"))
     raise SystemExit(int(scenario.get("version_exit", 0)))
 if argv == ["login", "--status"]:
     (here / "login-record.json").write_text(json.dumps({{"env": dict(os.environ)}}))

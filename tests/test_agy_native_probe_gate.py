@@ -295,7 +295,7 @@ def test_failed_step_reports_failed_after_the_final_gate_line(tmp_path, capsys):
     from lib.host_update.probe_native import ProbeFailed
 
     def failing(_binding):
-        raise ProbeFailed("agy version '9.9.9' is not the pinned 1.5.30")
+        raise ProbeFailed("agy version '9.9.9' is not the pinned 1.6.2")
 
     argv = ["run", "--lane", "ambient-session", "--operation", "version", "--run", RUN,
             "--ruling", str(write(tmp_path, record()))]
@@ -303,7 +303,7 @@ def test_failed_step_reports_failed_after_the_final_gate_line(tmp_path, capsys):
     assert code == 1
     assert capsys.readouterr().out.splitlines() == [
         f"AGY_PROBE_GATE: authorized - fixture verifier ({REFERENCE})",
-        "AGY_PROBE: failed - agy version '9.9.9' is not the pinned 1.5.30"]
+        "AGY_PROBE: failed - agy version '9.9.9' is not the pinned 1.6.2"]
 
 
 def test_head_moved_between_checks_refuses_at_invoke(tmp_path, capsys):
