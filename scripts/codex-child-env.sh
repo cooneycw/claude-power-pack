@@ -648,7 +648,9 @@ codex_exec_ask() {
         echo "Usage: codex-child-env.sh --exec-ask -- CODEX_EXEC_ARGS..." >&2
         return 2
     fi
-    if ! command -v codex >/dev/null 2>&1; then
+    local codex_bin
+    codex_bin=$(type -P codex) || codex_bin=""
+    if [[ -z $codex_bin || ! -x $codex_bin ]]; then
         echo "ERROR: Codex CLI not found" >&2
         return 127
     fi
@@ -681,7 +683,7 @@ codex_exec_ask() {
         fi
     done
     trap - EXIT
-    exec env -i "${ask_env[@]}" codex exec "$@"
+    exec env -i "${ask_env[@]}" "$codex_bin" exec "$@"
 }
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then

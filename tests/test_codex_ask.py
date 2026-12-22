@@ -653,7 +653,8 @@ def _install_recorded_codex_shim_and_rollouts(
         "    return os.environ.get(key, _cfg.get(key, default))\n"
         "env_dump = _opt('CAPTURE_ENV_FILE')\n"
         "if env_dump:\n"
-        "    pathlib.Path(env_dump).write_text(json.dumps(dict(os.environ), sort_keys=True), encoding='utf-8')\n"
+        "    with pathlib.Path(env_dump).open('a', encoding='utf-8') as _ef:\n"
+        "        _ef.write(json.dumps(dict(os.environ), sort_keys=True) + '\\n')\n"
         "marker = _opt('FAKE_CODEX_INVOKED_MARKER')\n"
         "if marker:\n"
         "    pathlib.Path(marker).write_text('invoked\\n', encoding='utf-8')\n"
@@ -1103,7 +1104,12 @@ def test_ask_allowed_tools_exact_inventory(tmp_path: Path) -> None:  # binary-gu
     assert len(all_exec_blocks) == 5
     for block in all_exec_blocks:
         assert f"{declared_exec_prefix} -- " in block
-        assert "codex exec " not in block
+        non_comment_lines = [
+            ln for ln in block.splitlines() if not ln.lstrip().startswith("#")
+        ]
+        assert not any(
+            re.search(r"(?:^|\s)codex\s+exec(?:\s|$)", ln) for ln in non_comment_lines
+        ), block
 
     dup_doc = re.sub(
         r"^(allowed-tools:.*)$",
@@ -3473,7 +3479,8 @@ def test_codex_ask_scrubs_antigravity_and_session_credentials_across_all_variant
     )
     home_dir = tmp_path / "home"
     scratch_tmp = tmp_path / "tmp"
-    home_dir.mkdir()
+    home_dir.mkdir(mode=0o700)
+    home_dir.chmod(0o700)
     _install_child_env_helper(home_dir)
     scratch_tmp.mkdir()
     notes = tmp_path / "context.md"
@@ -3496,6 +3503,10 @@ def test_codex_ask_scrubs_antigravity_and_session_credentials_across_all_variant
         "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus",
         "HTTPS_PROXY": "http://user:secret-pass@proxy.invalid:8080",
         "http_proxy": "http://alice:pw@proxy.invalid:8080",
+        "GIT_TERMINAL_PROMPT": "1",
+        "GIT_ASKPASS": "/bin/true",
+        "GIT_SSH_COMMAND": "ssh",
+        "GH_PROMPT_DISABLED": "0",
     }
     safe_allowlisted = {
         "HTTP_PROXY": "http://127.0.0.1:8080",
@@ -3519,7 +3530,7 @@ def test_codex_ask_scrubs_antigravity_and_session_credentials_across_all_variant
 
     # Red precondition: invoking `codex exec` directly without `codex-child-env.sh --exec-ask`
     # leaks ANTIGRAVITY_CSRF_TOKEN and ANTIGRAVITY_LS_ADDRESS into the child process.
-    red_dump = tmp_path / "red-env.json"
+    red_dump = tmp_path / "red-env.jsonl"
     _set_shim_config(codex_home, CAPTURE_ENV_FILE=str(red_dump))
     red_proc = subprocess.run(
         [
@@ -3540,52 +3551,66 @@ def test_codex_ask_scrubs_antigravity_and_session_credentials_across_all_variant
         check=False,
     )
     assert red_proc.returncode == 0, red_proc.stderr
-    red_env = json.loads(red_dump.read_text(encoding="utf-8"))
-    assert red_env["ANTIGRAVITY_CSRF_TOKEN"] == forbidden_secrets["ANTIGRAVITY_CSRF_TOKEN"]
-    assert red_env["ANTIGRAVITY_LS_ADDRESS"] == forbidden_secrets["ANTIGRAVITY_LS_ADDRESS"]
+    red_records = [json.loads(ln) for ln in red_dump.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    assert len(red_records) == 1
+    assert red_records[0]["ANTIGRAVITY_CSRF_TOKEN"] == forbidden_secrets["ANTIGRAVITY_CSRF_TOKEN"]
+    assert red_records[0]["ANTIGRAVITY_LS_ADDRESS"] == forbidden_secrets["ANTIGRAVITY_LS_ADDRESS"]
 
-    # Green verification: all 5 documented invocation paths scrub every secret/session variable.
-    for label, script, extra_shim in (
-        ("foreground", step2, {}),
-        ("stdin-context", context_block, {}),
-        ("resume", resume_block, {}),
-        ("network-workspace-write", ws_write_block, {"EXPECT_WORKSPACE_WRITE": "1"}),
-        ("background", long_block, {}),
-    ):
-        dump_file = tmp_path / f"env-{label}.json"
-        _set_shim_config(codex_home, CAPTURE_ENV_FILE=str(dump_file), **extra_shim)
-        proc = subprocess.run(
-            ["bash", "-e", "-c", script],
-            cwd=tmp_path,
-            env=parent_env,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert proc.returncode == 0, (label, proc.stdout, proc.stderr)
-        m_dir = re.search(r"^CODEX_ASK_DIR=(.+)$", proc.stdout, re.MULTILINE)
-        assert m_dir is not None, (label, proc.stdout)
-        ask_exit = (Path(m_dir.group(1)) / "exit").read_text(encoding="utf-8").strip()
-        assert ask_exit == "0", (label, ask_exit, (Path(m_dir.group(1)) / "stderr.txt").read_text(encoding="utf-8"))
-        assert dump_file.is_file(), label
-        child_env = json.loads(dump_file.read_text(encoding="utf-8"))
-        for secret_key in forbidden_secrets:
-            assert secret_key not in child_env, (label, secret_key)
-        for safe_key, safe_val in safe_allowlisted.items():
-            assert child_env.get(safe_key) == safe_val, (label, safe_key, child_env.get(safe_key))
-        assert child_env["HOME"] == str(home_dir)
-        assert child_env["CODEX_HOME"] == str(codex_home)
-        assert child_env["TMPDIR"] == str(scratch_tmp)
-        assert child_env["GIT_TERMINAL_PROMPT"] == "0"
-        assert child_env["GIT_ASKPASS"] == "false"
-        assert child_env["GIT_SSH_COMMAND"] == "false"
-        assert child_env["GH_PROMPT_DISABLED"] == "1"
+    # Green verification: all 5 documented invocation paths scrub every secret/session variable,
+    # including under `umask 000` (capture dir stays 0700) and from both CPP ROOT and external cwd.
+    prev_umask = os.umask(0o000)
+    try:
+        for label, script, extra_shim, run_cwd in (
+            ("foreground", step2, {}, ROOT),
+            ("stdin-context", context_block, {}, tmp_path),
+            ("resume", resume_block, {}, tmp_path),
+            ("network-workspace-write", ws_write_block, {"EXPECT_WORKSPACE_WRITE": "1"}, tmp_path),
+            ("background", long_block, {}, tmp_path),
+        ):
+            dump_file = tmp_path / f"env-{label}.jsonl"
+            _set_shim_config(codex_home, CAPTURE_ENV_FILE=str(dump_file), **extra_shim)
+            proc = subprocess.run(
+                ["bash", "-e", "-c", script],
+                cwd=run_cwd,
+                env=parent_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            assert proc.returncode == 0, (label, proc.stdout, proc.stderr)
+            m_dir = re.search(r"^CODEX_ASK_DIR=(.+)$", proc.stdout, re.MULTILINE)
+            assert m_dir is not None, (label, proc.stdout)
+            ask_dir_path = Path(m_dir.group(1))
+            assert (ask_dir_path.stat().st_mode & 0o777) == 0o700, (label, oct(ask_dir_path.stat().st_mode))
+            ask_exit = (ask_dir_path / "exit").read_text(encoding="utf-8").strip()
+            assert ask_exit == "0", (label, ask_exit, (ask_dir_path / "stderr.txt").read_text(encoding="utf-8"))
+            assert dump_file.is_file(), label
+            records = [json.loads(ln) for ln in dump_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            assert len(records) == 1, (label, len(records))
+            for child_env in records:
+                for secret_key in forbidden_secrets:
+                    if secret_key in ("GIT_TERMINAL_PROMPT", "GIT_ASKPASS", "GIT_SSH_COMMAND", "GH_PROMPT_DISABLED"):
+                        assert child_env[secret_key] != forbidden_secrets[secret_key], (label, secret_key)
+                    else:
+                        assert secret_key not in child_env, (label, secret_key)
+                for safe_key, safe_val in safe_allowlisted.items():
+                    assert child_env.get(safe_key) == safe_val, (label, safe_key, child_env.get(safe_key))
+                assert child_env["HOME"] == str(home_dir)
+                assert child_env["CODEX_HOME"] == str(codex_home)
+                assert child_env["TMPDIR"] == str(scratch_tmp)
+                assert child_env["GIT_TERMINAL_PROMPT"] == "0"
+                assert child_env["GIT_ASKPASS"] == "false"
+                assert child_env["GIT_SSH_COMMAND"] == "false"
+                assert child_env["GH_PROMPT_DISABLED"] == "1"
+    finally:
+        os.umask(prev_umask)
     _set_shim_config(codex_home)
 
 
 def test_codex_ask_fails_closed_when_child_env_helper_missing_or_stale(tmp_path: Path) -> None:
     markdown = ASK_MD.read_text(encoding="utf-8")
     step2 = _section_bash_blocks(markdown, "### Step 2: Ask Codex")[0]
+    step3 = _section_bash_blocks(markdown, "### Step 3: Relay the answer")[-1]
     thread_id = "01912150-fail-7150-8150-215021502150"
     bin_dir, codex_home = _install_recorded_codex_shim_and_rollouts(
         tmp_path, thread_id, "gpt-6.3-astra"
@@ -3598,27 +3623,44 @@ def test_codex_ask_fails_closed_when_child_env_helper_missing_or_stale(tmp_path:
     stale_home = tmp_path / "stale-helper-home"
     (stale_home / ".claude" / "scripts").mkdir(parents=True)
     stale_helper = stale_home / ".claude" / "scripts" / "codex-child-env.sh"
-    stale_helper.write_text(
-        "#!/usr/bin/env bash\n"
-        'echo "Usage: codex-child-env.sh CODEX_HOME WORKTREE" >&2\n'
-        "exit 2\n",
-        encoding="utf-8",
+    # Use the actual pre-#2150 helper from git history when available; otherwise mirror its exact 2-arg dispatch.
+    hist = (
+        subprocess.run(
+            ["git", "-C", str(ROOT), "show", "4ff858df:scripts/codex-child-env.sh"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if shutil.which("git") is not None
+        else None
     )
+    if hist is not None and hist.returncode == 0 and "--exec-ask" not in hist.stdout:
+        stale_helper.write_text(hist.stdout, encoding="utf-8")
+    else:
+        stale_helper.write_text(
+            "#!/usr/bin/env bash\n"
+            "if [[ $# != 2 ]]; then\n"
+            '    echo "Usage: codex-child-env.sh CODEX_HOME WORKTREE" >&2\n'
+            "    exit 2\n"
+            "fi\n",
+            encoding="utf-8",
+        )
     stale_helper.chmod(0o755)
 
     for label, home, expected_rc in (
         ("missing", missing_home, "127"),
         ("stale-pre-2150", stale_home, "2"),
     ):
+        run_env = {
+            "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
+            "HOME": str(home),
+            "CODEX_HOME": str(codex_home),
+            "ANTIGRAVITY_CSRF_TOKEN": "must-not-leak",
+        }
         proc = subprocess.run(
             ["bash", "-e", "-c", 'QUESTION="Must fail closed"\n' + step2],
             cwd=tmp_path,
-            env={
-                "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
-                "HOME": str(home),
-                "CODEX_HOME": str(codex_home),
-                "ANTIGRAVITY_CSRF_TOKEN": "must-not-leak",
-            },
+            env=run_env,
             capture_output=True,
             text=True,
             check=False,
@@ -3629,6 +3671,19 @@ def test_codex_ask_fails_closed_when_child_env_helper_missing_or_stale(tmp_path:
         recorded_rc = (Path(m_dir.group(1)) / "exit").read_text(encoding="utf-8").strip()
         assert recorded_rc == expected_rc, (label, recorded_rc)
         assert not invoked.exists(), f"codex ran despite {label} codex-child-env.sh"
+
+        # Step 3 fallback relay must propagate the recorded failure without emitting an answer banner.
+        relay_proc = subprocess.run(
+            ["bash", "-e", "-c", step3],
+            cwd=tmp_path,
+            env={**run_env, "ASK_DIR": m_dir.group(1)},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert relay_proc.returncode == int(expected_rc), (label, relay_proc.returncode, relay_proc.stderr)
+        assert "===== Codex" not in relay_proc.stdout
+        assert f"ERROR: Codex exited {expected_rc}" in relay_proc.stderr
     _set_shim_config(codex_home)
 
 
@@ -3666,6 +3721,25 @@ def test_codex_child_env_exec_ask_cli_validation_and_missing_codex(tmp_path: Pat
     assert missing_proc.returncode == 127, missing_proc.stderr
     assert "CODEX_CHILD_ENV_EXIT=127" in missing_proc.stderr
 
+    # Exported bash function named `codex` without a real executable on PATH must still exit 127
+    # with CODEX_CHILD_ENV_EXIT=127 rather than passing `command -v codex`.
+    fn_proc = subprocess.run(
+        [
+            str(bash_path),
+            "-c",
+            'codex() { echo "HIJACKED_FUNCTION"; }; export -f codex; '
+            f'"{helper}" --exec-ask -- --json -- hi',
+        ],
+        cwd=tmp_path,
+        env={"PATH": str(minimal_bin), "HOME": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert fn_proc.returncode == 127, (fn_proc.stdout, fn_proc.stderr)
+    assert "HIJACKED_FUNCTION" not in fn_proc.stdout
+    assert "CODEX_CHILD_ENV_EXIT=127" in fn_proc.stderr
+
     # Existing 2-argument config-check usage error still emits CODEX_CHILD_ENV_EXIT=2.
     bad_usage = subprocess.run(
         [str(helper), "only-one-arg"],
@@ -3676,3 +3750,49 @@ def test_codex_child_env_exec_ask_cli_validation_and_missing_codex(tmp_path: Pat
     )
     assert bad_usage.returncode == 2
     assert "CODEX_CHILD_ENV_EXIT=2" in bad_usage.stderr
+
+
+def test_flow_helpers_install_installs_executable_codex_child_env_for_ask(tmp_path: Path) -> None:
+    isolated_home = tmp_path / "installed-home"
+    isolated_home.mkdir(mode=0o700)
+    install_proc = subprocess.run(
+        ["bash", str(ROOT / "scripts" / "flow-helpers-install.sh")],
+        cwd=ROOT,
+        env={"PATH": os.environ.get("PATH", ""), "HOME": str(isolated_home)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert install_proc.returncode == 0, install_proc.stdout + install_proc.stderr
+    installed_helper = isolated_home / ".claude" / "scripts" / "codex-child-env.sh"
+    assert installed_helper.is_file()
+    assert os.access(installed_helper, os.X_OK)
+    assert installed_helper.read_bytes() == (ROOT / "scripts" / "codex-child-env.sh").read_bytes()
+
+    thread_id = "01912150-inst-7150-8150-215021502150"
+    bin_dir, codex_home = _install_recorded_codex_shim_and_rollouts(
+        tmp_path, thread_id, "gpt-6.3-astra"
+    )
+    dump_file = tmp_path / "installed-env.jsonl"
+    _set_shim_config(codex_home, CAPTURE_ENV_FILE=str(dump_file))
+    step2 = _section_bash_blocks(ASK_MD.read_text(encoding="utf-8"), "### Step 2: Ask Codex")[0]
+    proc = subprocess.run(
+        ["bash", "-e", "-c", 'QUESTION="Installed helper check"\n' + step2],
+        cwd=tmp_path,
+        env={
+            "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
+            "HOME": str(isolated_home),
+            "CODEX_HOME": str(codex_home),
+            "ANTIGRAVITY_CSRF_TOKEN": "installed-csrf-2150",
+            "ANTIGRAVITY_LS_ADDRESS": "127.0.0.1:41999",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _set_shim_config(codex_home)
+    assert proc.returncode == 0, proc.stderr
+    records = [json.loads(ln) for ln in dump_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    assert len(records) == 1
+    assert "ANTIGRAVITY_CSRF_TOKEN" not in records[0]
+    assert "ANTIGRAVITY_LS_ADDRESS" not in records[0]
