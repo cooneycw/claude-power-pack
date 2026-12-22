@@ -24,11 +24,12 @@ HUGE = str(10 ** 11)
 FORMAT = "cpp-gate-tmp/1"
 
 
-def plant(parent: Path, name: str, budget: str = "1") -> Path:
+def plant(parent: Path, name: str, budget: str = "1", inodes: str = "1") -> Path:
     root = parent / name
     root.mkdir()
     root.chmod(0o700)
-    (root / ".cpp-gate").write_text(f"{FORMAT} uid={os.geteuid()} pid=1 start=1 budget_gib={budget} inodes=1\n")
+    (root / ".cpp-gate").write_text(
+        f"{FORMAT} uid={os.geteuid()} pid=1 start=1 budget_gib={budget} inodes={inodes}\n")
     tree = root / "pytest-of-control" / "pytest-0"
     (tree / "ro").mkdir(parents=True)
     (tree / "blob").write_bytes(b"x" * 4096)
@@ -83,7 +84,20 @@ with tempfile.TemporaryDirectory(prefix="gate-tmp-control-") as tmp:
     try:
         if case["verb"] == "floor":
             mine = plant(parent, "cgMin")
-            if case.get("neighbour") == "live-huge":
+            mixed = case.get("neighbour") == "live-cpp"
+            if mixed:
+                # 50 GiB admits two legacy budgets but falls short of 20 + 40.
+                shim = Path(tmp) / "sitecustomize.py"
+                shim.write_text("import os, types\nos.statvfs = lambda path: types.SimpleNamespace("
+                                "f_bavail=50, f_frsize=1073741824, f_favail=10000000)\n")
+                os.environ["PYTHONPATH"] = tmp
+                neighbour = plant(parent, "cgCpp", budget="40", inodes="6000000")
+                first = run("floor", str(mine), case["budget"], case["inodes"])
+                if first.returncode != 0 or "GATE_TMP_FLOOR: ok" not in first.stdout:
+                    verdict("ERROR", "baseline admission failed\n" + first.stdout)
+                    sys.exit(EXIT[outcome])
+                holder = hold(neighbour)
+            elif case.get("neighbour") == "live-huge":
                 neighbour = plant(parent, "cgNbr", budget=HUGE)
                 first = run("floor", str(mine), "1", "1")
                 if first.returncode != 0:
@@ -104,7 +118,11 @@ with tempfile.TemporaryDirectory(prefix="gate-tmp-control-") as tmp:
             if got.returncode == 0 and "GATE_TMP_FLOOR: ok" in got.stdout:
                 verdict("GOOD", got.stdout)
             elif got.returncode == 1 and "GATE_TMP_FLOOR: refused (" in got.stdout:
-                verdict("BAD", got.stdout)
+                if mixed and ("50.0 GiB / 10000000 inodes free" not in got.stdout
+                              or "need 60.0 GiB / 7000000 inodes" not in got.stdout):
+                    verdict("ERROR", got.stdout)
+                else:
+                    verdict("BAD", got.stdout)
             else:
                 verdict("ERROR", got.stdout + got.stderr)
         elif case["verb"] == "sweep":

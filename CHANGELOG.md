@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- CPP finish gates now reserve 40 GiB and 6,000,000 inodes by default.
+  Consumer defaults and explicit overrides are unchanged. Cleanup warns
+  when measured usage exceeds either reservation (#2192).
+
 ## [16.1.0] - 2026-12-19
 
 Eleven delivery PRs since v16.0.0 (`#2118`, `#2119`, `#2121`, `#2126`, `#2132`,

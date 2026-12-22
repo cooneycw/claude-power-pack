@@ -84,7 +84,7 @@ continuation.
 4. **Floor.** `statvfs` on the root reads free bytes and free inodes. The need
    is this gate's budget plus the recorded budget of every other live root
    under the same parent. A live marker with no readable budget is charged the
-   default. A stale root, whose lock is free, is not charged. Below the need,
+   legacy 20 GiB and 1,000,000 inodes. A stale root, whose lock is free, is not charged. Below the need,
    the gate prints this and starts no work:
 
    `FLOW_FINISH_GATE: fail (tmp floor: <parent> has X GiB / N inodes free; K verified live root(s) for uid U need Y GiB / M inodes; no gate work started)`
@@ -108,13 +108,33 @@ The gate prints these lines on stdout, all prefixed `FLOW_FINISH_GATE_TMP`:
 - `: <root>`
 - `_FLOOR: ok|refused (...)`
 - `: removed <root> (<bytes> bytes)` or `: retained <root> (<why>)`
+- `_OVERRUN: root=<root> resource=bytes|inodes observed=<count> budget=<count>`
+- `_USAGE: unknown root=<root> (incomplete walk)` when inventory fails
+
+At cleanup, including before returning for `KEEP_BASETEMP=1`, the gate counts
+each device/inode pair once, including the root and symlinks themselves.
+It uses allocated bytes (`st_blocks * 512`) and never follows links.
+Each resource strictly above its marker budget gets one warning. Equality
+is allowed. An incomplete walk reports unknown. These diagnostics leave
+the verdict and exit status unchanged. Transient peaks between start and
+cleanup are invisible. A killed gate or one still waiting on a surviving
+child may leave no final measurement.
 
 ### Knobs
 
+The target is CPP when the working directory's regular, non-symlink
+`pyproject.toml` declares `[project]` with `name = "claude-power-pack"`.
+Directory names and helper locations play no part. Missing or ambiguous
+identity, unreadable files or unavailable Python `tomllib` add a notice
+to the floor line and use consumer defaults. Each explicit override wins
+independently. Live peers keep their recorded budgets, including older
+gates. See the [measurement and sizing rationale](../measurements/gate-tmp/2026-12-22.md).
+
+
 | Variable | Default | Meaning |
 |---|---|---|
-| `CPP_GATE_TMP_BUDGET_GIB` | 20 | GiB charged per live gate. 18-19 GB was the largest measured basetemp. |
-| `CPP_GATE_TMP_INODE_BUDGET` | 1000000 | inodes charged per live gate |
+| `CPP_GATE_TMP_BUDGET_GIB` | 40 CPP, 20 otherwise | GiB charged per live gate. |
+| `CPP_GATE_TMP_INODE_BUDGET` | 6000000 CPP, 1000000 otherwise | inodes charged per live gate |
 | `CPP_GATE_TMP_REMOVE_WAIT_SECONDS` | 5 | how long removal waits for children to release the lock: 0-300 seconds with up to 3 decimals. The startup check and removal use one parser, so a value admitted before the suite is never refused after it. |
 | `KEEP_BASETEMP` | unset | `1` stops THIS gate removing its root at exit, and names it (the same name as Kyle #2751). Once the gate has exited the root is stale, and a later gate's sweep may remove it, so copy what you need. |
 

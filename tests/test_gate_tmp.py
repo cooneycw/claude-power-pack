@@ -663,3 +663,106 @@ def test_the_runner_never_hands_on_an_unrelated_descriptor(tmp_path: Path, monke
         assert result.exit_code != 0, "an unrelated descriptor was handed to the step"
     finally:
         os.close(fd)
+
+
+@pytest.mark.parametrize(("project", "gib", "inodes", "expected", "unknown"), [
+    ("claude-power-pack", "", "", (40, 6000000), False),
+    ("consumer", "", "", (20, 1000000), False),
+    ("missing", "", "", (20, 1000000), True),
+    ("unreadable", "", "", (20, 1000000), True),
+    ("ambiguous", "", "", (20, 1000000), True),
+    ("claude-power-pack", "1", "1000", (1, 1000), False),
+    ("consumer", "50", "7000000", (50, 7000000), False),
+    ("claude-power-pack", "3", "", (3, 6000000), False),
+    ("consumer", "", "2", (20, 2), False),
+])
+def test_target_budget(tmp_path: Path, project: str, gib: str, inodes: str,
+                       expected: tuple[int, int], unknown: bool) -> None:
+    target = tmp_path / ("claude-power-pack" if project == "consumer" else "arbitrary")
+    target.mkdir()
+    manifest = target / "pyproject.toml"
+    if project == "unreadable":
+        manifest.symlink_to(ROOT / "pyproject.toml")
+    elif project == "ambiguous":
+        manifest.write_text('[project]\nname="claude-power-pack"\nname="consumer"\n')
+    elif project != "missing":
+        manifest.write_text(f'[project]\nname="{project}"\n')
+    env, parent = gate_env(target, CPP_GATE_TMP_BUDGET_GIB=gib, CPP_GATE_TMP_INODE_BUDGET=inodes)
+    parent.chmod(0o700)
+    peer = plant_root(parent, "cgOld", budget=20, inodes=1000000)
+    if project == "missing":
+        (peer / ".cpp-gate").write_text(f"{FORMAT} uid={os.geteuid()} pid=1 start=1\n")
+    if project == "consumer":
+        env["CI"] = "true"
+    holder = Holder(peer)
+    try:
+        # Read the marker even when the real host lacks room for two suites.
+        assert not lock_is_free(peer)
+        got = subprocess.run(["bash", "-c", 'source "$1"; gate_tmp_begin; cat "$GATE_TMP_ROOT/.cpp-gate"',
+                              "bash", str(LIB)], cwd=target, env=env, capture_output=True, text=True, timeout=30)
+        assert got.returncode == 0, got.stderr
+        assert ("unknown target identity, using non-CPP defaults" in got.stdout) == unknown, got.stdout
+        size, count = expected
+        assert f"budget_gib={size} inodes={count}\n" in got.stdout
+        need = f"2 verified live root(s) for uid {os.geteuid()} need {size + 20}.0 GiB / {count + 1000000} inodes"
+        assert need in got.stdout
+    finally:
+        holder.release()
+
+
+@pytest.mark.parametrize(("extra_bytes", "limit"), [(0, 5), (512, 5), (0, 4), (512, 4), (None, 1)])
+def test_cleanup_inventory(tmp_path: Path, extra_bytes: int | None, limit: int) -> None:
+    root = plant_root(tmp_path, inodes=limit)
+    blob = root / "pytest-of-someone" / "blob"
+    (root / "alias").hardlink_to(blob)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "survivor").write_text("outside")
+    (root / "link").symlink_to(outside)
+    assert blob.stat().st_nlink == 2 and (root / "link").is_symlink()
+    # Set allocated blocks exactly at the GiB threshold without filling the host.
+    other = sum(p.lstat().st_blocks * 512 for p in (root, root / ".cpp-gate", blob.parent, root / "link"))
+    blocks = (1024**3 + (extra_bytes or 0) - other) // 512
+    (tmp_path / "sitecustomize.py").write_text(f"""
+import os, types
+original = os.lstat
+def measured(path, *args, **kwargs):
+    st = original(path, *args, **kwargs)
+    if st.st_ino == {blob.stat().st_ino}:
+        if {extra_bytes is None}:
+            raise PermissionError(path)
+        return types.SimpleNamespace(st_mode=st.st_mode, st_dev=st.st_dev, st_ino=st.st_ino, st_blocks={blocks})
+    return st
+os.lstat = measured
+""")
+    got = subprocess.run(["bash", str(LIB), "remove", str(root), "0"], capture_output=True, text=True,
+                         env=dict(os.environ, PYTHONPATH=str(tmp_path)), timeout=30)
+    assert got.returncode == 0 and not root.exists() and (outside / "survivor").exists(), got
+    warnings = [line for line in got.stdout.splitlines() if line.startswith("FLOW_FINISH_GATE_TMP_OVERRUN")]
+    if extra_bytes is None:
+        assert not warnings and f"FLOW_FINISH_GATE_TMP_USAGE: unknown root={root}" in got.stdout
+        return
+    total = 1024**3 + extra_bytes
+    assert f"({total} bytes)" in got.stdout, got.stdout
+    prefix = f"FLOW_FINISH_GATE_TMP_OVERRUN: root={root} resource="
+    expected = []
+    if extra_bytes:
+        expected.append(f"{prefix}bytes observed={total} budget={1024**3}")
+    if limit < 5:
+        expected.append(f"{prefix}inodes observed=5 budget={limit}")
+    assert warnings == expected
+
+
+@pytest.mark.parametrize("keep", ["0", "1"])
+@pytest.mark.parametrize("mode", ["ok", "fail"])
+def test_overrun_preserves_gate_result(tmp_path: Path, keep: str, mode: str) -> None:
+    normal, _ = run_gate(tmp_path, STUB_MODE=mode)
+    got, _ = run_gate(tmp_path, STUB_MODE=mode, KEEP_BASETEMP=keep, CPP_GATE_TMP_INODE_BUDGET="1")
+    root = announced_root(got.stdout)
+    assert root.exists() == (keep == "1")
+    assert got.stdout.count("FLOW_FINISH_GATE_TMP_OVERRUN:") == 1, got.stdout
+    assert f"root={root} resource=inodes observed=" in got.stdout and " budget=1\n" in got.stdout
+    assert got.returncode == normal.returncode
+    assert got.stderr.splitlines()[-1] == normal.stderr.splitlines()[-1]
+    assert [s for s in got.stdout.splitlines() if s.startswith("FLOW_FINISH_GATE:")] == [
+        s for s in normal.stdout.splitlines() if s.startswith("FLOW_FINISH_GATE:")]
