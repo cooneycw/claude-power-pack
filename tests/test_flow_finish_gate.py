@@ -5676,3 +5676,49 @@ def test_auto_command_docs_require_pre_review_before_counter_model_review(tmp_pa
     )
     assert r_codex_ok.returncode == 0, r_codex_ok.stdout + r_codex_ok.stderr
     assert _verdict(r_codex_ok) == "FLOW_FINISH_GATE: ok"
+
+
+# --- #2170: every receipt-path component, in the shell walk -------------------
+
+_GATE_IS_ROOT = hasattr(os, "geteuid") and os.geteuid() == 0
+_SHELL_DEFECT_WORDS = {"symlink": "is a symlink", "non-dir": "is not a directory",
+                       "unsearchable": "cannot be searched or read"}
+
+
+@requires_bash
+@requires_git
+@pytest.mark.parametrize("defect", ["symlink", "non-dir", "unsearchable"])
+@pytest.mark.parametrize("component", ["docs", "docs/measurements", "docs/measurements/counter-model"])
+def test_enrolment_only_reads_unknown_for_every_receipt_path_component_defect(
+        tmp_path: Path, component: str, defect: str) -> None:
+    """The shell answers before Python is asked: the line names the component,
+    which only cm_enrolment_evaluate's own walk emits. Never not-enrolled."""
+    from tests.counter_model_fixtures import apply_component_defect, restore_component_modes
+
+    if defect == "unsearchable" and _GATE_IS_ROOT:
+        pytest.skip("uid 0 searches a mode-000 directory anyway; the unsearchable case needs a non-root run")
+    repo = _enrolled_repo(tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    try:
+        apply_component_defect(repo, component, defect, outside)
+        got = _enrolment_only(repo)
+    finally:
+        restore_component_modes(repo)
+    line = _counter_model_line(got)
+    assert line == (f"FLOW_FINISH_GATE_COUNTER_MODEL: unknown: the counter-model receipts path component "
+                    f"{component} {_SHELL_DEFECT_WORDS[defect]}"), got.stdout + got.stderr
+    assert _verdict(got) == "FLOW_FINISH_GATE: fail (counter-model line unknown)"
+    assert got.returncode == 1
+
+
+@requires_bash
+@requires_git
+@pytest.mark.parametrize("component", ["docs", "docs/measurements", "docs/measurements/counter-model"])
+def test_enrolment_only_still_reads_not_enrolled_when_a_component_is_absent(
+        tmp_path: Path, component: str) -> None:
+    repo = _enrolled_repo(tmp_path)
+    shutil.rmtree(repo / component)
+    assert not os.path.lexists(repo / component), "precondition: the component is genuinely absent"
+    got = _enrolment_only(repo)
+    assert _counter_model_line(got).startswith("FLOW_FINISH_GATE_COUNTER_MODEL: not-enrolled: "), got.stdout

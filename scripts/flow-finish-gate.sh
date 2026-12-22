@@ -825,22 +825,41 @@ fi
 # `good-check-summary-mode-not-enforced`.
 
 cm_enrolment_evaluate() {
-    local root receipts _cm_answer _cm_code
+    local root _cm_answer _cm_code _cm_path _cm_part _cm_shown=""
     local -a _cm_args=()
     # Bootstrap only: an unenrolled repository still works without Python.
     # No receipt is read here. All enrolled-repository decisions are Python's.
     root=$(git rev-parse --show-toplevel 2>/dev/null) || root="$PWD"
-    receipts="$root/docs/measurements/counter-model"
-    if [[ -L "$receipts" && ! -d "$receipts" ]]; then
-        CM_ENROLMENT_STATE=unknown
-        CM_ENROLMENT_LINE="unknown: the counter-model receipts path is a dangling symlink"
-        return
-    fi
-    if [[ ! -d "$receipts" ]]; then
-        CM_ENROLMENT_STATE=not-enrolled
-        CM_ENROLMENT_LINE="not-enrolled: this repository carries no counter-model receipts directory"
-        return
-    fi
+    # Walk EVERY component, not only the leaf (#2170). `not-enrolled` switches
+    # the requirement OFF, so it is answered only for a component that is
+    # genuinely absent beneath a searchable parent. A symlink (dangling or not),
+    # a non-directory or an unsearchable directory is a state this gate cannot
+    # see, and reads `unknown` - the same verdicts the Python walk gives.
+    _cm_path="$root"
+    for _cm_part in docs measurements counter-model; do
+        _cm_path="$_cm_path/$_cm_part"
+        _cm_shown="${_cm_shown:+$_cm_shown/}$_cm_part"
+        if [[ -L "$_cm_path" ]]; then
+            CM_ENROLMENT_STATE=unknown
+            CM_ENROLMENT_LINE="unknown: the counter-model receipts path component $_cm_shown is a symlink"
+            return
+        fi
+        if [[ ! -e "$_cm_path" ]]; then
+            CM_ENROLMENT_STATE=not-enrolled
+            CM_ENROLMENT_LINE="not-enrolled: this repository carries no counter-model receipts directory"
+            return
+        fi
+        if [[ ! -d "$_cm_path" ]]; then
+            CM_ENROLMENT_STATE=unknown
+            CM_ENROLMENT_LINE="unknown: the counter-model receipts path component $_cm_shown is not a directory"
+            return
+        fi
+        if [[ ! -r "$_cm_path" || ! -x "$_cm_path" ]]; then
+            CM_ENROLMENT_STATE=unknown
+            CM_ENROLMENT_LINE="unknown: the counter-model receipts path component $_cm_shown cannot be searched or read"
+            return
+        fi
+    done
     if [[ -z "$CM_RECEIPT_HELPER" || ! -f "$CM_RECEIPT_HELPER" ]]; then
         CM_ENROLMENT_STATE=unknown
         CM_ENROLMENT_LINE="unknown: the receipt helper is missing, failed, or returned no declared enrolment answer"

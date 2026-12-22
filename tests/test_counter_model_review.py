@@ -4602,3 +4602,155 @@ def test_finding_kind_stays_with_its_own_heading() -> None:
     assert "Kind:" not in text.split("### [LOW]")[0]
     _, findings = CM.parse_review(text)
     assert [f["kind"] for f in findings] == ["unstated", "simplification"]
+
+
+# --- #2170: receipt-path components, bounded decoding, strict timestamps ------
+
+from tests.counter_model_fixtures import (  # noqa: E402
+    COMPONENT_DEFECTS,
+    RECEIPT_COMPONENTS,
+    apply_component_defect,
+    restore_component_modes,
+)
+
+_IS_ROOT = hasattr(os, "geteuid") and os.geteuid() == 0
+
+
+def _receipts_repo(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    from lib.disposable_git import init_disposable_repository
+
+    repo = tmp_path / "repo"
+    env = init_disposable_repository(repo, initial_branch="issue-2170-fixture")
+    receipts = repo / "docs/measurements/counter-model"
+    receipts.mkdir(parents=True)
+    (receipts / "r.json").write_text(json.dumps(dict(_RAN_BASE, branch="issue-2170-fixture")))
+    (repo / "f.txt").write_text("x\n")
+    subprocess.run(["git", "add", "-A"], cwd=repo, env=env, check=True)
+    subprocess.run(["git", "commit", "-qm", "base"], cwd=repo, env=env, check=True)
+    return repo, env
+
+
+def _enrol_in_process(repo: Path, mode: str = "enrolment"):
+    saved = {k: os.environ.pop(k) for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE") if k in os.environ}
+    try:
+        return CM.evaluate_enrolment(repo, "issue-2170-fixture", mode)
+    finally:
+        os.environ.update(saved)
+
+
+@pytest.fixture
+def defect_repo(tmp_path: Path):
+    repo, env = _receipts_repo(tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    yield repo, env, outside
+    restore_component_modes(repo)
+
+
+@requires_git
+@pytest.mark.parametrize("defect", COMPONENT_DEFECTS)
+@pytest.mark.parametrize("component", RECEIPT_COMPONENTS)
+def test_receipt_path_component_defect_reads_unknown_in_the_python_tool(
+        defect_repo, component: str, defect: str) -> None:
+    """Symlink, non-directory or unsearchable at ANY of the three components is
+    unknown - in enrolment, in validate, and for the writer - never not-enrolled."""
+    if defect == "unsearchable" and _IS_ROOT:
+        pytest.skip("uid 0 searches a mode-000 directory anyway; the unsearchable case needs a non-root run")
+    repo, env, outside = defect_repo
+    apply_component_defect(repo, component, defect, outside)
+
+    for mode in ("enrolment", "gate"):
+        answer = _enrol_in_process(repo, mode)
+        assert answer.state == "unknown", (mode, answer.state, answer.line)
+        assert "cannot be examined" in answer.line, answer.line
+
+    receipts = repo / "docs/measurements/counter-model"
+    validated = subprocess.run([sys.executable, str(SCRIPT), "validate", "--dir", str(receipts)],
+                               cwd=repo, env=env, capture_output=True, text=True, check=False)
+    assert validated.returncode == 1, validated.stdout + validated.stderr
+    assert "COUNTER_MODEL_RECEIPTS: unknown" in validated.stdout
+    assert "not examinable" in validated.stdout
+
+    single = subprocess.run([sys.executable, str(SCRIPT), "render", "--receipt", str(receipts / "r.json")],
+                            cwd=repo, env=env, capture_output=True, text=True, check=False)
+    assert single.returncode == 1 and "COUNTER_MODEL_RENDER: unknown" in single.stderr, single.stderr
+
+
+@requires_git
+@pytest.mark.parametrize("component", RECEIPT_COMPONENTS)
+def test_absent_receipt_path_component_still_reads_not_enrolled(tmp_path: Path, component: str) -> None:
+    repo, _env = _receipts_repo(tmp_path)
+    shutil.rmtree(repo / component)
+    assert not os.path.lexists(repo / component), "precondition: the component is genuinely absent"
+    answer = _enrol_in_process(repo)
+    assert answer.state == "not-enrolled", answer.line
+
+
+@requires_git
+def test_symlinked_receipt_file_reads_unknown_not_its_target(tmp_path: Path) -> None:
+    repo, _env = _receipts_repo(tmp_path)
+    outside = tmp_path / "planted.json"
+    outside.write_text(json.dumps(dict(_RAN_BASE, branch="issue-2170-fixture")))
+    link = repo / "docs/measurements/counter-model/planted.json"
+    link.symlink_to(outside)
+    assert link.is_symlink() and link.resolve() == outside.resolve(), "precondition: a symlinked receipt"
+    answer = _enrol_in_process(repo)
+    assert answer.state == "unknown" and "planted.json" in answer.line, answer.line
+
+
+@requires_git
+@pytest.mark.parametrize("defect", ["symlink", "non-dir"])
+def test_writer_refuses_an_unexaminable_receipts_path(tmp_path: Path, defect: str) -> None:
+    repo, _env = _receipts_repo(tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    apply_component_defect(repo, "docs/measurements", defect, outside)
+    before = sorted(p.name for p in outside.rglob("*"))
+    result = _write_ran(tmp_path, "--dir", str(repo / "docs/measurements/counter-model"))
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "cannot be examined" in result.stderr
+    assert sorted(p.name for p in outside.rglob("*")) == before, "nothing was written through the link"
+
+
+@requires_git
+@pytest.mark.parametrize("payload", [
+    b"[" * 100_000 + b"]" * 100_000,
+    b'{"passes": ' + b"9" * 10_000 + b"}",
+    b'{"pad": "' + b"x" * (300 * 1024) + b'"}',
+], ids=["deep-nesting", "oversized-int", "oversized-file"])  # short ids: the id lands in the child's env
+def test_hostile_receipt_json_is_a_controlled_refusal(tmp_path: Path, payload: bytes) -> None:
+    receipts = tmp_path / "receipts"
+    receipts.mkdir()
+    (receipts / "hostile.json").write_bytes(payload)
+    with pytest.raises(ValueError):
+        CM.load_receipt_json(payload)
+    for argv in (["validate", "--dir", str(receipts)],
+                 ["validate", "--file", str(receipts / "hostile.json")],
+                 ["render", "--receipt", str(receipts / "hostile.json")]):
+        result = subprocess.run([sys.executable, str(SCRIPT), *argv], capture_output=True, text=True, check=False)
+        assert result.returncode == 1, (argv, result.stdout, result.stderr)
+        assert "Traceback" not in result.stderr, (argv, result.stderr)
+
+
+@requires_git
+def test_hostile_receipt_json_reads_unknown_in_enrolment(tmp_path: Path) -> None:
+    repo, _env = _receipts_repo(tmp_path)
+    (repo / "docs/measurements/counter-model/deep.json").write_bytes(b"[" * 100_000 + b"]" * 100_000)
+    answer = _enrol_in_process(repo)
+    assert answer.state == "unknown" and "deep.json" in answer.line, answer.line
+
+
+@pytest.mark.parametrize("stamp", [
+    "2026-02-30T00:00:00Z", "2026-12-21T25:00:00Z", "2026-12-21T12:61:00Z",
+    "2026-12-21T12:00:60Z", "2026-02-30T25:61:61Z", "2026-13-01T00:00:00Z",
+    "2026-12-21T12:00:00+00:00", "2026-12-21T12:00:00.5Z", "2026-12-21 12:00:00Z",
+])
+def test_impossible_or_non_canonical_recorded_at_is_refused(stamp: str) -> None:
+    receipt = dict(_RAN_BASE, recorded_at=stamp)
+    problems = CM.validate(receipt, "fixture")
+    assert any("recorded_at" in problem for problem in problems), problems
+
+
+def test_real_recorded_at_passes_the_calendar_check() -> None:
+    assert CM.recorded_at_problem("2024-02-29T23:59:59Z") is None
+    assert CM.recorded_at_problem("2026-02-29T00:00:00Z") is not None

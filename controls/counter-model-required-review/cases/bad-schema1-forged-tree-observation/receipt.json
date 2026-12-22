@@ -1,0 +1,50 @@
+{
+  "branch": "case-review",
+  "counts": {
+    "accepted": 0,
+    "deferred": 0,
+    "rejected": 0
+  },
+  "head": "ffffffffffffffffffffffffffffffffffffffff",
+  "implementer": "claude/claude-opus-5",
+  "issue": "2170",
+  "network": "unverified",
+  "passes": 1,
+  "recorded_at": "2026-12-21T00:00:00Z",
+  "red_cases": {
+    "already_covered": 0,
+    "proposed": 0
+  },
+  "required_review_skip_reason": "partial review: diff only",
+  "reviewed_artifact": {
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "3333333333333333333333333333333333333333333333333333333333333333",
+        "head": "1111111111111111111111111111111111111111",
+        "paths": 1,
+        "tree": "2222222222222222222222222222222222222222"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "3333333333333333333333333333333333333333333333333333333333333333",
+        "head": "1111111111111111111111111111111111111111",
+        "paths": 1,
+        "tree": "2222222222222222222222222222222222222222"
+      },
+      "default_ref": "refs/remotes/origin/does-not-exist",
+      "measurements": {
+        "exec_log_sha256": null,
+        "network": "unverified",
+        "network_source": "unverified",
+        "scope": "diff-only"
+      },
+      "merge_base": "0000000000000000000000000000000000000000",
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6-astra",
+  "schema": 1,
+  "scope": "diff-only",
+  "status": "ran"
+}

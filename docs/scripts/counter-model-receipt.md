@@ -82,6 +82,19 @@ a partial scope or explicitly unverified network needs a nonblank, explicit
 `--required-review-skip-reason`. This records why the required review was honestly
 skipped; it does not upgrade its scope or network label.
 
+Live (non-archival) required evaluation verifies a partial review too (#2170): a
+`reviewed_artifact.tree_observation` requires schema 5, so a lower schema cannot carry
+one past the live checks, and for every scope the observed heads must be commits in
+history whose committed trees match the observation, the observation's `default_ref`
+must exist and be the authoritative default, and its `merge_base` must be a real
+ancestor. Archival default-branch records keep their offline validation unchanged.
+Every reader reaches receipts through one walk of `docs`, `docs/measurements` and
+`docs/measurements/counter-model` that refuses symlinked, non-directory and unsearchable
+components (`unknown`, never `not-enrolled`) and reads files through the pinned
+directory descriptor; every receipt is decoded by one bounded loader (256 KiB, nesting
+and oversized integers refused), and `recorded_at` must be an exact UTC second that
+exists on the calendar.
+
 `render --receipt RECEIPT [--required]` emits the PR block using validated measured labels,
 including whether the review was advisory or honestly skipped. Network labels
 from a Codex launch remain sandbox-probe proxies, not continuous network proof.
