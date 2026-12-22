@@ -5,36 +5,31 @@ allowed-tools: Bash(python3 ~/.claude/scripts/agy-run.py:*), Read
 
 # Ask Antigravity
 
-Send the user's question to the pinned Antigravity CLI (agy 1.6.2) through
-`agy-run.py`, and relay the answer as **Antigravity (model unattested)**. agy
-reports no served model, so never name one and never call the answer a receipt.
+Send the user's question to pinned `agy` 1.6.2 via `~/.claude/scripts/agy-run.py`
+(never call `agy` directly) and relay the answer as **Antigravity (model
+unattested)**. `agy` reports no served model; never name one or call the answer
+a receipt.
 
-Use `~/.claude/scripts/agy-run.py`; never call `agy` directly. The runner builds
-the child env from an allowlist (PATH, HOME, LANG, TERM, XDG_*) plus forced
-`AGY_CLI_DISABLE_AUTO_UPDATE=true` (caller override ignored), so no API key or
-token reaches agy. agy signs in with its own login, unread by CPP.
+The runner builds an allowlisted child env (`PATH`, `HOME`, `LANG`, `TERM`,
+`XDG_*`) plus forced `AGY_CLI_DISABLE_AUTO_UPDATE=true` (override ignored), so
+no API key reaches `agy`. `agy` uses its own login, unread by CPP.
 
-Take the question from the command arguments; ask for one if missing. Choose a
-new output path outside the repository and pass the question on stdin:
+Take the question from arguments (ask if missing). Pick a new output path
+outside the repository and pass the question on stdin:
 
 ```bash
 python3 ~/.claude/scripts/agy-run.py ask --root REPOSITORY --output /tmp/agy-ask-UNIQUE.json
 ```
 
-agy works in a private read-only snapshot of the COMMITTED files: commit
-anything it should see. The deny settings configure pre-execution rules for
-writes, shell commands, MCP, and URL tools (`read_url`, `execute_url`); on
-1.6.2, live L2 measurement observed pre-execution denial (`ERROR`) for the five
-workspace/outside write and shell-command attempts (`write_file`, `edit_file`,
-`run_command`), while URL and MCP rules were configured without live network
-exercise. Undeniable tools such as `search_web`, subagents, and image
-generation cannot be denied ahead of time and are detected and refused after
-completion, so the runner cannot guarantee network isolation or pre-execution
-egress blocking before refusal. The run is also refused if anything changes, if
-any non-read or unknown tool completes, or if agy is not 1.6.2.
+`agy` runs on a private read-only snapshot of COMMITTED files. Deny rules
+configure pre-execution blocks for writes, shell commands, MCP, and URL tools
+(`read_url`, `execute_url`); 1.6.2 L2 verified write/command denials live, while
+URL/MCP rules were not exercised live. Undeniable tools (`search_web`,
+subagents, image generation) are refused only after completion, so network
+isolation and pre-execution egress blocking are not guaranteed. Runs also refuse
+changes, non-read/unknown tool completions, or non-1.6.2 `agy`.
 
-On exit 0, read the packet's `answer` and relay it attributed to "Antigravity
-(model unattested)". On exit 3, report the `AGY_RUN: refused (...)` reason
-verbatim and claim no answer. A refusal naming `search_web` means query text
-already reached Google search: say so. agy keeps the conversation in its own
-history under `~/.gemini`. See `docs/scripts/agy-run.md`.
+On exit 0, relay the packet `answer` as "Antigravity (model unattested)". On
+exit 3, report `AGY_RUN: refused (...)` verbatim; a `search_web` refusal means
+query text already reached Google search (say so). History stays under
+`~/.gemini`. See `docs/scripts/agy-run.md`.
