@@ -1624,6 +1624,18 @@
   "parser_path": "reference/check-md-relative-links.py",
   "parser_sha256": "e807b3bb918ab46fed38e27a979956896fa0f5543221798ad80c75d9c05698cd",
   "attributed_input_delta": {
+    "cicd-pipeline/docs/agents/generated-ci-enrolment.md": {
+      "baseline": [
+        "1a9a6ccd8a6742e14e01377467dc8cafb30874aec3f78ff48b9a0891d4256bb0",
+        420
+      ],
+      "candidate": [
+        "a0d6dffad15969861bae22fd84341f6d97a04656418f278e1763cfd18a0bbee1",
+        420
+      ],
+      "source_commit": "d054c2c77e5a36a6c815958a1c693ba0d0fe98a8",
+      "reason": "issue #2161: document Woodpecker prepare-default-ref fetch and pre-#2147 fallback in generated-ci-enrolment.md"
+    },
     "cpp-help/reference.md": {
       "baseline": [
         "004837468700505d904b735cc6f2da4a80743c5f5c7a5a33c64494214f4ba6de",

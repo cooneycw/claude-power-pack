@@ -1,0 +1,9 @@
+{
+  "name": "bad-stale-default-ref-delta-rebound",
+  "cpp_era": "post-2147",
+  "default_branch": "main",
+  "receipt_mode": "stale-base-after-merge",
+  "consumer_origin_main": "stale-m0",
+  "break_origin": false,
+  "expect": "refused"
+}
