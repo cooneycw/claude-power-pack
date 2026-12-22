@@ -636,10 +636,65 @@ codex_git_isolation() {
     CODEX_GIT_RESET_ENV+=("GIT_CONFIG_COUNT=${#git_resets[@]}")
 }
 
+codex_exec_ask() {
+    if [[ $# -eq 0 ]]; then
+        echo "Usage: codex-child-env.sh --exec-ask -- CODEX_EXEC_ARGS..." >&2
+        return 2
+    fi
+    if [[ $1 == -- ]]; then
+        shift
+    fi
+    if [[ $# -eq 0 ]]; then
+        echo "Usage: codex-child-env.sh --exec-ask -- CODEX_EXEC_ARGS..." >&2
+        return 2
+    fi
+    local codex_bin
+    codex_bin=$(type -P codex) || codex_bin=""
+    if [[ -z $codex_bin || ! -x $codex_bin ]]; then
+        echo "ERROR: Codex CLI not found" >&2
+        return 127
+    fi
+    # #2150: strict env -i allowlist matching codex-review-run.sh so AGY/Claude
+    # session credentials (ANTIGRAVITY_CSRF_TOKEN, ANTIGRAVITY_LS_ADDRESS, etc.)
+    # and ambient provider/GitHub tokens never reach the delegated codex child.
+    # Forwards codex exec flags after `--` (e.g. --json, --sandbox, --color,
+    # --skip-git-repo-check, --output-last-message).
+    local -a ask_env=(
+        "PATH=$PATH"
+        "GIT_TERMINAL_PROMPT=0"
+        "GIT_ASKPASS=false"
+        "GIT_SSH_COMMAND=false"
+        "GH_PROMPT_DISABLED=1"
+    )
+    local name val
+    for name in HOME CODEX_HOME TMPDIR TEMP TMP TERM LANG LC_ALL LC_CTYPE TZ \
+        SSL_CERT_FILE SSL_CERT_DIR NODE_EXTRA_CA_CERTS REQUESTS_CA_BUNDLE CURL_CA_BUNDLE \
+        NO_PROXY no_proxy; do
+        if [[ -v $name ]]; then
+            ask_env+=("$name=${!name}")
+        fi
+    done
+    for name in HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy; do
+        if [[ -v $name ]]; then
+            val=${!name}
+            if ! codex_has_http_userinfo "$val"; then
+                ask_env+=("$name=$val")
+            fi
+        fi
+    done
+    trap - EXIT
+    exec env -i "${ask_env[@]}" "$codex_bin" exec "$@"
+}
+
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     trap 'printf "CODEX_CHILD_ENV_EXIT=%d\n" "$?" >&2' EXIT
+    if [[ ${1-} == --exec-ask ]]; then
+        shift
+        codex_exec_ask "$@"
+        exit $?
+    fi
     if [[ $# != 2 ]]; then
-        echo "Usage: codex-child-env.sh CODEX_HOME WORKTREE" >&2
+        echo "Usage: codex-child-env.sh CODEX_HOME WORKTREE | --exec-ask -- CODEX_EXEC_ARGS..." >&2
         exit 2
     fi
     codex_check_config "$@"
