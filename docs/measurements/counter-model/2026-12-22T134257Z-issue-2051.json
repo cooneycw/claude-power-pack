@@ -1,0 +1,103 @@
+{
+  "branch": "issue-2051-gh-pr-merge-coordinator-exit-code-75-after-gh-pr-m",
+  "counts": {
+    "accepted": 0,
+    "deferred": 1,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 0,
+      "edge-case": 0,
+      "plan-bookkeeping": 0,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 0,
+      "unstated": 1
+    },
+    "report_record": 147,
+    "scope": "selected_report"
+  },
+  "head": "d72ee13642ebc8d55050f0c4683c0e611437c600",
+  "implementer": "codex/gpt-6.3-astra",
+  "implementer_evidence": {
+    "kind": "thread_id",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/22/rollout-2026-12-22T11-33-12-01a29d86-e3a4-7562-9f77-d02797033e40.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 2700682,
+        "path": "2026/12/22/rollout-2026-12-22T11-33-12-01a29d86-e3a4-7562-9f77-d02797033e40.jsonl",
+        "sha256": "002e5a32e612c8a6e873b3033910cfeb09ee93162fe3cf6ede5fe0008cf33878"
+      }
+    ],
+    "thread_id": "01a29d86-e3a4-7562-9f77-d02797033e40"
+  },
+  "issue": "2051",
+  "local_credentials": "unknown",
+  "network": "unverified",
+  "passes": 1,
+  "recorded_at": "2026-12-22T13:42:57Z",
+  "red_cases": {
+    "already_covered": 0,
+    "proposed": 1
+  },
+  "review_limitations": [
+    "network-unprobed"
+  ],
+  "reviewed_artifact": {
+    "base_sha": "d5a2829681466db59f3367168edad74499ecbdd5",
+    "merge_base": "d5a2829681466db59f3367168edad74499ecbdd5",
+    "method": "runtime-head",
+    "patch_sha256": "572082987af3f469605ed9d4b52b8548828b4910f3b1ae6ad1ccb345f09d46da",
+    "report_record": 147,
+    "review_delta": false,
+    "target_head": "d72ee13642ebc8d55050f0c4683c0e611437c600",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "1ea4947a75f591b39bb4d2c401b3225c2e9909a508edebb7949a236d47f750ef",
+        "head": "d72ee13642ebc8d55050f0c4683c0e611437c600",
+        "paths": 6613,
+        "tree": "0689fd8d7494bf817bedd6a8e0989f83fa2fee84"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "1ea4947a75f591b39bb4d2c401b3225c2e9909a508edebb7949a236d47f750ef",
+        "head": "d72ee13642ebc8d55050f0c4683c0e611437c600",
+        "paths": 6613,
+        "tree": "0689fd8d7494bf817bedd6a8e0989f83fa2fee84"
+      },
+      "measurements": {
+        "exec_log_sha256": null,
+        "network": "unverified",
+        "network_source": "unverified",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "claude/claude-opus-5-5",
+  "reviewer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "c19b8ea4-b3f2-4b21-9e20-3175d2f642f1",
+    "sources": [
+      {
+        "bytes": 601813,
+        "path": "-home-user-Projects-claude-power-pack-issue-2051-gh-pr-merge-coordinator-exit-code-75-after-gh-pr-m/c19b8ea4-b3f2-4b21-9e20-3175d2f642f1.jsonl",
+        "sha256": "5f0dc33123d4af609997b6a8e9c0e75fb6c95e4efa05c5b47a0cbfe5acb27c50"
+      }
+    ],
+    "transcript": "-home-user-Projects-claude-power-pack-issue-2051-gh-pr-merge-coordinator-exit-code-75-after-gh-pr-m/c19b8ea4-b3f2-4b21-9e20-3175d2f642f1.jsonl"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}
