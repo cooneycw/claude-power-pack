@@ -1,0 +1,110 @@
+{
+  "branch": "issue-2150-security-codex-ask-scrub-antigravity-session-credentials",
+  "counts": {
+    "accepted": 7,
+    "deferred": 7,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 0,
+      "edge-case": 1,
+      "plan-bookkeeping": 2,
+      "security": 1,
+      "simplification": 0,
+      "test-adequacy": 3,
+      "unstated": 0
+    },
+    "report_record": 63,
+    "scope": "selected_report"
+  },
+  "extra_passes_reason": "Woodpecker PR CI pipeline 4441 secret-scan failed on synthetic test literals at tests/test_codex_ask.py:3499,3501; orchestrator authorized Pass-3 surgical placeholder replacement",
+  "head": "2ded6cdfd03126180f2ceb9f8809cfdc3b08582e",
+  "implementer": "agy/gemini-4-neon-high",
+  "implementer_evidence": {
+    "agy_conversation_id": "acabcc78-8ab0-4db7-ab3e-fdeac6d8b81f",
+    "kind": "agy_conversation_id",
+    "models": [
+      "agy/gemini-4-neon-high"
+    ],
+    "runtime": "agy",
+    "sources": [
+      {
+        "bytes": 4203857,
+        "path": "acabcc78-8ab0-4db7-ab3e-fdeac6d8b81f/.system_generated/logs/transcript_full.jsonl",
+        "sha256": "a1f302ad9b09926ce4c0e8788ceef5e64852f670d46a3e9cc8ce5643a9f5d16e"
+      }
+    ],
+    "transcript": "acabcc78-8ab0-4db7-ab3e-fdeac6d8b81f/.system_generated/logs/transcript_full.jsonl"
+  },
+  "issue": "2150",
+  "local_credentials": "absent",
+  "network": "unverified",
+  "passes": 3,
+  "recorded_at": "2026-12-22T09:46:43Z",
+  "red_cases": {
+    "already_covered": 10,
+    "proposed": 11
+  },
+  "required_review_skip_reason": "Host Linux bwrap sandbox fails loopback RTM_NEWADDR (Operation not permitted), forcing codex-review-run.sh to diff-only scope and network=unverified (sandbox-probe-proxy); full-scope diff reviewed across 3 passes by codex/gpt-6.3-astra with 0 CRITICAL and 0 HIGH findings across all 3 passes (Pass 3 authorized for Woodpecker PR CI pipeline 4441 secret-scan placeholder fix).",
+  "reviewed_artifact": {
+    "base_sha": "ffef4a6f99863769d035aaba6698d8f5bd189f58",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "ffef4a6f99863769d035aaba6698d8f5bd189f58",
+    "method": "captured-patch",
+    "patch_sha256": "db77574d019a2df838548e635a963b820d9df1aa7bd1dcef5ecf0680d90039ce",
+    "report_record": 63,
+    "review_delta": false,
+    "target_head": "2ded6cdfd03126180f2ceb9f8809cfdc3b08582e",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "f445330168178c284a651a352e39f0fba676b9d8778f59629e6bb6fdd52caee0",
+        "head": "2ded6cdfd03126180f2ceb9f8809cfdc3b08582e",
+        "paths": 6610,
+        "tree": "caf3094ded0739884fcbb1b4b6810760fe3a89b8"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "f445330168178c284a651a352e39f0fba676b9d8778f59629e6bb6fdd52caee0",
+        "head": "2ded6cdfd03126180f2ceb9f8809cfdc3b08582e",
+        "paths": 6610,
+        "tree": "caf3094ded0739884fcbb1b4b6810760fe3a89b8"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "3f41973e4e7cef9257b5c31c754de2194170863022635ff2264b0452ef049089",
+        "network": "unverified",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "diff-only"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.bGfmMO",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/22/rollout-2026-12-22T04-41-56-01a29d21-0122-7d90-9905-798db42d7e99.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 9179,
+        "path": "codex-review-stream.bGfmMO",
+        "sha256": "3f41973e4e7cef9257b5c31c754de2194170863022635ff2264b0452ef049089"
+      },
+      {
+        "bytes": 522102,
+        "path": "2026/12/22/rollout-2026-12-22T04-41-56-01a29d21-0122-7d90-9905-798db42d7e99.jsonl",
+        "sha256": "8cc8b49790b9b9a54ab797e40d4292e4f88c5f4c3f58bb00702f4da16529c162"
+      }
+    ],
+    "thread_id": "01a29d21-0122-7d90-9905-798db42d7e99"
+  },
+  "schema": 5,
+  "scope": "diff-only",
+  "status": "ran"
+}
