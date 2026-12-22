@@ -2,6 +2,7 @@
 """Score Woodpecker default-ref preparation and pre-#2147 compatibility (#2161)."""
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import json
 import os
@@ -10,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -19,6 +21,44 @@ from tests.counter_model_fixtures import _canonical_patch_sha256, modern_receipt
 
 PREFIX = "PINNED_DEFAULT_REF_CONTROL: "
 CONSUMER_ORIGIN_URL = "https://github.com/o/r.git"
+_GIT_REPO_ENV_VARS = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_NAMESPACE",
+    "GIT_SUPER_PREFIX",
+    "GIT_PREFIX",
+)
+
+
+def _clean_git_env(base_env: Mapping[str, str] | None = None) -> dict[str, str]:
+    env = dict(os.environ if base_env is None else base_env)
+    for key in _GIT_REPO_ENV_VARS:
+        env.pop(key, None)
+    env.update(
+        {
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_AUTHOR_NAME": "Owned fixture",
+            "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+            "GIT_COMMITTER_NAME": "Owned fixture",
+            "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
+            "GIT_TERMINAL_PROMPT": "0",
+        }
+    )
+    return env
+
+
+@contextlib.contextmanager
+def _without_git_repo_env() -> Iterator[None]:
+    saved = {key: os.environ.pop(key) for key in _GIT_REPO_ENV_VARS if key in os.environ}
+    try:
+        yield
+    finally:
+        os.environ.update(saved)
 
 
 def _git(repo: Path, env: dict[str, str], *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -92,7 +132,8 @@ def _build_consumer(
     receipt_mode: str,
     consumer_origin_main: str,
     break_origin: bool,
-) -> tuple[Path, Path, str]:
+    shallow_depth: int | None = None,
+) -> tuple[Path, Path, str, str]:
     src = base / "consumer-src"
     origin = base / "consumer-origin.git"
     work = base / "consumer-work"
@@ -105,9 +146,10 @@ def _build_consumer(
     _git(src, env, "commit", "-qm", "base-m0")
     m0 = _git(src, env, "rev-parse", "HEAD").stdout.strip()
 
-    if receipt_mode == "stale-base-after-merge":
-        # Advance default branch M0 -> M1 while owned-branch merges M1 into C2,
-        # then record a full-scope receipt pinned to stale M0 instead of M1.
+    if receipt_mode in ("stale-base-after-merge", "valid-after-merge"):
+        # Advance default branch M0 -> M1 while owned-branch merges M1 into C2.
+        # stale-base-after-merge pins the receipt to stale M0; valid-after-merge
+        # pins the receipt to current M1.
         (src / "upstream.py").write_text("upstream = 1\n")
         _git(src, env, "add", ".")
         _git(src, env, "commit", "-qm", "default-m1")
@@ -119,7 +161,7 @@ def _build_consumer(
         _git(src, env, "commit", "-qm", "c1")
         _git(src, env, "merge", "--no-edit", "-q", default_branch)
         c2 = _git(src, env, "rev-parse", "HEAD").stdout.strip()
-        base_for_receipt = m0
+        base_for_receipt = m0 if receipt_mode == "stale-base-after-merge" else m1
     else:
         m1 = m0
         _git(src, env, "switch", "-qc", "owned-branch")
@@ -132,26 +174,27 @@ def _build_consumer(
         c2 = _git(src, env, "rev-parse", "HEAD").stdout.strip()
         base_for_receipt = m0
 
-    patch_sha = _canonical_patch_sha256(src, base_for_receipt, c2)
-    receipt = modern_receipt(
-        {
-            "branch": "owned-branch",
-            "head": c2,
-            "status": "ran",
-            "scope": "full",
-            "passes": 1,
-            "reviewed_artifact": {
-                "target_head": c2,
-                "base_sha": base_for_receipt,
-                "merge_base": base_for_receipt,
-                "patch_sha256": patch_sha,
-                "method": "runtime-head",
-                "default_ref": f"refs/remotes/origin/{default_branch}",
-                "review_delta": False,
+    with _without_git_repo_env():
+        patch_sha = _canonical_patch_sha256(src, base_for_receipt, c2)
+        receipt = modern_receipt(
+            {
+                "branch": "owned-branch",
+                "head": c2,
+                "status": "ran",
+                "scope": "full",
+                "passes": 1,
+                "reviewed_artifact": {
+                    "target_head": c2,
+                    "base_sha": base_for_receipt,
+                    "merge_base": base_for_receipt,
+                    "patch_sha256": patch_sha,
+                    "method": "runtime-head",
+                    "default_ref": f"refs/remotes/origin/{default_branch}",
+                    "review_delta": False,
+                },
             },
-        },
-        repo=src,
-    )
+            repo=src,
+        )
     receipt["reviewed_artifact"]["base_sha"] = base_for_receipt
     receipt["reviewed_artifact"]["merge_base"] = base_for_receipt
     receipt["reviewed_artifact"]["patch_sha256"] = patch_sha
@@ -169,15 +212,22 @@ def _build_consumer(
     _git(src, env, "push", "-q", str(origin), default_branch)
     _git(src, env, "push", "-q", str(origin), "refs/heads/owned-branch:refs/pull/12/head")
 
-    # Simulate Woodpecker plugin-git detached single-ref PR checkout (depth: 0)
-    # whose origin URL is a remote HTTPS URL (redirected locally by the proxy).
+    # Simulate Woodpecker plugin-git detached single-ref PR checkout whose origin
+    # URL is a remote HTTPS URL (redirected locally by the proxy).
     _git(work, env, "init", "-q")
     _git(work, env, "remote", "add", "origin", str(origin))
-    _git(work, env, "fetch", "-q", "origin", "refs/pull/12/head")
+    fetch_args = ["fetch", "-q"]
+    if shallow_depth is not None:
+        # Restrict fetch refspec so unshallowing alone cannot populate refs/remotes/origin/<default>.
+        _git(work, env, "config", "remote.origin.fetch", "+refs/pull/12/head:refs/remotes/origin/pr-12")
+        fetch_args.extend(["--depth", str(shallow_depth)])
+    fetch_args.extend(["origin", "refs/pull/12/head"])
+    _git(work, env, *fetch_args)
     _git(work, env, "checkout", "-q", "--detach", "FETCH_HEAD")
     _git(work, env, "remote", "set-url", "origin", CONSUMER_ORIGIN_URL)
 
-    assert _git(work, env, "rev-parse", "--is-shallow-repository").stdout.strip() == "false"
+    expected_shallow = "true" if shallow_depth is not None else "false"
+    assert _git(work, env, "rev-parse", "--is-shallow-repository").stdout.strip() == expected_shallow
     assert _git(work, env, "symbolic-ref", "-q", "HEAD", check=False).returncode != 0
     assert _git(work, env, "rev-parse", "HEAD").stdout.strip() == c3
 
@@ -202,7 +252,7 @@ def _build_consumer(
         shutil.rmtree(origin)
         assert not origin.exists()
 
-    return work, origin, c3
+    return work, origin, c3, m1
 
 
 def _write_git_proxy(binaries: Path, cpp_remote: Path, consumer_origin: Path) -> None:
@@ -236,22 +286,13 @@ def main() -> int:
 
     gate, case_path = map(Path, sys.argv[1:])
     case = json.loads((case_path / "case.json").read_text())
-    env = {
-        **os.environ,
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_CONFIG_GLOBAL": os.devnull,
-        "GIT_AUTHOR_NAME": "Owned fixture",
-        "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
-        "GIT_COMMITTER_NAME": "Owned fixture",
-        "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
-        "GIT_TERMINAL_PROMPT": "0",
-    }
+    env = _clean_git_env()
 
     with tempfile.TemporaryDirectory(prefix="cpp-enrol-default-ref-") as directory:
         base = Path(directory)
         cpp_remote, pin = _build_cpp_repo(base, env, case["cpp_era"])
         default_branch = case.get("default_branch", "main")
-        work, consumer_origin, head = _build_consumer(
+        work, consumer_origin, head, expected_default_sha = _build_consumer(
             base,
             env,
             default_branch=default_branch,
@@ -296,25 +337,36 @@ def main() -> int:
             text=True,
             timeout=60,
         )
-        ref_check = _git(
-            work, env, "show-ref", "--verify", "--quiet", f"refs/remotes/origin/{default_branch}", check=False,
+        ref_rev = _git(
+            work, env, "rev-parse", "--verify", f"refs/remotes/origin/{default_branch}", check=False,
         )
-        ref_present = ref_check.returncode == 0
+        ref_present = ref_rev.returncode == 0
+        ref_sha = ref_rev.stdout.strip() if ref_present else ""
 
     out = result.stdout
     expect = case["expect"]
     if expect == "ready":
         need_ref = case["cpp_era"] == "post-2147"
-        if result.returncode == 0 and "CPP_COUNTER_MODEL_ENROLMENT: ok" in out and (not need_ref or ref_present):
-            print(PREFIX + "ready")
-            return 0
+        if result.returncode == 0 and "CPP_COUNTER_MODEL_ENROLMENT: ok" in out:
+            if not need_ref or (ref_present and ref_sha == expected_default_sha):
+                print(PREFIX + "ready")
+                return 0
+            print(PREFIX + "malformed evidence")
+            print(out)
+            print(result.stderr, file=sys.stderr)
+            return 3
         if result.returncode == 1 and "CPP_COUNTER_MODEL_ENROLMENT: fail" in out:
             print(PREFIX + "refused")
             return 1
     elif expect == "refused":
         if result.returncode == 1 and "CPP_COUNTER_MODEL_ENROLMENT: fail" in out:
-            print(PREFIX + "refused")
-            return 1
+            if ref_sha == expected_default_sha:
+                print(PREFIX + "refused")
+                return 1
+            print(PREFIX + "malformed evidence")
+            print(out)
+            print(result.stderr, file=sys.stderr)
+            return 3
         if result.returncode == 0 and "CPP_COUNTER_MODEL_ENROLMENT: ok" in out:
             print(PREFIX + "missed boundary")
             return 0
@@ -325,13 +377,13 @@ def main() -> int:
         ):
             print(PREFIX + "unknown")
             return 5
+        if result.returncode == 0 and "CPP_COUNTER_MODEL_ENROLMENT: ok" in out:
+            print(PREFIX + "missed boundary")
+            return 0
+        if result.returncode == 1 and "CPP_COUNTER_MODEL_ENROLMENT: fail" in out:
+            print(PREFIX + "refused")
+            return 1
 
-    if result.returncode == 0 and "CPP_COUNTER_MODEL_ENROLMENT: ok" in out:
-        print(PREFIX + "missed boundary")
-        return 0
-    if result.returncode == 1 and "CPP_COUNTER_MODEL_ENROLMENT: fail" in out:
-        print(PREFIX + "refused")
-        return 1
     print(PREFIX + "malformed evidence")
     print(out)
     print(result.stderr, file=sys.stderr)

@@ -140,9 +140,16 @@ resolved=$(git -C "$cpp_tmp" rev-parse HEAD) || unknown 'CPP checkout revision u
 [[ -r "$cpp_tmp/scripts/flow-finish-gate.sh" && -r "$cpp_tmp/scripts/counter-model-receipt.py" ]] ||
     unknown 'CPP enrolment bootstrap incomplete'
 if [[ "$provider" == woodpecker ]]; then
-    if prep_help=$(PYTHONPATH='' PYTHONNOUSERSITE=1 \
-        python3 -I "$cpp_tmp/scripts/counter-model-receipt.py" prepare-default-ref --help </dev/null 2>/dev/null) &&
-        grep -Fq 'prepare-default-ref' <<<"$prep_help"; then
+    prep_out="$cpp_tmp/.prep-probe.out"
+    prep_err="$cpp_tmp/.prep-probe.err"
+    if PYTHONPATH='' PYTHONNOUSERSITE=1 timeout 30s \
+        python3 -I "$cpp_tmp/scripts/counter-model-receipt.py" \
+        prepare-default-ref --help </dev/null >"$prep_out" 2>"$prep_err"; then
+        probe_rc=0
+    else
+        probe_rc=$?
+    fi
+    if [[ "$probe_rc" == 0 ]] && grep -Fq 'prepare-default-ref' "$prep_out"; then
         prep_ok=0
         for prep_try in 1 2 3; do
             if PYTHONPATH='' PYTHONNOUSERSITE=1 timeout 120s \
@@ -155,6 +162,13 @@ if [[ "$provider" == woodpecker ]]; then
         done
         [[ "$prep_ok" == 1 ]] || unknown 'consumer default branch fetch failed'
         [[ "$(git rev-parse HEAD)" == "$consumer_head" ]] || unknown 'consumer head changed during bootstrap'
+    elif [[ "$probe_rc" == 0 && ! -s "$prep_out" && ! -s "$prep_err" ]]; then
+        :
+    elif [[ "$probe_rc" == 2 && ! -s "$prep_out" ]] &&
+        grep -Fq "invalid choice: 'prepare-default-ref'" "$prep_err"; then
+        :
+    else
+        unknown 'consumer default branch capability probe failed'
     fi
 fi
 if output=$(PYTHONPATH='' PYTHONNOUSERSITE=1 \
