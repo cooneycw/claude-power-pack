@@ -336,26 +336,21 @@ supervisor no longer acknowledges, so unread mail is the ordinary resting
 state of anything the worker has not yet acked, and a nonzero `UNREAD` is no
 longer evidence about the watch at all. Read the two columns instead:
 
-- Claude `watch=DEAD`/`ABSENT`/`stale` - no qualifying shell listener. The worker must re-arm
-  its own background watch; that is the old diagnosis and it still applies
-  when the column says so.
-- Claude `watch=NO-WAKE` - something is polling without qualifying Claude
-  session ancestry (#1228): typically a `supervise` daemon, or a watch whose session is
-  gone. Starting another daemon will not help. The worker must arm a
-  session-owned background watch - which the daemon no longer blocks - and
-  anyone who owns the daemon should stop it.
-- `watch=armed` **and** `route=UNCONFIRMED` - something is polling and
-  surfacing, and the agent behind it still has not acknowledged anything. That
-  is #814's residual gap showing, not a dead watch, and arming another watcher
-  will not touch it. Ask the worker directly.
+- Claude `watch=DEAD`/`ABSENT`/`stale` - no qualifying shell listener. Re-arm
+  the session's background watch.
+- Claude `watch=NO-WAKE` - polling without Claude session ancestry (#1228;
+  `supervise` or orphaned watch). Arm a session-owned background watch and stop
+  any unused daemon.
+- `watch=armed` **and** `route=UNCONFIRMED` - polling is active, but nothing
+  was acked (#814). Ask the worker directly.
 
-Codex roles (#2072) have no shell watch: read `wake=codex-queue`/`wake=PASSIVE`
-and `FLOW_MAILBOX_NOTIFY=`. AGY roles (#2057, `agy 1.5.30`, `--driver agy`)
-have no external queue CLI: `send` reports `agy-passive` (not delivered);
-confirm via explicit `ack` after AGY's background `watch --peek` or AGY-peer
-`send_message` (`wake=agy-watch`/`wake=PASSIVE`). Failed/unavailable notify or
-missing/stale/wrong-worker reply means unconfirmed; relay by hand (supervisor
-ack is insufficient).
+Codex roles (#2072) have no watch: read `wake=codex-queue`/`wake=PASSIVE` and
+`FLOW_MAILBOX_NOTIFY=`. AGY roles (#2057, `agy 1.5.30`, `--driver agy`; #2176)
+have no queue CLI (`agy-passive`): confirm via `watch --peek` + `ack`
+(`wake=agy-watch`/`wake=PASSIVE`). Native `send_message` is same-process only
+(identical live `agy` PID); across distinct `agy` PIDs it is **forbidden**
+(split-brain) - mailbox-only, `unverified` unless operator-relayed. Unconfirmed
+delivery requires manual relay.
 
 ## Setup: the transition lexicon (consume #701, do not reimplement)
 

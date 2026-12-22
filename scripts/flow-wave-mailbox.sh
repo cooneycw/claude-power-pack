@@ -942,13 +942,75 @@ registry_codex_thread_for() {
   esac
 }
 
-#: Resolve a wave ROLE to the AGY conversation id it registered from (#2057).
-#: Mirrors registry_codex_thread_for: returns 0 (printing conv id) for a live
-#: AGY role; returns 0 (empty) when not an AGY role or free; returns 3 when the
-#: registry cannot answer or liveness is unknown; returns 4 (conv id printed)
-#: when the AGY registration is released or stale.
-registry_agy_conversation_for() {
-  local reg out verdict conv
+#: Validate an AGY conversation id (same contract as flow-wave-registry.sh, #2057/#2176).
+valid_agy_conversation_id() {
+  local v="${1:-}"
+  case "$v" in
+    ""|-*|*[!0-9A-Za-z-]*) return 1 ;;
+  esac
+  [ "${#v}" -le 64 ] || return 1
+  return 0
+}
+
+#: Walk `/proc` to measure the caller's live `agy` ancestor PID, or return '-'
+#: (#2057, #2176). Never honors FLOW_WAVE_AGY_ANCESTOR_PID / FLOW_WAVE_AGY_PID
+#: so a separate process cannot spoof the caller PID for same-instance hints.
+resolve_caller_agy_pid_measured() {
+  local pid="$PPID" hops=0 comm=""
+  while [ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/dev/null && [ "$hops" -lt 10 ]; do
+    [ -r "/proc/$pid/comm" ] || break
+    comm="$(cat "/proc/$pid/comm" 2>/dev/null)"
+    if [ "$comm" = "agy" ]; then
+      printf '%s' "$pid"
+      return 0
+    fi
+    [ -r "/proc/$pid/status" ] || break
+    pid="$(awk '/^PPid:/{print $2}' "/proc/$pid/status" 2>/dev/null)"
+    hops=$((hops + 1))
+  done
+  printf '%s' "-"
+}
+
+#: Fail-closed same-instance check for an AGY recipient (#2176).
+#: Returns 0 ONLY when caller and recipient both have MEASURED `agy` ancestry
+#: from the real process tree (never declared overrides, unresolved, unknown,
+#: or none), affirmative same-host identity and local liveness basis, identical
+#: positive-integer PID, live status, and distinct valid
+#: ANTIGRAVITY_CONVERSATION_IDs.
+agy_same_instance_target() {
+  local target_conv="$1" target_pid="$2" target_live="$3" target_basis="$4" target_anc="$5"
+  local caller_conv="${ANTIGRAVITY_CONVERSATION_ID:-}" caller_pid=""
+  local self_host="${FLOW_WAVE_HOST:-${HOSTNAME:-$(hostname 2>/dev/null || echo unknown)}}"
+  case "$self_host" in
+    ''|-|unknown) return 1 ;;
+  esac
+  valid_agy_conversation_id "$caller_conv" || return 1
+  valid_agy_conversation_id "$target_conv" || return 1
+  [ "$target_conv" != "$caller_conv" ] || return 1
+  [ "$target_live" = "live" ] || return 1
+  case "$target_basis" in
+    pid-present|pid-present-witness-absent|pid-present-witness-undeterminable) ;;
+    *) return 1 ;;
+  esac
+  [ "$target_anc" = "measured" ] || return 1
+  case "$target_pid" in
+    ''|0*|*[!0-9]*) return 1 ;;
+  esac
+  caller_pid="$(resolve_caller_agy_pid_measured)"
+  case "$caller_pid" in
+    ''|0*|*[!0-9]*) return 1 ;;
+  esac
+  [ "$target_pid" = "$caller_pid" ] || return 1
+  return 0
+}
+
+#: Resolve a wave ROLE to its AGY target tuple `conv|pid|liveness|basis|ancestry`
+#: (#2057, #2176). Mirrors registry_codex_thread_for: returns 0 (printing tuple)
+#: for a live AGY role; returns 0 (empty) when not an AGY role or free; returns
+#: 3 when the registry cannot answer or liveness is unknown; returns 4 (tuple
+#: printed) when the AGY registration is released or stale.
+registry_agy_target_for() {
+  local reg out verdict conv pid live basis anc
   reg="$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/flow-wave-registry.sh"
   [ -r "$reg" ] || reg="$HOME/.claude/scripts/flow-wave-registry.sh"
   [ -r "$reg" ] || return 3
@@ -961,8 +1023,12 @@ registry_agy_conversation_for() {
   printf '%s\n' "$out" | grep -q '^FLOW_WAVE_AGY_CONVERSATION=' || return 3
   conv="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_AGY_CONVERSATION=//p' | tail -1)"
   case "$conv" in -|"") return 0 ;; esac
-  printf '%s' "$conv"
-  case "$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_LIVENESS=//p' | tail -1)" in
+  pid="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_PID=//p' | tail -1)"
+  live="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_LIVENESS=//p' | tail -1)"
+  basis="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_LIVENESS_BASIS=//p' | tail -1)"
+  anc="$(printf '%s\n' "$out" | sed -n 's/^FLOW_WAVE_AGY_ANCESTRY=//p' | tail -1)"
+  printf '%s|%s|%s|%s|%s' "$conv" "${pid:--}" "${live:--}" "${basis:--}" "${anc:--}"
+  case "$live" in
     live) return 0 ;;
     unknown|'') return 3 ;;
     *) return 4 ;;
@@ -2661,11 +2727,19 @@ case "$VERB" in
         fi
       fi
     else
-      # AGY recipient (#2057): measured on agy 1.5.30, no external `agy queue`
-      # CLI exists. Report agy-passive (or not-live) honestly - never queued or
-      # delivered. Confirmation remains the worker's explicit ack / reply.
-      AGY_CONV="$(registry_agy_conversation_for "$A_TO")"
+      # AGY recipient (#2057, #2176): measured on agy 1.5.30+, no external
+      # `agy queue` CLI exists. Report agy-passive (or not-live) honestly -
+      # never queued or delivered. Only suggest native send_message when caller
+      # and recipient are proven same-instance AGY peers (identical live agy
+      # PID on the same host with distinct valid conversation IDs).
+      AGY_TARGET="$(registry_agy_target_for "$A_TO")"
       AGY_LOOKUP=$?
+      AGY_CONV=""; AGY_TARGET_PID=""; AGY_TARGET_LIVE=""; AGY_TARGET_BASIS=""; AGY_TARGET_ANC=""
+      if [ -n "$AGY_TARGET" ]; then
+        IFS='|' read -r AGY_CONV AGY_TARGET_PID AGY_TARGET_LIVE AGY_TARGET_BASIS AGY_TARGET_ANC <<EOF_AGY_TARGET
+$AGY_TARGET
+EOF_AGY_TARGET
+      fi
       if [ "$AGY_LOOKUP" -eq 4 ]; then
         E_NOTIFY=not-live
         E_NOTIFY_THREAD="agy:$AGY_CONV"
@@ -2676,7 +2750,11 @@ case "$VERB" in
       elif [ -n "$AGY_CONV" ]; then
         E_NOTIFY=agy-passive
         E_NOTIFY_THREAD="agy:$AGY_CONV"
-        echo "flow-wave-mailbox: '$A_TO' is an AGY role (agy:$AGY_CONV). agy 1.5.30 has no external queue CLI (#2057): mail is stored (not delivered) and awaits the worker's armed background 'watch --peek' + explicit 'ack', an AGY peer's native send_message to $AGY_CONV, or human relay within budget." >&2
+        if agy_same_instance_target "$AGY_CONV" "$AGY_TARGET_PID" "$AGY_TARGET_LIVE" "$AGY_TARGET_BASIS" "$AGY_TARGET_ANC"; then
+          echo "flow-wave-mailbox: '$A_TO' is a same-instance AGY role (agy:$AGY_CONV, shared agy pid $AGY_TARGET_PID). agy has no external queue CLI (#2057, #2176): mail is stored (not delivered) and awaits the worker's armed background 'watch --peek' + explicit 'ack', a same-instance native send_message to $AGY_CONV, or human relay within budget." >&2
+        else
+          echo "flow-wave-mailbox: '$A_TO' is an AGY role (agy:$AGY_CONV). agy has no external queue CLI (#2057, #2176): mail is stored (not delivered) and awaits the worker's armed background 'watch --peek' + explicit 'ack' or human relay within budget (cross-process AGY is mailbox-only)." >&2
+        fi
       fi
     fi
     emit sent

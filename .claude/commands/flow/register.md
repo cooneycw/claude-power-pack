@@ -373,21 +373,21 @@ in 1-11 s.
 Host-only: container boundaries are not measured (Kyle containers keep their
 substrate route, `kyle#2098`). `send_message_to_thread` (#1560) is not required.
 
-**Antigravity (AGY) sessions (#2057, `agy 1.5.30`):** measured in
-`docs/measurements/flow-wave/issue-2057-agy-wake.md`. No external `agy` queue
-CLI exists, so non-AGY senders cannot push a CLI wake (`send` emits
-`FLOW_MAILBOX_NOTIFY=agy-passive`). Instead:
+**Antigravity (AGY) sessions (#2057, `agy 1.5.30`; #2176):** no external `agy`
+queue CLI exists (`docs/measurements/flow-wave/issue-2057-agy-wake.md`; `send`
+emits `FLOW_MAILBOX_NOTIFY=agy-passive`). Instead:
 
-1. Register inside AGY (`--driver agy`): `flow-wave-registry.sh register`
-   captures `ANTIGRAVITY_CONVERSATION_ID` (`FLOW_WAVE_AGY_CONVERSATION=`),
-   self-derives opaque `agy:<id>` (reconciled by `verify --from`), and resolves
-   the `agy` ancestor PID.
-2. Arm a session-owned background `watch --peek` (never `--consume`, refused
-   exit 11): AGY reactively wakes on task exit (< 1 s measured), then run
-   explicit `ack` once read and re-arm.
-3. AGY peers may also fast-path notify via native `send_message` to `<id>`;
-   roster renders `wake=agy-watch` or `wake=PASSIVE(agy, no watch armed)`.
-   Unread mail stays unconfirmed until explicit `ack`; otherwise relay by hand.
+1. Register inside AGY (`--driver agy`): captures `ANTIGRAVITY_CONVERSATION_ID`
+   (`FLOW_WAVE_AGY_CONVERSATION=`), self-derives `agy:<id>` (`verify --from`),
+   and resolves the `agy` ancestor PID.
+2. Arm session-owned background `watch --peek` (`--consume` refused, exit 11):
+   wakes on exit (< 1 s), then run explicit `ack` and re-arm.
+3. **Same-process only (#2176):** `send_message` to `<id>` is allowed ONLY when
+   both peers share the identical live `agy` PID on this host. Across distinct
+   `agy` PIDs (multi-terminal), `send_message` is **forbidden** (split-brain):
+   use mailbox-only `watch --peek` + `ack`, never verify self-asserted mailbox
+   addresses (leave `unverified` unless operator-relayed). Roster shows
+   `wake=agy-watch` or `wake=PASSIVE(agy, no watch armed)`.
 
 **Claude Code sessions:** use the session-owned shell watcher below; preserve its
 ancestry, detached/orphan, and unknown-state guards. Native replies never relabel
