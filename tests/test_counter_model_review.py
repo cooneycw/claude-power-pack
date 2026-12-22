@@ -23,6 +23,7 @@ infer from the absence of a network call.
 from __future__ import annotations
 
 import importlib.util
+import itertools
 import json
 import os
 import re
@@ -4916,3 +4917,120 @@ def test_a_literal_receipts_suffix_with_an_earlier_dotdot_is_refused(tmp_path: P
     assert "through '..'" in result.stderr and "Traceback" not in result.stderr, result.stderr
     assert sorted(p.relative_to(elsewhere).as_posix() for p in elsewhere.rglob("*")) == before, \
         "nothing was written outside the checkout"
+
+
+# --- #2170: `..` handling closed by ENUMERATION (it regressed twice by example) ---
+#
+# A detour is a `..` placed so the path still names the receipts directory:
+#   position 0 (leading)        sib/..            before docs
+#   position 1 (docs|meas.)     ../docs           after docs
+#   position 2 (meas.|c-m)      ../measurements   after measurements
+#   position 3 (trailing)       ../counter-model  after counter-model
+# Every non-empty set of positions, each detour once or repeated twice, is
+# combined with no symlink or a symlink at each component. Every one of those
+# spellings names the receipts directory, so every one must be refused - before
+# any filesystem access, so nothing is created anywhere.
+
+_DETOUR_COMPONENTS = ("docs", "measurements", "counter-model")
+
+
+def _detour_spelling(positions: frozenset[int], repeat: int) -> tuple[str, ...]:
+    parts: list[str] = []
+    for position in range(4):
+        if position in positions:
+            detour = ["sib", ".."] if position == 0 else ["..", _DETOUR_COMPONENTS[position - 1]]
+            parts.extend(detour * repeat)
+        if position < 3:
+            parts.append(_DETOUR_COMPONENTS[position])
+    return tuple(parts)
+
+
+_DETOUR_CASES = [
+    (frozenset(subset), repeat)
+    for size in range(1, 5)
+    for subset in itertools.combinations(range(4), size)
+    for repeat in (1, 2)
+]
+
+
+def _symlinked_layout(root: Path, symlinked: str | None) -> Path:
+    """A checkout whose receipts directory exists, with at most one component a symlink."""
+    repo = root / "repo"
+    elsewhere = root / "elsewhere"
+    (repo / "sib").mkdir(parents=True)
+    target = repo
+    for depth, name in enumerate(_DETOUR_COMPONENTS):
+        if symlinked == name:
+            real = elsewhere / f"level-{depth}"
+            real.mkdir(parents=True)
+            (target / name).symlink_to(real)
+            assert (target / name).is_symlink(), f"precondition: {name} is a symlink"
+            target = target / name
+        else:
+            (target / name).mkdir()
+            target = target / name
+    return repo
+
+
+@pytest.mark.parametrize("symlinked", [None, *_DETOUR_COMPONENTS])
+@pytest.mark.parametrize("positions,repeat", _DETOUR_CASES,
+                         ids=[f"at{''.join(map(str, sorted(p)))}x{r}" for p, r in _DETOUR_CASES])
+def test_every_dotdot_spelling_of_the_receipts_directory_is_refused(
+        tmp_path: Path, positions: frozenset[int], repeat: int, symlinked: str | None) -> None:
+    repo = _symlinked_layout(tmp_path, symlinked)
+    spelled = repo.joinpath(*_detour_spelling(positions, repeat))
+    assert ".." in spelled.parts, "precondition: the spelling carries a `..`"
+    assert Path(os.path.normpath(spelled)).parts[-3:] == _DETOUR_COMPONENTS, \
+        "precondition: the spelling names the receipts directory"
+    before = sorted(str(p) for p in tmp_path.rglob("*"))
+    with pytest.raises(CM.ReceiptPathUnknown, match="through '..'"):
+        CM._split_receipt_directory(spelled)
+    for create in (False, True):
+        with pytest.raises(CM.ReceiptPathUnknown, match="through '..'"):
+            CM.open_receipt_directory(spelled, create=create)
+    with pytest.raises(CM.ReceiptPathUnknown):
+        CM.snapshot_receipt_directory(spelled)
+    assert sorted(str(p) for p in tmp_path.rglob("*")) == before, "a refused spelling creates nothing"
+
+
+# Ordinary directories reached through `..` keep filesystem semantics: none of
+# these names the receipts directory, so none is refused, and each opens the
+# directory the KERNEL resolves (through the symlink when there is one).
+_ORDINARY_DOTDOT = [
+    ("sib", "..", "plain"),
+    ("docs", "..", "plain"),
+    ("docs", "measurements", "counter-model", ".."),
+    ("docs", "measurements", "counter-model", "..", ".."),
+    ("docs", "measurements", "..", "plain"),
+    ("docs", "..", "docs", "measurements"),
+]
+
+
+@pytest.mark.parametrize("symlinked", [None, *_DETOUR_COMPONENTS])
+@pytest.mark.parametrize("parts", _ORDINARY_DOTDOT, ids=["/".join(p) for p in _ORDINARY_DOTDOT])
+def test_an_ordinary_directory_reached_through_dotdot_keeps_filesystem_semantics(
+        tmp_path: Path, parts: tuple[str, ...], symlinked: str | None) -> None:
+    repo = _symlinked_layout(tmp_path, symlinked)
+    # `plain` beside every directory the kernel can land in, including symlink targets.
+    for real in {repo.resolve(), *(p.resolve() for p in repo.rglob("*") if p.is_dir())}:
+        (real / "plain").mkdir(exist_ok=True)
+        (real.parent / "plain").mkdir(exist_ok=True)
+    spelled = repo.joinpath(*parts)
+    assert ".." in spelled.parts, "precondition: the spelling carries a `..`"
+    assert Path(os.path.normpath(spelled)).parts[-3:] != _DETOUR_COMPONENTS, \
+        "precondition: the spelling does not name the receipts directory"
+    anchor, walked = CM._split_receipt_directory(spelled)
+    assert walked == () and anchor == spelled, "an ordinary directory is opened as given"
+    fd = CM.open_receipt_directory(spelled)
+    if not os.path.isdir(spelled):
+        # The kernel resolves this spelling to nowhere (e.g. docs/../docs through a
+        # symlinked docs leaves the checkout): the helper agrees it is absent.
+        assert fd is None, "an absent kernel resolution reads absent, not a lexical neighbour"
+        return
+    assert fd is not None
+    try:
+        opened = os.fstat(fd)
+        expected = os.stat(spelled)  # the kernel's own resolution, symlinks followed
+        assert (opened.st_dev, opened.st_ino) == (expected.st_dev, expected.st_ino)
+    finally:
+        os.close(fd)
