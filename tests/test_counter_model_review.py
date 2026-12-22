@@ -4842,3 +4842,35 @@ def test_impossible_or_non_canonical_recorded_at_is_refused(stamp: str) -> None:
 def test_real_recorded_at_passes_the_calendar_check() -> None:
     assert CM.recorded_at_problem("2024-02-29T23:59:59Z") is None
     assert CM.recorded_at_problem("2026-02-29T00:00:00Z") is not None
+
+
+@requires_git
+def test_an_embedded_dotdot_cannot_drop_a_symlinked_docs_from_the_strict_walk(tmp_path: Path) -> None:
+    """Codex pass 2 (#2170): `docs/measurements/../measurements/counter-model`
+    names the receipts directory without spelling the protected suffix. It must
+    be refused, not opened with a plain open that follows a symlinked `docs`."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    outside = tmp_path / "outside"
+    (outside / "measurements").mkdir(parents=True)
+    (repo / "docs").symlink_to(outside)
+    assert (repo / "docs").is_symlink() and (repo / "docs/measurements").is_dir(), \
+        "precondition: docs is a symlink and measurements an ordinary directory beneath it"
+    before = sorted(p.relative_to(outside).as_posix() for p in outside.rglob("*"))
+    spelled = repo / "docs/measurements/../measurements/counter-model"
+    result = _write_ran(tmp_path, "--dir", str(spelled))
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "through '..'" in result.stderr and "Traceback" not in result.stderr, result.stderr
+    assert sorted(p.relative_to(outside).as_posix() for p in outside.rglob("*")) == before, \
+        "nothing was written through the link"
+    validated = subprocess.run([sys.executable, str(SCRIPT), "validate", "--dir", str(spelled)],
+                               capture_output=True, text=True, check=False)
+    assert validated.returncode == 1 and "not examinable" in validated.stdout, validated.stdout
+
+
+def test_the_writer_round_trips_through_the_readers_integer_bound() -> None:
+    digits = CM.MAX_RECEIPT_INT_DIGITS
+    fits = CM.encode_receipt(dict(_VALID_RAN, passes=int("9" * digits)))
+    assert CM.load_receipt_json(fits)["passes"] == int("9" * digits)
+    with pytest.raises(ValueError, match="integer exceeds"):
+        CM.encode_receipt(dict(_VALID_RAN, passes=10 ** digits))

@@ -2693,6 +2693,12 @@ def encode_receipt(receipt: dict) -> bytes:
     body = (json.dumps(receipt, indent=2, sort_keys=True) + "\n").encode("utf-8")
     if len(body) > MAX_RECEIPT_BYTES:
         raise ValueError(f"serialised receipt is {len(body)} bytes; readers refuse over {MAX_RECEIPT_BYTES}")
+    # Round-trip through the readers' own decoder, so every bound it enforces
+    # (bytes, integer digits, nesting) binds the writer too (Codex pass 2).
+    try:
+        load_receipt_json(body)
+    except ValueError as exc:
+        raise ValueError(f"readers refuse the serialised receipt: {exc}") from None
     return body
 
 
@@ -2710,6 +2716,16 @@ def _split_receipt_directory(directory: Path) -> tuple[Path, tuple[str, ...]]:
     parts = RECEIPT_DIR.parts
     if len(absolute.parts) > len(parts) and absolute.parts[-len(parts):] == parts:
         return absolute.parents[len(parts) - 1], parts
+    # A `..` inside the protected tail (docs/measurements/../measurements/...)
+    # names the receipts directory without spelling the suffix. Falling back to a
+    # plain open would follow a symlinked component the strict walk refuses
+    # (Codex pass 2, #2170), so an ambiguous spelling is refused, not resolved.
+    if ".." in absolute.parts:
+        collapsed = Path(os.path.normpath(absolute)).parts
+        if len(collapsed) > len(parts) and collapsed[-len(parts):] == parts:
+            raise ReceiptPathUnknown(
+                f"{directory} reaches {RECEIPT_DIR} through '..'; spell the receipts directory directly"
+            )
     return absolute, ()
 
 
