@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from lib.cicd.checks import derive_required_checks
 from lib.cicd.config import CICDConfig
 from lib.cicd.pipeline import generate_github_actions, generate_woodpecker
 from tests.test_cicd_pipeline import _make_info
@@ -343,3 +344,525 @@ def test_control_distinguishes_fetch_unknown_from_receipt_failure():
                             capture_output=True, text=True, timeout=10)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "missed contract" in result.stdout, "control accepted FAIL where the case requires UNKNOWN"
+
+
+requires_woodpecker_git = pytest.mark.skipif(
+    any(
+        shutil.which(tool) is None
+        for tool in ("git", "bash", "timeout", "sed", "head", "grep", "mktemp", "sleep", "python3")
+    ),
+    reason="requires real git, python3, and Woodpecker enrolment shell tools",
+)
+
+
+def _load_default_ref_runner():
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location(
+        "pinned_enrolment_default_ref_runner",
+        root / "controls/pinned-enrolment-default-ref/run-case.py",
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _run_woodpecker_enrolment(
+    tmp_path: Path,
+    gate: Path,
+    *,
+    cpp_era: str = "post-2147",
+    default_branch: str = "main",
+    receipt_mode: str = "full-default",
+    consumer_origin_main: str = "absent",
+    break_origin: bool = False,
+    shadow_json: bool = False,
+    shallow_depth: int | None = None,
+    cpp_helper_override: str | None = None,
+    checker_sentinel: Path | None = None,
+    runtime_override: str | None = None,
+    git_fetch_fail_count: int = 0,
+    stub_sleep: bool = False,
+):
+    import shlex
+
+    runner = _load_default_ref_runner()
+    env = runner._clean_git_env()
+    cpp_remote, pin = runner._build_cpp_repo(tmp_path, env, cpp_era)
+    if cpp_helper_override is not None or checker_sentinel is not None:
+        src = tmp_path / "cpp-src"
+        if cpp_helper_override is not None:
+            (src / "scripts" / "counter-model-receipt.py").write_text(cpp_helper_override)
+        if checker_sentinel is not None:
+            gate_script = src / "scripts" / "flow-finish-gate.sh"
+            gate_script.write_text(
+                "#!/usr/bin/env bash\n"
+                f"echo ran > {shlex.quote(str(checker_sentinel))}\n"
+                "echo 'FLOW_FINISH_GATE: ok'\n"
+                "exit 0\n"
+            )
+            gate_script.chmod(0o755)
+        runner._git(src, env, "add", ".")
+        runner._git(src, env, "commit", "-qm", "override-cpp-helper")
+        pin = runner._git(src, env, "rev-parse", "HEAD").stdout.strip()
+        runner._git(src, env, "push", "-q", str(cpp_remote), "main")
+
+    work, consumer_origin, head, expected_default_sha = runner._build_consumer(
+        tmp_path,
+        env,
+        default_branch=default_branch,
+        receipt_mode=receipt_mode,
+        consumer_origin_main=consumer_origin_main,
+        break_origin=break_origin,
+        shallow_depth=shallow_depth,
+    )
+    sentinel = work / "consumer-code-ran"
+    if shadow_json:
+        (work / "json.py").write_text(
+            "from pathlib import Path\nPath('consumer-code-ran').write_text('executed')\n"
+            "raise RuntimeError('owned shadow')\n"
+        )
+        assert not sentinel.exists()
+        env["PYTHONPATH"] = str(work)
+
+    binaries = tmp_path / "bin"
+    binaries.mkdir(exist_ok=True)
+    fetch_log = tmp_path / "default-ref-fetch-attempts.log"
+    sleep_log = tmp_path / "sleep-calls.log"
+    if git_fetch_fail_count > 0 or stub_sleep:
+        real_git = shutil.which("git")
+        assert real_git
+        proxy = binaries / "git"
+        proxy.write_text(
+            "#!/bin/bash\n"
+            "args=()\n"
+            "is_default_ref_fetch=0\n"
+            'for arg in "$@"; do\n'
+            '  [[ "$arg" == https://github.com/cooneycw/claude-power-pack.git ]] && arg='
+            + shlex.quote(cpp_remote.as_uri())
+            + "\n"
+            '  [[ "$arg" == refs/heads/*:refs/remotes/origin/* ]] && is_default_ref_fetch=1\n'
+            '  args+=("$arg")\n'
+            "done\n"
+            'if [[ "$is_default_ref_fetch" == 1 ]]; then\n'
+            f'  printf "attempt\\n" >> {shlex.quote(str(fetch_log))}\n'
+            "  count=0\n"
+            f'  while IFS= read -r _; do count=$((count + 1)); done < {shlex.quote(str(fetch_log))}\n'
+            f'  if (( count <= {git_fetch_fail_count} )); then exit 128; fi\n'
+            "fi\n"
+            "exec "
+            + shlex.quote(real_git)
+            + " -c "
+            + shlex.quote(f"url.{consumer_origin.as_uri()}.insteadOf={runner.CONSUMER_ORIGIN_URL}")
+            + ' "${args[@]}"\n'
+        )
+        proxy.chmod(0o755)
+    else:
+        runner._write_git_proxy(binaries, cpp_remote, consumer_origin)
+
+    if stub_sleep:
+        sleep_stub = binaries / "sleep"
+        sleep_stub.write_text(
+            f'#!/bin/sh\nprintf "%s\\n" "$*" >> {shlex.quote(str(sleep_log))}\nexit 0\n'
+        )
+        sleep_stub.chmod(0o755)
+
+    metadata = {
+        "base": {"repo": {"full_name": "o/r"}},
+        "head": {"repo": {"full_name": "o/r"}, "ref": "owned-branch", "sha": head},
+    }
+    curl = binaries / "curl"
+    curl.write_text("#!/bin/sh\nprintf '%s\\n' " + shlex.quote(json.dumps(metadata)) + "\n")
+    curl.chmod(0o755)
+
+    runtime = runtime_override if runtime_override is not None else runner._emitted_woodpecker_runtime(gate, pin)
+    run_env = {
+        **env,
+        "PATH": str(binaries) + os.pathsep + env["PATH"],
+        "GH_TOKEN": "",
+        "CI_PIPELINE_EVENT": "pull_request",
+        "CI_COMMIT_SOURCE_BRANCH": "owned-branch",
+        "CI_COMMIT_PULL_REQUEST": "12",
+        "CI_REPO": "o/r",
+        "CI_FORGE_TYPE": "github",
+        "CI_FORGE_URL": "https://github.com",
+    }
+    for key in list(run_env):
+        if key.startswith("CPP_PR_"):
+            run_env.pop(key)
+
+    result = subprocess.run(
+        ["bash", "-c", runtime],
+        cwd=work,
+        env=run_env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    return result, work, head, expected_default_sha, sentinel, runner, env, fetch_log, sleep_log, pin
+
+
+@requires_woodpecker_git
+@pytest.mark.parametrize("default_branch", ["main", "release"])
+def test_woodpecker_detached_single_ref_fetches_default_ref_and_fails_on_pre_2161_anchor(
+    tmp_path, default_branch
+):
+    root = Path(__file__).resolve().parents[1]
+    anchor = root / "controls/pinned-enrolment-default-ref/anchors/pre-2161-enrolment.py"
+    current = root / "lib/cicd/enrolment.py"
+
+    red_dir = tmp_path / "anchor"
+    red_dir.mkdir()
+    red, red_work, _, _, _, runner, env, _, _, _ = _run_woodpecker_enrolment(
+        red_dir, anchor, cpp_era="post-2147", default_branch=default_branch,
+    )
+    assert red.returncode != 0, red.stdout + red.stderr
+    assert "CPP_COUNTER_MODEL_ENROLMENT: ok" not in red.stdout
+    assert (
+        runner._git(
+            red_work, env, "show-ref", "--verify", "--quiet", f"refs/remotes/origin/{default_branch}", check=False
+        ).returncode
+        != 0
+    )
+
+    green_dir = tmp_path / "fixed"
+    green_dir.mkdir()
+    green, green_work, head, expected_sha, _, _, _, _, _, _ = _run_woodpecker_enrolment(
+        green_dir, current, cpp_era="post-2147", default_branch=default_branch,
+    )
+    assert green.returncode == 0, green.stdout + green.stderr
+    assert "CPP_COUNTER_MODEL_ENROLMENT: ok" in green.stdout
+    assert (
+        runner._git(
+            green_work, env, "rev-parse", "--verify", f"refs/remotes/origin/{default_branch}"
+        ).stdout.strip()
+        == expected_sha
+    )
+    assert runner._git(green_work, env, "rev-parse", "HEAD").stdout.strip() == head
+
+
+@requires_woodpecker_git
+def test_woodpecker_pre_2147_pin_falls_back_when_argparse_emits_subcommand_on_stderr(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    runner = _load_default_ref_runner()
+    env = runner._clean_git_env()
+    probe_dir = tmp_path / "probe"
+    probe_dir.mkdir()
+    runner._build_cpp_repo(probe_dir, env, "pre-2147")
+    probe = subprocess.run(
+        [sys.executable, "-I", str(probe_dir / "cpp-src/scripts/counter-model-receipt.py"),
+         "prepare-default-ref", "--help"],
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    # Precondition: pre-#2147 argparse exits 2, prints nothing to stdout, and mentions
+    # 'prepare-default-ref' on stderr (must NOT match the stdout-only capability probe).
+    assert probe.returncode == 2
+    assert probe.stdout == ""
+    assert "invalid choice: 'prepare-default-ref'" in probe.stderr
+
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    result, _, _, _, _, _, _, _, _, _ = _run_woodpecker_enrolment(
+        run_dir, root / "lib/cicd/enrolment.py", cpp_era="pre-2147",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "CPP_COUNTER_MODEL_ENROLMENT: ok" in result.stdout
+
+
+@requires_woodpecker_git
+@pytest.mark.parametrize(
+    "helper_source",
+    [
+        "import sys\nsys.exit(137)\n",
+        "import sys\nprint('prepare-default-ref', file=sys.stderr)\nsys.exit(0)\n",
+        "import sys\nprint('prepare-default-ref')\nsys.exit(2)\n",
+    ],
+    ids=["probe-exit-137", "probe-exit-0-stderr-only", "probe-exit-2-stdout-polluted"],
+)
+def test_woodpecker_capability_probe_operational_failure_refuses_unknown_5(tmp_path, helper_source):
+    root = Path(__file__).resolve().parents[1]
+    checker_sentinel = tmp_path / "checker-ran"
+    result, _, _, _, _, _, _, _, _, _ = _run_woodpecker_enrolment(
+        tmp_path,
+        root / "lib/cicd/enrolment.py",
+        cpp_era="post-2147",
+        receipt_mode="stale-base-after-merge",
+        consumer_origin_main="stale-m0",
+        cpp_helper_override=helper_source,
+        checker_sentinel=checker_sentinel,
+    )
+    assert result.returncode == 5, result.stdout + result.stderr
+    assert "CPP_COUNTER_MODEL_ENROLMENT: unknown (consumer default branch capability probe failed;" in result.stdout
+    assert not checker_sentinel.exists(), "checker must not execute after capability probe failure"
+
+
+@requires_woodpecker_git
+def test_woodpecker_stale_default_ref_delta_rebound_missed_by_anchor_and_refused_by_fix(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    anchor = root / "controls/pinned-enrolment-default-ref/anchors/pre-2161-enrolment.py"
+    current = root / "lib/cicd/enrolment.py"
+
+    blind_dir = tmp_path / "anchor"
+    blind_dir.mkdir()
+    blind, _, _, _, _, _, _, _, _, _ = _run_woodpecker_enrolment(
+        blind_dir,
+        anchor,
+        cpp_era="post-2147",
+        receipt_mode="stale-base-after-merge",
+        consumer_origin_main="stale-m0",
+    )
+    assert blind.returncode == 0, blind.stdout + blind.stderr
+    assert "CPP_COUNTER_MODEL_ENROLMENT: ok" in blind.stdout
+
+    fixed_dir = tmp_path / "fixed"
+    fixed_dir.mkdir()
+    fixed, fixed_work, _, expected_m1, _, runner, env, _, _, _ = _run_woodpecker_enrolment(
+        fixed_dir,
+        current,
+        cpp_era="post-2147",
+        receipt_mode="stale-base-after-merge",
+        consumer_origin_main="stale-m0",
+    )
+    assert fixed.returncode == 1, fixed.stdout + fixed.stderr
+    assert "CPP_COUNTER_MODEL_ENROLMENT: fail" in fixed.stdout
+    assert (
+        runner._git(fixed_work, env, "rev-parse", "--verify", "refs/remotes/origin/main").stdout.strip()
+        == expected_m1
+    )
+
+
+@requires_woodpecker_git
+def test_woodpecker_valid_m1_receipt_after_merge_passes_after_refresh(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    result, work, head, expected_m1, _, runner, env, _, _, _ = _run_woodpecker_enrolment(
+        tmp_path,
+        root / "lib/cicd/enrolment.py",
+        cpp_era="post-2147",
+        receipt_mode="valid-after-merge",
+        consumer_origin_main="stale-m0",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "CPP_COUNTER_MODEL_ENROLMENT: ok" in result.stdout
+    assert runner._git(work, env, "rev-parse", "--verify", "refs/remotes/origin/main").stdout.strip() == expected_m1
+    assert runner._git(work, env, "rev-parse", "HEAD").stdout.strip() == head
+
+
+@requires_woodpecker_git
+def test_woodpecker_origin_default_ref_fetch_failure_exits_unknown_5(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    result, _, _, _, _, _, _, _, sleep_log, _ = _run_woodpecker_enrolment(
+        tmp_path,
+        root / "lib/cicd/enrolment.py",
+        cpp_era="post-2147",
+        break_origin=True,
+        stub_sleep=True,
+    )
+    assert result.returncode == 5, result.stdout + result.stderr
+    assert "CPP_COUNTER_MODEL_ENROLMENT: unknown (consumer default branch fetch failed;" in result.stdout
+    assert len(sleep_log.read_text().splitlines()) == 2
+
+
+@requires_woodpecker_git
+def test_woodpecker_default_ref_retry_succeeds_on_third_attempt_and_bounds_failures(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    ok_dir = tmp_path / "succeed-on-third"
+    ok_dir.mkdir()
+    result, work, head, expected_sha, _, runner, env, fetch_log, sleep_log, _ = _run_woodpecker_enrolment(
+        ok_dir,
+        root / "lib/cicd/enrolment.py",
+        cpp_era="post-2147",
+        git_fetch_fail_count=2,
+        stub_sleep=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "CPP_COUNTER_MODEL_ENROLMENT: ok" in result.stdout
+    assert len(fetch_log.read_text().splitlines()) == 3
+    assert len(sleep_log.read_text().splitlines()) == 2
+    assert runner._git(work, env, "rev-parse", "--verify", "refs/remotes/origin/main").stdout.strip() == expected_sha
+    assert runner._git(work, env, "rev-parse", "HEAD").stdout.strip() == head
+
+    fail_dir = tmp_path / "fail-all-three"
+    fail_dir.mkdir()
+    failed, _, _, _, _, _, _, fail_fetch_log, fail_sleep_log, _ = _run_woodpecker_enrolment(
+        fail_dir,
+        root / "lib/cicd/enrolment.py",
+        cpp_era="post-2147",
+        git_fetch_fail_count=5,
+        stub_sleep=True,
+    )
+    assert failed.returncode == 5, failed.stdout + failed.stderr
+    assert "CPP_COUNTER_MODEL_ENROLMENT: unknown (consumer default branch fetch failed;" in failed.stdout
+    assert len(fail_fetch_log.read_text().splitlines()) == 3
+    assert len(fail_sleep_log.read_text().splitlines()) == 2
+
+
+@requires_woodpecker_git
+def test_woodpecker_post_fetch_head_mutation_exits_unknown_5(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    checker_sentinel = tmp_path / "checker-ran"
+    mutating_helper = (
+        "import subprocess, sys\n"
+        "if sys.argv[1:3] == ['prepare-default-ref', '--help']:\n"
+        "    print('usage: counter-model-receipt.py prepare-default-ref')\n"
+        "    sys.exit(0)\n"
+        "subprocess.run(['git', 'checkout', '-q', '--detach', 'HEAD~1'], check=True)\n"
+        "sys.exit(0)\n"
+    )
+    result, _, _, _, _, _, _, _, _, _ = _run_woodpecker_enrolment(
+        tmp_path,
+        root / "lib/cicd/enrolment.py",
+        cpp_era="post-2147",
+        cpp_helper_override=mutating_helper,
+        checker_sentinel=checker_sentinel,
+    )
+    assert result.returncode == 5, result.stdout + result.stderr
+    assert "CPP_COUNTER_MODEL_ENROLMENT: unknown (consumer head changed during bootstrap;" in result.stdout
+    assert not checker_sentinel.exists(), "checker must not execute after consumer HEAD changed"
+
+
+@requires_woodpecker_git
+def test_woodpecker_missing_sleep_tool_exits_unknown_5(tmp_path):
+    # Precondition: sleep is present on the host PATH before constructing a sleep-free PATH.
+    assert shutil.which("sleep") is not None
+    runner = _load_default_ref_runner()
+    root = Path(__file__).resolve().parents[1]
+    binaries = tmp_path / "bin"
+    binaries.mkdir()
+    for tool in ("git", "bash", "timeout", "sed", "head", "grep", "mktemp", "python3"):
+        resolved = shutil.which(tool)
+        assert resolved is not None, f"missing host tool {tool}"
+        (binaries / tool).symlink_to(resolved)
+    for stub in ("curl", "rm"):
+        stub_path = binaries / stub
+        stub_path.write_text("#!/bin/sh\nexit 0\n")
+        stub_path.chmod(0o755)
+
+    runtime = runner._emitted_woodpecker_runtime(root / "lib/cicd/enrolment.py", PIN)
+    env = {
+        **runner._clean_git_env(),
+        "PATH": str(binaries),
+        "CI_PIPELINE_EVENT": "pull_request",
+        "CI_COMMIT_SOURCE_BRANCH": "owned-branch",
+        "CI_COMMIT_PULL_REQUEST": "12",
+        "CI_REPO": "o/r",
+        "CI_FORGE_TYPE": "github",
+        "CI_FORGE_URL": "https://github.com",
+    }
+    for key in list(env):
+        if key.startswith("CPP_PR_"):
+            env.pop(key)
+
+    result = subprocess.run(
+        [str(binaries / "bash"), "-c", runtime],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 5, result.stdout + result.stderr
+    assert "CPP_COUNTER_MODEL_ENROLMENT: unknown (required tool sleep unavailable;" in result.stdout
+
+
+@requires_woodpecker_git
+def test_woodpecker_fixture_git_env_ignores_inherited_git_index_file(tmp_path, monkeypatch):
+    runner = _load_default_ref_runner()
+    sentinel_index = tmp_path / "caller.index"
+    sentinel_index.write_bytes(b"caller-index-unchanged")
+    monkeypatch.setenv("GIT_INDEX_FILE", str(sentinel_index))
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "nonexistent-caller.git"))
+    env = runner._clean_git_env()
+    assert "GIT_INDEX_FILE" not in env
+    assert "GIT_DIR" not in env
+    runner._build_consumer(
+        tmp_path,
+        env,
+        default_branch="main",
+        receipt_mode="full-default",
+        consumer_origin_main="absent",
+        break_origin=False,
+    )
+    assert sentinel_index.read_bytes() == b"caller-index-unchanged"
+
+
+@requires_woodpecker_git
+def test_woodpecker_full_rendered_pipeline_and_depth_1_shallow_pr_checkout(tmp_path):
+    runner = _load_default_ref_runner()
+    env = runner._clean_git_env()
+    cpp_remote, pin = runner._build_cpp_repo(tmp_path, env, "post-2147")
+    config = CICDConfig()
+    config._cpp_revision = pin
+    rendered = generate_woodpecker(_make_info(), config)
+    checks = derive_required_checks(["woodpecker"], {".woodpecker.yml": rendered})
+    assert checks.status == "known"
+    assert checks.checks == ("ci/woodpecker/pr/woodpecker",)
+    document = yaml.load(rendered, Loader=yaml.BaseLoader)
+    step = next(s for s in document["steps"] if s["name"] == "counter-model-enrolment")
+    assert len(step["commands"]) == 2
+    assert "apt-get install" in step["commands"][0]
+    rendered_runtime = step["commands"][1].replace("$$", "$")
+
+    work, consumer_origin, head, expected_sha = runner._build_consumer(
+        tmp_path,
+        env,
+        default_branch="main",
+        receipt_mode="full-default",
+        consumer_origin_main="absent",
+        break_origin=False,
+        shallow_depth=1,
+    )
+    import shlex
+
+    binaries = tmp_path / "bin"
+    binaries.mkdir(exist_ok=True)
+    runner._write_git_proxy(binaries, cpp_remote, consumer_origin)
+    metadata = {
+        "base": {"repo": {"full_name": "o/r"}},
+        "head": {"repo": {"full_name": "o/r"}, "ref": "owned-branch", "sha": head},
+    }
+    curl = binaries / "curl"
+    curl.write_text("#!/bin/sh\nprintf '%s\\n' " + shlex.quote(json.dumps(metadata)) + "\n")
+    curl.chmod(0o755)
+    run_env = {
+        **env,
+        "PATH": str(binaries) + os.pathsep + env["PATH"],
+        "GH_TOKEN": "",
+        "CI_PIPELINE_EVENT": "pull_request",
+        "CI_COMMIT_SOURCE_BRANCH": "owned-branch",
+        "CI_COMMIT_PULL_REQUEST": "12",
+        "CI_REPO": "o/r",
+        "CI_FORGE_TYPE": "github",
+        "CI_FORGE_URL": "https://github.com",
+    }
+    for key in list(run_env):
+        if key.startswith("CPP_PR_"):
+            run_env.pop(key)
+    result = subprocess.run(
+        ["bash", "-c", rendered_runtime],
+        cwd=work,
+        env=run_env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "CPP_COUNTER_MODEL_ENROLMENT: ok" in result.stdout
+    assert runner._git(work, env, "rev-parse", "--is-shallow-repository").stdout.strip() == "false"
+    assert runner._git(work, env, "rev-parse", "--verify", "refs/remotes/origin/main").stdout.strip() == expected_sha
+    assert runner._git(work, env, "rev-parse", "HEAD").stdout.strip() == head
+
+
+@requires_woodpecker_git
+def test_woodpecker_prepare_default_ref_never_imports_consumer_modules(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    result, _, _, _, sentinel, _, _, _, _, _ = _run_woodpecker_enrolment(
+        tmp_path,
+        root / "lib/cicd/enrolment.py",
+        cpp_era="post-2147",
+        shadow_json=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "CPP_COUNTER_MODEL_ENROLMENT: ok" in result.stdout
+    assert not sentinel.exists(), "prepare-default-ref imported consumer json.py shadow"

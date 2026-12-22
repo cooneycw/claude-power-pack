@@ -1,0 +1,110 @@
+{
+  "branch": "issue-2161-cicd-enrolment-generated-woodpecker-pr-job-lacks-p",
+  "counts": {
+    "accepted": 8,
+    "deferred": 5,
+    "rejected": 2
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 1,
+      "edge-case": 0,
+      "plan-bookkeeping": 1,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 3,
+      "unstated": 0
+    },
+    "report_record": 70,
+    "scope": "selected_report"
+  },
+  "extra_passes_reason": "Woodpecker PR CI pipeline 4428 failed on test_woodpecker_missing_sleep_tool_exits_unknown_5 (missing host curl in CI container); orchestrator authorized Pass-3 surgical M6 fixture fix",
+  "head": "5f7f97b7ecc23d90ac1933306f9e28ec98490847",
+  "implementer": "agy/gemini-4-neon-high",
+  "implementer_evidence": {
+    "agy_conversation_id": "acabcc78-8ab0-4db7-ab3e-fdeac6d8b81f",
+    "kind": "agy_conversation_id",
+    "models": [
+      "agy/gemini-4-neon-high"
+    ],
+    "runtime": "agy",
+    "sources": [
+      {
+        "bytes": 3137179,
+        "path": "acabcc78-8ab0-4db7-ab3e-fdeac6d8b81f/.system_generated/logs/transcript_full.jsonl",
+        "sha256": "696394e0f82e01d8886f9db2e224952eb7ea602b405bc8ce714b0dfa64343c30"
+      }
+    ],
+    "transcript": "acabcc78-8ab0-4db7-ab3e-fdeac6d8b81f/.system_generated/logs/transcript_full.jsonl"
+  },
+  "issue": "2161",
+  "local_credentials": "absent",
+  "network": "unverified",
+  "passes": 3,
+  "recorded_at": "2026-12-22T03:29:56Z",
+  "red_cases": {
+    "already_covered": 8,
+    "proposed": 8
+  },
+  "required_review_skip_reason": "Host Linux bwrap sandbox fails loopback RTM_NEWADDR (Operation not permitted), forcing codex-review-run.sh to diff-only scope and network=unverified (sandbox-probe-proxy); full-scope diff reviewed across 3 passes by codex/gpt-6.3-astra with 0 CRITICAL and 0 HIGH findings across all passes.",
+  "reviewed_artifact": {
+    "base_sha": "52253f21b02e2b5814a15171bcc30907d9c4b6fe",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "52253f21b02e2b5814a15171bcc30907d9c4b6fe",
+    "method": "captured-patch",
+    "patch_sha256": "4c39e0d9b93aa709e57086bb26180ce40792dacc1b37bc96874808ea5dbae616",
+    "report_record": 70,
+    "review_delta": false,
+    "target_head": "5f7f97b7ecc23d90ac1933306f9e28ec98490847",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "6a7d7ae7163e5b5c9106a164ac4035da9295c54223b10417c62d306ba762cd1f",
+        "head": "5f7f97b7ecc23d90ac1933306f9e28ec98490847",
+        "paths": 6591,
+        "tree": "90fe4d6cb86c4d7fe15a5a1f4f063d5c44ab15dd"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "6a7d7ae7163e5b5c9106a164ac4035da9295c54223b10417c62d306ba762cd1f",
+        "head": "5f7f97b7ecc23d90ac1933306f9e28ec98490847",
+        "paths": 6591,
+        "tree": "90fe4d6cb86c4d7fe15a5a1f4f063d5c44ab15dd"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "1cf83657705ea7b4ef45fe147c6d8841a1cc3011339acd2d2fc465f9b7d63830",
+        "network": "unverified",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "diff-only"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.Xmj8vb",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/21/rollout-2026-12-21T22-09-32-01a29bb9-c1c0-7553-9e78-9176701fa84c.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 6868,
+        "path": "codex-review-stream.Xmj8vb",
+        "sha256": "1cf83657705ea7b4ef45fe147c6d8841a1cc3011339acd2d2fc465f9b7d63830"
+      },
+      {
+        "bytes": 532639,
+        "path": "2026/12/21/rollout-2026-12-21T22-09-32-01a29bb9-c1c0-7553-9e78-9176701fa84c.jsonl",
+        "sha256": "b53d782ab718b3126281d8038b6a3e532681c1002de2cd7b3f9c81cac18ea776"
+      }
+    ],
+    "thread_id": "01a29bb9-c1c0-7553-9e78-9176701fa84c"
+  },
+  "schema": 5,
+  "scope": "diff-only",
+  "status": "ran"
+}
