@@ -11,9 +11,10 @@ Registered: (ambient-session, version), (ambient-session, help),
 ``setup`` handle credentials (ADR 0015, #2656) and are NOT registered: an
 authorized request for them reports unknown.
 
-argv is the syntax measured on agy 1.5.30 / 1.6.2 (lib/agy_run.py, #2068, #2175; ``--help``
-re-read 2026-12-22). ``version`` refuses any other version, and the other two
-check it first, so an unmeasured CLI never runs a turn.
+argv is the syntax measured on the live-measured agy versions in lib/agy_run.py
+(#2068, #2175, #2188; ``--help`` re-read 2026-12-22). ``version`` refuses any
+version outside ``AGY_MEASURED_VERSIONS``, and the other two check it first, so
+an unmeasured CLI never runs a turn.
 
 ``skill-run`` evidence: one headless, read-only turn in an empty scratch
 workspace (the deny rules and ``--sandbox`` from lib/agy_run.py; slash and
@@ -71,7 +72,9 @@ def _pinned(agy: str, env: dict[str, str], cwd: Path) -> str:
     try:
         return agy_run.check_version(agy, env, cwd)
     except agy_run.Refused:
-        raise ProbeFailed(f"agy --version did not report the pinned {agy_run.AGY_PINNED_VERSION}") from None
+        raise ProbeFailed(
+            f"agy --version did not report a measured version ({agy_run.measured_versions_label()})"
+        ) from None
 
 
 def version(binding: Binding) -> dict[str, Any]:

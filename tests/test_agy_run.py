@@ -181,21 +181,136 @@ def test_auto_update_disabled_in_version_probe_and_model_call(repo, tmp_path, ca
         assert child.get("AGY_CLI_DISABLE_AUTO_UPDATE") == "true", phase
 
 
-# --- version pin and permission mode ------------------------------------------
+# --- measured version set and permission mode ---------------------------------
 
 @pytest.mark.parametrize("version", ["1.5.30", "1.6.1", "1.6.3"])
 def test_any_other_agy_version_is_refused_by_name(repo, tmp_path, version):
     """The previous pin (1.5.30), the superseded unshipped candidate (1.6.1), and an
-    unmeasured newer CLI (1.6.3) are all refused, each named in the refusal (#2068, #2175)."""
+    unmeasured newer CLI (1.6.3) are all refused by name, citing the measured set
+    (#2068, #2175, #2188)."""
     fake = make_fake(tmp_path, version=version)
-    with pytest.raises(agy_run.Refused, match=rf"'{re.escape(version)}' is not the pinned 1\.6\.2"):
+    expected_set = re.escape(agy_run.measured_versions_label())
+    with pytest.raises(
+        agy_run.Refused,
+        match=rf"'{re.escape(version)}' is not in measured versions \({expected_set}\)",
+    ):
         agy_run.run(plan(repo, fake), ENV)
 
 
 def test_the_re_measured_agy_version_is_accepted(tmp_path):
     """1.6.2 was re-measured on 2026-12-22 (docs/measurements/agy-run/2026-12-22-live-1.6.2.md)."""
+    assert not hasattr(agy_run, "AGY_PINNED_VERSION")
+    assert agy_run.AGY_MEASURED_VERSIONS == ("1.6.2",)
     fake = make_fake(tmp_path, version="1.6.2")
     assert agy_run.check_version(str(fake), ENV, tmp_path) == "1.6.2"
+
+
+def test_measured_version_set_accepts_every_member_and_refuses_outside(repo, tmp_path, monkeypatch):
+    """#2188: a multi-member measured set accepts every member and refuses any other version by name."""
+    monkeypatch.setattr(agy_run, "AGY_MEASURED_VERSIONS", ("1.6.2", "1.6.3"))
+
+    for ver in ("1.6.2", "1.6.3"):
+        d = tmp_path / f"ok-{ver}"
+        d.mkdir()
+        fake = make_fake(d, version=ver, response=f"OK-{ver}")
+        assert agy_run.check_version(str(fake), ENV, d) == ver
+        res = agy_run.run(plan(repo, fake), ENV)
+        assert res.packet["agy_version"] == ver
+        payload = agy_run.collect_status(_fake_path_env(fake))
+        agy_run.validate_status_payload(payload)
+        assert payload["ready"] is True
+        assert payload["cli"]["version"] == ver
+        assert payload["cli"]["pinned_version"] == "1.6.3"
+        assert payload["cli"]["measured_versions"] == ["1.6.2", "1.6.3"]
+        assert payload["cli"]["version_matches_pin"] is True
+        exec_cwd = d / "exec-work"
+        exec_cwd.mkdir()
+        exec_res = agy_run.run_exec(
+            agy_run.ExecPlan(cwd=exec_cwd, prompt_text="go", output=d / "exec.json", agy=str(fake)),
+            _fake_path_env(fake),
+        )
+        assert exec_res.packet["agy_version"] == ver
+        agy_run.validate_exec_packet(exec_res.packet)
+
+    for bad in ("1.5.30", "1.6.1", "1.6.4"):
+        d = tmp_path / f"bad-{bad}"
+        d.mkdir()
+        fake = make_fake(d, version=bad)
+        with pytest.raises(
+            agy_run.Refused,
+            match=rf"'{re.escape(bad)}' is not in measured versions \(1\.6\.2, 1\.6\.3\)",
+        ):
+            agy_run.check_version(str(fake), ENV, d)
+        payload = agy_run.collect_status(_fake_path_env(fake))
+        agy_run.validate_status_payload(payload)
+        assert payload["ready"] is False
+        assert payload["cli"]["version_matches_pin"] is False
+        assert payload["cli"]["pinned_version"] == "1.6.3"
+        assert payload["cli"]["measured_versions"] == ["1.6.2", "1.6.3"]
+        assert f"'{bad}' is not in measured versions (1.6.2, 1.6.3)" in payload["cli"]["error"]
+
+    # validate_status_payload enforces both pinned_version (newest) and measured_versions
+    val_dir = tmp_path / "val"
+    val_dir.mkdir()
+    good_status = agy_run.collect_status(_fake_path_env(make_fake(val_dir, version="1.6.2")))
+    bad_pinned = json.loads(json.dumps(good_status))
+    bad_pinned["cli"]["pinned_version"] = "1.6.2"
+    with pytest.raises(agy_run.Refused, match="pinned_version"):
+        agy_run.validate_status_payload(bad_pinned)
+    bad_set = json.loads(json.dumps(good_status))
+    bad_set["cli"]["measured_versions"] = ["1.6.2"]
+    with pytest.raises(agy_run.Refused, match="measured_versions"):
+        agy_run.validate_status_payload(bad_set)
+    bad_member = json.loads(json.dumps(good_status))
+    bad_member["cli"]["version"] = "1.6.4"
+    with pytest.raises(agy_run.Refused, match="version_matches_pin"):
+        agy_run.validate_status_payload(bad_member)
+
+
+def test_every_measured_version_has_a_committed_live_measurement_log():
+    """#2188: every entry in AGY_MEASURED_VERSIONS must have a non-empty regular
+    docs/measurements/agy-run/*-live-<version>.md log."""
+    measurements_dir = ROOT / "docs" / "measurements" / "agy-run"
+    assert agy_run.AGY_MEASURED_VERSIONS, "AGY_MEASURED_VERSIONS must not be empty"
+    assert len(agy_run.AGY_MEASURED_VERSIONS) == len(set(agy_run.AGY_MEASURED_VERSIONS))
+    missing = agy_run.missing_measurement_logs(agy_run.AGY_MEASURED_VERSIONS, measurements_dir)
+    assert missing == [], f"measured versions missing live measurement log: {missing}"
+
+
+def test_missing_or_invalid_measurement_log_fails_consistency_check(tmp_path):
+    """#2188: missing, empty, symlinked, or directory measurement logs fail the consistency helper."""
+    real_dir = ROOT / "docs" / "measurements" / "agy-run"
+    assert agy_run.missing_measurement_logs(("1.6.2", "1.6.99"), real_dir) == ["1.6.99"]
+
+    logs_dir = tmp_path / "logs"
+    logs_dir.mkdir()
+    # Missing log
+    assert agy_run.missing_measurement_logs(("1.6.99",), logs_dir) == ["1.6.99"]
+
+    # Empty 0-byte log
+    empty_log = logs_dir / "2026-12-22-live-1.6.99.md"
+    empty_log.write_text("", encoding="utf-8")
+    assert agy_run.missing_measurement_logs(("1.6.99",), logs_dir) == ["1.6.99"]
+    empty_log.unlink()
+
+    # Symlink log (must be regular non-symlink file)
+    real_target = tmp_path / "real.md"
+    real_target.write_text("# Live log\n", encoding="utf-8")
+    link_log = logs_dir / "2026-12-22-live-1.6.99.md"
+    link_log.symlink_to(real_target)
+    assert agy_run.missing_measurement_logs(("1.6.99",), logs_dir) == ["1.6.99"]
+    link_log.unlink()
+
+    # Directory with matching name
+    dir_log = logs_dir / "2026-12-22-live-1.6.99.md"
+    dir_log.mkdir()
+    assert agy_run.missing_measurement_logs(("1.6.99",), logs_dir) == ["1.6.99"]
+    dir_log.rmdir()
+
+    # Non-empty regular file passes
+    valid_log = logs_dir / "2026-12-22-live-1.6.99.md"
+    valid_log.write_text("# Live measurement 1.6.99\n", encoding="utf-8")
+    assert agy_run.missing_measurement_logs(("1.6.99",), logs_dir) == []
 
 
 def test_missing_agy_is_unavailable(repo, tmp_path):
@@ -1796,7 +1911,9 @@ def test_status_ready_json_and_text_without_account_echo(tmp_path):
     assert payload["ready"] is True
     assert payload["status"] == "ready"
     assert payload["cli"]["installed"] is True
-    assert payload["cli"]["version"] == agy_run.AGY_PINNED_VERSION
+    assert payload["cli"]["version"] == agy_run.AGY_MEASURED_VERSIONS[-1]
+    assert payload["cli"]["pinned_version"] == agy_run.AGY_MEASURED_VERSIONS[-1]
+    assert payload["cli"]["measured_versions"] == list(agy_run.AGY_MEASURED_VERSIONS)
     assert payload["cli"]["version_matches_pin"] is True
     assert payload["auth"]["signed_in"] is True
     assert payload["auth"]["state"] == "signed_in"
@@ -1846,7 +1963,7 @@ def test_status_not_signed_in_and_version_mismatch_and_enoexec(tmp_path):
     p2 = agy_run.strict_json_loads(res2.stdout)
     assert p2["ready"] is False
     assert p2["cli"]["version_matches_pin"] is False
-    assert "not the pinned" in p2["cli"]["error"]
+    assert "not in measured versions" in p2["cli"]["error"]
 
     # ENOEXEC binary still produces valid status --json
     d3 = tmp_path / "enoexec"
@@ -2487,7 +2604,7 @@ def test_good_controls_reject_materially_invalid_status_and_exec_packets_under_p
         "print(json.dumps({\n"
         "  'schema': 'agy-run-status/1', 'ready': True, 'status': 'ready',\n"
         "  'cli': {'installed': True, 'version': '1.6.2',\n"
-        "          'pinned_version': '1.6.2', 'version_matches_pin': True, 'error': None},\n"
+        "          'pinned_version': '1.6.2', 'measured_versions': ['1.6.2'], 'version_matches_pin': True, 'error': None},\n"
         "  'auth': {'signed_in': True, 'state': 'not_signed_in', 'error': None},\n"
         "  'runtime_evidence_adapter': {'available': True, 'runtime': 'wrong',\n"
         "                               'supported_roles': [], 'selector_kinds': [], 'error': None},\n"
@@ -2617,7 +2734,7 @@ def test_publish_exec_artifacts_stages_both_before_publishing_either(tmp_path, m
     valid_packet = {
         "schema": agy_run.EXEC_PACKET_SCHEMA,
         "command": "exec",
-        "agy_version": agy_run.AGY_PINNED_VERSION,
+        "agy_version": agy_run.AGY_MEASURED_VERSIONS[-1],
         "conversation_id": "conv-stage-1",
         "cwd": str(tmp_path),
         "requested_mode": "auto",
