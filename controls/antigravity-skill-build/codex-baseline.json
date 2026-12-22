@@ -1789,11 +1789,11 @@
         420
       ],
       "candidate": [
-        "c3966019f9303f8639d03afc3ee84e7252f0aa7fbc3aabe8325c7d3ddababeea",
+        "28d7888580b291ba3357c114dec61d562fd1586b5e2a5b90c8e52377a8f56d5b",
         420
       ],
-      "source_commit": "b89f9e10d018a3d4126f3232c346c4903af9aa29",
-      "reason": "Issue #2051 changes the merge helper and coordinator bundled by flow-auto and flow-merge. Checksums come from the same Make build."
+      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1843,11 +1843,11 @@
         493
       ],
       "candidate": [
-        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
+        "1f52813fb34db100053387e778064846d4b20ddf5c70b23cec649e3e0d75c4e3",
         493
       ],
-      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
-      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -1867,11 +1867,11 @@
         493
       ],
       "candidate": [
-        "062ad1d4a8ae155059b52ac093eee4c26f48793889a26a1690c1f56a6d9b2299",
+        "1740e53c405b250757fd2ace074f432a971d31ad18f7608373e192fc2ebfe965",
         493
       ],
-      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
-      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
+      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/flow-plan-record.py": {
       "baseline": [
@@ -2044,11 +2044,11 @@
         420
       ],
       "candidate": [
-        "e8e76794068367b64f874d210fde72c9d82b91dfc0deecc0f1bc87f2f8f433ca",
+        "9c0806b1e6f85bda0655a60f93e54b9963482a0b6f15116a3d6966b1fbf84f99",
         420
       ],
-      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
-      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2065,11 +2065,11 @@
         493
       ],
       "candidate": [
-        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
+        "1f52813fb34db100053387e778064846d4b20ddf5c70b23cec649e3e0d75c4e3",
         493
       ],
-      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
-      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2077,11 +2077,11 @@
         493
       ],
       "candidate": [
-        "062ad1d4a8ae155059b52ac093eee4c26f48793889a26a1690c1f56a6d9b2299",
+        "1740e53c405b250757fd2ace074f432a971d31ad18f7608373e192fc2ebfe965",
         493
       ],
-      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
-      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
+      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-check/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2299,11 +2299,11 @@
         420
       ],
       "candidate": [
-        "da34f67cd819252e0ada2c7e4ab02914e0c589fa141f7567a19a58d3b1c3cfb7",
+        "92983cff7e48dff7826925b748fced863ef2f1a17eaeb43c1ea0243edf570933",
         420
       ],
-      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
-      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
@@ -2335,11 +2335,11 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
+        "1f52813fb34db100053387e778064846d4b20ddf5c70b23cec649e3e0d75c4e3",
         493
       ],
-      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
-      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2539,11 +2539,11 @@
         420
       ],
       "candidate": [
-        "36afcde1e575812f350fb4c4c4b87ef5f5d511363adcb8b6a54acf269204f927",
+        "5b4bd5ab38ea22dda6b27d8a7079ee5ce74cf786a9d62df9c8487165fd6eff42",
         420
       ],
-      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
-      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2572,11 +2572,11 @@
         493
       ],
       "candidate": [
-        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
+        "1f52813fb34db100053387e778064846d4b20ddf5c70b23cec649e3e0d75c4e3",
         493
       ],
-      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
-      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2584,11 +2584,11 @@
         493
       ],
       "candidate": [
-        "062ad1d4a8ae155059b52ac093eee4c26f48793889a26a1690c1f56a6d9b2299",
+        "1740e53c405b250757fd2ace074f432a971d31ad18f7608373e192fc2ebfe965",
         493
       ],
-      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
-      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
+      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2716,11 +2716,11 @@
         420
       ],
       "candidate": [
-        "c9484096019d8820dadf390965d2d33ca3f506c43cba43404081803a3d2d19c7",
+        "769c12b31e3acce294bbd8109d03fbedb2cd7fe4b25efd03e9404785ab4982b9",
         420
       ],
-      "source_commit": "b89f9e10d018a3d4126f3232c346c4903af9aa29",
-      "reason": "Issue #2051 changes the merge helper and coordinator bundled by flow-auto and flow-merge. Checksums come from the same Make build."
+      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2737,11 +2737,11 @@
         493
       ],
       "candidate": [
-        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
+        "1f52813fb34db100053387e778064846d4b20ddf5c70b23cec649e3e0d75c4e3",
         493
       ],
-      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
-      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2749,11 +2749,11 @@
         493
       ],
       "candidate": [
-        "062ad1d4a8ae155059b52ac093eee4c26f48793889a26a1690c1f56a6d9b2299",
+        "1740e53c405b250757fd2ace074f432a971d31ad18f7608373e192fc2ebfe965",
         493
       ],
-      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
-      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
+      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/flow-worktree-claim.sh": {
       "baseline": [
@@ -3004,11 +3004,11 @@
         420
       ],
       "candidate": [
-        "1faef7d19569f0437e804b6d1c5d8c85ae2583577029e1aeb513f12b21a260be",
+        "1b97ce09ab9dfe2ce3db34a2daf5e46dd5f849ca805e32d46e6edaddfc2d0852",
         420
       ],
-      "source_commit": "7caeda4e4aedba6731169e46176b3e50ece2cca7",
-      "reason": "issue #2150: use type -P codex in codex-child-env.sh --exec-ask"
+      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
@@ -3058,11 +3058,11 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
+        "1f52813fb34db100053387e778064846d4b20ddf5c70b23cec649e3e0d75c4e3",
         493
       ],
-      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
-      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -3376,11 +3376,11 @@
         420
       ],
       "candidate": [
-        "b89d5b3d1cdcf8337d9c5d314123df9e59ec3fb3ee6d135db032ddf768f59cb8",
+        "41c7dc4a8a44fe9e47724aaeaed9a1388fd36077ebbe4126be2feba3b95630ee",
         420
       ],
-      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
-      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -3394,11 +3394,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
+        "1f52813fb34db100053387e778064846d4b20ddf5c70b23cec649e3e0d75c4e3",
         493
       ],
-      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
-      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [
