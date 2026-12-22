@@ -1357,10 +1357,31 @@ def _process_gone(
     expected_starttime: str | None = None,
     proc_root: Path = _PROC_ROOT,
 ) -> tuple[bool, str]:
-    """Return `(gone, detail)` for `pid`, treating unreaped zombies as gone and
-    failing closed on unexpected `/proc` read errors (#2122)."""
+    """Return `(gone, detail)` for `pid`, validating identity before `waitpid` when
+    `/proc` and `expected_starttime` are available, treating unreaped zombies as gone,
+    and failing closed on unexpected `/proc` read errors (#2122)."""
     if pid <= 0:
         raise ValueError(f"pid must be positive, got {pid}")
+
+    if proc_root.is_dir() and expected_starttime is not None:
+        try:
+            state, starttime = _read_proc_stat(pid, proc_root=proc_root)
+        except (FileNotFoundError, ProcessLookupError):
+            return True, "absent from /proc"
+        except (OSError, ValueError, IndexError) as exc:
+            return False, f"unreadable /proc/{pid}/stat ({type(exc).__name__})"
+        if starttime != expected_starttime:
+            return True, f"pid recycled (starttime {starttime} != {expected_starttime})"
+        if state in _GONE_PROC_STATES:
+            try:
+                waited_pid, _status = os.waitpid(pid, os.WNOHANG)
+            except ChildProcessError:
+                return True, f"state={state}"
+            if waited_pid == pid:
+                return True, "reaped via waitpid"
+            return True, f"state={state}"
+        return False, f"state={state}"
+
     try:
         waited_pid, _status = os.waitpid(pid, os.WNOHANG)
     except ChildProcessError:
@@ -1372,13 +1393,11 @@ def _process_gone(
 
     if proc_root.is_dir():
         try:
-            state, starttime = _read_proc_stat(pid, proc_root=proc_root)
+            state, _starttime = _read_proc_stat(pid, proc_root=proc_root)
         except (FileNotFoundError, ProcessLookupError):
             return True, "absent from /proc"
         except (OSError, ValueError, IndexError) as exc:
             return False, f"unreadable /proc/{pid}/stat ({type(exc).__name__})"
-        if expected_starttime is not None and starttime != expected_starttime:
-            return True, f"pid recycled (starttime {starttime} != {expected_starttime})"
         if state in _GONE_PROC_STATES:
             return True, f"state={state}"
         return False, f"state={state}"
@@ -1409,19 +1428,114 @@ def _wait_process_gone(
     return gone, detail
 
 
-def _kill_if_same_process(pid: int, expected_starttime: str | None) -> None:
-    """Best-effort SIGKILL cleanup guarded by `/proc/<pid>/stat` starttime when available."""
-    if pid <= 0:
+def _kill_if_same_process(
+    pid: int,
+    expected_starttime: str | None,
+    *,
+    proc_root: Path = _PROC_ROOT,
+) -> None:
+    """Best-effort SIGKILL cleanup only when `/proc` proves `pid` still has `expected_starttime`."""
+    if pid <= 0 or expected_starttime is None or not proc_root.is_dir():
         return
-    if _PROC_ROOT.is_dir() and expected_starttime is not None:
-        with contextlib.suppress(OSError, ValueError, IndexError):
-            state, current_start = _read_proc_stat(pid)
-            if current_start == expected_starttime and state not in _GONE_PROC_STATES:
-                os.kill(pid, signal.SIGKILL)
-        return
-    if not _PROC_ROOT.is_dir():
-        with contextlib.suppress(OSError):
+    with contextlib.suppress(OSError, ValueError, IndexError):
+        state, current_start = _read_proc_stat(pid, proc_root=proc_root)
+        if current_start == expected_starttime and state not in _GONE_PROC_STATES:
             os.kill(pid, signal.SIGKILL)
+
+
+def _read_pid_metadata(pid_file: Path) -> tuple[int, str | None]:
+    if not pid_file.is_file():
+        return 0, None
+    try:
+        gc_info = json.loads(pid_file.read_text())
+        pid = int(gc_info["pid"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0, None
+    starttime = gc_info.get("starttime")
+    return (pid if pid > 0 else 0), (starttime if isinstance(starttime, str) else None)
+
+
+@contextlib.contextmanager
+def _grandchild_fixture(tmp_path: Path, *, kill_grandchild: bool):
+    """Spawn a parent subprocess that launches a SIGTERM-ignoring grandchild, waits for its
+    handler-ready handshake, optionally SIGKILLs it without reaping yet, and tears down cleanly."""
+    pid_file = tmp_path / "fixture-gc.json"
+    err_file = tmp_path / "fixture.stderr"
+    parent_code = (
+        "import contextlib, json, os, pathlib, subprocess, sys\n"
+        "gc_code = (\n"
+        "    'import signal, sys, time; '\n"
+        "    'signal.signal(signal.SIGTERM, signal.SIG_IGN); '\n"
+        "    'print(\"ready\", flush=True); sys.stdout.close(); '\n"
+        "    'time.sleep(60)'\n"
+        ")\n"
+        "gc = subprocess.Popen([sys.executable, '-c', gc_code],\n"
+        "                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,\n"
+        "                      stderr=subprocess.DEVNULL, text=True)\n"
+        "try:\n"
+        "    assert gc.stdout is not None and gc.stdout.readline().strip() == 'ready'\n"
+        "    gc.stdout.close()\n"
+        "    gc_start = None\n"
+        "    if pathlib.Path('/proc').is_dir():\n"
+        "        raw = pathlib.Path(f'/proc/{gc.pid}/stat').read_text()\n"
+        "        gc_start = raw[raw.rindex(')') + 2:].split()[19]\n"
+        f"    if {kill_grandchild!r}:\n"
+        "        gc.kill()\n"
+        f"    target = pathlib.Path({str(pid_file)!r})\n"
+        "    tmp = target.with_suffix('.tmp')\n"
+        "    tmp.write_text(json.dumps({'pid': gc.pid, 'starttime': gc_start}))\n"
+        "    os.replace(tmp, target)\n"
+        "    sys.stdin.read()\n"
+        "finally:\n"
+        "    with contextlib.suppress(OSError):\n"
+        "        gc.kill()\n"
+        "    with contextlib.suppress(OSError, subprocess.TimeoutExpired):\n"
+        "        gc.wait(timeout=5)\n"
+    )
+    gc_pid = 0
+    gc_starttime: str | None = None
+    released = False
+    with err_file.open("w", encoding="utf-8") as err_handle:
+        parent = subprocess.Popen(
+            [sys.executable, "-c", parent_code],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=err_handle,
+            text=True,
+        )
+
+    def _release() -> None:
+        nonlocal released
+        if released:
+            return
+        released = True
+        if parent.stdin is not None:
+            with contextlib.suppress(OSError):
+                parent.stdin.close()
+
+    try:
+        deadline = time.monotonic() + 5.0
+        while not pid_file.is_file() and time.monotonic() < deadline:
+            if parent.poll() is not None:
+                raise AssertionError(
+                    f"grandchild fixture exited early (rc={parent.returncode}): {err_file.read_text()}"
+                )
+            time.sleep(0.01)
+        assert pid_file.is_file(), f"grandchild fixture timed out before handshake: {err_file.read_text()}"
+        gc_pid, gc_starttime = _read_pid_metadata(pid_file)
+        assert gc_pid > 0
+        yield gc_pid, gc_starttime, _release
+    finally:
+        _release()
+        try:
+            parent.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            parent.kill()
+            parent.wait(timeout=5)
+        if gc_pid > 0:
+            gone, _ = _process_gone(gc_pid, expected_starttime=gc_starttime)
+            if not gone:
+                _kill_if_same_process(gc_pid, gc_starttime)
 
 
 def test_exec_kills_entire_process_group_independent_of_leader_liveness(fake_gateway, tmp_path):
@@ -1436,14 +1550,25 @@ def test_exec_kills_entire_process_group_independent_of_leader_liveness(fake_gat
         "args = sys.argv[1:]\n"
         "model = args[args.index('--model') + 1]\n"
         "sid = args[args.index('--session-id') + 1]\n"
-        "gc_code = 'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)'\n"
+        "gc_code = (\n"
+        "    'import signal, sys, time; '\n"
+        "    'signal.signal(signal.SIGTERM, signal.SIG_IGN); '\n"
+        "    'print(\"ready\", flush=True); sys.stdout.close(); '\n"
+        "    'time.sleep(60)'\n"
+        ")\n"
         "gc = subprocess.Popen([sys.executable, '-c', gc_code],\n"
-        "                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+        "                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,\n"
+        "                      stderr=subprocess.DEVNULL, text=True)\n"
+        "assert gc.stdout is not None and gc.stdout.readline().strip() == 'ready'\n"
+        "gc.stdout.close()\n"
         "gc_start = None\n"
         "if pathlib.Path('/proc').is_dir():\n"
         "    raw = pathlib.Path(f'/proc/{gc.pid}/stat').read_text()\n"
         "    gc_start = raw[raw.rindex(')') + 2:].split()[19]\n"
-        f"pathlib.Path({str(pid_file)!r}).write_text(json.dumps({{'pid': gc.pid, 'starttime': gc_start}}))\n"
+        f"target = pathlib.Path({str(pid_file)!r})\n"
+        "tmp = target.with_suffix('.tmp')\n"
+        "tmp.write_text(json.dumps({'pid': gc.pid, 'starttime': gc_start}))\n"
+        "os.replace(tmp, target)\n"
         "base = os.environ['ANTHROPIC_BASE_URL'].rstrip('/')\n"
         "k, v = os.environ['ANTHROPIC_CUSTOM_HEADERS'].split(':', 1)\n"
         "req = urllib.request.Request(\n"
@@ -1457,59 +1582,28 @@ def test_exec_kills_entire_process_group_independent_of_leader_liveness(fake_gat
         "                  'session_id': sid, 'result': 'done'}))\n",
     )
     parent = {"PATH": f"{cli.parent}:{os.environ.get('PATH', os.defpath)}", **fake_gateway["environment"]}
-    res = copilot.run_exec(work, "spawn orphan", "requested-alias", parent, binary=str(cli), timeout=15)
-    assert res["answer"] == "done"
-    gc_info = json.loads(pid_file.read_text())
-    gc_pid = int(gc_info["pid"])
-    gc_starttime = gc_info["starttime"]
-    assert gc_pid > 0
-    if _PROC_ROOT.is_dir():
-        assert isinstance(gc_starttime, str) and gc_starttime.isdigit()
+    gone = False
     try:
+        res = copilot.run_exec(work, "spawn orphan", "requested-alias", parent, binary=str(cli), timeout=15)
+        assert res["answer"] == "done"
+        gc_pid, gc_starttime = _read_pid_metadata(pid_file)
+        assert gc_pid > 0
+        if _PROC_ROOT.is_dir():
+            assert isinstance(gc_starttime, str) and gc_starttime.isdigit()
         gone, detail = _wait_process_gone(gc_pid, expected_starttime=gc_starttime, timeout=5.0)
         assert gone, f"grandchild pid {gc_pid} still alive after process-group kill ({detail})"
     finally:
-        _kill_if_same_process(gc_pid, gc_starttime)
+        if not gone:
+            gc_pid, gc_starttime = _read_pid_metadata(pid_file)
+            _kill_if_same_process(gc_pid, gc_starttime)
 
 
 @pytest.mark.skipif(not Path("/proc/self/stat").exists(), reason="requires Linux /proc/<pid>/stat")
-def test_wait_process_gone_handles_unreaped_zombie_under_slow_reaper() -> None:
+def test_wait_process_gone_handles_unreaped_zombie_under_slow_reaper(tmp_path: Path) -> None:
     """#2122 red case: an artificially slow reaper holds a SIGKILLed grandchild in state Z;
     the old single-probe os.kill(pid, 0) fails while polling _wait_process_gone passes."""
-    reaper_code = (
-        "import contextlib, json, pathlib, subprocess, sys\n"
-        "gc_code = 'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)'\n"
-        "gc = subprocess.Popen([sys.executable, '-c', gc_code],\n"
-        "                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
-        "try:\n"
-        "    raw = pathlib.Path(f'/proc/{gc.pid}/stat').read_text()\n"
-        "    gc_start = raw[raw.rindex(')') + 2:].split()[19]\n"
-        "    gc.kill()\n"
-        "    print(json.dumps({'pid': gc.pid, 'starttime': gc_start}), flush=True)\n"
-        "    sys.stdin.read()\n"
-        "finally:\n"
-        "    with contextlib.suppress(OSError):\n"
-        "        gc.kill()\n"
-        "    with contextlib.suppress(OSError, subprocess.TimeoutExpired):\n"
-        "        gc.wait(timeout=5)\n"
-    )
-    reaper = subprocess.Popen(
-        [sys.executable, "-c", reaper_code],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    gc_pid = 0
-    gc_starttime: str | None = None
-    try:
-        assert reaper.stdout is not None and reaper.stdin is not None
-        line = reaper.stdout.readline()
-        assert line, reaper.stderr.read() if reaper.stderr is not None else ""
-        gc_info = json.loads(line)
-        gc_pid = int(gc_info["pid"])
-        gc_starttime = gc_info["starttime"]
-
+    with _grandchild_fixture(tmp_path, kill_grandchild=True) as (gc_pid, gc_starttime, _release):
+        assert gc_starttime is not None
         deadline = time.monotonic() + 2.0
         state = ""
         while time.monotonic() < deadline:
@@ -1529,20 +1623,11 @@ def test_wait_process_gone_handles_unreaped_zombie_under_slow_reaper() -> None:
 
         gone, detail = _wait_process_gone(gc_pid, expected_starttime=gc_starttime, timeout=1.0)
         assert gone is True and detail == "state=Z"
-    finally:
-        if reaper.stdin is not None:
-            with contextlib.suppress(OSError):
-                reaper.stdin.close()
-        try:
-            reaper.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            reaper.kill()
-            reaper.wait(timeout=5)
-        _kill_if_same_process(gc_pid, gc_starttime)
 
 
 def test_wait_process_gone_reaps_direct_child_via_waitpid() -> None:
-    """#2122: a direct child of the test is reaped via os.waitpid(..., os.WNOHANG)."""
+    """#2122: direct children are reaped via os.waitpid(..., os.WNOHANG) and recycled PIDs
+    belonging to another direct child are not consumed when expected_starttime mismatches."""
     child = subprocess.Popen(
         [sys.executable, "-c", "pass"],
         stdin=subprocess.DEVNULL,
@@ -1559,68 +1644,68 @@ def test_wait_process_gone_reaps_direct_child_via_waitpid() -> None:
         with contextlib.suppress(OSError):
             child.wait(timeout=5)
 
+    if _PROC_ROOT.is_dir():
+        other = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(60)"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        try:
+            _state, actual_start = _read_proc_stat(other.pid)
+            wrong_start = "0" if actual_start != "0" else "1"
+            gone, detail = _process_gone(other.pid, expected_starttime=wrong_start)
+            assert gone is True and "pid recycled" in detail
+            assert other.poll() is None
+        finally:
+            with contextlib.suppress(OSError):
+                other.kill()
+            with contextlib.suppress(OSError):
+                other.wait(timeout=5)
 
-def test_wait_process_gone_fails_for_live_non_zombie_grandchild() -> None:
-    """#2122 negative control: a grandchild still running past the deadline fails."""
-    holder_code = (
-        "import contextlib, json, pathlib, subprocess, sys\n"
-        "gc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],\n"
-        "                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
-        "try:\n"
-        "    gc_start = None\n"
-        "    if pathlib.Path('/proc').is_dir():\n"
-        "        raw = pathlib.Path(f'/proc/{gc.pid}/stat').read_text()\n"
-        "        gc_start = raw[raw.rindex(')') + 2:].split()[19]\n"
-        "    print(json.dumps({'pid': gc.pid, 'starttime': gc_start}), flush=True)\n"
-        "    sys.stdin.read()\n"
-        "finally:\n"
-        "    with contextlib.suppress(OSError):\n"
-        "        gc.kill()\n"
-        "    with contextlib.suppress(OSError, subprocess.TimeoutExpired):\n"
-        "        gc.wait(timeout=5)\n"
-    )
-    holder = subprocess.Popen(
-        [sys.executable, "-c", holder_code],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    gc_pid = 0
-    gc_starttime: str | None = None
-    try:
-        assert holder.stdout is not None and holder.stdin is not None
-        line = holder.stdout.readline()
-        assert line, holder.stderr.read() if holder.stderr is not None else ""
-        gc_info = json.loads(line)
-        gc_pid = int(gc_info["pid"])
-        gc_starttime = gc_info["starttime"]
 
+def test_wait_process_gone_fails_for_live_non_zombie_grandchild_and_retries_until_exit(
+    tmp_path: Path,
+) -> None:
+    """#2122 negative control + polling retry: a live grandchild fails after the full deadline,
+    and transitioning from running to exited during polling succeeds."""
+    with _grandchild_fixture(tmp_path, kill_grandchild=False) as (gc_pid, gc_starttime, release):
         with pytest.raises(ChildProcessError):
             os.waitpid(gc_pid, os.WNOHANG)
 
+        timeout = 0.15
+        started = time.monotonic()
         gone, detail = _wait_process_gone(
-            gc_pid, expected_starttime=gc_starttime, timeout=0.15, interval=0.02,
+            gc_pid, expected_starttime=gc_starttime, timeout=timeout, interval=0.02,
         )
+        elapsed = time.monotonic() - started
         assert gone is False, f"live grandchild {gc_pid} must not read as gone ({detail})"
-        assert "state=Z" not in detail
-    finally:
-        if holder.stdin is not None:
-            with contextlib.suppress(OSError):
-                holder.stdin.close()
+        assert elapsed >= timeout, f"polling returned early ({elapsed:.4f}s < {timeout:.2f}s)"
+        if _PROC_ROOT.is_dir():
+            assert detail.startswith("state=") and detail.split("=", 1)[1] not in _GONE_PROC_STATES
+        else:
+            assert detail == "alive (kill 0)"
+
+        # Controlled transition: release the fixture mid-poll and confirm polling retries until exit.
+        timer = threading.Timer(0.06, release)
+        timer.start()
         try:
-            holder.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            holder.kill()
-            holder.wait(timeout=5)
-        _kill_if_same_process(gc_pid, gc_starttime)
-    if gc_pid > 0:
-        cleaned, cleanup_detail = _wait_process_gone(gc_pid, expected_starttime=gc_starttime, timeout=2.0)
-        assert cleaned, f"cleanup left grandchild {gc_pid} running ({cleanup_detail})"
+            retry_gone, retry_detail = _wait_process_gone(
+                gc_pid, expected_starttime=gc_starttime, timeout=3.0, interval=0.02,
+            )
+            assert retry_gone is True, f"polling did not observe grandchild exit ({retry_detail})"
+        finally:
+            timer.cancel()
 
 
-def test_process_gone_proc_edge_cases_and_fail_closed(tmp_path, monkeypatch):
-    """#2122: verify /proc fail-closed read errors, dead X state, PID recycle, and non-/proc fallback."""
+def test_process_gone_proc_edge_cases_and_fail_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#2122: verify PID validation, /proc fail-closed read errors, dead X state, PID recycle,
+    cleanup guard, and non-/proc fallback."""
+    with pytest.raises(ValueError, match="positive"):
+        _process_gone(0)
+
     proc_root = tmp_path / "proc"
     proc_root.mkdir()
     pid = 999_999_999
@@ -1638,13 +1723,22 @@ def test_process_gone_proc_edge_cases_and_fail_closed(tmp_path, monkeypatch):
     recycled, recycled_detail = _process_gone(pid, expected_starttime="111111", proc_root=proc_root)
     assert recycled is True and "pid recycled" in recycled_detail
 
+    # Cleanup guard must never signal when starttime mismatches or when /proc is absent.
+    kill_called: list[tuple[int, int]] = []
+
+    def _record_kill(target_pid: int, sig: int) -> None:
+        kill_called.append((target_pid, sig))
+
+    monkeypatch.setattr(os, "kill", _record_kill)
+    _kill_if_same_process(pid, "111111", proc_root=proc_root)
+    assert kill_called == []
+    _kill_if_same_process(pid, "424242", proc_root=tmp_path / "no-proc")
+    assert kill_called == []
+    _kill_if_same_process(pid, "424242", proc_root=proc_root)
+    assert kill_called == [(pid, signal.SIGKILL)]
+    kill_called.clear()
+
     # Unexpected read error must fail closed (unproven/alive), never falling back to os.kill.
-    kill_called = []
-
-    def _forbid_kill(_pid: int, _sig: int) -> None:
-        kill_called.append((_pid, _sig))
-
-    monkeypatch.setattr(os, "kill", _forbid_kill)
     monkeypatch.setattr(
         sys.modules[__name__],
         "_read_proc_stat",
