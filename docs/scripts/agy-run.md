@@ -170,10 +170,12 @@ values are ignored). An Anthropic key, a
 Google access token, a GitHub token or a proxy in the parent environment never
 reaches agy (red cases in `tests/test_agy_run.py`). agy signs in with its own
 login under the real `HOME`; CPP never reads, copies or moves that credential,
-and pools no entitlement. `AGY_CLI_DISABLE_AUTO_UPDATE` is present in the 1.5.30
-and 1.6.2 updater code paths (static measurement in
-`docs/measurements/agy-run/2026-12-12-auto-update-flag-static.md`; runtime
-effect not measured live).
+and pools no entitlement. `AGY_CLI_DISABLE_AUTO_UPDATE` was verified in the
+1.5.30 updater code path (static measurement in
+`docs/measurements/agy-run/2026-12-12-auto-update-flag-static.md`) and remains
+present as a string in the 1.6.2 binary (1 match in
+`docs/measurements/agy-run/2026-12-22-live-1.6.2.md`; updater call-site and
+runtime effect not re-verified live on 1.6.2).
 
 **This is not an OS read sandbox.** agy runs as the same user and can read any
 file that user can, including other credentials, by the trust-parity terms the

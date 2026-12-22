@@ -1,9 +1,11 @@
 """Focused tests for the read-only Antigravity runner (#2023).
 
-The fake ``agy`` below models the MEASURED 1.5.29 behaviour (re-measured unchanged
-on 1.5.30 and 1.6.2, #2068, #2175; docs/measurements/agy-run/2026-12-12-live.md):
-a deny rule turns a write/command attempt into an ERROR step, ``--sandbox`` confines
-shell commands, and the stream reports tools as ``step_update`` events.
+The fake ``agy`` below models the MEASURED 1.5.29 behaviour (stream shape, tool
+list, permission mode, and deny rules re-measured unchanged on 1.5.30 and 1.6.2,
+#2068, #2175; docs/measurements/agy-run/2026-12-12-live.md and
+2026-12-22-live-1.6.2.md): a deny rule turns a write/command attempt into an ERROR
+step, ``--sandbox`` flag wiring is modelled (host sandbox enforcement itself is not
+live-measured), and the stream reports tools as ``step_update`` events.
 A ``determined`` scenario models a BROKEN agy that ignores its deny rules and
 bypasses 0444 modes, so the CPP-owned layers (snapshot, observation, stream) can be
 shown to refuse on their own.
@@ -183,8 +185,8 @@ def test_auto_update_disabled_in_version_probe_and_model_call(repo, tmp_path, ca
 
 @pytest.mark.parametrize("version", ["1.5.30", "1.6.1", "1.6.3"])
 def test_any_other_agy_version_is_refused_by_name(repo, tmp_path, version):
-    """Previous pins (1.5.30, 1.6.1) and an unmeasured newer CLI (1.6.3) are all
-    refused, each named in the refusal (#2068, #2175: exact pin, no allowlist)."""
+    """The previous pin (1.5.30), the superseded unshipped candidate (1.6.1), and an
+    unmeasured newer CLI (1.6.3) are all refused, each named in the refusal (#2068, #2175)."""
     fake = make_fake(tmp_path, version=version)
     with pytest.raises(agy_run.Refused, match=rf"'{re.escape(version)}' is not the pinned 1\.6\.2"):
         agy_run.run(plan(repo, fake), ENV)

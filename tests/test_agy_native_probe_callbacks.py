@@ -128,7 +128,7 @@ def test_unpinned_version_fails_and_runs_nothing_else(fake):
     for step in (pn.version, pn.help_text, pn.skill_run):
         with pytest.raises(pn.ProbeFailed, match="did not report the pinned 1.6.2"):
             step(BINDING)
-    assert all(argv == ["--version"] for argv in fake.argv())
+    assert fake.argv() == [["--version"], ["--version"], ["--version"]]
 
 
 def test_help_hashes_and_checks_measured_subcommands(fake):
