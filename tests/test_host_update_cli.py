@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from lib.disposable_git import isolated_git_environment
+from tests.test_host_update_adapters import isolated_host_update_env
 from tests.test_host_update_core import Case
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="requires git for source/checkout fixtures")
@@ -19,7 +21,7 @@ CLI = ROOT / "scripts/cpp-host-update.py"
 
 def cli(case, operation, *, cwd=ROOT):
     return subprocess.run([sys.executable, str(CLI), operation, "--fixture-root", str(case.root), "--json"],
-                          cwd=cwd, capture_output=True, text=True, timeout=15)
+                          cwd=cwd, env=isolated_host_update_env(), capture_output=True, text=True, timeout=15)
 
 
 @pytest.mark.parametrize("external", [False, True])
@@ -70,7 +72,7 @@ def test_source_binding_supports_linked_worktree_and_shallow_clone(tmp_path, lay
         case.git("worktree", "add", "--detach", str(alternate), case.revision)
     else:
         subprocess.run(["git", "clone", "-q", "--depth=1", case.source.as_uri(), str(alternate)],
-                       check=True, timeout=10)
+                       env=isolated_git_environment(), check=True, timeout=10)
     case.descriptor()
     location = case.root / "fixture.json"
     descriptor = json.loads(location.read_bytes())

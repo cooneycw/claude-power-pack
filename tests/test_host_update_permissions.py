@@ -13,7 +13,7 @@ from lib.host_update.host import INCLUDED, registry, run_host
 from lib.host_update.models import Request, Revision
 from lib.host_update.scope import Scope
 from lib.host_update.store import lock_paths
-from tests.test_host_update_adapters import CLI, files, git, request
+from tests.test_host_update_adapters import CLI, files, git, isolated_host_update_env, request
 from tests.test_host_update_adapters import source_template as template_fixture
 
 source_template = template_fixture
@@ -36,7 +36,7 @@ def test_unwritable_destination_other_real_adapters_refresh(source_template):
             "commit", "-am", "source B")
         target = home / ".gemini/config/skills"
         identity = os.geteuid()
-        options = {"env": {k: v for k, v in os.environ.items() if k != "CPP_DEFER_SURFACES"}}
+        options = {"env": isolated_host_update_env()}
         if identity == 0:
             identity = 65534
             for path in [source, home, *source.rglob("*"), *home.rglob("*")]:

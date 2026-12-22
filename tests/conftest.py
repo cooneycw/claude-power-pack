@@ -252,12 +252,13 @@ def _build_codex_skills(config: pytest.Config) -> None:
 
 @pytest.fixture(scope="session", autouse=True)
 def isolate_flow_wave_session_env() -> Iterator[None]:
-    """Keep host Codex/AGY harness env vars out of session and module fixtures (#2057)."""
+    """Keep host Codex/AGY harness and MCP endpoint env vars out of session fixtures (#2057, #2123)."""
     with pytest.MonkeyPatch.context() as mp:
         mp.delenv("CODEX_THREAD_ID", raising=False)
         mp.delenv("ANTIGRAVITY_CONVERSATION_ID", raising=False)
         mp.delenv("FLOW_WAVE_AGY_PID", raising=False)
         mp.delenv("FLOW_WAVE_AGY_ANCESTOR_PID", raising=False)
+        mp.delenv("SECOND_OPINION_URL", raising=False)
         yield
 
 
@@ -276,6 +277,7 @@ def isolate_flow_wave_lineage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.delenv("ANTIGRAVITY_CONVERSATION_ID", raising=False)
     monkeypatch.delenv("FLOW_WAVE_AGY_PID", raising=False)
     monkeypatch.delenv("FLOW_WAVE_AGY_ANCESTOR_PID", raising=False)
+    monkeypatch.delenv("SECOND_OPINION_URL", raising=False)
     # ...and no test may reach the host's real `codex queue` by accident: a
     # stray send to a Codex role would start a real, tool-capable turn in
     # whatever session owns that thread (counter-model review, #2072). Tests

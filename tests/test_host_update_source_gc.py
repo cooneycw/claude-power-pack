@@ -1,6 +1,7 @@
 """Publishing a shared fixture source must join its real automatic maintenance."""
 import json
 import os
+import shlex
 import shutil
 import time
 
@@ -12,14 +13,28 @@ pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="real Git ma
 
 
 def test_source_publication_joins_automatic_gc(tmp_path, monkeypatch):
+    real_git = shutil.which("git")
+    assert real_git is not None
     trace = tmp_path / "git-trace.jsonl"
-    # Force the existing source commit above the auto-GC threshold; do not
-    # emulate Git or replace the fixture's commit/clone commands.
-    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
-    monkeypatch.setenv("GIT_CONFIG_KEY_0", "gc.auto")
-    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "1")
-    monkeypatch.setenv("GIT_TRACE2_EVENT", str(trace))
-    assert os.environ["GIT_CONFIG_VALUE_0"] == "1" and not trace.exists()
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    wrapper = tools / "git"
+    # source_template deliberately removes inherited GIT_* variables via
+    # isolated_git_environment() (#2123). Reapply tracing and a low real GC
+    # threshold at the executable boundary via a POSIX /bin/sh wrapper (immune
+    # to spaces in Python/checkout paths); never emulate commit, maintenance, or
+    # clone operations.
+    wrapper.write_text(
+        "#!/bin/sh\n"
+        f"export GIT_TRACE2_EVENT={shlex.quote(str(trace))}\n"
+        "export GIT_CONFIG_NOSYSTEM=1\n"
+        f"export GIT_CONFIG_GLOBAL={shlex.quote(os.devnull)}\n"
+        f"exec {shlex.quote(real_git)} -c gc.auto=1 \"$@\"\n",
+        encoding="utf-8",
+    )
+    wrapper.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tools) + os.pathsep + os.environ["PATH"])
+    assert shutil.which("git") == str(wrapper) and not trace.exists()
 
     class Factory:
         def mktemp(self, name):

@@ -11,8 +11,9 @@ from pathlib import Path
 import pytest
 
 import lib.host_update.links as links_mod
+from lib.disposable_git import isolated_git_environment
 from lib.host_update.links import ClaudeLinks
-from tests.test_host_update_adapters import cli, git, request
+from tests.test_host_update_adapters import cli, git, isolated_host_update_env, request
 from tests.test_host_update_adapters import source as source_fixture
 from tests.test_host_update_adapters import source_template as template_fixture
 
@@ -493,8 +494,9 @@ def _private_home_and_direct_tmpdir(tmp_path: Path, monkeypatch) -> tuple[Path, 
 
 
 def _assert_clean_install_drift(home: Path, source: Path) -> None:
-    drift_env = dict(os.environ, CPP_INSTALL_DRIFT_HOME=str(home),
-                     CPP_INSTALL_DRIFT_CHECKOUT=str(source), CPP_INSTALL_DRIFT_AGY_SELECTED="no")
+    drift_env = isolated_host_update_env(CPP_INSTALL_DRIFT_HOME=str(home),
+                                         CPP_INSTALL_DRIFT_CHECKOUT=str(source),
+                                         CPP_INSTALL_DRIFT_AGY_SELECTED="no")
     drift = subprocess.run(["bash", str(source / "scripts/install-drift.sh"), "--json"],
                            capture_output=True, text=True, env=drift_env, timeout=30)
     assert drift.returncode == 0, drift.stdout + drift.stderr
@@ -514,7 +516,7 @@ def test_flow_helpers_install_and_claude_links_agree_on_projection_json(source, 
     assert git(source, "ls-tree", "HEAD", "scripts/counter-model-codex-projection.json").startswith("100644")
 
     home, _direct_tmp = _private_home_and_direct_tmpdir(tmp_path, monkeypatch)
-    helper_env = dict(os.environ, FLOW_HELPERS_HOME=str(home), FLOW_HELPERS_SOURCE=str(source / "scripts"))
+    helper_env = isolated_host_update_env(FLOW_HELPERS_HOME=str(home), FLOW_HELPERS_SOURCE=str(source / "scripts"))
     installed = subprocess.run(["bash", str(source / "scripts/flow-helpers-install.sh")],
                                capture_output=True, text=True, env=helper_env, timeout=30)
     assert installed.returncode == 0, installed.stdout + installed.stderr
@@ -581,7 +583,7 @@ def test_claude_links_creates_missing_companion_data_link_and_satisfies_drift(so
     assert row["after"]["state"] == "current"
     assert proj_link.is_symlink() and proj_link.readlink() == source / "scripts/counter-model-codex-projection.json"
 
-    helper_env = dict(os.environ, FLOW_HELPERS_HOME=str(home), FLOW_HELPERS_SOURCE=str(source / "scripts"))
+    helper_env = isolated_host_update_env(FLOW_HELPERS_HOME=str(home), FLOW_HELPERS_SOURCE=str(source / "scripts"))
     checked = subprocess.run(["bash", str(source / "scripts/flow-helpers-install.sh"), "--check"],
                              capture_output=True, text=True, env=helper_env, timeout=30)
     assert checked.returncode == 0, checked.stdout + checked.stderr
@@ -713,7 +715,7 @@ def test_script_data_files_matches_flow_helpers_install_nonexec_helpers(source, 
     """Pin SCRIPT_DATA_FILES against the actual helper population installed by
     flow-helpers-install.sh and tracked at HEAD in the same source revision."""
     home, _direct_tmp = _private_home_and_direct_tmpdir(tmp_path, monkeypatch)
-    helper_env = dict(os.environ, FLOW_HELPERS_HOME=str(home), FLOW_HELPERS_SOURCE=str(source / "scripts"))
+    helper_env = isolated_host_update_env(FLOW_HELPERS_HOME=str(home), FLOW_HELPERS_SOURCE=str(source / "scripts"))
     installed = subprocess.run(["bash", str(source / "scripts/flow-helpers-install.sh")],
                                capture_output=True, text=True, env=helper_env, timeout=30)
     assert installed.returncode == 0, installed.stdout + installed.stderr
@@ -727,6 +729,7 @@ def test_script_data_files_matches_flow_helpers_install_nonexec_helpers(source, 
 
     ls_tree = subprocess.run(
         ["git", "-C", str(source), "ls-tree", "-z", "HEAD", "scripts/"],
+        env=isolated_git_environment(),
         capture_output=True,
         check=True,
     ).stdout
