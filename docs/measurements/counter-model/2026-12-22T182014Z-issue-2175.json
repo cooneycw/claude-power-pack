@@ -1,0 +1,112 @@
+{
+  "branch": "issue-2175-fix-agy-re-pin-antigravity-cli-to-1-6-1-after-live",
+  "counts": {
+    "accepted": 13,
+    "deferred": 0,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 0,
+      "edge-case": 0,
+      "plan-bookkeeping": 0,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 0,
+      "unstated": 0
+    },
+    "report_record": 31,
+    "scope": "selected_report"
+  },
+  "extra_passes_reason": "Pass 2 on rebased head 1ea177fd raised a HIGH security wording finding in .claude/commands/agy/ask.md (unverified URL blocking) plus 4 MEDIUM findings; worker-01 ran Pass 3 delta re-review after fixing all 5 to confirm zero CRITICAL/HIGH remain.",
+  "head": "4fa7c09922cfd23891b8dfacc5a96eab3b40e9f9",
+  "implementer": "agy/gemini-4-neon-high",
+  "implementer_evidence": {
+    "agy_conversation_id": "b0823154-fbd1-48ae-a20c-b962fd212474",
+    "kind": "agy_conversation_id",
+    "models": [
+      "agy/gemini-4-neon-high"
+    ],
+    "runtime": "agy",
+    "sources": [
+      {
+        "bytes": 2772138,
+        "path": "b0823154-fbd1-48ae-a20c-b962fd212474/.system_generated/logs/transcript_full.jsonl",
+        "sha256": "a656c9f569a33d2ccc71a8d8679aa16bb14bfeaaa5a5092003358251537e73ea"
+      }
+    ],
+    "transcript": "b0823154-fbd1-48ae-a20c-b962fd212474/.system_generated/logs/transcript_full.jsonl"
+  },
+  "issue": "2175",
+  "local_credentials": "absent",
+  "network": "unverified",
+  "passes": 3,
+  "recorded_at": "2026-12-22T18:20:14Z",
+  "red_cases": {
+    "already_covered": 17,
+    "proposed": 17
+  },
+  "required_review_skip_reason": "Host codex sandbox probe reported unverified scope and network on Pass 3 delta re-review (Pass 2 ran full diff-only review on 1ea177fd; Pass 3 delta re-review confirmed 0 findings and Pass 2 HIGH resolved on 4fa7c099)",
+  "reviewed_artifact": {
+    "base_sha": "1ea177fdba190a2b1109d6cf285ed38105403342",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "1ea177fdba190a2b1109d6cf285ed38105403342",
+    "method": "captured-patch",
+    "patch_sha256": "0ff82bead04edaa452c435fe5076dcc93c951313d8bd2dffd6aedce3cb1cd5f6",
+    "report_record": 31,
+    "review_delta": true,
+    "target_head": "4fa7c09922cfd23891b8dfacc5a96eab3b40e9f9",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "e277eb7aae8586f1d613554539e72c095c3f9b18d86fcc70aaa7bc940983cc58",
+        "head": "4fa7c09922cfd23891b8dfacc5a96eab3b40e9f9",
+        "paths": 6619,
+        "tree": "18fcf072a5fbd92964302bf60c1e207c5b3def18"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "e277eb7aae8586f1d613554539e72c095c3f9b18d86fcc70aaa7bc940983cc58",
+        "head": "4fa7c09922cfd23891b8dfacc5a96eab3b40e9f9",
+        "paths": 6619,
+        "tree": "18fcf072a5fbd92964302bf60c1e207c5b3def18"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "1ad818b5ba7336b622a6907f18f6c703d4e81a6807df24a600e3d82853d59a5a",
+        "network": "unverified",
+        "network_source": "sandbox-probe-proxy",
+        "review_delta": true,
+        "scope": "unverified"
+      },
+      "review_delta": true,
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.tmvLVz",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/22/rollout-2026-12-22T13-19-05-01a29efa-7837-7fe1-be71-fc8debac4e9e.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 1052,
+        "path": "codex-review-stream.tmvLVz",
+        "sha256": "1ad818b5ba7336b622a6907f18f6c703d4e81a6807df24a600e3d82853d59a5a"
+      },
+      {
+        "bytes": 212133,
+        "path": "2026/12/22/rollout-2026-12-22T13-19-05-01a29efa-7837-7fe1-be71-fc8debac4e9e.jsonl",
+        "sha256": "39dbbe45072b84bdc81aebcaa55064054cf6cf6939fe3cccb7cc7723f165e0f3"
+      }
+    ],
+    "thread_id": "01a29efa-7837-7fe1-be71-fc8debac4e9e"
+  },
+  "schema": 5,
+  "scope": "unverified",
+  "status": "ran"
+}

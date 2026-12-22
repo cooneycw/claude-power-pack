@@ -1,1 +1,1 @@
-{"case":"version-mismatch","scenario":{"version":"1.5.31"},"refusal":"'1.5.31' is not the pinned 1.5.30"}
+{"case":"version-mismatch","scenario":{"version":"1.6.3"},"refusal":"'1.6.3' is not the pinned 1.6.2"}

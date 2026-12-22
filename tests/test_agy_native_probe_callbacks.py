@@ -91,7 +91,7 @@ def fake(tmp_path, monkeypatch):
     agy = bindir / "agy"
     agy.write_text(FAKE.format(python=sys.executable))
     agy.chmod(0o755)
-    (state / "version").write_text("1.5.30\n")
+    (state / "version").write_text("1.6.2\n")
     (state / "help").write_text(HELP)
     (state / "help_exit").write_text("0")
     (state / "stream").write_text(stream(EXPECTED_LINE))
@@ -106,7 +106,7 @@ def fake(tmp_path, monkeypatch):
     # FAKE_AGY_STATE is outside agy_run's child-env allowlist; pass it through for the fixture only.
     real_env = pn._env
     monkeypatch.setattr(pn, "_env", lambda: {**real_env(), "FAKE_AGY_STATE": str(state)})
-    assert pn.agy_run.AGY_PINNED_VERSION == "1.5.30"
+    assert pn.agy_run.AGY_PINNED_VERSION == "1.6.2"
 
     class Fake:
         def __init__(self):
@@ -119,16 +119,16 @@ def fake(tmp_path, monkeypatch):
 
 
 def test_version_runs_exactly_agy_version(fake):
-    assert pn.version(BINDING) == {"version": "1.5.30"}
+    assert pn.version(BINDING) == {"version": "1.6.2"}
     assert fake.argv() == [["--version"]]
 
 
 def test_unpinned_version_fails_and_runs_nothing_else(fake):
-    (fake.state / "version").write_text("1.5.31\n")
+    (fake.state / "version").write_text("1.6.3\n")
     for step in (pn.version, pn.help_text, pn.skill_run):
-        with pytest.raises(pn.ProbeFailed, match="did not report the pinned 1.5.30"):
+        with pytest.raises(pn.ProbeFailed, match="did not report the pinned 1.6.2"):
             step(BINDING)
-    assert all(argv == ["--version"] for argv in fake.argv())
+    assert fake.argv() == [["--version"], ["--version"], ["--version"]]
 
 
 def test_help_hashes_and_checks_measured_subcommands(fake):

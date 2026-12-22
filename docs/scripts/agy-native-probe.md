@@ -8,11 +8,11 @@ binary, which touches the owner's sign-in, so ADR 0014 and the #1889 plan
 require a structured recorded owner ruling first, in both authentication lanes.
 
 **Registered steps (B2b-2b), ambient-session lane only**
-(`lib/host_update/probe_native.py`, argv measured on agy 1.5.30):
+(`lib/host_update/probe_native.py`, argv measured on agy 1.5.30 / 1.6.2):
 
 | Operation | argv | Facts reported (sanitized) |
 |---|---|---|
-| `version` | `agy --version` | the version; anything but 1.5.30 fails |
+| `version` | `agy --version` | the version; anything but 1.6.2 fails |
 | `help` | `agy --version`, then `agy --help` | exit 0, sha256 of the text, the measured subcommands (login, logout, mcp, plugin, update) present |
 | `skill-run` | `agy --version`, then `agy -p <prompt> --output-format stream-json --print-timeout 300s --settings <deny rules> --sandbox` in an empty scratch workspace | the installed probe skill's sha256, the tool names used, and whether agy's answer equals the first body line of `~/.gemini/config/skills/code-quality/SKILL.md` |
 

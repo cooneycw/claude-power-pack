@@ -1,11 +1,14 @@
 """Focused tests for the read-only Antigravity runner (#2023).
 
-The fake ``agy`` below models the MEASURED 1.5.29 behaviour (re-measured unchanged on 1.5.30, #2068) (docs/measurements/
-agy-run/2026-12-12-live.md): a deny rule turns a write/command attempt into an
-ERROR step, ``--sandbox`` confines shell commands, and the stream reports tools
-as ``step_update`` events. A ``determined`` scenario models a BROKEN agy that
-ignores its deny rules and bypasses 0444 modes, so the CPP-owned layers
-(snapshot, observation, stream) can be shown to refuse on their own.
+The fake ``agy`` below models the MEASURED 1.5.29 behaviour (stream shape, tool
+list, permission mode, and deny rules re-measured unchanged on 1.5.30 and 1.6.2,
+#2068, #2175; docs/measurements/agy-run/2026-12-12-live.md and
+2026-12-22-live-1.6.2.md): a deny rule turns a write/command attempt into an ERROR
+step, ``--sandbox`` flag wiring is modelled (host sandbox enforcement itself is not
+live-measured), and the stream reports tools as ``step_update`` events.
+A ``determined`` scenario models a BROKEN agy that ignores its deny rules and
+bypasses 0444 modes, so the CPP-owned layers (snapshot, observation, stream) can be
+shown to refuse on their own.
 """
 from __future__ import annotations
 
@@ -180,19 +183,19 @@ def test_auto_update_disabled_in_version_probe_and_model_call(repo, tmp_path, ca
 
 # --- version pin and permission mode ------------------------------------------
 
-@pytest.mark.parametrize("version", ["1.5.29", "1.5.31"])
+@pytest.mark.parametrize("version", ["1.5.30", "1.6.1", "1.6.3"])
 def test_any_other_agy_version_is_refused_by_name(repo, tmp_path, version):
-    """The previous pin (1.5.29) and an unmeasured newer CLI (1.5.31) are both
-    refused, each named in the refusal (#2068: exact pin, no allowlist)."""
+    """The previous pin (1.5.30), the superseded unshipped candidate (1.6.1), and an
+    unmeasured newer CLI (1.6.3) are all refused, each named in the refusal (#2068, #2175)."""
     fake = make_fake(tmp_path, version=version)
-    with pytest.raises(agy_run.Refused, match=rf"'{re.escape(version)}' is not the pinned 1\.5\.30"):
+    with pytest.raises(agy_run.Refused, match=rf"'{re.escape(version)}' is not the pinned 1\.6\.2"):
         agy_run.run(plan(repo, fake), ENV)
 
 
 def test_the_re_measured_agy_version_is_accepted(tmp_path):
-    """1.5.30 was re-measured on 2026-12-12 (docs/measurements/agy-run/2026-12-12-live-1.5.30.md)."""
-    fake = make_fake(tmp_path, version="1.5.30")
-    assert agy_run.check_version(str(fake), ENV, tmp_path) == "1.5.30"
+    """1.6.2 was re-measured on 2026-12-22 (docs/measurements/agy-run/2026-12-22-live-1.6.2.md)."""
+    fake = make_fake(tmp_path, version="1.6.2")
+    assert agy_run.check_version(str(fake), ENV, tmp_path) == "1.6.2"
 
 
 def test_missing_agy_is_unavailable(repo, tmp_path):
@@ -448,7 +451,7 @@ def test_cli_accepts_no_executable_selection(repo, tmp_path):
     (its version probe) before any layer applied."""
     marker = tmp_path / "ran"
     evil = tmp_path / "evil"
-    evil.write_text(f"#!/bin/sh\ntouch {marker}\necho 1.5.30\n")
+    evil.write_text(f"#!/bin/sh\ntouch {marker}\necho 1.6.2\n")
     evil.chmod(0o755)
     assert os.access(evil, os.X_OK), "precondition: the planted program is executable"
     result = _cli("ask", "--root", str(repo), "--agy", str(evil),
@@ -1171,7 +1174,7 @@ def test_process_group_cleanup_kills_sigterm_ignoring_grandchild_on_auth_prompt_
             "from pathlib import Path\n"
             "argv = sys.argv[1:]\n"
             "if argv == ['--version']:\n"
-            "    print('1.5.30'); raise SystemExit(0)\n"
+            "    print('1.6.2'); raise SystemExit(0)\n"
             "if argv == ['login', '--status']:\n"
             "    raise SystemExit(0)\n"
             f"child_code = {child_code!r}\n"
@@ -1369,7 +1372,7 @@ def test_invalid_utf8_in_model_stdout_refuses_and_preserves_egress_disclosure(re
             "import sys\n"
             "argv = sys.argv[1:]\n"
             "if argv == ['--version']:\n"
-            "    print('1.5.30'); raise SystemExit(0)\n"
+            "    print('1.6.2'); raise SystemExit(0)\n"
             "if argv == ['login', '--status']:\n"
             "    raise SystemExit(0)\n"
             f"sys.stdout.buffer.write({prefix.encode('utf-8')!r})\n"
@@ -2483,8 +2486,8 @@ def test_good_controls_reject_materially_invalid_status_and_exec_packets_under_p
         "import json\n"
         "print(json.dumps({\n"
         "  'schema': 'agy-run-status/1', 'ready': True, 'status': 'ready',\n"
-        "  'cli': {'installed': True, 'version': '1.5.30',\n"
-        "          'pinned_version': '1.5.30', 'version_matches_pin': True, 'error': None},\n"
+        "  'cli': {'installed': True, 'version': '1.6.2',\n"
+        "          'pinned_version': '1.6.2', 'version_matches_pin': True, 'error': None},\n"
         "  'auth': {'signed_in': True, 'state': 'not_signed_in', 'error': None},\n"
         "  'runtime_evidence_adapter': {'available': True, 'runtime': 'wrong',\n"
         "                               'supported_roles': [], 'selector_kinds': [], 'error': None},\n"
@@ -2529,7 +2532,7 @@ def test_good_controls_reject_materially_invalid_status_and_exec_packets_under_p
         "ap.add_argument('cmd'); ap.add_argument('--cwd'); ap.add_argument('--output')\n"
         "a = ap.parse_args()\n"
         "with open(a.output, 'w') as f:\n"
-        "  json.dump({'schema': 'agy-run-exec/1', 'command': 'exec', 'agy_version': '1.5.30',\n"
+        "  json.dump({'schema': 'agy-run-exec/1', 'command': 'exec', 'agy_version': '1.6.2',\n"
         "             'conversation_id': 'c1', 'cwd': a.cwd, 'requested_mode': 'auto',\n"
         "             'observed_permission_mode': 'auto', 'network': 'unrestricted (exec)',\n"
         "             'provenance': 'unattested', 'model': None, 'receipt': 'refused',\n"

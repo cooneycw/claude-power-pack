@@ -1,7 +1,7 @@
 """Run the actual agy-run.py gate against one committed case (#2023, #2064).
 
 Each case is a scenario for a fake ``agy`` (fake-agy.py.tmpl, shared with
-tests/test_agy_run.py: a model of the measured 1.5.29/1.5.30 behaviour), run
+tests/test_agy_run.py: a model of the measured 1.5.29/1.5.30/1.6.2 behaviour), run
 against ``ask``, ``exec``, or ``status``. The gate under test is ``sys.argv[2]``:
 the real runner, or a blind anchor.
 
