@@ -2957,11 +2957,21 @@ can share a PID, so the roster can miss an unregistered sibling's claim.
 
 Registration can occur in either order. Look up the other role. Use the
 mailbox blocks below for a hello when present and answer pending hellos on
-first contact. Exchange the wave, role and policy revision. For AGY peers
-use the bootstrap conversation ID to request a native reply. Verify
-only an independently observed transport address. The mailbox's writer label
-and the registry's bootstrap address are not proof of the sender's identity.
-Investigate mismatches. If identity cannot be reconciled, escalate before work.
+first contact. Exchange the wave, role and policy revision. Native
+`send_message` is allowed **only** in single-process `--subagents` mode where
+sender and recipient share the identical live `agy` ancestor PID
+(`FLOW_WAVE_PID`) on the same host with distinct conversation IDs. In
+multi-terminal AGY mode (distinct `agy` PIDs), calling `send_message` across
+processes is **forbidden** because the sender's `agy` server loads the peer's
+conversation from disk and causes conversation split-brain (#2176). Multi-terminal
+AGY peers are strictly mailbox-only (`watch --peek` + explicit `ack`); do not
+call `send_message` to elicit a `verify` observation and never verify a
+self-asserted mailbox or bootstrap address. Leave multi-terminal AGY peers
+honestly `unverified` unless an operator relays the ID out of band, and confirm
+identity through distinct `FLOW_WAVE_PID` and `FLOW_WAVE_AGY_CONVERSATION`,
+`/proc`-checked `wake=agy-watch`, matching mailbox `ack`/reply, and independent
+completion receipts. Investigate mismatches. If identity cannot be reconciled,
+escalate before work.
 """
 
 
@@ -2996,7 +3006,7 @@ Arm this session's one-shot `watch --peek` before standing by. Use AGY
 for this 60-second watch. Keep the task attached to this session. Handle a
 synchronous result exactly like a completion notification. No trailing `&`.
 
-On a `send_message` or user wake, check `manage_task` (`Action: "list"`)
+On a same-PID `--subagents` `send_message` or user wake, check `manage_task` (`Action: "list"`)
 **before** launching a watch. Keep any active listener for this wave and role.
 Serialize launches. A mixed host can allow duplicate peeks when it sees no
 Claude ancestor. The block checks `watch --status` and arms only at zero.
@@ -3031,10 +3041,14 @@ a citation alone, invalid text or a missing validator cannot authorize it.
 
 {_wave_block("send", f'mailbox.sh send --from {role} --to {target} --wave "$WAVE" --body-file "$BODY_FILE"')}
 
-Require a successful durable send. For AGY peers in the same instance, also
-use native `send_message` with `Recipient: "<conversation-id>"` (strip `agy:`
-from the confirmed address) to prompt a mailbox check, including gate requests
-and rulings. `FLOW_MAILBOX_NOTIFY=agy-passive` means stored. AGY has no external
+Require a successful durable send. Native `send_message` with
+`Recipient: "<conversation-id>"` (strip `agy:` from the confirmed address) is
+restricted strictly to single-process `--subagents` peers with the identical
+live `agy` ancestor PID (`FLOW_WAVE_PID`) on the same host to prompt a mailbox
+check, including gate requests and rulings. In multi-terminal AGY mode
+(distinct `agy` PIDs), **never** call `send_message` across processes (causes
+conversation split-brain, #2176); use mailbox-only delivery (`watch --peek` +
+explicit `ack`). `FLOW_MAILBOX_NOTIFY=agy-passive` means stored. AGY has no external
 queue command in the #2057 measurement. Host Codex peers use sender-side
 `codex queue` via the mailbox, Claude peers their own session watcher.
 Neither a queued notification nor a native reply replaces explicit receipt.
@@ -3054,7 +3068,8 @@ in the full grant and require `lane-check` against the grant and actual diff.
 
 Only a worker with an implementation assignment runs `flow-auto` for the
 assigned issue. At Step 3 ELI5, the worker sends the
-complete plan and evidence by mailbox plus AGY notification where available,
+complete plan and evidence by mailbox (plus same-PID `--subagents` `send_message`
+only when sharing one `agy` PID; mailbox-only in multi-terminal AGY, #2176),
 then **pauses before edits**. The orchestrator independently checks the plan
 and obtains any required user ruling. Require an authenticated, current,
 issue-specific `GATE: GO #N` or a valid conditional approval with its conditions
@@ -3155,7 +3170,9 @@ its decision. Require independent worker pushback when the tree contradicts
 a brief. Use disjoint lanes and one worker per issue in flight.
 
 - Default multi-terminal mode supports mixed AGY, Claude and Codex sessions.
-  Each participant registers in its own harness with its actual driver.
+  Each participant registers in its own harness with its actual driver. Separate
+  AGY terminals have distinct `agy` PIDs (`FLOW_WAVE_PID`) and are strictly
+  mailbox-only (never call cross-process `send_message`, #2176).
 - `flow-wave --subagents` runs one AGY orchestrator. After setting policy and
   arming the inbox, use `invoke_subagent` in parallel with `TypeName: "self"`
   and `Workspace: "inherit"` for each distinct role. Supply wave, role, shared
