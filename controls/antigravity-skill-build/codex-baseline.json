@@ -1789,10 +1789,10 @@
         420
       ],
       "candidate": [
-        "28d7888580b291ba3357c114dec61d562fd1586b5e2a5b90c8e52377a8f56d5b",
+        "dc4b976fae27f73ccee4a853813135e22878e4b809649c9c7487b0136b94ca7d",
         420
       ],
-      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "source_commit": "4824f95f8d58fe4574c239e8c4968659bfc62ace",
       "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/codex-child-env.sh": {
@@ -1843,10 +1843,10 @@
         493
       ],
       "candidate": [
-        "1f52813fb34db100053387e778064846d4b20ddf5c70b23cec649e3e0d75c4e3",
+        "83157789a402323823cb393dc3ebb227f46c04c9cfaea08d91e943a9c4f160e4",
         493
       ],
-      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "source_commit": "4824f95f8d58fe4574c239e8c4968659bfc62ace",
       "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
@@ -2044,10 +2044,10 @@
         420
       ],
       "candidate": [
-        "9c0806b1e6f85bda0655a60f93e54b9963482a0b6f15116a3d6966b1fbf84f99",
+        "7de52bbfde7518f835e980d9603fb8a55c9367c4ffd1c39e63070d7f43fbb445",
         420
       ],
-      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "source_commit": "4824f95f8d58fe4574c239e8c4968659bfc62ace",
       "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
@@ -2065,10 +2065,10 @@
         493
       ],
       "candidate": [
-        "1f52813fb34db100053387e778064846d4b20ddf5c70b23cec649e3e0d75c4e3",
+        "83157789a402323823cb393dc3ebb227f46c04c9cfaea08d91e943a9c4f160e4",
         493
       ],
-      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "source_commit": "4824f95f8d58fe4574c239e8c4968659bfc62ace",
       "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-check/scripts/flow-finish-gate.sh": {
@@ -2299,10 +2299,10 @@
         420
       ],
       "candidate": [
-        "92983cff7e48dff7826925b748fced863ef2f1a17eaeb43c1ea0243edf570933",
+        "26ca92d394510c351fcc117dd9b101aae129419e7c20e2512934c921ed07b9f4",
         420
       ],
-      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "source_commit": "4824f95f8d58fe4574c239e8c4968659bfc62ace",
       "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-doctor/scripts/agy-run.py": {
@@ -2335,10 +2335,10 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "1f52813fb34db100053387e778064846d4b20ddf5c70b23cec649e3e0d75c4e3",
+        "83157789a402323823cb393dc3ebb227f46c04c9cfaea08d91e943a9c4f160e4",
         493
       ],
-      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "source_commit": "4824f95f8d58fe4574c239e8c4968659bfc62ace",
       "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
@@ -2539,10 +2539,10 @@
         420
       ],
       "candidate": [
-        "5b4bd5ab38ea22dda6b27d8a7079ee5ce74cf786a9d62df9c8487165fd6eff42",
+        "4a0b1f398e0b669b58bde757cd5b9ccabe7359ac12e1c62c777ba3abb9abe92a",
         420
       ],
-      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "source_commit": "4824f95f8d58fe4574c239e8c4968659bfc62ace",
       "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
@@ -2572,10 +2572,10 @@
         493
       ],
       "candidate": [
-        "1f52813fb34db100053387e778064846d4b20ddf5c70b23cec649e3e0d75c4e3",
+        "83157789a402323823cb393dc3ebb227f46c04c9cfaea08d91e943a9c4f160e4",
         493
       ],
-      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "source_commit": "4824f95f8d58fe4574c239e8c4968659bfc62ace",
       "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
@@ -2716,10 +2716,10 @@
         420
       ],
       "candidate": [
-        "769c12b31e3acce294bbd8109d03fbedb2cd7fe4b25efd03e9404785ab4982b9",
+        "5436aa09eeabdf4f2c50ffddad70df19fb2f60ab993dbdac6bd9f1422ccf4b55",
         420
       ],
-      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "source_commit": "4824f95f8d58fe4574c239e8c4968659bfc62ace",
       "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
@@ -2737,10 +2737,10 @@
         493
       ],
       "candidate": [
-        "1f52813fb34db100053387e778064846d4b20ddf5c70b23cec649e3e0d75c4e3",
+        "83157789a402323823cb393dc3ebb227f46c04c9cfaea08d91e943a9c4f160e4",
         493
       ],
-      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "source_commit": "4824f95f8d58fe4574c239e8c4968659bfc62ace",
       "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
@@ -3004,10 +3004,10 @@
         420
       ],
       "candidate": [
-        "1b97ce09ab9dfe2ce3db34a2daf5e46dd5f849ca805e32d46e6edaddfc2d0852",
+        "d98f981e9948ce6d35afa882d55a6078c2b59c77d29109cd657f873e78a00728",
         420
       ],
-      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "source_commit": "4824f95f8d58fe4574c239e8c4968659bfc62ace",
       "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-repair/scripts/agy-run.py": {
@@ -3058,10 +3058,10 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "1f52813fb34db100053387e778064846d4b20ddf5c70b23cec649e3e0d75c4e3",
+        "83157789a402323823cb393dc3ebb227f46c04c9cfaea08d91e943a9c4f160e4",
         493
       ],
-      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "source_commit": "4824f95f8d58fe4574c239e8c4968659bfc62ace",
       "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
@@ -3376,10 +3376,10 @@
         420
       ],
       "candidate": [
-        "41c7dc4a8a44fe9e47724aaeaed9a1388fd36077ebbe4126be2feba3b95630ee",
+        "ef25ea9606702794780a269b4a6a5bf7fda5210091560f77b6874ca2f50c53a0",
         420
       ],
-      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "source_commit": "4824f95f8d58fe4574c239e8c4968659bfc62ace",
       "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
@@ -3394,10 +3394,10 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "1f52813fb34db100053387e778064846d4b20ddf5c70b23cec649e3e0d75c4e3",
+        "83157789a402323823cb393dc3ebb227f46c04c9cfaea08d91e943a9c4f160e4",
         493
       ],
-      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "source_commit": "4824f95f8d58fe4574c239e8c4968659bfc62ace",
       "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "monthly-create/scripts/review-yield-report.py": {
