@@ -316,7 +316,8 @@ def test_real_native_version_callback_refuses_unpinned_agy_through_gate(tmp_path
     fake_agy = fake_bin / "agy"
     fake_agy.write_text("#!/bin/sh\necho 1.6.3\n", encoding="utf-8")
     fake_agy.chmod(0o755)
-    monkeypatch.setenv("PATH", str(fake_bin))
+    monkeypatch.setenv("PATH", f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}")
+    assert shutil.which("agy") == str(fake_agy)
 
     argv = ["run", "--lane", "ambient-session", "--operation", "version", "--run", RUN,
             "--ruling", str(write(tmp_path, record()))]
