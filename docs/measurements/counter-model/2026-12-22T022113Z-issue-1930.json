@@ -1,0 +1,109 @@
+{
+  "branch": "issue-1930-security-cli-discards-path-before-a-subcommand-and",
+  "counts": {
+    "accepted": 6,
+    "deferred": 7,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 1,
+      "edge-case": 1,
+      "plan-bookkeeping": 1,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 4,
+      "unstated": 0
+    },
+    "report_record": 59,
+    "scope": "selected_report"
+  },
+  "head": "f13e320635b63d7529725b39649444bfef71b116",
+  "implementer": "agy/gemini-4-neon-high",
+  "implementer_evidence": {
+    "agy_conversation_id": "0c75ad41-16b9-477f-9518-bf027a208304",
+    "kind": "agy_conversation_id",
+    "models": [
+      "agy/gemini-4-neon-high"
+    ],
+    "runtime": "agy",
+    "sources": [
+      {
+        "bytes": 3479102,
+        "path": "0c75ad41-16b9-477f-9518-bf027a208304/.system_generated/logs/transcript_full.jsonl",
+        "sha256": "6b2abb338531dabee4993d3ef69a82e97d6200593b49b90ad204eb73a29063ad"
+      }
+    ],
+    "transcript": "0c75ad41-16b9-477f-9518-bf027a208304/.system_generated/logs/transcript_full.jsonl"
+  },
+  "issue": "1930",
+  "local_credentials": "absent",
+  "network": "unverified",
+  "passes": 2,
+  "recorded_at": "2026-12-22T02:21:13Z",
+  "red_cases": {
+    "already_covered": 9,
+    "proposed": 9
+  },
+  "required_review_skip_reason": "Host Linux bwrap sandbox fails loopback RTM_NEWADDR (Operation not permitted), forcing codex-review-run.sh to diff-only scope and network=unverified (sandbox-probe-proxy); full-scope diff reviewed across 2 passes by codex/gpt-6.3-astra with contested Pass-2 HIGH downgraded to LOW and deferred by orchestrator ruling (wave:claude-finish/outbox-agy-worker-01.md#rev26).",
+  "reviewed_artifact": {
+    "base_sha": "52253f21b02e2b5814a15171bcc30907d9c4b6fe",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "acca3af6a5db68b19c5d3688174401d4cd1f6089",
+    "method": "captured-patch",
+    "patch_sha256": "4e42d75623639e09952ad0531bc4321313bf0ec4f4d8975222465ad42363ed35",
+    "report_record": 59,
+    "review_delta": false,
+    "target_head": "f13e320635b63d7529725b39649444bfef71b116",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "c3308a1f7e9c9d0bb71c64e9b9f7d206e200bb4b9f53fc6166b00bbb76950983",
+        "head": "f13e320635b63d7529725b39649444bfef71b116",
+        "paths": 6580,
+        "tree": "79f9c641f4084bb436a6610218596e9d9199ca14"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "c3308a1f7e9c9d0bb71c64e9b9f7d206e200bb4b9f53fc6166b00bbb76950983",
+        "head": "f13e320635b63d7529725b39649444bfef71b116",
+        "paths": 6580,
+        "tree": "79f9c641f4084bb436a6610218596e9d9199ca14"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "5b1f06a727982a077abccd6ad8e4311a3f14ea804b9e589d80fc0e9691785ae2",
+        "network": "unverified",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "diff-only"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.bXTOla",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/21/rollout-2026-12-21T21-15-53-01a29b88-a4b1-7620-b0a4-898dfa2d4fa6.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 7864,
+        "path": "codex-review-stream.bXTOla",
+        "sha256": "5b1f06a727982a077abccd6ad8e4311a3f14ea804b9e589d80fc0e9691785ae2"
+      },
+      {
+        "bytes": 417245,
+        "path": "2026/12/21/rollout-2026-12-21T21-15-53-01a29b88-a4b1-7620-b0a4-898dfa2d4fa6.jsonl",
+        "sha256": "0d59f90793396863e316f21683992821cdb0b24235b8fbb287572759e4d8c3a3"
+      }
+    ],
+    "thread_id": "01a29b88-a4b1-7620-b0a4-898dfa2d4fa6"
+  },
+  "schema": 5,
+  "scope": "diff-only",
+  "status": "ran"
+}
