@@ -568,27 +568,10 @@ agy_conv_from_addr() {
   esac
 }
 
-#: Resolve the long-lived `agy` ancestor PID, or return '-' rather than silently
-#: recording a transient shell PID that dies on exit (#2057). Validates
-#: FLOW_WAVE_AGY_ANCESTOR_PID / FLOW_WAVE_AGY_PID strictly as positive integers.
-SELF_AGY_PID_INVALID=""
-resolve_agy_pid() {
-  local override=""
-  if [ -n "${FLOW_WAVE_AGY_ANCESTOR_PID+x}" ] && [ -n "$FLOW_WAVE_AGY_ANCESTOR_PID" ]; then
-    override="$FLOW_WAVE_AGY_ANCESTOR_PID"
-  elif [ -n "${FLOW_WAVE_AGY_PID+x}" ] && [ -n "$FLOW_WAVE_AGY_PID" ]; then
-    override="$FLOW_WAVE_AGY_PID"
-  fi
-  if [ -n "$override" ]; then
-    case "$override" in
-      ''|0*|*[!0-9]*)
-        printf '%s' "-"
-        return 0
-        ;;
-    esac
-    printf '%s' "$override"
-    return 0
-  fi
+#: Walk the live process tree to measure the long-lived `agy` ancestor PID, or
+#: return '-' (#2057, #2176). Never honors env overrides so security decisions
+#: cannot be spoofed by setting FLOW_WAVE_AGY_ANCESTOR_PID / FLOW_WAVE_AGY_PID.
+resolve_agy_pid_measured() {
   local pid="$PPID" hops=0 comm=""
   while [ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/dev/null && [ "$hops" -lt 10 ]; do
     if [ -r "/proc/$pid/comm" ]; then
@@ -608,6 +591,31 @@ resolve_agy_pid() {
     hops=$((hops + 1))
   done
   printf '%s' "-"
+}
+
+#: Resolve the long-lived `agy` ancestor PID for registration, or return '-'
+#: rather than silently recording a transient shell PID that dies on exit (#2057).
+#: Validates FLOW_WAVE_AGY_ANCESTOR_PID / FLOW_WAVE_AGY_PID strictly as positive
+#: integers (recorded with agy_ancestry=declared, distinct from measured).
+SELF_AGY_PID_INVALID=""
+resolve_agy_pid() {
+  local override=""
+  if [ -n "${FLOW_WAVE_AGY_ANCESTOR_PID+x}" ] && [ -n "$FLOW_WAVE_AGY_ANCESTOR_PID" ]; then
+    override="$FLOW_WAVE_AGY_ANCESTOR_PID"
+  elif [ -n "${FLOW_WAVE_AGY_PID+x}" ] && [ -n "$FLOW_WAVE_AGY_PID" ]; then
+    override="$FLOW_WAVE_AGY_PID"
+  fi
+  if [ -n "$override" ]; then
+    case "$override" in
+      ''|0*|*[!0-9]*)
+        printf '%s' "-"
+        return 0
+        ;;
+    esac
+    printf '%s' "$override"
+    return 0
+  fi
+  resolve_agy_pid_measured
 }
 
 UID_NUM="$(id -u)"
@@ -873,6 +881,45 @@ codex_wake_of() {
 #: agy_conversation_of ENTRY -> the recorded AGY conversation id, or ''.
 agy_conversation_of() {
   printf '%s' "$1" | jq -r '.agy_conversation // ""'
+}
+
+#: agy_same_instance_as_caller ENTRY -> returns 0 iff caller and ENTRY are
+#: proven same-instance AGY peers (#2176): both have MEASURED agy ancestry from
+#: the real process tree (never declared overrides, unresolved, unknown, or
+#: none), identical positive-integer PID on an affirmative non-unknown
+#: SELF_HOST, ENTRY is live with an affirmative local-host basis, and both
+#: carry distinct valid ANTIGRAVITY_CONVERSATION_IDs. Fails closed on every
+#: missing/ambiguous field.
+agy_same_instance_as_caller() {
+  local e="$1" caller_conv caller_pid rec_conv rec_pid rec_host rec_anc rec_basis
+  caller_conv="$SELF_AGY_CONV"
+  [ -n "$caller_conv" ] || return 1
+  case "${SELF_HOST:-}" in
+    ''|-|unknown) return 1 ;;
+  esac
+  caller_pid="$(resolve_agy_pid_measured)"
+  case "$caller_pid" in
+    ''|0*|*[!0-9]*) return 1 ;;
+  esac
+  [ "$(liveness_of "$e")" = "live" ] || return 1
+  rec_basis="$(liveness_basis_of "$e")"
+  case "$rec_basis" in
+    pid-present|pid-present-witness-absent|pid-present-witness-undeterminable) ;;
+    *) return 1 ;;
+  esac
+  rec_host="$(printf '%s' "$e" | jq -r '.host // ""')"
+  [ "$rec_host" = "$SELF_HOST" ] || return 1
+  rec_anc="$(printf '%s' "$e" | jq -r '.agy_ancestry // ""')"
+  [ "$rec_anc" = "measured" ] || return 1
+  rec_pid="$(printf '%s' "$e" | jq -r '.pid // "-" | tostring')"
+  case "$rec_pid" in
+    ''|0*|*[!0-9]*) return 1 ;;
+  esac
+  [ "$rec_pid" = "$caller_pid" ] || return 1
+  rec_conv="$(agy_conversation_of "$e")"
+  valid_agy_conversation_id "$rec_conv" || return 1
+  [ "$rec_conv" != "$caller_conv" ] || return 1
+  return 0
 }
 
 #: agy_wake_of ENTRY ROLE WATCH_STATE MAILBOX_IN_USE -> none | watch | passive | unknown (#2057).
@@ -3192,12 +3239,23 @@ case "$VERB" in
         fi
         REG_AGY_CONV="$_raw_agy"
         SELF_SESSION="agy:$REG_AGY_CONV"
-        SELF_PID="$(resolve_agy_pid)"
-        if [ "$SELF_PID" = "-" ]; then
-          REG_AGY_ANCESTRY="unresolved"
-          echo "flow-wave-registry: WARNING - ANTIGRAVITY_CONVERSATION_ID is set, but no live 'agy' ancestor process was found; recording pid=- (liveness will read unknown until registered inside a live AGY session or with FLOW_WAVE_AGY_ANCESTOR_PID) (#2057)." >&2
+        if { [ -n "${FLOW_WAVE_AGY_ANCESTOR_PID+x}" ] && [ -n "$FLOW_WAVE_AGY_ANCESTOR_PID" ]; } ||
+           { [ -n "${FLOW_WAVE_AGY_PID+x}" ] && [ -n "$FLOW_WAVE_AGY_PID" ]; }; then
+          SELF_PID="$(resolve_agy_pid)"
+          if [ "$SELF_PID" = "-" ]; then
+            REG_AGY_ANCESTRY="unresolved"
+            echo "flow-wave-registry: WARNING - ANTIGRAVITY_CONVERSATION_ID is set, but no live 'agy' ancestor process was found; recording pid=- (liveness will read unknown until registered inside a live AGY session or with FLOW_WAVE_AGY_ANCESTOR_PID) (#2057)." >&2
+          else
+            REG_AGY_ANCESTRY="declared"
+          fi
         else
-          REG_AGY_ANCESTRY="resolved"
+          SELF_PID="$(resolve_agy_pid_measured)"
+          if [ "$SELF_PID" = "-" ]; then
+            REG_AGY_ANCESTRY="unresolved"
+            echo "flow-wave-registry: WARNING - ANTIGRAVITY_CONVERSATION_ID is set, but no live 'agy' ancestor process was found; recording pid=- (liveness will read unknown until registered inside a live AGY session or with FLOW_WAVE_AGY_ANCESTOR_PID) (#2057)." >&2
+          else
+            REG_AGY_ANCESTRY="measured"
+          fi
         fi
         ;;
       codex)
@@ -4589,6 +4647,7 @@ case "$VERB" in
     # on - the #674 rule, which this repo has already paid for once.
     WATCH_UNARMED=0
     WATCH_DEAF=""
+    AGY_PASSIVE_SAME_INSTANCE=0
     NEVER_READ=""
     UNREAD_TOTAL=0
     # A Codex role with no route (#2072) is unreachable whether or not the wave
@@ -4604,7 +4663,12 @@ case "$VERB" in
           WATCH_DEAF="$WATCH_DEAF $r(codex PASSIVE - no codex CLI on this host to queue a wake with)"
         elif [ "$(codex_wake_of "$e")" = none ] && [ "$(agy_wake_of "$e" "$r" absent 0)" = passive ]; then
           WATCH_UNARMED=$((WATCH_UNARMED + 1))
-          WATCH_DEAF="$WATCH_DEAF $r(agy PASSIVE - no watch --peek armed; use watch --peek or AGY send_message)"
+          if agy_same_instance_as_caller "$e"; then
+            AGY_PASSIVE_SAME_INSTANCE=1
+            WATCH_DEAF="$WATCH_DEAF $r(agy PASSIVE - no watch --peek armed; use watch --peek or same-instance AGY send_message)"
+          else
+            WATCH_DEAF="$WATCH_DEAF $r(agy PASSIVE - no watch --peek armed; arm watch --peek + ack, or human relay)"
+          fi
         fi
       done
     fi
@@ -4636,7 +4700,12 @@ case "$VERB" in
           case "$aw" in
             passive)
               WATCH_UNARMED=$((WATCH_UNARMED + 1))
-              WATCH_DEAF="$WATCH_DEAF $r(agy PASSIVE - no watch --peek armed; use watch --peek or AGY send_message)"
+              if agy_same_instance_as_caller "$e"; then
+                AGY_PASSIVE_SAME_INSTANCE=1
+                WATCH_DEAF="$WATCH_DEAF $r(agy PASSIVE - no watch --peek armed; use watch --peek or same-instance AGY send_message)"
+              else
+                WATCH_DEAF="$WATCH_DEAF $r(agy PASSIVE - no watch --peek armed; arm watch --peek + ack, or human relay)"
+              fi
               ;;
             unknown)
               WATCH_UNARMED=$((WATCH_UNARMED + 1))
@@ -5292,7 +5361,11 @@ EOF
       esac
       case "$WATCH_DEAF" in
         *"agy PASSIVE"*)
-          echo "  NOTE for an 'agy PASSIVE' role (#2057): agy 1.5.30 has no external queue CLI. Arm a session-owned background 'flow-wave-mailbox.sh watch --role <role> --wave $WAVE --peek' (followed by explicit 'ack'), notify from an AGY peer via native send_message, or relay by hand."
+          if [ "$AGY_PASSIVE_SAME_INSTANCE" -eq 1 ]; then
+            echo "  NOTE for an 'agy PASSIVE' role (#2057, #2176): agy 1.5.30+ has no external queue CLI. Arm a session-owned background 'flow-wave-mailbox.sh watch --role <role> --wave $WAVE --peek' (followed by explicit 'ack') or relay by hand; native send_message is restricted strictly to same-PID --subagents AGY peers (cross-process AGY is mailbox-only)."
+          else
+            echo "  NOTE for an 'agy PASSIVE' role (#2057, #2176): agy 1.5.30+ has no external queue CLI. Arm a session-owned background 'flow-wave-mailbox.sh watch --role <role> --wave $WAVE --peek' (followed by explicit 'ack') or relay by hand (cross-process AGY is mailbox-only)."
+          fi
           ;;
       esac
     fi

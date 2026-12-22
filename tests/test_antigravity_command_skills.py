@@ -452,6 +452,54 @@ def test_generated_wave_skills_cover_both_modes_and_remove_claude_instructions()
         assert token in skills["flow-wave"]
 
 
+def _assert_generated_skill_forbids_cross_process_send_message(body: str, key: str) -> None:
+    norm = " ".join(body.split())
+    assert "bootstrap conversation id to request a native reply" not in norm.lower(), key
+    assert "split-brain" in norm and "#2176" in norm, key
+    assert "unverified" in norm.lower(), key
+    assert re.search(r"mailbox[- ]only", norm, re.IGNORECASE), f"{key}: missing mailbox-only multi-terminal guidance"
+    assert re.search(
+        r"`send_message` is allowed \*\*only\*\* in single-process `--subagents` mode[^.]*"
+        r"identical live `agy` ancestor PID \(`FLOW_WAVE_PID`\)",
+        norm,
+    ), f"{key}: missing same-PID --subagents restriction in session rules"
+    assert re.search(
+        r"multi-terminal AGY mode \(distinct `agy` PIDs\), calling `send_message` across processes is "
+        r"\*\*forbidden\*\*",
+        norm,
+    ), f"{key}: missing explicit prohibition in session rules"
+    assert re.search(
+        r"multi-terminal AGY mode \(distinct `agy` PIDs\), \*\*never\*\* call `send_message` across processes",
+        norm,
+    ), f"{key}: missing explicit never-call prohibition in mailbox rules"
+
+
+def test_generated_wave_skills_forbid_cross_process_send_message_and_scope_to_same_pid_subagents():
+    """#2176: multi-terminal AGY sessions (distinct agy PIDs) must never call send_message."""
+    skills = _wave_skills()
+    for key in ("flow-wave", "flow-register"):
+        body = skills[key].split(_PREAMBLE_LAST_LINE)[1]
+        _assert_generated_skill_forbids_cross_process_send_message(body, key)
+        # Mutation controls: reversing prohibition, removing mailbox-only guidance, or restoring wrapped legacy line.
+        flipped = body.replace("forbidden", "permitted").replace("never", "always")
+        with pytest.raises(AssertionError):
+            _assert_generated_skill_forbids_cross_process_send_message(flipped, f"{key}-flipped")
+        no_mailbox_only = re.sub(r"mailbox[- ]only", "peer-delivered", body, flags=re.IGNORECASE)
+        with pytest.raises(AssertionError):
+            _assert_generated_skill_forbids_cross_process_send_message(no_mailbox_only, f"{key}-no-mailbox-only")
+        restored = body + "\nFor AGY peers use the bootstrap conversation ID\nto request a native reply.\n"
+        with pytest.raises(AssertionError):
+            _assert_generated_skill_forbids_cross_process_send_message(restored, f"{key}-restored")
+    readme = " ".join((ROOT / "antigravity/skills/README.md").read_text(encoding="utf-8").split())
+    assert "#2176" in readme and "split-brain" in readme and "--subagents" in readme
+    assert re.search(
+        r"Native `send_message` is restricted strictly to same-process `--subagents` peers[^.]*"
+        r"identical `agy` ancestor PID",
+        readme,
+    )
+    assert re.search(r"cross-process `send_message` causes conversation split-brain", readme)
+
+
 @pytest.mark.parametrize("key", ["flow/register", "flow/wave"])
 def test_wave_bounds_reject_extra_occurrences_descriptions_and_anchor_drift(key):
     raw = (ROOT / f".claude/commands/{key}.md").read_text()

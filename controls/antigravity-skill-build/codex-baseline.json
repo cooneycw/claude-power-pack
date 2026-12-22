@@ -2086,11 +2086,11 @@
         420
       ],
       "candidate": [
-        "8906991e8da8b688cca1d5bd92ae65b7355ab7fd44d07b1d8bb587ea29f50bf9",
+        "314e019105fe736a5dd08790748c68adb34d63dcab230752f29fac2b249c8775",
         420
       ],
-      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
-      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
+      "source_commit": "f8f3458cb131ccc76ab603647be412bf1838b76e",
+      "reason": "issue #2176 Pass 2 review fixes: distinct measured AGY ancestry provenance in flow-wave-registry.sh and flow-wave-mailbox.sh"
     },
     "flow-cleanup/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2110,11 +2110,11 @@
         493
       ],
       "candidate": [
-        "e237e0d2f34a9d5cdf88c9aa0b6f87255bc478f8aae06f94c0bfe7341cd7ddd8",
+        "efc3e1e46866b3a4b8ef1f9921e45fbc174c0acf70c748b1dc656239fa9721be",
         493
       ],
-      "source_commit": "263fe826d3207ad55ab12c0d11539cf70c898412",
-      "reason": "Re-attribute #2057 mailbox after non-whitespace read fix"
+      "source_commit": "f8f3458cb131ccc76ab603647be412bf1838b76e",
+      "reason": "issue #2176 Pass 2 review fixes: distinct measured AGY ancestry provenance in flow-wave-registry.sh and flow-wave-mailbox.sh"
     },
     "flow-cleanup/scripts/flow-wave-registry.sh": {
       "baseline": [
@@ -2122,11 +2122,11 @@
         493
       ],
       "candidate": [
-        "a1763a0ced75ec8b76fa5702dc94343a973600e0f96b1d80baf4158e3f5e5d48",
+        "7ac49ec6035b6c692b36eb084b5fa3fde78062837015c1f0a99c6fbb435b4259",
         493
       ],
-      "source_commit": "5e0a8ab7cc790f01f383790f1f969c6f7d9ed9cb",
-      "reason": "Re-attribute #2057 wave helpers after -- end-of-options fix"
+      "source_commit": "f8f3458cb131ccc76ab603647be412bf1838b76e",
+      "reason": "issue #2176 Pass 2 review fixes: distinct measured AGY ancestry provenance in flow-wave-registry.sh and flow-wave-mailbox.sh"
     },
     "flow-cleanup/scripts/flow-worktree-claim.sh": {
       "baseline": [
@@ -2791,11 +2791,11 @@
         420
       ],
       "candidate": [
-        "931ee7eccb99839a3cb0c395d01fd0b15c00483e294a1565bebcd10a979fec19",
+        "3e8620b758abf99b93d1548d71efedf2907e0a0a6557bd7b45d34a5460c74069",
         420
       ],
-      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
-      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
+      "source_commit": "73c5023ca33a8dbbbe92f1b6427328b122a9a78e",
+      "reason": "Issue #2176: tighten flow/register.md and flow/wave.md within command-docs word budgets"
     },
     "flow-register/scripts/SHA256SUMS": {
       "baseline": [
@@ -2803,11 +2803,11 @@
         420
       ],
       "candidate": [
-        "892834c09fb2be7405f061c970306e3340fc8d7df9702f3f51fdbf60577f56cc",
+        "1e4eb25ee3dcba060705ce91a68d038b744ccba4cfab92e7c95ca2fafefb66f4",
         420
       ],
-      "source_commit": "263fe826d3207ad55ab12c0d11539cf70c898412",
-      "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+      "source_commit": "f8f3458cb131ccc76ab603647be412bf1838b76e",
+      "reason": "issue #2176 Pass 2 review fixes: distinct measured AGY ancestry provenance in flow-wave-registry.sh and flow-wave-mailbox.sh"
     },
     "flow-register/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2827,11 +2827,11 @@
         493
       ],
       "candidate": [
-        "e237e0d2f34a9d5cdf88c9aa0b6f87255bc478f8aae06f94c0bfe7341cd7ddd8",
+        "efc3e1e46866b3a4b8ef1f9921e45fbc174c0acf70c748b1dc656239fa9721be",
         493
       ],
-      "source_commit": "263fe826d3207ad55ab12c0d11539cf70c898412",
-      "reason": "Re-attribute #2057 mailbox after non-whitespace read fix"
+      "source_commit": "f8f3458cb131ccc76ab603647be412bf1838b76e",
+      "reason": "issue #2176 Pass 2 review fixes: distinct measured AGY ancestry provenance in flow-wave-registry.sh and flow-wave-mailbox.sh"
     },
     "flow-register/scripts/flow-wave-registry.sh": {
       "baseline": [
@@ -2839,11 +2839,11 @@
         493
       ],
       "candidate": [
-        "a1763a0ced75ec8b76fa5702dc94343a973600e0f96b1d80baf4158e3f5e5d48",
+        "7ac49ec6035b6c692b36eb084b5fa3fde78062837015c1f0a99c6fbb435b4259",
         493
       ],
-      "source_commit": "5e0a8ab7cc790f01f383790f1f969c6f7d9ed9cb",
-      "reason": "Re-attribute #2057 wave helpers after -- end-of-options fix"
+      "source_commit": "f8f3458cb131ccc76ab603647be412bf1838b76e",
+      "reason": "issue #2176 Pass 2 review fixes: distinct measured AGY ancestry provenance in flow-wave-registry.sh and flow-wave-mailbox.sh"
     },
     "flow-repair/PROVENANCE.md": {
       "baseline": [
@@ -3145,11 +3145,11 @@
         420
       ],
       "candidate": [
-        "ee8e8ca61e72b13c60f91065d52fd62910c749de1fca73f5867c9fcd8ebd7dc3",
+        "9bab24b0bcad40d7dccdb66054d266b772ad57cf9661461f071b9ee6bf305e21",
         420
       ],
-      "source_commit": "cdbc4f1c7a9b9706c588ecb3f505af036dfbfbe2",
-      "reason": "Re-attribute #2057 wave helpers after merging origin/main"
+      "source_commit": "73c5023ca33a8dbbbe92f1b6427328b122a9a78e",
+      "reason": "Issue #2176: tighten flow/register.md and flow/wave.md within command-docs word budgets"
     },
     "flow-wave/scripts/SHA256SUMS": {
       "baseline": [
@@ -3157,11 +3157,11 @@
         420
       ],
       "candidate": [
-        "dabf1ffca721bd1f17cdea68ceacf751c127513f346361d17238ac78aa5cb1a3",
+        "6aeff10bb14c1acbe343050be1ae0cdede6b93082cd2fb878f78b47e4e21f4f3",
         420
       ],
-      "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
-      "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
+      "source_commit": "f8f3458cb131ccc76ab603647be412bf1838b76e",
+      "reason": "issue #2176 Pass 2 review fixes: distinct measured AGY ancestry provenance in flow-wave-registry.sh and flow-wave-mailbox.sh"
     },
     "flow-wave/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -3181,11 +3181,11 @@
         493
       ],
       "candidate": [
-        "e237e0d2f34a9d5cdf88c9aa0b6f87255bc478f8aae06f94c0bfe7341cd7ddd8",
+        "efc3e1e46866b3a4b8ef1f9921e45fbc174c0acf70c748b1dc656239fa9721be",
         493
       ],
-      "source_commit": "263fe826d3207ad55ab12c0d11539cf70c898412",
-      "reason": "Re-attribute #2057 mailbox after non-whitespace read fix"
+      "source_commit": "f8f3458cb131ccc76ab603647be412bf1838b76e",
+      "reason": "issue #2176 Pass 2 review fixes: distinct measured AGY ancestry provenance in flow-wave-registry.sh and flow-wave-mailbox.sh"
     },
     "flow-wave/scripts/flow-wave-registry.sh": {
       "baseline": [
@@ -3193,11 +3193,11 @@
         493
       ],
       "candidate": [
-        "a1763a0ced75ec8b76fa5702dc94343a973600e0f96b1d80baf4158e3f5e5d48",
+        "7ac49ec6035b6c692b36eb084b5fa3fde78062837015c1f0a99c6fbb435b4259",
         493
       ],
-      "source_commit": "5e0a8ab7cc790f01f383790f1f969c6f7d9ed9cb",
-      "reason": "Re-attribute #2057 wave helpers after -- end-of-options fix"
+      "source_commit": "f8f3458cb131ccc76ab603647be412bf1838b76e",
+      "reason": "issue #2176 Pass 2 review fixes: distinct measured AGY ancestry provenance in flow-wave-registry.sh and flow-wave-mailbox.sh"
     },
     "flow-wave/scripts/flow-worktree-claim.sh": {
       "baseline": [
