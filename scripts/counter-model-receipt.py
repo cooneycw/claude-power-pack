@@ -5688,6 +5688,14 @@ def cmd_write(args: argparse.Namespace) -> int:
                     file=sys.stderr,
                 )
                 return EXIT_INVALID
+        # Serialise and bound-check BEFORE creating anything: a refused receipt
+        # must not leave an empty receipts directory, which would flip an
+        # unenrolled repository from not-enrolled to missing (agy review, #2170).
+        try:
+            body = encode_receipt(receipt)
+        except ValueError as exc:
+            print(f"counter-model-receipt: refusing to write - {exc}", file=sys.stderr)
+            return EXIT_INVALID
         # The same strict walk as every reader (#2170): a receipt is never
         # written through a symlinked or non-directory component.
         dirfd = open_receipt_directory(out_dir, create=True)
@@ -5705,12 +5713,6 @@ def cmd_write(args: argparse.Namespace) -> int:
     # run is invisible in a measurement whose whole purpose is counting runs.
     stamp = receipt["recorded_at"].replace(":", "")
     base = f"{stamp}-issue-{_slug(str(receipt['issue']))}"
-    try:
-        body = encode_receipt(receipt)
-    except ValueError as exc:
-        os.close(dirfd)
-        print(f"counter-model-receipt: refusing to write - {exc}", file=sys.stderr)
-        return EXIT_INVALID
     try:
         for attempt in range(100):
             suffix = "" if attempt == 0 else f"-{attempt}"

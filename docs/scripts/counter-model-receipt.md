@@ -84,7 +84,7 @@ skipped; it does not upgrade its scope or network label.
 
 Live (non-archival) required evaluation verifies a partial review too (#2170): a
 `reviewed_artifact.tree_observation` requires schema 5, so a lower schema cannot carry
-one past the live checks, and for every scope the observed heads must be commits in
+one past the live checks, and for every partial scope (`diff-only`, `unverified`) the observed heads must be commits in
 history whose committed trees match the observation, the observation's `default_ref`
 must exist and be the authoritative default, and its `merge_base` must be a real
 ancestor. Archival default-branch records keep their offline validation unchanged.

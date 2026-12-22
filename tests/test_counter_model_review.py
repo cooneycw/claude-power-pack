@@ -4874,3 +4874,17 @@ def test_the_writer_round_trips_through_the_readers_integer_bound() -> None:
     assert CM.load_receipt_json(fits)["passes"] == int("9" * digits)
     with pytest.raises(ValueError, match="integer exceeds"):
         CM.encode_receipt(dict(_VALID_RAN, passes=10 ** digits))
+
+
+@requires_git
+def test_a_refused_oversized_write_leaves_no_receipts_directory(tmp_path: Path) -> None:
+    """agy review (#2170): the writer created docs/measurements/counter-model
+    before refusing an oversized receipt, and the empty directory flips an
+    unenrolled repository from not-enrolled to missing."""
+    out = tmp_path / "fresh/docs/measurements/counter-model"
+    assert not (tmp_path / "fresh").exists(), "precondition: nothing exists yet"
+    reason = "\u00e9" * (CM.MAX_RECEIPT_BYTES // 6 + 1)
+    result = _write_ran(tmp_path, "--dir", str(out), "--passes", "3", "--extra-pass-reason", reason)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "readers refuse" in result.stderr, result.stderr
+    assert not (tmp_path / "fresh/docs").exists(), "a refused write must create nothing"
