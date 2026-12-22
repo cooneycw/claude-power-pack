@@ -66,9 +66,15 @@ symlinks the file with its tracked mode.
 
 The coordinator is an **internal** helper: it is invoked only by
 `gh-pr-merge.sh`, never directly by a caller. So it declares no exit-line
-namespace (#1031). `gh-pr-merge.sh`'s `GH_PR_MERGE_EXIT=` stays the last stderr
-line a caller sees, which a second coordinator exit line would break. The
-exemption rests on evidence, checked by `tests/test_helper_exit_line.py`
+namespace (#1031). The shell writes `GH_PR_MERGE_EXIT=` on standalone runs and
+errors before it hands control to the coordinator. In coordinated runs, only
+the outer coordinator writes that same marker, once, as the last stderr line
+after cleanup. The supervised merger and local callbacks leave it to the parent.
+If the merge lands and main CI passes but lease release is unconfirmed, the
+warning precedes `GH_PR_MERGE_EXIT=75`. The process also exits 75. Wait for
+confirmation before cleanup, even when the merge already landed (#2051).
+
+The exemption rests on evidence, checked by `tests/test_helper_exit_line.py`
 (`INTERNAL_HELPERS`):
 
 - its named caller is an installed, namespaced helper that references it; and

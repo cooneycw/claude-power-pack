@@ -74,6 +74,6 @@ elif action == "ci":
     )
     sys.exit(1 if state == "failure" else 0)
 elif action == "release":
-    print(json.dumps({"state": "released"}))
+    print(json.dumps({"state": "unknown" if scenario == "release-unconfirmed" else "released"}))
 else:
     raise AssertionError(args)

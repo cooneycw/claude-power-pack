@@ -22,6 +22,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import uuid
 from pathlib import Path
 
@@ -297,11 +298,9 @@ def run(args, command):
         server = socketserver.UnixStreamServer(address, Handler)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
-        env = dict(os.environ, CPP_GH_MERGE_SOCKET=address)
+        env = dict(os.environ, CPP_GH_MERGE_SOCKET=address, CPP_GH_MERGE_CHILD="1")
         code = 75
         try:
-            coordinator.child = subprocess.Popen(["bash", args.script, *command], env=env, start_new_session=True)
-
             def interrupted(signum, frame):
                 coordinator.lost.set()
                 coordinator.done.set()
@@ -324,6 +323,12 @@ def run(args, command):
 
             for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
                 signal.signal(sig, interrupted)
+            if coordinator.lost.is_set():
+                return 75
+            coordinator.child = subprocess.Popen(["bash", args.script, *command], env=env, start_new_session=True)
+            # A signal during Popen could not yet see the child to stop it.
+            if coordinator.lost.is_set():
+                interrupted(None, None)
             threading.Thread(target=coordinator.heartbeat, daemon=True).start()
             code = coordinator.child.wait()
             if coordinator.lost.is_set():
@@ -338,6 +343,28 @@ def run(args, command):
                 print("GH_PR_MERGE_COORDINATION: wait (release unconfirmed)", file=sys.stderr)
                 code = 75
         return 75 if coordinator.lost.is_set() else code
+
+
+def run_with_status(args, command):
+    # Before run installs its child-aware handlers there is no lease to release.
+    def stop_before_start(signum, frame):
+        raise InterruptedError
+
+    try:
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            signal.signal(sig, stop_before_start)
+        # Popen reports a signal as a negative number. Match SystemExit's
+        # externally visible low byte even when the child died by signal.
+        code = run(args, command) & 0xFF
+    except (WaitForAuthority, OSError, ValueError, KeyboardInterrupt):
+        print("GH_PR_MERGE_COORDINATION: wait (coordination unavailable)", file=sys.stderr)
+        code = 75
+    except Exception:
+        # Preserve the traceback, but keep it ahead of the caller's last line.
+        traceback.print_exc()
+        code = 1
+    print(f"GH_PR_MERGE_EXIT={code}", file=sys.stderr)
+    return code
 
 
 def main(argv=None):
@@ -357,9 +384,9 @@ def main(argv=None):
     child.add_argument("--action", choices=("before", "finish"), required=True)
     child.add_argument("--pr", required=True)
     args = parser.parse_args(argv)
+    if args.mode == "run":
+        return run_with_status(args, command)
     try:
-        if args.mode == "run":
-            return run(args, command)
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
             connection.connect(args.socket)
             connection.sendall(
