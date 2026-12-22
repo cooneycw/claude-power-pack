@@ -655,6 +655,8 @@ codex_exec_ask() {
     # #2150: strict env -i allowlist matching codex-review-run.sh so AGY/Claude
     # session credentials (ANTIGRAVITY_CSRF_TOKEN, ANTIGRAVITY_LS_ADDRESS, etc.)
     # and ambient provider/GitHub tokens never reach the delegated codex child.
+    # Forwards codex exec flags after `--` (e.g. --json, --sandbox, --color,
+    # --skip-git-repo-check, --output-last-message).
     local -a ask_env=(
         "PATH=$PATH"
         "GIT_TERMINAL_PROMPT=0"
