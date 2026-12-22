@@ -86,6 +86,15 @@ credentials and unsupported forges remain UNKNOWN. An optional `GH_TOKEN`
 environment value can authenticate that read; the header travels through stdin.
 No new secret binding is required by the generated template. Woodpecker's clone
 has depth 0 and disables synthetic PR merges to preserve head attribution.
+Because Woodpecker checks out pull requests on a detached single-ref head
+without populating `refs/remotes/origin/<default>`, the generated Woodpecker job
+probes the verified pinned `$cpp_tmp/scripts/counter-model-receipt.py` for
+`prepare-default-ref` (isolated `python3 -I`, exit 0, stdout-only) and, when
+present (CPP revisions at `eb3809ea` or newer, #2147), runs bounded retries of
+`prepare-default-ref --fetch --branch <PR-source-branch>` before invoking
+`flow-finish-gate.sh --enrolment-only`. Historical pins predating
+`prepare-default-ref` fall back cleanly without failing; failed default-branch
+synchronization or a changed consumer HEAD exits UNKNOWN (5).
 
 The Woodpecker step installs its own shell/git/HTTP tools; installation failures
 emit the unknown revision diagnostic with `main=-` and exit UNKNOWN. Enrolment is independent of application checks; explicit dependency
@@ -129,3 +138,11 @@ CPP-history probe before any enumeration or checkout. A committed near-miss
 removes that guard and substitutes an unrelated refusal of main-tip pins; the
 control rejects it. Full-history main-tip positives also require execution, so
 a blanket tip refusal cannot impersonate the shallow boundary.
+
+`controls/pinned-enrolment-default-ref` runs the actual Woodpecker job emitter
+(including `$$` dollar expansion) against real owned detached single-ref
+consumer checkouts (`refs/pull/12/head`, depth 0) and real pinned CPP helpers.
+It covers post-#2147 default-branch fetch, pre-#2147 historical pin fallback
+(anchor sanity), stale local `refs/remotes/origin/main` masking a delta-rebound
+`scope=full` receipt (BAD, missed by the pre-#2161 historical anchor), and
+failed origin default-branch fetch (UNKNOWN, exit 5).
