@@ -1789,11 +1789,11 @@
         420
       ],
       "candidate": [
-        "ad224710c68d15329d36d5d90af6e98b6a27706af999bf0cf0cc54171a38addb",
+        "c3966019f9303f8639d03afc3ee84e7252f0aa7fbc3aabe8325c7d3ddababeea",
         420
       ],
-      "source_commit": "7caeda4e4aedba6731169e46176b3e50ece2cca7",
-      "reason": "issue #2150: use type -P codex in codex-child-env.sh --exec-ask"
+      "source_commit": "b89f9e10d018a3d4126f3232c346c4903af9aa29",
+      "reason": "Issue #2051 changes the merge helper and coordinator bundled by flow-auto and flow-merge. Checksums come from the same Make build."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1921,11 +1921,11 @@
     "flow-auto/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
       "candidate": [
-        "887c6b41f3f4164272b75462fbe7c2b5e5d440594b683b5b92730f55dee1a94a",
+        "e0a527ceee631b331acacfdca860a756f646046e964f5847771b5986fbd36d4f",
         493
       ],
-      "source_commit": "df018d433079ba620f6ee3bbe5b92086f89d223a",
-      "reason": "CPP #2021: the coordinator is now tracked executable (100755) so a checkout install passes /flow:repair --check; content unchanged, mode only. Prior: CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged."
+      "source_commit": "b89f9e10d018a3d4126f3232c346c4903af9aa29",
+      "reason": "Issue #2051 changes the merge helper and coordinator bundled by flow-auto and flow-merge. Checksums come from the same Make build."
     },
     "flow-auto/scripts/gh-pr-merge.sh": {
       "baseline": [
@@ -1933,11 +1933,11 @@
         493
       ],
       "candidate": [
-        "1868dcee7a940163ceb2485fce6f19507d636fe14bd5d319fea9e1ad3644024a",
+        "01f99f9720b05441f5269723c72df5c2b3affc0879314f4400f8cc89392f3179",
         493
       ],
-      "source_commit": "e5fa9b3d5b9891ec7608ade8c645eea3bd12aeaa",
-      "reason": "CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged."
+      "source_commit": "b89f9e10d018a3d4126f3232c346c4903af9aa29",
+      "reason": "Issue #2051 changes the merge helper and coordinator bundled by flow-auto and flow-merge. Checksums come from the same Make build."
     },
     "flow-check/PROVENANCE.md": {
       "baseline": [
@@ -2716,11 +2716,11 @@
         420
       ],
       "candidate": [
-        "4b4d32411467daac2d950865796c4a1642ec513676faf51a86abeccf1f695af8",
+        "c9484096019d8820dadf390965d2d33ca3f506c43cba43404081803a3d2d19c7",
         420
       ],
-      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
-      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+      "source_commit": "b89f9e10d018a3d4126f3232c346c4903af9aa29",
+      "reason": "Issue #2051 changes the merge helper and coordinator bundled by flow-auto and flow-merge. Checksums come from the same Make build."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2779,11 +2779,11 @@
     "flow-merge/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
       "candidate": [
-        "887c6b41f3f4164272b75462fbe7c2b5e5d440594b683b5b92730f55dee1a94a",
+        "e0a527ceee631b331acacfdca860a756f646046e964f5847771b5986fbd36d4f",
         493
       ],
-      "source_commit": "df018d433079ba620f6ee3bbe5b92086f89d223a",
-      "reason": "CPP #2021: the coordinator is now tracked executable (100755) so a checkout install passes /flow:repair --check; content unchanged, mode only. Prior: CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged."
+      "source_commit": "b89f9e10d018a3d4126f3232c346c4903af9aa29",
+      "reason": "Issue #2051 changes the merge helper and coordinator bundled by flow-auto and flow-merge. Checksums come from the same Make build."
     },
     "flow-merge/scripts/gh-pr-merge.sh": {
       "baseline": [
@@ -2791,11 +2791,11 @@
         493
       ],
       "candidate": [
-        "1868dcee7a940163ceb2485fce6f19507d636fe14bd5d319fea9e1ad3644024a",
+        "01f99f9720b05441f5269723c72df5c2b3affc0879314f4400f8cc89392f3179",
         493
       ],
-      "source_commit": "e5fa9b3d5b9891ec7608ade8c645eea3bd12aeaa",
-      "reason": "CPP #2021: reviewed main-merge barrier client and shell callbacks are bundled into flow-auto/flow-merge; helper membership, checksums and provenance follow these explicit source changes. Historical members and parser/generator anchors remain unchanged."
+      "source_commit": "b89f9e10d018a3d4126f3232c346c4903af9aa29",
+      "reason": "Issue #2051 changes the merge helper and coordinator bundled by flow-auto and flow-merge. Checksums come from the same Make build."
     },
     "flow-register/reference.md": {
       "baseline": [
