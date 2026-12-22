@@ -20,8 +20,9 @@ import argparse
 import os
 import re
 import sys
+from collections.abc import Sequence
 from pathlib import Path
-from typing import NoReturn, Optional
+from typing import Any, NoReturn, Optional, TypeVar, overload
 
 from .config import ConfigUnreadable, SecurityConfig
 from .explain import get_explanation, list_finding_ids
@@ -245,58 +246,151 @@ def _print_results(result: ScanResult, args: argparse.Namespace) -> None:
         print(format_novice(result, verbose=args.verbose))
 
 
-def _add_common_args(parser: argparse.ArgumentParser) -> None:
-    """Add common arguments to a parser."""
+#: Private sentinel distinguishing an omitted `--path` from any explicit value
+#: (including `--path ""`).
+_UNSET: Any = object()
+_N = TypeVar("_N")
+
+
+class _SinglePathAction(argparse.Action):
+    """Record `--path`/`-p` once per parser; reject duplicate or conflicting values."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: Any,
+        option_string: str | None = None,
+    ) -> None:
+        existing = getattr(namespace, self.dest, _UNSET)
+        if existing is not _UNSET:
+            opt = option_string or "--path"
+            if values != existing:
+                parser.error(f"conflicting {opt} values: {existing!r} and {values!r}")
+            parser.error(f"duplicate {opt} option: {values!r} (specify --path once)")
+        setattr(namespace, self.dest, values)
+
+
+class _SecurityArgumentParser(argparse.ArgumentParser):
+    """Root CLI parser reconciling root and subcommand options (issue #1930)."""
+
+    @overload
+    def parse_known_args(
+        self,
+        args: Sequence[str] | None = None,
+        namespace: None = None,
+    ) -> tuple[argparse.Namespace, list[str]]: ...
+
+    @overload
+    def parse_known_args(
+        self,
+        args: Sequence[str] | None,
+        namespace: _N,
+    ) -> tuple[_N, list[str]]: ...
+
+    @overload
+    def parse_known_args(
+        self,
+        *,
+        namespace: _N,
+    ) -> tuple[_N, list[str]]: ...
+
+    def parse_known_args(
+        self,
+        args: Sequence[str] | None = None,
+        namespace: Any = None,
+    ) -> tuple[Any, list[str]]:
+        ns, extras = super().parse_known_args(args, namespace)
+        root_path = getattr(ns, "path", _UNSET)
+        sub_path = getattr(ns, "_sub_path", _UNSET)
+        if hasattr(ns, "_sub_path"):
+            delattr(ns, "_sub_path")
+
+        if root_path is not _UNSET and sub_path is not _UNSET:
+            if sub_path != root_path:
+                self.error(f"conflicting --path values: {root_path!r} and {sub_path!r}")
+            self.error(f"duplicate --path option: {root_path!r} (specify --path once)")
+
+        if getattr(ns, "command", None) == "explain":
+            unsupported: list[str] = []
+            if root_path is not _UNSET or sub_path is not _UNSET:
+                unsupported.append("--path")
+            if getattr(ns, "json", False):
+                unsupported.append("--json")
+            if getattr(ns, "verbose", False):
+                unsupported.append("--verbose")
+            if unsupported:
+                opts = ", ".join(unsupported)
+                self.error(f"options not supported with 'explain': {opts}")
+
+        if sub_path is not _UNSET:
+            ns.path = sub_path
+        elif root_path is _UNSET:
+            ns.path = os.getcwd()
+        return ns, extras
+
+
+def _add_common_args(parser: argparse.ArgumentParser, *, is_subparser: bool = False) -> None:
+    """Add common arguments to the root parser or a scan/gate subparser."""
     parser.add_argument(
         "--path",
         "-p",
-        default=os.getcwd(),
+        dest="_sub_path" if is_subparser else "path",
+        metavar="PATH",
+        action=_SinglePathAction,
+        default=argparse.SUPPRESS if is_subparser else _UNSET,
         help="Project root directory (default: current directory)",
     )
     parser.add_argument(
         "--json",
         "-j",
         action="store_true",
+        default=argparse.SUPPRESS if is_subparser else False,
         help="Output as JSON",
     )
     parser.add_argument(
         "--verbose",
         "-v",
         action="store_true",
+        default=argparse.SUPPRESS if is_subparser else False,
         help="Show additional details (matched patterns, etc.)",
     )
 
 
 def create_parser() -> argparse.ArgumentParser:
     """Create the argument parser."""
-    parser = argparse.ArgumentParser(
+    parser = _SecurityArgumentParser(
         prog="python -m lib.security",
         description="Security scanning for Claude Code projects",
     )
-    _add_common_args(parser)
+    _add_common_args(parser, is_subparser=False)
 
-    subparsers = parser.add_subparsers(dest="command", help="Available commands")
+    subparsers = parser.add_subparsers(
+        dest="command",
+        help="Available commands",
+        parser_class=argparse.ArgumentParser,
+    )
 
     # 'scan' subcommand
     scan_parser = subparsers.add_parser(
         "scan",
         help="Full scan: native + available external tools",
     )
-    _add_common_args(scan_parser)
+    _add_common_args(scan_parser, is_subparser=True)
 
     # 'quick' subcommand
     quick_parser = subparsers.add_parser(
         "quick",
         help="Quick scan: native scanners only (fast, zero deps)",
     )
-    _add_common_args(quick_parser)
+    _add_common_args(quick_parser, is_subparser=True)
 
     # 'deep' subcommand
     deep_parser = subparsers.add_parser(
         "deep",
         help="Deep scan: includes git history analysis",
     )
-    _add_common_args(deep_parser)
+    _add_common_args(deep_parser, is_subparser=True)
 
     # 'explain' subcommand
     explain_parser = subparsers.add_parser(
@@ -318,7 +412,7 @@ def create_parser() -> argparse.ArgumentParser:
         choices=["flow_finish", "flow_deploy"],
         help="Gate to check",
     )
-    _add_common_args(gate_parser)
+    _add_common_args(gate_parser, is_subparser=True)
 
     return parser
 
