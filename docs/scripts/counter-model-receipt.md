@@ -92,8 +92,14 @@ Every reader reaches receipts through one walk of `docs`, `docs/measurements` an
 `docs/measurements/counter-model` that refuses symlinked, non-directory and unsearchable
 components (`unknown`, never `not-enrolled`) and reads files through the pinned
 directory descriptor; every receipt is decoded by one bounded loader (256 KiB, nesting
-and oversized integers refused), and `recorded_at` must be an exact UTC second that
-exists on the calendar.
+refused, integers capped at 64 digits independently of the interpreter's own
+conversion limit), and `recorded_at` must be an exact UTC second that exists on the
+calendar. `write` takes the same walk with the same refusals, keeps filesystem meaning
+for `..` in `--dir`, refuses a component it cannot create rather than raising, and
+refuses a receipt whose serialised form exceeds the readers' 256 KiB bound.
+Intermediate components need read as well as search permission: an unreadable but
+searchable `docs` reads `unknown` (fail-closed), because opening a directory without
+read permission portably would need `O_PATH`/`O_SEARCH`.
 
 `render --receipt RECEIPT [--required]` emits the PR block using validated measured labels,
 including whether the review was advisory or honestly skipped. Network labels

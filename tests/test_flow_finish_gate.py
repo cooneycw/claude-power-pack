@@ -5722,3 +5722,24 @@ def test_enrolment_only_still_reads_not_enrolled_when_a_component_is_absent(
     assert not os.path.lexists(repo / component), "precondition: the component is genuinely absent"
     got = _enrolment_only(repo)
     assert _counter_model_line(got).startswith("FLOW_FINISH_GATE_COUNTER_MODEL: not-enrolled: "), got.stdout
+
+
+@requires_bash
+@requires_git
+def test_enrolment_only_relays_the_real_helpers_unknown_through_ordinary_directories(tmp_path: Path) -> None:
+    """Codex pass 1 (#2170): every component-defect case stops in the shell walk,
+    so none reaches Python. Here all three components are ordinary directories,
+    the shell walk passes, and the REAL helper is the one that refuses a hostile
+    receipt; the gate must relay that verdict, not read it as not-enrolled."""
+    repo = _enrolled_repo(tmp_path)
+    receipts = repo / "docs" / "measurements" / "counter-model"
+    for component in ("docs", "docs/measurements", "docs/measurements/counter-model"):
+        path = repo / component
+        assert path.is_dir() and not path.is_symlink(), f"precondition: {component} is an ordinary directory"
+    (receipts / "deep.json").write_bytes(b"[" * 100_000 + b"]" * 100_000)
+    got = _enrolment_only(repo)
+    line = _counter_model_line(got)
+    assert line.startswith("FLOW_FINISH_GATE_COUNTER_MODEL: unknown: "), got.stdout
+    assert "deep.json" in line and "nested too deeply" in line, line
+    assert "FLOW_FINISH_GATE: fail (counter-model line unknown)" in got.stdout, got.stdout
+    assert got.returncode == 1, got.stdout + got.stderr

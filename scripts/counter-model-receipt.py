@@ -2649,6 +2649,9 @@ def _git_commit_exists(cwd: Path, sha: str) -> bool:
 #: Largest receipt this helper will decode. The largest committed receipt is
 #: ~4 KiB; the bound exists so a hostile file costs a refusal, not memory.
 MAX_RECEIPT_BYTES = 256 * 1024
+#: Longest integer literal a receipt may carry. Explicit, so the refusal does
+#: not depend on the interpreter's configurable int-digit conversion limit.
+MAX_RECEIPT_INT_DIGITS = 64
 _CLOEXEC = getattr(os, "O_CLOEXEC", 0)
 _RECEIPT_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | _CLOEXEC
 # O_NONBLOCK keeps a FIFO planted under a receipt name from hanging the open;
@@ -2674,9 +2677,23 @@ def load_receipt_json(raw: bytes) -> Any:
         raise ValueError(f"receipt exceeds {MAX_RECEIPT_BYTES} bytes")
     text = raw.decode("utf-8")
     try:
-        return json.loads(text)
+        return json.loads(text, parse_int=_bounded_receipt_int)
     except RecursionError:
         raise ValueError("receipt JSON is nested too deeply") from None
+
+
+def _bounded_receipt_int(literal: str) -> int:
+    if len(literal.lstrip("-")) > MAX_RECEIPT_INT_DIGITS:
+        raise ValueError(f"receipt integer exceeds {MAX_RECEIPT_INT_DIGITS} digits")
+    return int(literal)
+
+
+def encode_receipt(receipt: dict) -> bytes:
+    """The writer's serialisation, refused when the readers would refuse it."""
+    body = (json.dumps(receipt, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    if len(body) > MAX_RECEIPT_BYTES:
+        raise ValueError(f"serialised receipt is {len(body)} bytes; readers refuse over {MAX_RECEIPT_BYTES}")
+    return body
 
 
 def _split_receipt_directory(directory: Path) -> tuple[Path, tuple[str, ...]]:
@@ -2687,7 +2704,9 @@ def _split_receipt_directory(directory: Path) -> tuple[Path, tuple[str, ...]]:
     explicit --dir) is opened as given: its components are not the ones this
     hardening is about, and refusing them would break macOS paths such as /tmp.
     """
-    absolute = Path(os.path.abspath(directory))
+    # Not os.path.abspath: it collapses `..` lexically, before the kernel would
+    # resolve an intermediate symlink, and so could name a different directory.
+    absolute = directory if directory.is_absolute() else Path.cwd() / directory
     parts = RECEIPT_DIR.parts
     if len(absolute.parts) > len(parts) and absolute.parts[-len(parts):] == parts:
         return absolute.parents[len(parts) - 1], parts
@@ -2702,7 +2721,10 @@ def open_receipt_directory(directory: Path, *, create: bool = False) -> int | No
     """
     anchor, parts = _split_receipt_directory(directory)
     if create:
-        os.makedirs(anchor, exist_ok=True)
+        try:
+            os.makedirs(anchor, exist_ok=True)
+        except OSError as exc:
+            raise ReceiptPathUnknown(f"{anchor} cannot be created ({exc.strerror})") from None
     try:
         fd = os.open(anchor, os.O_RDONLY | os.O_DIRECTORY | _CLOEXEC)
     except FileNotFoundError:
@@ -2722,6 +2744,8 @@ def open_receipt_directory(directory: Path, *, create: bool = False) -> int | No
                     os.mkdir(part, dir_fd=fd)
                 except FileExistsError:
                     pass
+                except OSError as exc:
+                    raise ReceiptPathUnknown(f"{shown} cannot be created ({exc.strerror})") from None
                 info = os.stat(part, dir_fd=fd, follow_symlinks=False)
             except PermissionError:
                 parent = "/".join(parts[:index]) or "the repository root"
@@ -5665,7 +5689,12 @@ def cmd_write(args: argparse.Namespace) -> int:
     # run is invisible in a measurement whose whole purpose is counting runs.
     stamp = receipt["recorded_at"].replace(":", "")
     base = f"{stamp}-issue-{_slug(str(receipt['issue']))}"
-    body = json.dumps(receipt, indent=2, sort_keys=True) + "\n"
+    try:
+        body = encode_receipt(receipt)
+    except ValueError as exc:
+        os.close(dirfd)
+        print(f"counter-model-receipt: refusing to write - {exc}", file=sys.stderr)
+        return EXIT_INVALID
     try:
         for attempt in range(100):
             suffix = "" if attempt == 0 else f"-{attempt}"
@@ -5675,7 +5704,11 @@ def cmd_write(args: argparse.Namespace) -> int:
                              0o666, dir_fd=dirfd)
             except FileExistsError:
                 continue
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            except OSError as exc:
+                print(f"counter-model-receipt: refusing to write - cannot create {out_dir / name} "
+                      f"({exc.strerror})", file=sys.stderr)
+                return EXIT_INVALID
+            with os.fdopen(fd, "wb") as fh:
                 fh.write(body)
             path = out_dir / name
             break

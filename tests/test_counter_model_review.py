@@ -4716,8 +4716,7 @@ def test_writer_refuses_an_unexaminable_receipts_path(tmp_path: Path, defect: st
 @pytest.mark.parametrize("payload", [
     b"[" * 100_000 + b"]" * 100_000,
     b'{"passes": ' + b"9" * 10_000 + b"}",
-    b'{"pad": "' + b"x" * (300 * 1024) + b'"}',
-], ids=["deep-nesting", "oversized-int", "oversized-file"])  # short ids: the id lands in the child's env
+], ids=["deep-nesting", "oversized-int"])  # short ids: the id lands in the child's env
 def test_hostile_receipt_json_is_a_controlled_refusal(tmp_path: Path, payload: bytes) -> None:
     receipts = tmp_path / "receipts"
     receipts.mkdir()
@@ -4738,6 +4737,95 @@ def test_hostile_receipt_json_reads_unknown_in_enrolment(tmp_path: Path) -> None
     (repo / "docs/measurements/counter-model/deep.json").write_bytes(b"[" * 100_000 + b"]" * 100_000)
     answer = _enrol_in_process(repo)
     assert answer.state == "unknown" and "deep.json" in answer.line, answer.line
+
+
+_VALID_RAN = dict(_RAN_BASE, passes=1)
+
+
+def _padded_receipt(size: int) -> bytes:
+    """A receipt `validate --file` accepts, grown to `size` bytes with legal JSON whitespace."""
+    body = json.dumps(_VALID_RAN).encode()
+    assert len(body) < size
+    return body[:-1] + b" " * (size - len(body)) + b"}"
+
+
+@requires_git
+def test_the_byte_limit_is_what_refuses_an_oversized_receipt(tmp_path: Path) -> None:
+    """Codex pass 1 (#2170): an oversized carrier lacking receipt fields could fail
+    for the missing fields instead. Both files below are the SAME valid receipt;
+    only the size differs, so only the byte limit can tell them apart."""
+    receipts = tmp_path / "receipts"
+    receipts.mkdir()
+    under = receipts / "under.json"
+    over = receipts / "over.json"
+    under.write_bytes(_padded_receipt(CM.MAX_RECEIPT_BYTES))
+    over.write_bytes(_padded_receipt(CM.MAX_RECEIPT_BYTES + 1))
+    assert CM.load_receipt_json(under.read_bytes()) == _VALID_RAN
+    for argv in (["validate", "--file"], ["render", "--receipt"]):
+        ok = subprocess.run([sys.executable, str(SCRIPT), *argv, str(under)],
+                            capture_output=True, text=True, check=False)
+        assert ok.returncode == 0, (argv, ok.stdout, ok.stderr)
+        bad = subprocess.run([sys.executable, str(SCRIPT), *argv, str(over)],
+                             capture_output=True, text=True, check=False)
+        assert bad.returncode == 1 and "Traceback" not in bad.stderr, (argv, bad.stderr)
+        assert f"exceeds {CM.MAX_RECEIPT_BYTES} bytes" in bad.stdout + bad.stderr, (argv, bad.stdout, bad.stderr)
+
+
+def test_the_integer_limit_does_not_depend_on_the_interpreter_setting() -> None:
+    saved = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(0)  # unlimited: the interpreter would accept anything
+    try:
+        digits = CM.MAX_RECEIPT_INT_DIGITS
+        assert CM.load_receipt_json(b'{"passes": ' + b"9" * digits + b"}") == {"passes": int("9" * digits)}
+        for literal in (b"9" * (digits + 1), b"-" + b"9" * (digits + 1), b"9" * 10_000):
+            with pytest.raises(ValueError, match="integer exceeds"):
+                CM.load_receipt_json(b'{"passes": ' + literal + b"}")
+    finally:
+        sys.set_int_max_str_digits(saved)
+
+
+def test_the_writer_refuses_a_receipt_its_readers_would_refuse() -> None:
+    """Serialisation escapes non-ASCII to six bytes a character, so a field under
+    the cap can serialise over it. The writer and the readers share one bound."""
+    receipt = dict(_RAN_BASE, extra_passes_reason="\u00e9" * (CM.MAX_RECEIPT_BYTES // 6 + 1))
+    assert len(receipt["extra_passes_reason"].encode()) < CM.MAX_RECEIPT_BYTES
+    with pytest.raises(ValueError, match="readers refuse"):
+        CM.encode_receipt(receipt)
+    fits = CM.encode_receipt(_RAN_BASE)
+    assert CM.load_receipt_json(fits) == _RAN_BASE
+
+
+@requires_git
+@pytest.mark.skipif(_IS_ROOT, reason="root bypasses directory write permission, so the refusal cannot be provoked")
+def test_writer_refuses_cleanly_when_a_component_cannot_be_created(tmp_path: Path) -> None:
+    docs = tmp_path / "ro/docs"
+    docs.mkdir(parents=True)
+    docs.chmod(0o555)
+    try:
+        assert not os.access(docs, os.W_OK), "precondition: docs must be unwritable"
+        result = _write_ran(tmp_path, "--dir", str(docs / "measurements/counter-model"))
+    finally:
+        docs.chmod(0o755)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "Traceback" not in result.stderr, result.stderr
+    assert "measurements cannot be created" in result.stderr, result.stderr
+
+
+@requires_git
+def test_writer_keeps_filesystem_semantics_for_dotdot_through_a_symlink(tmp_path: Path) -> None:
+    """`current/../x` means the parent of current's TARGET, not a lexical sibling."""
+    (tmp_path / "releases/v1").mkdir(parents=True)
+    (tmp_path / "current").symlink_to("releases/v1")
+    assert (tmp_path / "current/..").resolve() == (tmp_path / "releases").resolve()
+    spelled = tmp_path / "current/../docs/measurements/counter-model"
+    result = _write_ran(tmp_path, "--dir", str(spelled))
+    assert result.returncode == 0, result.stdout + result.stderr
+    written = sorted((tmp_path / "releases/docs/measurements/counter-model").glob("*.json"))
+    assert len(written) == 1, "the receipt lands where the filesystem resolves the path"
+    assert not (tmp_path / "docs").exists(), "nothing at the lexical spelling"
+    printed = next(line.split(": ", 1)[1] for line in result.stdout.splitlines()
+                   if line.startswith("COUNTER_MODEL_RECEIPT: "))
+    assert Path(printed).read_bytes() == written[0].read_bytes(), "the printed path reads back the receipt"
 
 
 @pytest.mark.parametrize("stamp", [
