@@ -2714,18 +2714,24 @@ def _split_receipt_directory(directory: Path) -> tuple[Path, tuple[str, ...]]:
     # resolve an intermediate symlink, and so could name a different directory.
     absolute = directory if directory.is_absolute() else Path.cwd() / directory
     parts = RECEIPT_DIR.parts
-    if len(absolute.parts) > len(parts) and absolute.parts[-len(parts):] == parts:
+
+    def names_receipts(candidate: tuple[str, ...]) -> bool:
+        return len(candidate) > len(parts) and candidate[-len(parts):] == parts
+
+    # Any `..` in a path that names the receipts directory - literally
+    # (docs/../docs/measurements/counter-model, where the anchor docs/.. would
+    # follow a symlinked docs) or only after collapsing
+    # (docs/measurements/../measurements/counter-model) - is refused, never
+    # resolved: either resolution can carry the walk outside the checkout
+    # (Codex passes 2 and 3, #2170). Callers pass rev-parse paths, which have none.
+    if ".." in absolute.parts and (
+        names_receipts(absolute.parts) or names_receipts(Path(os.path.normpath(absolute)).parts)
+    ):
+        raise ReceiptPathUnknown(
+            f"{directory} reaches {RECEIPT_DIR} through '..'; spell the receipts directory directly"
+        )
+    if names_receipts(absolute.parts):
         return absolute.parents[len(parts) - 1], parts
-    # A `..` inside the protected tail (docs/measurements/../measurements/...)
-    # names the receipts directory without spelling the suffix. Falling back to a
-    # plain open would follow a symlinked component the strict walk refuses
-    # (Codex pass 2, #2170), so an ambiguous spelling is refused, not resolved.
-    if ".." in absolute.parts:
-        collapsed = Path(os.path.normpath(absolute)).parts
-        if len(collapsed) > len(parts) and collapsed[-len(parts):] == parts:
-            raise ReceiptPathUnknown(
-                f"{directory} reaches {RECEIPT_DIR} through '..'; spell the receipts directory directly"
-            )
     return absolute, ()
 
 

@@ -4813,16 +4813,25 @@ def test_writer_refuses_cleanly_when_a_component_cannot_be_created(tmp_path: Pat
 
 @requires_git
 def test_writer_keeps_filesystem_semantics_for_dotdot_through_a_symlink(tmp_path: Path) -> None:
-    """`current/../x` means the parent of current's TARGET, not a lexical sibling."""
+    """`current/../x` means the parent of current's TARGET, not a lexical sibling.
+
+    Codex pass 1 asked for filesystem semantics; passes 2 and 3 showed that a
+    `..` in a path naming the receipts directory can carry the strict walk
+    outside the checkout. So the receipts-directory spelling is refused, and an
+    ordinary directory keeps filesystem semantics."""
     (tmp_path / "releases/v1").mkdir(parents=True)
     (tmp_path / "current").symlink_to("releases/v1")
     assert (tmp_path / "current/..").resolve() == (tmp_path / "releases").resolve()
-    spelled = tmp_path / "current/../docs/measurements/counter-model"
-    result = _write_ran(tmp_path, "--dir", str(spelled))
+    refused = _write_ran(tmp_path, "--dir", str(tmp_path / "current/../docs/measurements/counter-model"))
+    assert refused.returncode == 1 and "through '..'" in refused.stderr, refused.stderr
+    assert not (tmp_path / "docs").exists() and not (tmp_path / "releases/docs").exists(), "nothing written"
+    second = tmp_path / "second-writer"
+    second.mkdir()
+    result = _write_ran(second, "--dir", str(tmp_path / "current/../receipts"))
     assert result.returncode == 0, result.stdout + result.stderr
-    written = sorted((tmp_path / "releases/docs/measurements/counter-model").glob("*.json"))
+    written = sorted((tmp_path / "releases/receipts").glob("*.json"))
     assert len(written) == 1, "the receipt lands where the filesystem resolves the path"
-    assert not (tmp_path / "docs").exists(), "nothing at the lexical spelling"
+    assert not (tmp_path / "receipts").exists(), "nothing at the lexical spelling"
     printed = next(line.split(": ", 1)[1] for line in result.stdout.splitlines()
                    if line.startswith("COUNTER_MODEL_RECEIPT: "))
     assert Path(printed).read_bytes() == written[0].read_bytes(), "the printed path reads back the receipt"
@@ -4888,3 +4897,22 @@ def test_a_refused_oversized_write_leaves_no_receipts_directory(tmp_path: Path) 
     assert result.returncode == 1, result.stdout + result.stderr
     assert "readers refuse" in result.stderr, result.stderr
     assert not (tmp_path / "fresh/docs").exists(), "a refused write must create nothing"
+
+
+@requires_git
+def test_a_literal_receipts_suffix_with_an_earlier_dotdot_is_refused(tmp_path: Path) -> None:
+    """Codex pass 3 (#2170): `docs/../docs/measurements/counter-model` matches the
+    literal suffix, and the anchor `docs/..` follows a symlinked first `docs`."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "inner").mkdir(parents=True)
+    (repo / "docs").symlink_to(elsewhere / "inner")
+    assert (repo / "docs/..").resolve() == elsewhere.resolve(), "precondition: docs/.. leaves the checkout"
+    before = sorted(p.relative_to(elsewhere).as_posix() for p in elsewhere.rglob("*"))
+    spelled = repo / "docs/../docs/measurements/counter-model"
+    result = _write_ran(tmp_path, "--dir", str(spelled))
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "through '..'" in result.stderr and "Traceback" not in result.stderr, result.stderr
+    assert sorted(p.relative_to(elsewhere).as_posix() for p in elsewhere.rglob("*")) == before, \
+        "nothing was written outside the checkout"
