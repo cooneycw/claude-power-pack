@@ -14,11 +14,13 @@ from pathlib import Path
 
 import pytest
 
+from lib.disposable_git import isolated_git_environment
 from lib.host_update import store
 from lib.host_update.driver import inspect, refresh
 from lib.host_update.fixture import FixtureAdapter
 from lib.host_update.models import Revision, State
 from lib.host_update.scope import Scope
+from tests.test_host_update_adapters import isolated_host_update_env
 from tests.test_host_update_core import Case, tree_snapshot
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="requires git for real source binding")
@@ -80,7 +82,8 @@ class Worker:
         self.proc = subprocess.Popen(
             [sys.executable, "-c", WORKER, str(case.root), json.dumps(spec), revision,
              str(event_w), str(release_r), "yes" if bypass else "no"],
-            cwd=ROOT, pass_fds=(event_w, release_r), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            cwd=ROOT, env=isolated_host_update_env(), pass_fds=(event_w, release_r),
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
         os.close(event_w)
         os.close(release_r)
@@ -196,7 +199,7 @@ def test_same_package_two_revisions_end_in_one_complete_revision(tmp_path, rever
     revision_one = case.revision
     snapshot_one = case.root / "source-v1"
     subprocess.run(["git", "clone", "-q", "--no-hardlinks", str(case.source), str(snapshot_one)],
-                   check=True, timeout=10)
+                   env=isolated_git_environment(), check=True, timeout=10)
     (case.source / "topic/SKILL.md").write_bytes(b"skill v2\n")
     (case.source / "topic/guide.md").write_bytes(b"guide v2\n")
     revision_two = case.commit()

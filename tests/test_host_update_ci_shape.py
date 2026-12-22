@@ -5,7 +5,7 @@ import shutil
 
 import pytest
 
-from tests.test_host_update_adapters import cli, git
+from tests.test_host_update_adapters import cli, git, isolated_host_update_env
 from tests.test_host_update_adapters import source_template as template_fixture
 
 source_template = template_fixture
@@ -122,7 +122,7 @@ def test_control_declared_runtime_works_without_global_yaml(tmp_path, tmp_shape)
         temporary = tmp_path / "runtime-alias"
         temporary.symlink_to(physical, target_is_directory=True)
         assert temporary.is_symlink() and temporary.resolve() == physical
-    env = dict(os.environ, PATH=os.pathsep.join([str(tools), *paths]), TMPDIR=str(temporary))
+    env = isolated_host_update_env(PATH=os.pathsep.join([str(tools), *paths]), TMPDIR=str(temporary))
     for name in ("VIRTUAL_ENV", "PYTHONPATH", "UV_PROJECT_ENVIRONMENT"):
         env.pop(name, None)
     assert shutil.which("python3", path=env["PATH"]) == str(python)
@@ -245,7 +245,7 @@ def test_stable_helper_symlink_bootstraps_physical_repository(tmp_path):
     helper.symlink_to(root / "scripts/cpp-host-update.py")
     assert helper.is_symlink() and helper.parent.parent.parent != root
     result = subprocess.run([sys.executable, str(helper), "--help"], cwd=tmp_path,
-                            capture_output=True, text=True)
+                            env=isolated_host_update_env(), capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert "claude-links" in result.stdout and "--source-root" in result.stdout
 

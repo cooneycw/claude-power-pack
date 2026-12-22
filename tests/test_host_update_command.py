@@ -13,10 +13,11 @@ from pathlib import Path
 
 import pytest
 
+from lib.disposable_git import isolated_git_environment
 from lib.host_update.codex import CodexAdapter
 from lib.host_update.links import ClaudeLinks
 from lib.host_update.scope import Scope
-from tests.test_host_update_adapters import CLI, cli, git, request
+from tests.test_host_update_adapters import CLI, cli, git, isolated_host_update_env, request
 from tests.test_host_update_adapters import readonly_source as readonly_source_fixture
 from tests.test_host_update_adapters import readonly_source_baseline as readonly_baseline_fixture
 from tests.test_host_update_adapters import source as source_fixture
@@ -226,8 +227,8 @@ def test_shared_deletion_is_subset_of_confirmed_legacy_population(source, tmp_pa
     assert set(p.name for p in roots["shared"].iterdir()) == population
     assert all((farm / name).exists() or (farm / name).is_symlink()
                for farm in roots.values() for name in population)
-    env = dict(os.environ, HOME=str(tmp_path / "legacy"), CPP_DIR=str(source),
-               CPP_DEFER_SURFACES="", PRUNE_CONFIRMED="yes")
+    env = isolated_host_update_env(HOME=str(tmp_path / "legacy"), CPP_DIR=str(source),
+                                   defer_surfaces="", PRUNE_CONFIRMED="yes")
     old = subprocess.run(["bash", "-c", LEGACY_STEP5B.replace("<the listed names>", "$HELPER_ORPHANS")],
                          env=env, cwd=tmp_path, capture_output=True, text=True, timeout=90)
     assert old.returncode == 0, old.stderr
@@ -295,7 +296,7 @@ def maintained_block(marker):
 
 def run_maintained(source, home, *, finish=False, between="", deferred="", path=None,
                    migration=None, before_migration=""):
-    env = dict(os.environ, HOME=str(home), CPP_DIR=str(source), CPP_DEFER_SURFACES=deferred)
+    env = isolated_host_update_env(HOME=str(home), CPP_DIR=str(source), defer_surfaces=deferred)
     if path is not None:
         assert shutil.which("git", path=path) and shutil.which("python3", path=path)
         assert shutil.which("codex", path=path) is None, "custom PATH must exclude the native CLI"
@@ -592,7 +593,7 @@ def test_identical_legacy_install_does_not_offer_migration(source, tmp_path, ins
     home = install_home
     home.mkdir()
     legacy = subprocess.run([shutil.which("python3"), str(source / "scripts/codex-skill-sync.py"), "--install"],
-                            env=dict(os.environ, HOME=str(home), CPP_DEFER_SURFACES=""),
+                            env=isolated_host_update_env(HOME=str(home), defer_surfaces=""),
                             capture_output=True, text=True, timeout=120)
     assert legacy.returncode == 0, legacy.stdout + legacy.stderr
     assert not (home / ".codex/skills/.cpp-managed/ownership.json").exists()
@@ -615,7 +616,7 @@ def test_displayed_legacy_command_is_usable_after_review(source, tmp_path, insta
     assert argv[argv.index("--revision") + 1] == git(source, "rev-parse", "HEAD")
     assert argv[argv.index("--adopt") + 1] == "codex:" + name
     assert tree(package) == before and not (home / ".codex/skills/.cpp-managed/ownership.json").exists()
-    result = subprocess.run(argv, cwd=tmp_path, env=dict(os.environ, HOME=str(home), CPP_DEFER_SURFACES=""),
+    result = subprocess.run(argv, cwd=tmp_path, env=isolated_host_update_env(HOME=str(home), defer_surfaces=""),
                             capture_output=True, text=True, timeout=180)
     assert result.returncode == 0, result.stdout + result.stderr
     report = json.loads(result.stdout)
@@ -635,7 +636,7 @@ def test_real_historical_installer_population(source, tmp_path, install_home, re
     root = CLI.parents[1]
     skip_in_partial_clone(root)
     available = subprocess.run(["git", "-C", str(root), "cat-file", "-e", revision + "^{commit}"],
-                               capture_output=True, text=True)
+                               env=isolated_git_environment(), capture_output=True, text=True)
     if available.returncode:
         pytest.skip(f"historical installer {revision[:8]} unavailable; vendored stale case still runs: "
                     + available.stderr.strip())
@@ -646,12 +647,12 @@ def test_real_historical_installer_population(source, tmp_path, install_home, re
     assert git(old, "rev-parse", "HEAD") == revision
     entry = old / "scripts/codex-skill-sync.py"
     assert entry.read_bytes() == subprocess.check_output(["git", "-C", str(root), "show",
-                                                         revision + ":scripts/codex-skill-sync.py"])
+                                                         revision + ":scripts/codex-skill-sync.py"],
+                                                         env=isolated_git_environment())
     home = install_home
     home.mkdir()
     legacy = subprocess.run([sys.executable, str(entry), "--install"], cwd=old,
-                            env=dict(os.environ, HOME=str(home), CPP_DEFER_SURFACES="",
-                                     GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"),
+                            env=isolated_host_update_env(HOME=str(home), defer_surfaces=""),
                             capture_output=True, text=True, timeout=120)
     assert legacy.returncode == 0, legacy.stdout + legacy.stderr
     skills = home / ".codex/skills"
@@ -737,7 +738,7 @@ def test_actual_fences_survive_separate_bash_tool_calls(source, tmp_path, instal
         expected = next(p for p in adapter.build(current.revision, adapter.preflight(current)).packages
                         if p.name == name)
         assert expected.members["reference.md"].content != old, "negative fixture must actually be stale"
-    env = dict(os.environ, HOME=str(home), CPP_DIR=str(source), CPP_DEFER_SURFACES="")
+    env = isolated_host_update_env(HOME=str(home), CPP_DIR=str(source), defer_surfaces="")
 
     def invoke(marker, revision="", names=(), decision="no", initial_exit=0):
         script = bind_managed_literals(maintained_block(marker), source, revision, names, decision, initial_exit)
@@ -866,7 +867,7 @@ def test_managed_fences_refuse_unbound_or_malformed_literals(readonly_source, tm
     home.mkdir()
     before = tree(home)
     result = subprocess.run(["bash", "-c", script], cwd=tmp_path,
-                            env=dict(os.environ, HOME=str(home), CPP_DIR=str(source)),
+                            env=isolated_host_update_env(HOME=str(home), CPP_DIR=str(source)),
                             capture_output=True, text=True, timeout=15)
     assert result.returncode == 4 and tree(home) == before
     assert "CPP_REVISION_GUARD: stable" not in result.stdout

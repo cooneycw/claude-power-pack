@@ -5,11 +5,13 @@ import shutil
 import subprocess
 import sys
 import tarfile
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from lib.disposable_git import isolated_git_environment
 from lib.host_update.driver import refresh
 from lib.host_update.host import INCLUDED, document, registry, run_host
 from lib.host_update.models import Request, Revision
@@ -19,8 +21,34 @@ CLI = ROOT / "scripts/cpp-host-update.py"
 pytestmark = pytest.mark.skipif(not shutil.which("git"), reason="git required for pinned adapters")
 
 
+def isolated_host_update_env(
+    base: Mapping[str, str] | None = None,
+    *,
+    defer_surfaces: str | None = None,
+    **updates: str,
+) -> dict[str, str]:
+    """Isolated child env for host_update test subprocesses (#2123).
+
+    Removes all inherited GIT_* routing/config vars via isolated_git_environment(),
+    strips SECOND_OPINION_URL and CPP_DEFER_SURFACES unless explicitly supplied,
+    and applies caller overrides.
+    """
+    env = isolated_git_environment(base)
+    env.pop("SECOND_OPINION_URL", None)
+    env.pop("CPP_DEFER_SURFACES", None)
+    if defer_surfaces is not None:
+        env["CPP_DEFER_SURFACES"] = defer_surfaces
+    env.update(updates)
+    return env
+
+
 def git(root, *args):
-    result = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True)
+    result = subprocess.run(
+        ["git", "-C", str(root), *args],
+        env=isolated_git_environment(),
+        capture_output=True,
+        text=True,
+    )
     if result.returncode:
         pytest.fail(f"git {args!r}: exit {result.returncode}\n{result.stdout}\n{result.stderr}", pytrace=False)
     return result.stdout.strip()
@@ -118,7 +146,7 @@ def cli(source, home, operation="refresh", *extra, cwd=None):
     result = subprocess.run([sys.executable, str(CLI), operation, "--source-root", str(source),
                              "--home", str(home), "--json", *extra],
                             capture_output=True, text=True, cwd=cwd, timeout=120,
-                            env={k: v for k, v in os.environ.items() if k != "CPP_DEFER_SURFACES"})
+                            env=isolated_host_update_env())
     assert result.stdout, result.stderr
     return result, json.loads(result.stdout)
 
@@ -140,7 +168,8 @@ def test_real_adapters_and_claude_checker(source, tmp_path, install_home):
     assert all(r.revision == answer.revision and r.after.expected_packages > 0 for r in answer.results if r.selected)
     assert not (home / ".claude/commands").exists()
     checked = subprocess.run([sys.executable, str(source / "scripts/skills-check.py"), "--root", str(source),
-                              "--managed-root", str(home / ".claude/skills")], capture_output=True, text=True)
+                              "--managed-root", str(home / ".claude/skills")],
+                             env=isolated_host_update_env(), capture_output=True, text=True)
     assert checked.returncode == 0, checked.stdout + checked.stderr
     assert "18 CPP-marked managed install(s) validated" in checked.stdout
 
@@ -251,7 +280,7 @@ def test_invalid_adoption_never_mutates(source, tmp_path, install_home):
     home = install_home
     result = subprocess.run([sys.executable, str(CLI), "refresh", "--source-root", str(source),
                              "--home", str(home), "--adopt", "antigravity:../outside", "--json"],
-                            capture_output=True, text=True)
+                            env=isolated_host_update_env(), capture_output=True, text=True)
     assert result.returncode == 2 and not home.exists()
 
 
