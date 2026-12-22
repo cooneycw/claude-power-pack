@@ -301,8 +301,10 @@ class _SecurityArgumentParser(argparse.ArgumentParser):
         namespace: Any = None,
     ) -> tuple[Any, list[str]]:
         ns, extras = super().parse_known_args(args, namespace)
-        root_path = getattr(ns, "path", _UNSET)
+        root_path = getattr(ns, "_root_path", _UNSET)
         sub_path = getattr(ns, "_sub_path", _UNSET)
+        if hasattr(ns, "_root_path"):
+            delattr(ns, "_root_path")
         if hasattr(ns, "_sub_path"):
             delattr(ns, "_sub_path")
 
@@ -325,7 +327,9 @@ class _SecurityArgumentParser(argparse.ArgumentParser):
 
         if sub_path is not _UNSET:
             ns.path = sub_path
-        elif root_path is _UNSET:
+        elif root_path is not _UNSET:
+            ns.path = root_path
+        elif getattr(ns, "path", None) is None:
             ns.path = os.getcwd()
         return ns, extras
 
@@ -335,10 +339,10 @@ def _add_common_args(parser: argparse.ArgumentParser, *, is_subparser: bool = Fa
     parser.add_argument(
         "--path",
         "-p",
-        dest="_sub_path" if is_subparser else "path",
+        dest="_sub_path" if is_subparser else "_root_path",
         metavar="PATH",
         action=_SinglePathAction,
-        default=argparse.SUPPRESS if is_subparser else _UNSET,
+        default=argparse.SUPPRESS,
         help="Project root directory (default: current directory)",
     )
     parser.add_argument(
