@@ -1789,20 +1789,20 @@
         420
       ],
       "candidate": [
-        "42f4ca145932cfb462c0499d94e556561f95e6acb96c081b7c746264194f6003",
+        "ad224710c68d15329d36d5d90af6e98b6a27706af999bf0cf0cc54171a38addb",
         420
       ],
-      "source_commit": "ad1ef66e9faf257c7b39a9977598b5f84adf0ae9",
-      "reason": "issue #2150: add --exec-ask env-scrubbing entrypoint and forwarded-flag docs to codex-child-env.sh"
+      "source_commit": "7caeda4e4aedba6731169e46176b3e50ece2cca7",
+      "reason": "issue #2150: use type -P codex in codex-child-env.sh --exec-ask"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
       "candidate": [
-        "7a9d8446dd94770530bd4718106b28df87ba4fc742ca72c4be63ee974d46102d",
+        "bdfce830c541b135c64409215b82abaaedebbab15fc5a3e63a3b454e69281755",
         493
       ],
-      "source_commit": "ad1ef66e9faf257c7b39a9977598b5f84adf0ae9",
-      "reason": "issue #2150: add --exec-ask env-scrubbing entrypoint and forwarded-flag docs to codex-child-env.sh"
+      "source_commit": "7caeda4e4aedba6731169e46176b3e50ece2cca7",
+      "reason": "issue #2150: use type -P codex in codex-child-env.sh --exec-ask"
     },
     "flow-auto/scripts/codex-review-run.sh": {
       "baseline": [
@@ -3004,11 +3004,11 @@
         420
       ],
       "candidate": [
-        "c9c343a154d7119432a6e15e6071d9f507ead3c59fd1ceafe140daa000de9760",
+        "1faef7d19569f0437e804b6d1c5d8c85ae2583577029e1aeb513f12b21a260be",
         420
       ],
-      "source_commit": "ad1ef66e9faf257c7b39a9977598b5f84adf0ae9",
-      "reason": "issue #2150: add --exec-ask env-scrubbing entrypoint and forwarded-flag docs to codex-child-env.sh"
+      "source_commit": "7caeda4e4aedba6731169e46176b3e50ece2cca7",
+      "reason": "issue #2150: use type -P codex in codex-child-env.sh --exec-ask"
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
@@ -3040,11 +3040,11 @@
     "flow-repair/scripts/codex-child-env.sh": {
       "baseline": null,
       "candidate": [
-        "7a9d8446dd94770530bd4718106b28df87ba4fc742ca72c4be63ee974d46102d",
+        "bdfce830c541b135c64409215b82abaaedebbab15fc5a3e63a3b454e69281755",
         493
       ],
-      "source_commit": "ad1ef66e9faf257c7b39a9977598b5f84adf0ae9",
-      "reason": "issue #2150: add --exec-ask env-scrubbing entrypoint and forwarded-flag docs to codex-child-env.sh"
+      "source_commit": "7caeda4e4aedba6731169e46176b3e50ece2cca7",
+      "reason": "issue #2150: use type -P codex in codex-child-env.sh --exec-ask"
     },
     "flow-repair/scripts/counter-model-codex-projection.json": {
       "baseline": null,
