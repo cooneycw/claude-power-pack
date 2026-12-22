@@ -1789,11 +1789,11 @@
         420
       ],
       "candidate": [
-        "c3966019f9303f8639d03afc3ee84e7252f0aa7fbc3aabe8325c7d3ddababeea",
+        "5a1e2e1977c650d36ad567c823f189121fb705992d0959b8ce3b4648e098a357",
         420
       ],
-      "source_commit": "b89f9e10d018a3d4126f3232c346c4903af9aa29",
-      "reason": "Issue #2051 changes the merge helper and coordinator bundled by flow-auto and flow-merge. Checksums come from the same Make build."
+      "source_commit": "7a097d77050d8ee82a466e25b7e08ffe13d62d1e",
+      "reason": "Issue #2192 changes the bundled gate-tmp.sh scratch budgets and cleanup reporting. Checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1912,11 +1912,11 @@
     "flow-auto/scripts/gate-tmp.sh": {
       "baseline": null,
       "candidate": [
-        "602b9179243cc07f463610732946091a86f85cbff65b97d1455dbbac219e3fe6",
+        "8762baee2a08c988b95ffdf687d4cd91adeed62a53af6b681c6fdb21bda6458c",
         493
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "source_commit": "7a097d77050d8ee82a466e25b7e08ffe13d62d1e",
+      "reason": "Issue #2192 changes the bundled gate-tmp.sh scratch budgets and cleanup reporting. Checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
@@ -2044,11 +2044,11 @@
         420
       ],
       "candidate": [
-        "e8e76794068367b64f874d210fde72c9d82b91dfc0deecc0f1bc87f2f8f433ca",
+        "e287c7c593269527e3618c4806819a9618007c5b1cd559bcc1a436527309202c",
         420
       ],
-      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
-      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+      "source_commit": "7a097d77050d8ee82a466e25b7e08ffe13d62d1e",
+      "reason": "Issue #2192 changes the bundled gate-tmp.sh scratch budgets and cleanup reporting. Checksum rows derive from the same Make build."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2086,11 +2086,11 @@
     "flow-check/scripts/gate-tmp.sh": {
       "baseline": null,
       "candidate": [
-        "602b9179243cc07f463610732946091a86f85cbff65b97d1455dbbac219e3fe6",
+        "8762baee2a08c988b95ffdf687d4cd91adeed62a53af6b681c6fdb21bda6458c",
         493
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "source_commit": "7a097d77050d8ee82a466e25b7e08ffe13d62d1e",
+      "reason": "Issue #2192 changes the bundled gate-tmp.sh scratch budgets and cleanup reporting. Checksum rows derive from the same Make build."
     },
     "flow-cleanup/scripts/SHA256SUMS": {
       "baseline": [
@@ -2539,11 +2539,11 @@
         420
       ],
       "candidate": [
-        "36afcde1e575812f350fb4c4c4b87ef5f5d511363adcb8b6a54acf269204f927",
+        "7adcec7dd062268984d61fd6ea64892d56c26b34df062571ba87c16fe24f14ed",
         420
       ],
-      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
-      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+      "source_commit": "7a097d77050d8ee82a466e25b7e08ffe13d62d1e",
+      "reason": "Issue #2192 changes the bundled gate-tmp.sh scratch budgets and cleanup reporting. Checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2593,11 +2593,11 @@
     "flow-finish/scripts/gate-tmp.sh": {
       "baseline": null,
       "candidate": [
-        "602b9179243cc07f463610732946091a86f85cbff65b97d1455dbbac219e3fe6",
+        "8762baee2a08c988b95ffdf687d4cd91adeed62a53af6b681c6fdb21bda6458c",
         493
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "source_commit": "7a097d77050d8ee82a466e25b7e08ffe13d62d1e",
+      "reason": "Issue #2192 changes the bundled gate-tmp.sh scratch budgets and cleanup reporting. Checksum rows derive from the same Make build."
     },
     "flow-merge/PROVENANCE.md": {
       "baseline": [
@@ -2716,11 +2716,11 @@
         420
       ],
       "candidate": [
-        "c9484096019d8820dadf390965d2d33ca3f506c43cba43404081803a3d2d19c7",
+        "575a5d6ee573c473010bd4ced648786d1c7ea9baf7fbe7bf012dca31d3b85194",
         420
       ],
-      "source_commit": "b89f9e10d018a3d4126f3232c346c4903af9aa29",
-      "reason": "Issue #2051 changes the merge helper and coordinator bundled by flow-auto and flow-merge. Checksums come from the same Make build."
+      "source_commit": "7a097d77050d8ee82a466e25b7e08ffe13d62d1e",
+      "reason": "Issue #2192 changes the bundled gate-tmp.sh scratch budgets and cleanup reporting. Checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2770,11 +2770,11 @@
     "flow-merge/scripts/gate-tmp.sh": {
       "baseline": null,
       "candidate": [
-        "602b9179243cc07f463610732946091a86f85cbff65b97d1455dbbac219e3fe6",
+        "8762baee2a08c988b95ffdf687d4cd91adeed62a53af6b681c6fdb21bda6458c",
         493
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "source_commit": "7a097d77050d8ee82a466e25b7e08ffe13d62d1e",
+      "reason": "Issue #2192 changes the bundled gate-tmp.sh scratch budgets and cleanup reporting. Checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
