@@ -1,6 +1,6 @@
 ---
 description: Delegate a read-only question to Codex and relay its answer - read-only by default, network opt-in on explicit request
-allowed-tools: Bash(codex:*), Bash(python3 -I ~/.claude/scripts/counter-model-receipt.py codex-ask-relay:*), Bash(mkdir:*), Bash(mktemp:*), Bash(rm:*), Bash(rmdir:*), Bash(test:*), Bash(command -v codex), Read
+allowed-tools: Bash(codex --version), Bash(~/.claude/scripts/codex-child-env.sh --exec-ask:*), Bash(python3 -I ~/.claude/scripts/counter-model-receipt.py codex-ask-relay:*), Bash(mkdir:*), Bash(mktemp:*), Bash(rm:*), Bash(rmdir:*), Bash(test:*), Bash(command -v codex), Read
 ---
 
 # Codex Ask: Delegate a Read-Only Question to Codex
@@ -45,14 +45,15 @@ mkdir -p -m 700 "$HOME/.cache/cpp-codex-ask" && ASK_DIR=$(mktemp -d "$HOME/.cach
 printf 'CODEX_ASK_DIR=%s\n' "$ASK_DIR"
 
 RC=0
-codex exec --json --sandbox read-only --color never --skip-git-repo-check \
+~/.claude/scripts/codex-child-env.sh --exec-ask -- --json --sandbox read-only --color never --skip-git-repo-check \
     --output-last-message "$ASK_DIR/answer.txt" -- "$QUESTION" \
     < /dev/null > "$ASK_DIR/stream.jsonl" 2> "$ASK_DIR/stderr.txt" 9>&- || RC=$?
 printf '%s\n' "$RC" >&9; exec 9>&-
 ```
 
-`--json` writes events to `stream.jsonl`; `--sandbox read-only` forbids writes;
-`--output-last-message` captures only the final answer; `--` guards option-shaped prompts.
+`codex-child-env.sh --exec-ask` scrubs the child environment via `env -i` so AGY/Claude
+session credentials never reach Codex; `--json` writes `stream.jsonl`; `--sandbox read-only`
+forbids writes; `--output-last-message` captures the final answer; `--` guards option-shaped prompts.
 
 ### Step 3: Relay the answer
 
@@ -174,7 +175,7 @@ Run the chosen Step 2 variant, then Step 3:
   : > "$ASK_DIR/.codex-ask-owner"; exec 9> "$ASK_DIR/exit"
   printf 'CODEX_ASK_DIR=%s\n' "$ASK_DIR"
   RC=0
-  { codex exec --json --sandbox read-only --color never --skip-git-repo-check \
+  { ~/.claude/scripts/codex-child-env.sh --exec-ask -- --json --sandbox read-only --color never --skip-git-repo-check \
       -o "$ASK_DIR/answer.txt" -- "$QUESTION" < "$CONTEXT_FILE"; } \
       > "$ASK_DIR/stream.jsonl" 2> "$ASK_DIR/stderr.txt" 9>&- || RC=$?
   printf '%s\n' "$RC" >&9; exec 9>&-
@@ -205,7 +206,7 @@ Run the chosen Step 2 variant, then Step 3:
   : > "$ASK_DIR/.codex-ask-owner"; exec 9> "$ASK_DIR/exit"
   printf 'CODEX_ASK_DIR=%s\n' "$ASK_DIR"
   RC=0
-  codex exec --sandbox read-only --color never --skip-git-repo-check resume --json \
+  ~/.claude/scripts/codex-child-env.sh --exec-ask -- --sandbox read-only --color never --skip-git-repo-check resume --json \
       -o "$ASK_DIR/answer.txt" -- "$THREAD_ID" "$QUESTION" \
       < /dev/null > "$ASK_DIR/stream.jsonl" 2> "$ASK_DIR/stderr.txt" 9>&- || RC=$?
   printf '%s\n' "$RC" >&9; exec 9>&-
@@ -228,7 +229,7 @@ Run the chosen Step 2 variant, then Step 3:
   : > "$ASK_DIR/.codex-ask-owner"; exec 9> "$ASK_DIR/exit"
   printf 'CODEX_ASK_DIR=%s\n' "$ASK_DIR"
   RC=0
-  codex exec --json --sandbox workspace-write \
+  ~/.claude/scripts/codex-child-env.sh --exec-ask -- --json --sandbox workspace-write \
       -c sandbox_workspace_write.network_access=true \
       -c 'sandbox_workspace_write.writable_roots=[]' \
       -c sandbox_workspace_write.exclude_tmpdir_env_var=true \
@@ -252,7 +253,7 @@ mkdir -p -m 700 "$HOME/.cache/cpp-codex-ask" && ASK_DIR=$(mktemp -d "$HOME/.cach
 [ -n "$ASK_DIR" ] && [ -d "$ASK_DIR" ] || die "capture dir allocation failed"
 : > "$ASK_DIR/.codex-ask-owner"; exec 9> "$ASK_DIR/exit"
 printf 'CODEX_ASK_DIR=%s\n' "$ASK_DIR"
-(RC=0; codex exec --json --sandbox read-only --color never --skip-git-repo-check \
+(RC=0; ~/.claude/scripts/codex-child-env.sh --exec-ask -- --json --sandbox read-only --color never --skip-git-repo-check \
     --output-last-message "$ASK_DIR/answer.txt" -- "$QUESTION" \
     < /dev/null > "$ASK_DIR/stream.jsonl" 2> "$ASK_DIR/stderr.txt" 9>&- || RC=$?; \
     printf '%s\n' "$RC" >&9; exec 9>&-)

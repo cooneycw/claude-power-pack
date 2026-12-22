@@ -51,7 +51,8 @@ HISTORICAL_PROSE_RE = re.compile(
 )
 
 PERMITTED_ASK_ALLOWED_TOOLS = frozenset({
-    "Bash(codex:*)",
+    "Bash(codex --version)",
+    "Bash(~/.claude/scripts/codex-child-env.sh --exec-ask:*)",
     "Bash(python3 -I ~/.claude/scripts/counter-model-receipt.py codex-ask-relay:*)",
     "Bash(mkdir:*)",
     "Bash(mktemp:*)",
@@ -610,6 +611,24 @@ def _find_unguarded_plugin_root_lines(
     return offenders, counts
 
 
+def _install_child_env_helper(home_dir: Path) -> Path:
+    scripts_dir = home_dir / ".claude" / "scripts"
+    scripts_dir.mkdir(parents=True, exist_ok=True)
+    target = scripts_dir / "codex-child-env.sh"
+    if not target.exists() and not target.is_symlink():
+        target.symlink_to(ROOT / "scripts" / "codex-child-env.sh")
+    return target
+
+
+def _set_shim_config(codex_home: Path, **overrides: str | None) -> None:
+    cfg_path = codex_home / ".shim-config.json"
+    cleaned = {k: v for k, v in overrides.items() if v is not None}
+    if cleaned:
+        cfg_path.write_text(json.dumps(cleaned), encoding="utf-8")
+    elif cfg_path.exists():
+        cfg_path.unlink()
+
+
 def _install_recorded_codex_shim_and_rollouts(
     tmp_path: Path, thread_id: str, model: str
 ) -> tuple[Path, Path]:
@@ -628,7 +647,14 @@ def _install_recorded_codex_shim_and_rollouts(
     fake_codex.write_text(
         "#!/usr/bin/env -S python3 -I\n"
         "import json, os, pathlib, sys, time\n"
-        "marker = os.environ.get('FAKE_CODEX_INVOKED_MARKER')\n"
+        "_cfg_file = pathlib.Path(os.environ.get('CODEX_HOME', '')) / '.shim-config.json'\n"
+        "_cfg = json.loads(_cfg_file.read_text(encoding='utf-8')) if _cfg_file.is_file() else {}\n"
+        "def _opt(key, default=None):\n"
+        "    return os.environ.get(key, _cfg.get(key, default))\n"
+        "env_dump = _opt('CAPTURE_ENV_FILE')\n"
+        "if env_dump:\n"
+        "    pathlib.Path(env_dump).write_text(json.dumps(dict(os.environ), sort_keys=True), encoding='utf-8')\n"
+        "marker = _opt('FAKE_CODEX_INVOKED_MARKER')\n"
         "if marker:\n"
         "    pathlib.Path(marker).write_text('invoked\\n', encoding='utf-8')\n"
         "args = sys.argv[1:]\n"
@@ -715,8 +741,8 @@ def _install_recorded_codex_shim_and_rollouts(
         "    if not as_json:\n"
         "        print('missing --json on resume', file=sys.stderr)\n"
         "        raise SystemExit(2)\n"
-        "    exp_tid = os.environ.get('EXPECTED_RESUME_THREAD')\n"
-        "    exp_prompt = os.environ.get('EXPECTED_RESUME_PROMPT')\n"
+        "    exp_tid = _opt('EXPECTED_RESUME_THREAD')\n"
+        "    exp_prompt = _opt('EXPECTED_RESUME_PROMPT')\n"
         "    if len(pos) != 2:\n"
         "        print(f'expected 2 resume positionals, got {pos!r}', file=sys.stderr)\n"
         "        raise SystemExit(2)\n"
@@ -733,14 +759,14 @@ def _install_recorded_codex_shim_and_rollouts(
         "    if saw_help_option:\n"
         "        print('Usage: codex exec [OPTIONS] [PROMPT]')\n"
         "        raise SystemExit(0)\n"
-        "    if os.environ.get('EXPECT_WORKSPACE_WRITE') != '1' and sandbox_mode != 'read-only':\n"
+        "    if _opt('EXPECT_WORKSPACE_WRITE') != '1' and sandbox_mode != 'read-only':\n"
         "        print(f'expected --sandbox read-only, got {sandbox_mode!r}', file=sys.stderr)\n"
         "        raise SystemExit(2)\n"
-        "    exp_exec_prompt = os.environ.get('EXPECTED_EXEC_PROMPT')\n"
+        "    exp_exec_prompt = _opt('EXPECTED_EXEC_PROMPT')\n"
         "    if exp_exec_prompt is not None and exec_pos != [exp_exec_prompt]:\n"
         "        print(f'wrong exec prompt positional: {exec_pos!r}', file=sys.stderr)\n"
         "        raise SystemExit(2)\n"
-        "if os.environ.get('EXPECT_WORKSPACE_WRITE') == '1':\n"
+        "if _opt('EXPECT_WORKSPACE_WRITE') == '1':\n"
         "    assert sandbox_mode == 'workspace-write', sandbox_mode\n"
         "    assert 'sandbox_workspace_write.network_access=true' in configs, configs\n"
         "    assert 'sandbox_workspace_write.writable_roots=[]' in configs, configs\n"
@@ -757,24 +783,24 @@ def _install_recorded_codex_shim_and_rollouts(
         "    tmpdir_env = os.environ.get('TMPDIR')\n"
         "    if tmpdir_env:\n"
         "        assert not ask_dir_real.is_relative_to(pathlib.Path(tmpdir_env).resolve())\n"
-        "exp_stdin = os.environ.get('EXPECTED_STDIN_SUBSTR')\n"
+        "exp_stdin = _opt('EXPECTED_STDIN_SUBSTR')\n"
         "if exp_stdin:\n"
         "    stdin_data = sys.stdin.read()\n"
         "    if exp_stdin not in stdin_data:\n"
         "        print(f'missing expected stdin {exp_stdin!r}', file=sys.stderr)\n"
         "        raise SystemExit(3)\n"
-        "victim = os.environ.get('SIMULATE_EXIT_SYMLINK_TARGET')\n"
+        "victim = _opt('SIMULATE_EXIT_SYMLINK_TARGET')\n"
         "if victim and out_path is not None:\n"
         "    exit_file = out_path.parent / 'exit'\n"
         "    if exit_file.exists() or exit_file.is_symlink():\n"
         "        exit_file.unlink()\n"
         "    exit_file.symlink_to(victim)\n"
-        "stderr_msg = os.environ.get('FAKE_CODEX_STDERR', 'Codex private config omitted source keys: tui\\n')\n"
+        "stderr_msg = _opt('FAKE_CODEX_STDERR', 'Codex private config omitted source keys: tui\\n')\n"
         "if stderr_msg:\n"
         "    sys.stderr.write(stderr_msg)\n"
         "    sys.stderr.flush()\n"
-        "ready_file = os.environ.get('PAUSE_READY_FILE')\n"
-        "release_file = os.environ.get('PAUSE_RELEASE_FILE')\n"
+        "ready_file = _opt('PAUSE_READY_FILE')\n"
+        "release_file = _opt('PAUSE_RELEASE_FILE')\n"
         "if as_json and ready_file and release_file:\n"
         f"    first_line = pathlib.Path({str(stream_fixture)!r}).read_text(encoding='utf-8').splitlines()[0]\n"
         "    sys.stdout.write(first_line + '\\n')\n"
@@ -785,12 +811,12 @@ def _install_recorded_codex_shim_and_rollouts(
         "        if time.monotonic() > deadline:\n"
         "            raise SystemExit(98)\n"
         "        time.sleep(0.02)\n"
-        "exit_code = int(os.environ.get('FAKE_CODEX_EXIT', '0'))\n"
-        "ans_override = os.environ.get('FAKE_CODEX_ANSWER_TEXT', '42 is the attributed answer.\\n')\n"
-        "if out_path is not None and exit_code == 0 and os.environ.get('FAKE_CODEX_SKIP_ANSWER') != '1':\n"
+        "exit_code = int(_opt('FAKE_CODEX_EXIT', '0'))\n"
+        "ans_override = _opt('FAKE_CODEX_ANSWER_TEXT', '42 is the attributed answer.\\n')\n"
+        "if out_path is not None and exit_code == 0 and _opt('FAKE_CODEX_SKIP_ANSWER') != '1':\n"
         "    out_path.write_text(ans_override, encoding='utf-8')\n"
         "if as_json:\n"
-        "    override = os.environ.get('FAKE_CODEX_STREAM_TEXT')\n"
+        "    override = _opt('FAKE_CODEX_STREAM_TEXT')\n"
         "    if override is not None:\n"
         "        sys.stdout.write(override)\n"
         "    elif ready_file and release_file:\n"
@@ -919,6 +945,7 @@ def _assert_two_call_handoff_and_attribution(
     (scripts_dir / "counter-model-receipt.py").symlink_to(
         ROOT / "scripts" / "counter-model-receipt.py"
     )
+    _install_child_env_helper(home_dir)
     scratch_tmp = tmp_path / "tmp with spaces"
     scratch_tmp.mkdir()
 
@@ -935,14 +962,16 @@ def _assert_two_call_handoff_and_attribution(
         "STATUS": str(unrelated_status),
         "ERR": str(unrelated_err),
     }
+    _set_shim_config(codex_home, EXPECTED_EXEC_PROMPT="--help")
     p2 = subprocess.run(
         ["bash", "-e", "-c", 'QUESTION="--help"\n' + step2[0]],
         cwd=run_cwd,
-        env={**env, "EXPECTED_EXEC_PROMPT": "--help"},
+        env=env,
         capture_output=True,
         text=True,
         check=False,
     )
+    _set_shim_config(codex_home)
     assert p2.returncode == 0, p2.stderr
     m_dir = re.search(r"^CODEX_ASK_DIR=(.+)$", p2.stdout, re.MULTILINE)
     assert m_dir is not None, p2.stdout
@@ -1007,14 +1036,16 @@ def _assert_two_call_handoff_and_attribution(
         {"FAKE_CODEX_ANSWER_TEXT": "\u202f"},
         {"FAKE_CODEX_ANSWER_TEXT": "\u2003"},
     ):
+        _set_shim_config(codex_home, **extra_env)
         p2_empty = subprocess.run(
             ["bash", "-e", "-c", 'QUESTION="No answer"\n' + step2[0]],
             cwd=run_cwd,
-            env={**env, **extra_env},
+            env=env,
             capture_output=True,
             text=True,
             check=False,
         )
+        _set_shim_config(codex_home)
         assert p2_empty.returncode == 0
         m_empty = re.search(r"^CODEX_ASK_DIR=(.+)$", p2_empty.stdout, re.MULTILINE)
         assert m_empty is not None
@@ -1055,6 +1086,25 @@ def test_ask_allowed_tools_exact_inventory(tmp_path: Path) -> None:  # binary-gu
     assert step3_blocks[0].strip().startswith(declared_relay_prefix + " ")
     assert not 'python3 -I "$cand" codex-ask-relay'.startswith(declared_relay_prefix + " ")
 
+    # Check that all 5 documented codex exec blocks literally invoke the declared
+    # `Bash(~/.claude/scripts/codex-child-env.sh --exec-ask:*)` prefix.
+    exec_rules = [
+        item.strip()
+        for item in raw_tools.split(",")
+        if "codex-child-env.sh" in item
+    ]
+    assert exec_rules == ["Bash(~/.claude/scripts/codex-child-env.sh --exec-ask:*)"]
+    declared_exec_prefix = exec_rules[0][len("Bash(") : -len(":*)")]
+    all_exec_blocks = [
+        *_section_bash_blocks(markdown, "### Step 2: Ask Codex"),
+        *_section_bash_blocks(markdown, "## Options"),
+        *_section_bash_blocks(markdown, "## Long-running delegations"),
+    ]
+    assert len(all_exec_blocks) == 5
+    for block in all_exec_blocks:
+        assert f"{declared_exec_prefix} -- " in block
+        assert "codex exec " not in block
+
     dup_doc = re.sub(
         r"^(allowed-tools:.*)$",
         r"\1, Read",
@@ -1067,6 +1117,9 @@ def test_ask_allowed_tools_exact_inventory(tmp_path: Path) -> None:  # binary-gu
     for forbidden_rule in (
         "Bash(*)",
         "Bash",
+        "Bash(codex:*)",
+        "Bash(env:*)",
+        "Bash(~/.claude/scripts/codex-child-env.sh:*)",
         "Bash(cat:*)",
         "Bash(awk:*)",
         "Bash(tail:*)",
@@ -1089,7 +1142,8 @@ def test_ask_allowed_tools_exact_inventory(tmp_path: Path) -> None:  # binary-gu
         assert _allowed_tools_inventory_problems(single_line_doc) == ([forbidden_rule], [])
 
     for required_rule in (
-        "Bash(codex:*)",
+        "Bash(codex --version)",
+        "Bash(~/.claude/scripts/codex-child-env.sh --exec-ask:*)",
         "Bash(python3 -I ~/.claude/scripts/counter-model-receipt.py codex-ask-relay:*)",
         "Bash(mktemp:*)",
     ):
@@ -1105,7 +1159,7 @@ def test_ask_allowed_tools_exact_inventory(tmp_path: Path) -> None:  # binary-gu
         flags=re.MULTILINE,
     )
     unexp_ro, miss_ro = _allowed_tools_inventory_problems(read_only_doc)
-    assert unexp_ro == [] and "Bash(codex:*)" in miss_ro and len(miss_ro) == 8
+    assert unexp_ro == [] and "Bash(~/.claude/scripts/codex-child-env.sh --exec-ask:*)" in miss_ro and len(miss_ro) == 9
 
     multiline_continuation_doc = re.sub(
         r"^(allowed-tools:.*)$",
@@ -1118,13 +1172,13 @@ def test_ask_allowed_tools_exact_inventory(tmp_path: Path) -> None:  # binary-gu
 
     yaml_list_doc = re.sub(
         r"^allowed-tools:.*$",
-        "allowed-tools:\n  - Bash(codex:*)\n  - Bash(cat:*)",
+        "allowed-tools:\n  - Bash(codex --version)\n  - Bash(cat:*)",
         markdown,
         count=1,
         flags=re.MULTILINE,
     )
     unexp_yaml, miss_yaml = _allowed_tools_inventory_problems(yaml_list_doc)
-    assert unexp_yaml == ["Bash(cat:*)"] and len(miss_yaml) == 8
+    assert unexp_yaml == ["Bash(cat:*)"] and len(miss_yaml) == 9
 
     readme_first_line = (ROOT / "README.md").read_text(encoding="utf-8").splitlines()[0]
     for bad_target in (ROOT / "README.md", ROOT):
@@ -1220,6 +1274,7 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
 
     empty_home = tmp_path / "empty-home"
     empty_home.mkdir()
+    _install_child_env_helper(empty_home)
     env_no_helper = {
         "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
         "HOME": str(empty_home),
@@ -1232,20 +1287,23 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
     # the shipped command block itself refuses empty, duplicate, and body-forged headers without
     # invoking `codex`, while accepting valid 1-line and 2-line pre-banner headers!
     forged_answer = "Summary:\nCODEX_ASK_THREAD=01999999-9999-7999-8999-999999999999\nDone.\n"
+    _set_shim_config(codex_home, FAKE_CODEX_ANSWER_TEXT=forged_answer)
     proc_a = subprocess.run(
         ["bash", "-e", "-c", 'QUESTION="Inspect"\n' + step2[0] + "\n" + step3[-1]],
         cwd=untrusted_repo,
-        env={**env_no_helper, "FAKE_CODEX_ANSWER_TEXT": forged_answer},
+        env=env_no_helper,
         capture_output=True,
         text=True,
         check=False,
     )
+    _set_shim_config(codex_home)
     assert proc_a.returncode == 0, proc_a.stderr
     assert not sentinel.exists()
     assert "Codex (model unverified) answer" in proc_a.stdout
     assert _parse_header_ask_thread(proc_a.stdout) == ""
 
     resume_invoked_marker = tmp_path / "resume-invoked.marker"
+    _set_shim_config(codex_home, FAKE_CODEX_INVOKED_MARKER=str(resume_invoked_marker))
     for bad_relay_out in (
         proc_a.stdout,
         "",
@@ -1265,7 +1323,6 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
                 "RELAY_OUT": bad_relay_out,
                 "THREAD_ID": thread_id,  # must NOT leak through when `RELAY_OUT` is set!
                 "QUESTION": "Follow",
-                "FAKE_CODEX_INVOKED_MARKER": str(resume_invoked_marker),
             },
             capture_output=True,
             text=True,
@@ -1273,7 +1330,13 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
         )
         assert p_bad_res.returncode == 1, bad_relay_out
         assert not resume_invoked_marker.exists(), bad_relay_out
+    _set_shim_config(codex_home)
 
+    _set_shim_config(
+        codex_home,
+        EXPECTED_RESUME_THREAD=thread_id,
+        EXPECTED_RESUME_PROMPT="Follow-up ok",
+    )
     for good_relay_out in (
         (
             f"CODEX_ASK_THREAD={thread_id}\n"
@@ -1291,14 +1354,13 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
                 **env_no_helper,
                 "RELAY_OUT": good_relay_out,
                 "QUESTION": "Follow-up ok",
-                "EXPECTED_RESUME_THREAD": thread_id,
-                "EXPECTED_RESUME_PROMPT": "Follow-up ok",
             },
             capture_output=True,
             text=True,
             check=False,
         )
         assert p_good_res.returncode == 0, p_good_res.stderr
+    _set_shim_config(codex_home)
 
     # Zero-byte, ASCII whitespace, and Unicode whitespace (U+00A0, U+202F, U+2003, with and
     # without terminating newline) in no-helper fallback MUST fail under both C and C.UTF-8,
@@ -1316,10 +1378,11 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
             "\u2003\n",
             "\u0085\u1680\u2028\u2029\u205f\u3000",
         ):
+            _set_shim_config(codex_home, FAKE_CODEX_ANSWER_TEXT=blank_ans)
             proc_zero_no_helper = subprocess.run(
                 ["bash", "-e", "-c", 'QUESTION="Empty ans"\n' + step2[0] + "\n" + step3[-1]],
                 cwd=untrusted_repo,
-                env={**env_no_helper, "LC_ALL": loc, "FAKE_CODEX_ANSWER_TEXT": blank_ans},
+                env={**env_no_helper, "LC_ALL": loc},
                 capture_output=True,
                 text=True,
                 check=False,
@@ -1328,10 +1391,11 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
             assert "non-empty answer.txt" in proc_zero_no_helper.stderr
             assert "===== Codex" not in proc_zero_no_helper.stdout
 
+        _set_shim_config(codex_home, FAKE_CODEX_ANSWER_TEXT="\u00a0ok")
         proc_visible_no_nl = subprocess.run(
             ["bash", "-e", "-c", 'QUESTION="Visible"\n' + step2[0] + "\n" + step3[-1]],
             cwd=untrusted_repo,
-            env={**env_no_helper, "LC_ALL": loc, "FAKE_CODEX_ANSWER_TEXT": "\u00a0ok"},
+            env={**env_no_helper, "LC_ALL": loc},
             capture_output=True,
             text=True,
             check=False,
@@ -1339,9 +1403,11 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
         assert proc_visible_no_nl.returncode == 0, loc
         assert "===== Codex (model unverified) answer =====" in proc_visible_no_nl.stdout
         assert "ok" in proc_visible_no_nl.stdout
+    _set_shim_config(codex_home)
 
     stale_home = tmp_path / "stale-home"
     (stale_home / ".claude" / "scripts").mkdir(parents=True)
+    _install_child_env_helper(stale_home)
     (stale_home / ".claude" / "scripts" / "counter-model-receipt.py").write_text(
         "import argparse\n"
         "ap = argparse.ArgumentParser()\n"
@@ -1378,6 +1444,7 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
         + json.dumps({"type": "turn.completed"})
         + "\n"
     )
+    _set_shim_config(codex_home, FAKE_CODEX_STREAM_TEXT=contradicting_reroute_stream)
     proc_reroute_mismatch = subprocess.run(
         ["bash", "-e", "-c", 'QUESTION="Reroute mismatch"\n' + step2[0] + "\n" + step3[-1]],
         cwd=untrusted_repo,
@@ -1385,7 +1452,6 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
             **env_no_helper,
             "HOME": str(stale_home),
             "CLAUDE_PLUGIN_ROOT": str(ROOT),
-            "FAKE_CODEX_STREAM_TEXT": contradicting_reroute_stream,
         },
         capture_output=True,
         text=True,
@@ -1398,6 +1464,7 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
     agreeing_reroute_stream = contradicting_reroute_stream.replace(
         "gpt-6.3-astra -> gpt-5.5", "gpt-5.5-codex -> gpt-6.3-astra"
     )
+    _set_shim_config(codex_home, FAKE_CODEX_STREAM_TEXT=agreeing_reroute_stream)
     proc_reroute_agree = subprocess.run(
         ["bash", "-e", "-c", 'QUESTION="Reroute agree"\n' + step2[0] + "\n" + step3[-1]],
         cwd=untrusted_repo,
@@ -1405,7 +1472,6 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
             **env_no_helper,
             "HOME": str(stale_home),
             "CLAUDE_PLUGIN_ROOT": str(ROOT),
-            "FAKE_CODEX_STREAM_TEXT": agreeing_reroute_stream,
         },
         capture_output=True,
         text=True,
@@ -1414,6 +1480,15 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
     assert proc_reroute_agree.returncode == 0
     assert "Codex (codex/gpt-6.3-astra) answer" in proc_reroute_agree.stdout
 
+    _set_shim_config(
+        codex_home,
+        FAKE_CODEX_EXIT="7",
+        FAKE_CODEX_STDERR="",
+        FAKE_CODEX_STREAM_TEXT=json.dumps(
+            {"type": "turn.failed", "error": {"message": "invalid choice: 'bad_mode' in schema"}}
+        )
+        + "\n",
+    )
     proc_invalid_choice_diag = subprocess.run(
         ["bash", "-e", "-c", 'QUESTION="Trigger invalid choice error"\n' + step2[0] + "\n" + step3[-1]],
         cwd=untrusted_repo,
@@ -1421,12 +1496,6 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
             **env_no_helper,
             "HOME": str(stale_home),
             "CLAUDE_PLUGIN_ROOT": str(ROOT),
-            "FAKE_CODEX_EXIT": "7",
-            "FAKE_CODEX_STDERR": "",
-            "FAKE_CODEX_STREAM_TEXT": json.dumps(
-                {"type": "turn.failed", "error": {"message": "invalid choice: 'bad_mode' in schema"}}
-            )
-            + "\n",
         },
         capture_output=True,
         text=True,
@@ -1444,6 +1513,22 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
             (("a" * 199) + "é" + ("z" * 30), "a" * 199),
             (("a" * 198) + "é" + ("z" * 30), ("a" * 198) + "é"),
         ):
+            _set_shim_config(
+                codex_home,
+                FAKE_CODEX_EXIT="5",
+                FAKE_CODEX_STDERR=raw_err,
+                FAKE_CODEX_STREAM_TEXT=(
+                    json.dumps({
+                        "type": "item.completed",
+                        "item": {
+                            "type": "mcp_tool_call",
+                            "error": None,
+                            "result": "SECRET_MCP_TOOL_RESULT_PAYLOAD",
+                        },
+                    })
+                    + "\n"
+                ),
+            )
             proc_no_helper_fail = subprocess.run(
                 ["bash", "-e", "-c", 'QUESTION="No helper fail"\n' + step2[0] + "\n" + step3[-1]],
                 cwd=untrusted_repo,
@@ -1451,19 +1536,6 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
                     **env_no_helper,
                     "HOME": str(stale_home),
                     "LC_ALL": test_loc,
-                    "FAKE_CODEX_EXIT": "5",
-                    "FAKE_CODEX_STDERR": raw_err,
-                    "FAKE_CODEX_STREAM_TEXT": (
-                        json.dumps({
-                            "type": "item.completed",
-                            "item": {
-                                "type": "mcp_tool_call",
-                                "error": None,
-                                "result": "SECRET_MCP_TOOL_RESULT_PAYLOAD",
-                            },
-                        })
-                        + "\n"
-                    ),
                 },
                 capture_output=True,
                 check=False,
@@ -1476,6 +1548,7 @@ def test_codex_ask_isolates_imports_stale_helper_reroutes_and_utf8_no_helper_dia
             assert "structured stream.jsonl diagnostics omitted" in decoded_err
             assert f"\n{expected_clipped}\n" in decoded_err
             assert "z" not in decoded_err
+    _set_shim_config(codex_home)
 
 
 @pytest.mark.parametrize("variant", ["canonical", "generated_agy"])
@@ -1496,6 +1569,7 @@ def test_codex_ask_long_running_live_polling_errexit_unicode_diagnostics_and_han
     home_dir = tmp_path / "home"
     scratch_tmp = tmp_path / "tmp space"
     home_dir.mkdir()
+    _install_child_env_helper(home_dir)
     scratch_tmp.mkdir()
 
     ready_file = tmp_path / "codex.ready"
@@ -1506,19 +1580,22 @@ def test_codex_ask_long_running_live_polling_errexit_unicode_diagnostics_and_han
         "CODEX_HOME": str(codex_home),
         "CLAUDE_PLUGIN_ROOT": str(ROOT),
         "TMPDIR": str(scratch_tmp),
+    }
+    shim_opts: dict[str, str | None] = {
         "FAKE_CODEX_EXIT": str(exit_code),
         "PAUSE_READY_FILE": str(ready_file),
         "PAUSE_RELEASE_FILE": str(release_file),
     }
     if exit_code != 0:
-        env["FAKE_CODEX_STDERR"] = ""
-        env["FAKE_CODEX_STREAM_TEXT"] = (
+        shim_opts["FAKE_CODEX_STDERR"] = ""
+        shim_opts["FAKE_CODEX_STREAM_TEXT"] = (
             json.dumps(
                 {"type": "turn.failed", "error": {"message": "gateway error\u2028upstream rate limit exhausted"}},
                 ensure_ascii=False,
             )
             + "\n"
         )
+    _set_shim_config(codex_home, **shim_opts)
 
     p_bg = subprocess.Popen(
         ["bash", "-e", "-c", 'QUESTION="Long repo analysis"\n' + long_blocks[0]],
@@ -1582,16 +1659,16 @@ def test_codex_ask_long_running_live_polling_errexit_unicode_diagnostics_and_han
         assert "Codex (codex/gpt-6.3-astra) answer" in p_relay.stdout
         resume_block = _section_bash_blocks(markdown, "## Options")[1]
         res_env = {
-            k: v
-            for k, v in env.items()
-            if k not in ("PAUSE_READY_FILE", "PAUSE_RELEASE_FILE")
-        }
-        res_env.update({
+            **env,
             "RELAY_OUT": p_relay.stdout,
             "QUESTION": "Follow-up after polled background run",
-            "EXPECTED_RESUME_THREAD": thread_id,
-            "EXPECTED_RESUME_PROMPT": "Follow-up after polled background run",
-        })
+        }
+        _set_shim_config(
+            codex_home,
+            FAKE_CODEX_EXIT="0",
+            EXPECTED_RESUME_THREAD=thread_id,
+            EXPECTED_RESUME_PROMPT="Follow-up after polled background run",
+        )
         p_res = subprocess.run(
             ["bash", "-e", "-c", resume_block],
             cwd=tmp_path,
@@ -1600,6 +1677,7 @@ def test_codex_ask_long_running_live_polling_errexit_unicode_diagnostics_and_han
             text=True,
             check=False,
         )
+        _set_shim_config(codex_home)
         assert p_res.returncode == 0, p_res.stderr
         m_res_dir = re.search(r"^CODEX_ASK_DIR=(.+)$", p_res.stdout, re.MULTILINE)
         assert m_res_dir is not None
@@ -1619,22 +1697,28 @@ def test_codex_ask_long_running_live_polling_errexit_unicode_diagnostics_and_han
         assert "stream error: gateway error upstream rate limit exhausted" in p_relay.stderr
         assert "===== Codex" not in p_relay.stdout
         step2 = _section_bash_blocks(markdown, "### Step 2: Ask Codex")[0]
-        fg_env = {k: v for k, v in env.items() if k not in ("PAUSE_READY_FILE", "PAUSE_RELEASE_FILE")}
+        _set_shim_config(
+            codex_home,
+            FAKE_CODEX_EXIT=str(exit_code),
+            FAKE_CODEX_STDERR="",
+            FAKE_CODEX_STREAM_TEXT=shim_opts["FAKE_CODEX_STREAM_TEXT"],
+        )
         p_fg = subprocess.run(
             ["bash", "-e", "-c", 'QUESTION="Foreground fail"\n' + step2],
             cwd=tmp_path,
-            env=fg_env,
+            env=env,
             capture_output=True,
             text=True,
             check=False,
         )
+        _set_shim_config(codex_home)
         assert p_fg.returncode == 0, p_fg.stderr
         fg_dir = re.search(r"^CODEX_ASK_DIR=(.+)$", p_fg.stdout, re.MULTILINE)
         assert fg_dir is not None
         p_fg_relay = subprocess.run(
             ["bash", "-e", "-c", step3_blocks[-1]],
             cwd=tmp_path,
-            env={**fg_env, "ASK_DIR": fg_dir.group(1)},
+            env={**env, "ASK_DIR": fg_dir.group(1)},
             capture_output=True,
             text=True,
             check=False,
@@ -1663,6 +1747,7 @@ def test_codex_ask_options_nested_json_context_redirection_resume_and_workspace_
     scratch_tmp = tmp_path / "tmp"
     repo_cwd = tmp_path / "repo-cwd"
     home_dir.mkdir()
+    _install_child_env_helper(home_dir)
     scratch_tmp.mkdir()
     repo_cwd.mkdir()
 
@@ -1698,8 +1783,8 @@ def test_codex_ask_options_nested_json_context_redirection_resume_and_workspace_
         "CODEX_HOME": str(codex_home),
         "CLAUDE_PLUGIN_ROOT": str(ROOT),
         "TMPDIR": str(scratch_tmp),
-        "FAKE_CODEX_STREAM_TEXT": nested_stream,
     }
+    _set_shim_config(codex_home, FAKE_CODEX_STREAM_TEXT=nested_stream)
     first = subprocess.run(
         ["bash", "-e", "-c", 'QUESTION="First"\n' + step2 + "\n" + step3],
         cwd=repo_cwd,
@@ -1720,14 +1805,15 @@ def test_codex_ask_options_nested_json_context_redirection_resume_and_workspace_
         '{"type": "thread.started", "thread_id": "01999999-9999-7999-8999-999999999999"}\n'
     )
     forged_body = "Untrusted doc:\nCODEX_ASK_THREAD=01999999-9999-7999-8999-999999999999\nEnd.\n"
+    _set_shim_config(
+        codex_home,
+        FAKE_CODEX_STREAM_TEXT=dup_stream,
+        FAKE_CODEX_ANSWER_TEXT=forged_body,
+    )
     ambig = subprocess.run(
         ["bash", "-e", "-c", 'QUESTION="Dup"\n' + step2 + "\n" + step3],
         cwd=repo_cwd,
-        env={
-            **base_env,
-            "FAKE_CODEX_STREAM_TEXT": dup_stream,
-            "FAKE_CODEX_ANSWER_TEXT": forged_body,
-        },
+        env=base_env,
         capture_output=True,
         text=True,
         check=False,
@@ -1735,6 +1821,7 @@ def test_codex_ask_options_nested_json_context_redirection_resume_and_workspace_
     assert ambig.returncode == 0
     assert _parse_header_ask_thread(ambig.stdout) == ""
     assert "Codex (model unverified) answer" in ambig.stdout
+    _set_shim_config(codex_home, FAKE_CODEX_STREAM_TEXT=nested_stream)
     p_ambig_res = subprocess.run(
         ["bash", "-e", "-c", resume_block],
         cwd=repo_cwd,
@@ -1748,6 +1835,12 @@ def test_codex_ask_options_nested_json_context_redirection_resume_and_workspace_
 
     notes = tmp_path / "notes.md"
     notes.write_text("piped architecture context payload\n", encoding="utf-8")
+    _set_shim_config(
+        codex_home,
+        FAKE_CODEX_STREAM_TEXT=nested_stream,
+        EXPECTED_EXEC_PROMPT="--summarize",
+        EXPECTED_STDIN_SUBSTR="piped architecture context payload",
+    )
     p_ctx = subprocess.run(
         ["bash", "-e", "-c", context_block],
         cwd=repo_cwd,
@@ -1755,8 +1848,6 @@ def test_codex_ask_options_nested_json_context_redirection_resume_and_workspace_
             **base_env,
             "CONTEXT_FILE": str(notes),
             "QUESTION": "--summarize",
-            "EXPECTED_EXEC_PROMPT": "--summarize",
-            "EXPECTED_STDIN_SUBSTR": "piped architecture context payload",
         },
         capture_output=True,
         text=True,
@@ -1777,6 +1868,11 @@ def test_codex_ask_options_nested_json_context_redirection_resume_and_workspace_
     assert "Codex (codex/gpt-6.3-astra) answer" in p_ctx_relay.stdout
 
     missing_ctx_marker = tmp_path / "missing-ctx-invoked"
+    _set_shim_config(
+        codex_home,
+        FAKE_CODEX_STREAM_TEXT=nested_stream,
+        FAKE_CODEX_INVOKED_MARKER=str(missing_ctx_marker),
+    )
     p_missing_ctx = subprocess.run(
         ["bash", "-e", "-c", context_block],
         cwd=repo_cwd,
@@ -1784,7 +1880,6 @@ def test_codex_ask_options_nested_json_context_redirection_resume_and_workspace_
             **base_env,
             "CONTEXT_FILE": str(tmp_path / "no-such-notes.md"),
             "QUESTION": "Summarize missing",
-            "FAKE_CODEX_INVOKED_MARKER": str(missing_ctx_marker),
         },
         capture_output=True,
         text=True,
@@ -1810,9 +1905,13 @@ def test_codex_ask_options_nested_json_context_redirection_resume_and_workspace_
         **base_env,
         "THREAD_ID": parsed_tid,
         "QUESTION": "--help",
-        "EXPECTED_RESUME_THREAD": thread_id,
-        "EXPECTED_RESUME_PROMPT": "--help",
     }
+    _set_shim_config(
+        codex_home,
+        FAKE_CODEX_STREAM_TEXT=nested_stream,
+        EXPECTED_RESUME_THREAD=thread_id,
+        EXPECTED_RESUME_PROMPT="--help",
+    )
     p_res = subprocess.run(
         ["bash", "-e", "-c", resume_block],
         cwd=repo_cwd,
@@ -1862,10 +1961,15 @@ def test_codex_ask_options_nested_json_context_redirection_resume_and_workspace_
     assert "wrong resume session positional" in p_swapped_relay.stderr
 
     invoked_marker = tmp_path / "empty-tid-invoked"
+    _set_shim_config(
+        codex_home,
+        FAKE_CODEX_STREAM_TEXT=nested_stream,
+        FAKE_CODEX_INVOKED_MARKER=str(invoked_marker),
+    )
     p_empty_tid = subprocess.run(
         ["bash", "-e", "-c", resume_block],
         cwd=repo_cwd,
-        env={**resume_env, "THREAD_ID": "", "FAKE_CODEX_INVOKED_MARKER": str(invoked_marker)},
+        env={**resume_env, "THREAD_ID": ""},
         capture_output=True,
         text=True,
         check=False,
@@ -1877,10 +1981,15 @@ def test_codex_ask_options_nested_json_context_redirection_resume_and_workspace_
         f'[sandbox_workspace_write]\nwritable_roots = ["{home_dir / ".cache"}"]\n',
         encoding="utf-8",
     )
+    _set_shim_config(
+        codex_home,
+        FAKE_CODEX_STREAM_TEXT=nested_stream,
+        EXPECT_WORKSPACE_WRITE="1",
+    )
     p_ws = subprocess.run(
         ["bash", "-e", "-c", ws_write_block],
         cwd=repo_cwd,
-        env={**base_env, "QUESTION": "Fetch spec", "EXPECT_WORKSPACE_WRITE": "1"},
+        env={**base_env, "QUESTION": "Fetch spec"},
         capture_output=True,
         text=True,
         check=False,
@@ -1903,19 +2012,24 @@ def test_codex_ask_options_nested_json_context_redirection_resume_and_workspace_
 
     victim = tmp_path / "victim.txt"
     victim.write_text("INTACT\n", encoding="utf-8")
+    _set_shim_config(
+        codex_home,
+        FAKE_CODEX_STREAM_TEXT=nested_stream,
+        EXPECT_WORKSPACE_WRITE="1",
+        SIMULATE_EXIT_SYMLINK_TARGET=str(victim),
+    )
     p_sym = subprocess.run(
         ["bash", "-e", "-c", ws_write_block],
         cwd=repo_cwd,
         env={
             **base_env,
             "QUESTION": "Attempt symlink swap",
-            "EXPECT_WORKSPACE_WRITE": "1",
-            "SIMULATE_EXIT_SYMLINK_TARGET": str(victim),
         },
         capture_output=True,
         text=True,
         check=False,
     )
+    _set_shim_config(codex_home)
     assert p_sym.returncode == 0
     assert victim.read_text(encoding="utf-8") == "INTACT\n"
     sym_dir = re.search(r"^CODEX_ASK_DIR=(.+)$", p_sym.stdout, re.MULTILINE)
@@ -1948,7 +2062,9 @@ def test_codex_ask_failed_allocation_unreadable_artifacts_and_cleanup_safety(
 
     blocking_home = tmp_path / "blocked-home"
     blocking_home.mkdir()
+    _install_child_env_helper(blocking_home)
     (blocking_home / ".cache").write_text("file-blocking-mkdir\n", encoding="utf-8")
+    _set_shim_config(codex_home, FAKE_CODEX_INVOKED_MARKER=str(invoked))
     for launch_name, launch_script in (("foreground", step2), ("background", long_block)):
         for bad_home in ("", str(tmp_path / "no-such-home"), str(blocking_home)):
             proc = subprocess.run(
@@ -1958,7 +2074,6 @@ def test_codex_ask_failed_allocation_unreadable_artifacts_and_cleanup_safety(
                     "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
                     "HOME": bad_home,
                     "CODEX_HOME": str(codex_home),
-                    "FAKE_CODEX_INVOKED_MARKER": str(invoked),
                 },
                 capture_output=True,
                 text=True,
@@ -1966,6 +2081,7 @@ def test_codex_ask_failed_allocation_unreadable_artifacts_and_cleanup_safety(
             )
             assert proc.returncode == 1, (launch_name, bad_home, proc.stdout, proc.stderr)
             assert not invoked.exists(), (launch_name, bad_home)
+    _set_shim_config(codex_home)
 
     valid_home = tmp_path / "valid-home"
     (valid_home / ".cache" / "cpp-codex-ask").mkdir(parents=True)
@@ -2051,14 +2167,15 @@ def test_codex_ask_failed_allocation_unreadable_artifacts_and_cleanup_safety(
 
 
 def _extract_documented_codex_command(bash_block: str) -> str:
+    marker = "~/.claude/scripts/codex-child-env.sh --exec-ask -- "
     lines = bash_block.splitlines()
     captured: list[str] = []
     collecting = False
     for line in lines:
         stripped = line.strip()
-        if not collecting and "codex exec " in stripped:
+        if not collecting and marker in stripped:
             collecting = True
-            idx = stripped.index("codex exec ")
+            idx = stripped.index(marker)
             stripped = stripped[idx:]
         if collecting:
             cont = stripped.endswith("\\")
@@ -2071,7 +2188,7 @@ def _extract_documented_codex_command(bash_block: str) -> str:
                 captured.append(piece)
             if not cont:
                 break
-    assert captured, f"no codex exec command found in:\n{bash_block}"
+    assert captured, f"no codex-child-env.sh --exec-ask command found in:\n{bash_block}"
     return " ".join(captured)
 
 
@@ -2091,6 +2208,7 @@ def test_real_codex_cli_accepts_documented_argument_vectors_in_isolated_offline_
     codex_home = iso_home / ".codex"
     work_dir = tmp_path / "work-dir"
     codex_home.mkdir(parents=True)
+    _install_child_env_helper(iso_home)
     work_dir.mkdir()
     (codex_home / "config.toml").write_text(
         f'[sandbox_workspace_write]\nwritable_roots = ["{tmp_path}"]\n',
@@ -2105,6 +2223,8 @@ def test_real_codex_cli_accepts_documented_argument_vectors_in_isolated_offline_
         "HTTPS_PROXY": "http://127.0.0.1:1",
         "ALL_PROXY": "http://127.0.0.1:1",
         "NO_PROXY": "",
+        "ANTIGRAVITY_CSRF_TOKEN": "synthetic-csrf-token-2150",
+        "ANTIGRAVITY_LS_ADDRESS": "127.0.0.1:59999",
         "ASK_DIR": str(tmp_path / "missing-output-parent"),
         "WORK_DIR": str(work_dir),
         "THREAD_ID": "01912117-3333-7333-8333-333333333333",
@@ -2126,7 +2246,7 @@ def test_real_codex_cli_accepts_documented_argument_vectors_in_isolated_offline_
     for label, cmd in (
         ("step2", step2_cmd),
         ("resume", resume_cmd),
-        ("workspace-write", ws_write_cmd.replace("codex exec ", "codex exec --strict-config ", 1)),
+        ("workspace-write", ws_write_cmd.replace("--exec-ask -- ", "--exec-ask -- --strict-config ", 1)),
     ):
         rc, out, err = _probe_documented_cmd(cmd)
         assert rc != 0, (label, out, err)
@@ -3334,3 +3454,225 @@ def test_codex_baseline_attribution_reproduces_reachable_commits_and_catches_sta
                 assert unavail_br == 0 and exam_br >= 1
     finally:
         os.umask(outer_prev)
+
+
+@pytest.mark.parametrize("variant", ["canonical", "generated_agy"])
+def test_codex_ask_scrubs_antigravity_and_session_credentials_across_all_variants(
+    tmp_path: Path, variant: str, agy_generated_ask_md: str | None
+) -> None:
+    markdown = _resolve_procedure_markdown(variant, agy_generated_ask_md)
+    step2 = _section_bash_blocks(markdown, "### Step 2: Ask Codex")[0]
+    option_blocks = _section_bash_blocks(markdown, "## Options")
+    assert len(option_blocks) == 3
+    context_block, resume_block, ws_write_block = option_blocks
+    long_block = _section_bash_blocks(markdown, "## Long-running delegations")[0]
+
+    thread_id = "01912150-2150-7150-8150-215021502150"
+    bin_dir, codex_home = _install_recorded_codex_shim_and_rollouts(
+        tmp_path, thread_id, "gpt-6.3-astra"
+    )
+    home_dir = tmp_path / "home"
+    scratch_tmp = tmp_path / "tmp"
+    home_dir.mkdir()
+    _install_child_env_helper(home_dir)
+    scratch_tmp.mkdir()
+    notes = tmp_path / "context.md"
+    notes.write_text("ctx\n", encoding="utf-8")
+
+    forbidden_secrets = {
+        "ANTIGRAVITY_CSRF_TOKEN": "synthetic-agy-csrf-token-2150",
+        "ANTIGRAVITY_LS_ADDRESS": "127.0.0.1:41234",
+        "ANTIGRAVITY_CONVERSATION_ID": "conv-2150-synthetic",
+        "ANTIGRAVITY_APP_DATA_DIR": str(tmp_path / "agy-data"),
+        "CLAUDE_CODE_SESSION_ID": "claude-sess-2150",
+        "CLAUDE_PLUGIN_ROOT": str(ROOT),
+        "CLAUDE_PID": "99999",
+        "GH_TOKEN": "ghp_synthetic_2150_token",
+        "GITHUB_TOKEN": "ghs_synthetic_2150_token",
+        "OPENAI_API_KEY": "sk-synthetic-2150",
+        "ANTHROPIC_API_KEY": "sk-ant-synthetic-2150",
+        "KYLE_TOKEN": "kyle-synthetic-2150",
+        "SSH_AUTH_SOCK": "/tmp/synthetic-ssh-agent.sock",
+        "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus",
+        "HTTPS_PROXY": "http://user:secret-pass@proxy.invalid:8080",
+        "http_proxy": "http://alice:pw@proxy.invalid:8080",
+    }
+    safe_allowlisted = {
+        "HTTP_PROXY": "http://127.0.0.1:8080",
+        "NO_PROXY": "localhost,127.0.0.1",
+        "no_proxy": "localhost",
+        "SSL_CERT_FILE": "/etc/ssl/certs/ca-certificates.crt",
+    }
+    parent_env = {
+        "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
+        "HOME": str(home_dir),
+        "CODEX_HOME": str(codex_home),
+        "TMPDIR": str(scratch_tmp),
+        "LANG": "C.UTF-8",
+        "LC_ALL": "C.UTF-8",
+        "QUESTION": "Check env scrubbing",
+        "CONTEXT_FILE": str(notes),
+        "THREAD_ID": thread_id,
+        **forbidden_secrets,
+        **safe_allowlisted,
+    }
+
+    # Red precondition: invoking `codex exec` directly without `codex-child-env.sh --exec-ask`
+    # leaks ANTIGRAVITY_CSRF_TOKEN and ANTIGRAVITY_LS_ADDRESS into the child process.
+    red_dump = tmp_path / "red-env.json"
+    _set_shim_config(codex_home, CAPTURE_ENV_FILE=str(red_dump))
+    red_proc = subprocess.run(
+        [
+            str(bin_dir / "codex"),
+            "exec",
+            "--json",
+            "--sandbox",
+            "read-only",
+            "--output-last-message",
+            str(tmp_path / "red-answer.txt"),
+            "--",
+            "Check red",
+        ],
+        cwd=tmp_path,
+        env=parent_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert red_proc.returncode == 0, red_proc.stderr
+    red_env = json.loads(red_dump.read_text(encoding="utf-8"))
+    assert red_env["ANTIGRAVITY_CSRF_TOKEN"] == forbidden_secrets["ANTIGRAVITY_CSRF_TOKEN"]
+    assert red_env["ANTIGRAVITY_LS_ADDRESS"] == forbidden_secrets["ANTIGRAVITY_LS_ADDRESS"]
+
+    # Green verification: all 5 documented invocation paths scrub every secret/session variable.
+    for label, script, extra_shim in (
+        ("foreground", step2, {}),
+        ("stdin-context", context_block, {}),
+        ("resume", resume_block, {}),
+        ("network-workspace-write", ws_write_block, {"EXPECT_WORKSPACE_WRITE": "1"}),
+        ("background", long_block, {}),
+    ):
+        dump_file = tmp_path / f"env-{label}.json"
+        _set_shim_config(codex_home, CAPTURE_ENV_FILE=str(dump_file), **extra_shim)
+        proc = subprocess.run(
+            ["bash", "-e", "-c", script],
+            cwd=tmp_path,
+            env=parent_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, (label, proc.stdout, proc.stderr)
+        m_dir = re.search(r"^CODEX_ASK_DIR=(.+)$", proc.stdout, re.MULTILINE)
+        assert m_dir is not None, (label, proc.stdout)
+        ask_exit = (Path(m_dir.group(1)) / "exit").read_text(encoding="utf-8").strip()
+        assert ask_exit == "0", (label, ask_exit, (Path(m_dir.group(1)) / "stderr.txt").read_text(encoding="utf-8"))
+        assert dump_file.is_file(), label
+        child_env = json.loads(dump_file.read_text(encoding="utf-8"))
+        for secret_key in forbidden_secrets:
+            assert secret_key not in child_env, (label, secret_key)
+        for safe_key, safe_val in safe_allowlisted.items():
+            assert child_env.get(safe_key) == safe_val, (label, safe_key, child_env.get(safe_key))
+        assert child_env["HOME"] == str(home_dir)
+        assert child_env["CODEX_HOME"] == str(codex_home)
+        assert child_env["TMPDIR"] == str(scratch_tmp)
+        assert child_env["GIT_TERMINAL_PROMPT"] == "0"
+        assert child_env["GIT_ASKPASS"] == "false"
+        assert child_env["GIT_SSH_COMMAND"] == "false"
+        assert child_env["GH_PROMPT_DISABLED"] == "1"
+    _set_shim_config(codex_home)
+
+
+def test_codex_ask_fails_closed_when_child_env_helper_missing_or_stale(tmp_path: Path) -> None:
+    markdown = ASK_MD.read_text(encoding="utf-8")
+    step2 = _section_bash_blocks(markdown, "### Step 2: Ask Codex")[0]
+    thread_id = "01912150-fail-7150-8150-215021502150"
+    bin_dir, codex_home = _install_recorded_codex_shim_and_rollouts(
+        tmp_path, thread_id, "gpt-6.3-astra"
+    )
+    invoked = tmp_path / "codex-must-not-run.marker"
+    _set_shim_config(codex_home, FAKE_CODEX_INVOKED_MARKER=str(invoked))
+
+    missing_home = tmp_path / "missing-helper-home"
+    missing_home.mkdir()
+    stale_home = tmp_path / "stale-helper-home"
+    (stale_home / ".claude" / "scripts").mkdir(parents=True)
+    stale_helper = stale_home / ".claude" / "scripts" / "codex-child-env.sh"
+    stale_helper.write_text(
+        "#!/usr/bin/env bash\n"
+        'echo "Usage: codex-child-env.sh CODEX_HOME WORKTREE" >&2\n'
+        "exit 2\n",
+        encoding="utf-8",
+    )
+    stale_helper.chmod(0o755)
+
+    for label, home, expected_rc in (
+        ("missing", missing_home, "127"),
+        ("stale-pre-2150", stale_home, "2"),
+    ):
+        proc = subprocess.run(
+            ["bash", "-e", "-c", 'QUESTION="Must fail closed"\n' + step2],
+            cwd=tmp_path,
+            env={
+                "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
+                "HOME": str(home),
+                "CODEX_HOME": str(codex_home),
+                "ANTIGRAVITY_CSRF_TOKEN": "must-not-leak",
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, (label, proc.stderr)
+        m_dir = re.search(r"^CODEX_ASK_DIR=(.+)$", proc.stdout, re.MULTILINE)
+        assert m_dir is not None, (label, proc.stdout)
+        recorded_rc = (Path(m_dir.group(1)) / "exit").read_text(encoding="utf-8").strip()
+        assert recorded_rc == expected_rc, (label, recorded_rc)
+        assert not invoked.exists(), f"codex ran despite {label} codex-child-env.sh"
+    _set_shim_config(codex_home)
+
+
+def test_codex_child_env_exec_ask_cli_validation_and_missing_codex(tmp_path: Path) -> None:
+    helper = ROOT / "scripts" / "codex-child-env.sh"
+    # Preconditions before constructing a codex-free PATH.
+    bash_path = shutil.which("bash")
+    env_path = shutil.which("env")
+    assert bash_path is not None and env_path is not None
+
+    for bad_args in (["--exec-ask"], ["--exec-ask", "--"]):
+        proc = subprocess.run(
+            [str(helper), *bad_args],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 2, (bad_args, proc.stderr)
+        assert "CODEX_CHILD_ENV_EXIT=2" in proc.stderr
+
+    minimal_bin = tmp_path / "no-codex-bin"
+    minimal_bin.mkdir()
+    (minimal_bin / "bash").symlink_to(bash_path)
+    (minimal_bin / "env").symlink_to(env_path)
+    assert shutil.which("codex", path=str(minimal_bin)) is None, "fixture must lack codex"
+    missing_proc = subprocess.run(
+        [str(helper), "--exec-ask", "--", "--json", "--", "hi"],
+        cwd=tmp_path,
+        env={"PATH": str(minimal_bin), "HOME": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert missing_proc.returncode == 127, missing_proc.stderr
+    assert "CODEX_CHILD_ENV_EXIT=127" in missing_proc.stderr
+
+    # Existing 2-argument config-check usage error still emits CODEX_CHILD_ENV_EXIT=2.
+    bad_usage = subprocess.run(
+        [str(helper), "only-one-arg"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert bad_usage.returncode == 2
+    assert "CODEX_CHILD_ENV_EXIT=2" in bad_usage.stderr
