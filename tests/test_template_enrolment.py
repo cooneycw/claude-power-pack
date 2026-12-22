@@ -446,7 +446,8 @@ def _run_woodpecker_enrolment(
             "done\n"
             'if [[ "$is_default_ref_fetch" == 1 ]]; then\n'
             f'  printf "attempt\\n" >> {shlex.quote(str(fetch_log))}\n'
-            f'  count=$(wc -l < {shlex.quote(str(fetch_log))})\n'
+            "  count=0\n"
+            f'  while IFS= read -r _; do count=$((count + 1)); done < {shlex.quote(str(fetch_log))}\n'
             f'  if (( count <= {git_fetch_fail_count} )); then exit 128; fi\n'
             "fi\n"
             "exec "
@@ -729,10 +730,14 @@ def test_woodpecker_missing_sleep_tool_exits_unknown_5(tmp_path):
     root = Path(__file__).resolve().parents[1]
     binaries = tmp_path / "bin"
     binaries.mkdir()
-    for tool in ("git", "bash", "timeout", "sed", "head", "grep", "mktemp", "python3", "curl", "rm"):
+    for tool in ("git", "bash", "timeout", "sed", "head", "grep", "mktemp", "python3"):
         resolved = shutil.which(tool)
         assert resolved is not None, f"missing host tool {tool}"
         (binaries / tool).symlink_to(resolved)
+    for stub in ("curl", "rm"):
+        stub_path = binaries / stub
+        stub_path.write_text("#!/bin/sh\nexit 0\n")
+        stub_path.chmod(0o755)
 
     runtime = runner._emitted_woodpecker_runtime(root / "lib/cicd/enrolment.py", PIN)
     env = {
