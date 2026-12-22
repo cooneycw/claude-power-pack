@@ -1789,20 +1789,20 @@
         420
       ],
       "candidate": [
-        "95570f6d6ba51c0ef1b52890e966687ae2e465d18827b05e3385958a406a8d7a",
+        "42f4ca145932cfb462c0499d94e556561f95e6acb96c081b7c746264194f6003",
         420
       ],
-      "source_commit": "bf41fd9c13241fb425b9e85e5150badbcab689e5",
-      "reason": "issue #2150: add --exec-ask env-scrubbing entrypoint to codex-child-env.sh"
+      "source_commit": "ad1ef66e9faf257c7b39a9977598b5f84adf0ae9",
+      "reason": "issue #2150: add --exec-ask env-scrubbing entrypoint and forwarded-flag docs to codex-child-env.sh"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
       "candidate": [
-        "ce3c7d81810d2266540cf18fdee1841aa4c452128528e504a207a8641d99d89c",
+        "7a9d8446dd94770530bd4718106b28df87ba4fc742ca72c4be63ee974d46102d",
         493
       ],
-      "source_commit": "bf41fd9c13241fb425b9e85e5150badbcab689e5",
-      "reason": "issue #2150: add --exec-ask env-scrubbing entrypoint to codex-child-env.sh"
+      "source_commit": "ad1ef66e9faf257c7b39a9977598b5f84adf0ae9",
+      "reason": "issue #2150: add --exec-ask env-scrubbing entrypoint and forwarded-flag docs to codex-child-env.sh"
     },
     "flow-auto/scripts/codex-review-run.sh": {
       "baseline": [
@@ -3004,11 +3004,11 @@
         420
       ],
       "candidate": [
-        "9efabb462c8d0083fc8dc969aa7a7815166c9cda2baa83fe1283d57e0f594e5e",
+        "c9c343a154d7119432a6e15e6071d9f507ead3c59fd1ceafe140daa000de9760",
         420
       ],
-      "source_commit": "bf41fd9c13241fb425b9e85e5150badbcab689e5",
-      "reason": "issue #2150: add --exec-ask env-scrubbing entrypoint to codex-child-env.sh"
+      "source_commit": "ad1ef66e9faf257c7b39a9977598b5f84adf0ae9",
+      "reason": "issue #2150: add --exec-ask env-scrubbing entrypoint and forwarded-flag docs to codex-child-env.sh"
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
@@ -3040,11 +3040,11 @@
     "flow-repair/scripts/codex-child-env.sh": {
       "baseline": null,
       "candidate": [
-        "ce3c7d81810d2266540cf18fdee1841aa4c452128528e504a207a8641d99d89c",
+        "7a9d8446dd94770530bd4718106b28df87ba4fc742ca72c4be63ee974d46102d",
         493
       ],
-      "source_commit": "bf41fd9c13241fb425b9e85e5150badbcab689e5",
-      "reason": "issue #2150: add --exec-ask env-scrubbing entrypoint to codex-child-env.sh"
+      "source_commit": "ad1ef66e9faf257c7b39a9977598b5f84adf0ae9",
+      "reason": "issue #2150: add --exec-ask env-scrubbing entrypoint and forwarded-flag docs to codex-child-env.sh"
     },
     "flow-repair/scripts/counter-model-codex-projection.json": {
       "baseline": null,
