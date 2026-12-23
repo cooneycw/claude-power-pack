@@ -1789,11 +1789,11 @@
         420
       ],
       "candidate": [
-        "a1dece0f6cd29435dede8b79d834debb80a684b2c429276d9b4732065b7aee55",
+        "4725f70ad693c6c7719a0c6c21340577b993825632995c0698f5caae27d428c5",
         420
       ],
-      "source_commit": "44ba9bbc289abbb7d1e1cb66ff591ccf53b7836c",
-      "reason": "#2197/#2198 counter-model verifier after the agy second-review fixes (review_delta check, bounded partial-pair materialization), on main bd2acab2; checksum rows derive from the same Make build."
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1843,11 +1843,11 @@
         493
       ],
       "candidate": [
-        "374f20fd6224bc80c2ba8725db1bf016d2cf677c4b14578ff2eb22d5f89bc998",
+        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
         493
       ],
-      "source_commit": "44ba9bbc289abbb7d1e1cb66ff591ccf53b7836c",
-      "reason": "#2197/#2198 counter-model verifier after the agy second-review fixes (review_delta check, bounded partial-pair materialization), on main bd2acab2; checksum rows derive from the same Make build."
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2044,11 +2044,11 @@
         420
       ],
       "candidate": [
-        "736788c1fbff4d3f1938904752f975a50c9a9b9d2ab9ab785d21c94601b79730",
+        "eeb2c82073bb2ff5364a26851f902613e6c678e7e64dbb117977f12b33d1f284",
         420
       ],
-      "source_commit": "44ba9bbc289abbb7d1e1cb66ff591ccf53b7836c",
-      "reason": "#2197/#2198 counter-model verifier after the agy second-review fixes (review_delta check, bounded partial-pair materialization), on main bd2acab2; checksum rows derive from the same Make build."
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2065,11 +2065,11 @@
         493
       ],
       "candidate": [
-        "374f20fd6224bc80c2ba8725db1bf016d2cf677c4b14578ff2eb22d5f89bc998",
+        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
         493
       ],
-      "source_commit": "44ba9bbc289abbb7d1e1cb66ff591ccf53b7836c",
-      "reason": "#2197/#2198 counter-model verifier after the agy second-review fixes (review_delta check, bounded partial-pair materialization), on main bd2acab2; checksum rows derive from the same Make build."
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2299,11 +2299,11 @@
         420
       ],
       "candidate": [
-        "5d4b0d201f217c13a8f3112e70adeba62d5d21ffae9c296c65d5e0d2f924eb6d",
+        "73df9473c6839e21123f859e7dd01b922ef77727da3b05c83ed6d770be3fbd19",
         420
       ],
-      "source_commit": "44ba9bbc289abbb7d1e1cb66ff591ccf53b7836c",
-      "reason": "#2197/#2198 counter-model verifier after the agy second-review fixes (review_delta check, bounded partial-pair materialization), on main bd2acab2; checksum rows derive from the same Make build."
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
@@ -2335,11 +2335,11 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "374f20fd6224bc80c2ba8725db1bf016d2cf677c4b14578ff2eb22d5f89bc998",
+        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
         493
       ],
-      "source_commit": "44ba9bbc289abbb7d1e1cb66ff591ccf53b7836c",
-      "reason": "#2197/#2198 counter-model verifier after the agy second-review fixes (review_delta check, bounded partial-pair materialization), on main bd2acab2; checksum rows derive from the same Make build."
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2539,11 +2539,11 @@
         420
       ],
       "candidate": [
-        "6ba2a79041da3240943bc4a0b21ddf9b9971c91e2104172deb41ba6f3bc0a579",
+        "73b188a869a31a966aafe9fba34baa20d66db4b0dee4ba295d06f0681d11ec88",
         420
       ],
-      "source_commit": "44ba9bbc289abbb7d1e1cb66ff591ccf53b7836c",
-      "reason": "#2197/#2198 counter-model verifier after the agy second-review fixes (review_delta check, bounded partial-pair materialization), on main bd2acab2; checksum rows derive from the same Make build."
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2572,11 +2572,11 @@
         493
       ],
       "candidate": [
-        "374f20fd6224bc80c2ba8725db1bf016d2cf677c4b14578ff2eb22d5f89bc998",
+        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
         493
       ],
-      "source_commit": "44ba9bbc289abbb7d1e1cb66ff591ccf53b7836c",
-      "reason": "#2197/#2198 counter-model verifier after the agy second-review fixes (review_delta check, bounded partial-pair materialization), on main bd2acab2; checksum rows derive from the same Make build."
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2716,11 +2716,11 @@
         420
       ],
       "candidate": [
-        "fbff5d24553f4a044d41729c4dc4d1466c9dfe2340ca8e8d29d5d459ddd2d96e",
+        "043e41fd911ace5b103d048c444f8a8995302b095dacae9e1ba7d7b460376f60",
         420
       ],
-      "source_commit": "44ba9bbc289abbb7d1e1cb66ff591ccf53b7836c",
-      "reason": "#2197/#2198 counter-model verifier after the agy second-review fixes (review_delta check, bounded partial-pair materialization), on main bd2acab2; checksum rows derive from the same Make build."
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2737,11 +2737,11 @@
         493
       ],
       "candidate": [
-        "374f20fd6224bc80c2ba8725db1bf016d2cf677c4b14578ff2eb22d5f89bc998",
+        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
         493
       ],
-      "source_commit": "44ba9bbc289abbb7d1e1cb66ff591ccf53b7836c",
-      "reason": "#2197/#2198 counter-model verifier after the agy second-review fixes (review_delta check, bounded partial-pair materialization), on main bd2acab2; checksum rows derive from the same Make build."
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -3004,11 +3004,11 @@
         420
       ],
       "candidate": [
-        "38249735d8961f99dcf72d24f09b5dbf18ce6111a27bf4c1928e7290fc8379dd",
+        "59406a57b00a10bc0bbcc4db69f63efd86dd2b680b284ebbaeb6583d6431b299",
         420
       ],
-      "source_commit": "44ba9bbc289abbb7d1e1cb66ff591ccf53b7836c",
-      "reason": "#2197/#2198 counter-model verifier after the agy second-review fixes (review_delta check, bounded partial-pair materialization), on main bd2acab2; checksum rows derive from the same Make build."
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
@@ -3058,11 +3058,11 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "374f20fd6224bc80c2ba8725db1bf016d2cf677c4b14578ff2eb22d5f89bc998",
+        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
         493
       ],
-      "source_commit": "44ba9bbc289abbb7d1e1cb66ff591ccf53b7836c",
-      "reason": "#2197/#2198 counter-model verifier after the agy second-review fixes (review_delta check, bounded partial-pair materialization), on main bd2acab2; checksum rows derive from the same Make build."
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -3376,11 +3376,11 @@
         420
       ],
       "candidate": [
-        "4cfe0d41e02c3f6b9612f54b2b32c06a067e23aed23ee1e650c8e80866b4c860",
+        "a60bb9ee39b97b0bbd9a6d2d93de431c71a0382bcded18458095b2944a206114",
         420
       ],
-      "source_commit": "44ba9bbc289abbb7d1e1cb66ff591ccf53b7836c",
-      "reason": "#2197/#2198 counter-model verifier after the agy second-review fixes (review_delta check, bounded partial-pair materialization), on main bd2acab2; checksum rows derive from the same Make build."
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -3394,11 +3394,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "374f20fd6224bc80c2ba8725db1bf016d2cf677c4b14578ff2eb22d5f89bc998",
+        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
         493
       ],
-      "source_commit": "44ba9bbc289abbb7d1e1cb66ff591ccf53b7836c",
-      "reason": "#2197/#2198 counter-model verifier after the agy second-review fixes (review_delta check, bounded partial-pair materialization), on main bd2acab2; checksum rows derive from the same Make build."
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [
