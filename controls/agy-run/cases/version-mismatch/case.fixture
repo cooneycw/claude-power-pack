@@ -1,1 +1,1 @@
-{"case":"version-mismatch","scenario":{"version":"1.6.3"},"refusal":"'1.6.3' is not the pinned 1.6.2"}
+{"case":"version-mismatch","scenario":{"version":"1.6.3"},"refusal":"'1.6.3' is not in measured versions (1.6.2)"}
