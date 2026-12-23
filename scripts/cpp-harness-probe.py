@@ -37,8 +37,9 @@ AGY_RUN = Path(__file__).resolve().parent.parent / "lib" / "agy_run.py"
 
 
 def _agy_run():
-    """lib/agy_run.py, the module the agy status check uses: its pin, its version-token
-    pattern and its restricted child environment are the probe's too (one definition)."""
+    """lib/agy_run.py, the module the agy status check uses: its measured version set,
+    its version-token pattern and its restricted child environment are the probe's too
+    (one definition)."""
     spec = importlib.util.spec_from_file_location("cpp_probe_agy_run", AGY_RUN)
     if spec is None or spec.loader is None:  # pragma: no cover - defensive
         raise RuntimeError(f"cannot load {AGY_RUN}")
@@ -48,8 +49,12 @@ def _agy_run():
     return module
 
 
-def agy_pinned_version() -> str:
-    return _agy_run().AGY_PINNED_VERSION
+def agy_measured_versions() -> tuple[str, ...]:
+    return _agy_run().AGY_MEASURED_VERSIONS
+
+
+def agy_qualified_versions() -> str:
+    return _agy_run().measured_versions_label()
 
 
 def agy_version(binary: str) -> str:
@@ -124,7 +129,7 @@ def detect(harness: str) -> int:
         # Install guidance is shown only for an absent harness. Its first line carries the
         # HARNESS_INSTALL: prefix; any further lines follow it verbatim.
         if harness == "agy":
-            guidance = guidance.format(version=agy_pinned_version())
+            guidance = guidance.format(version=agy_qualified_versions())
         print(f"HARNESS_INSTALL: {guidance}")
     return 0
 

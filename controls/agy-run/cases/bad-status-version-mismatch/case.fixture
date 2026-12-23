@@ -1,1 +1,1 @@
-{"case":"bad-status-version-mismatch","subcommand":"status","scenario":{"version":"9.9.9"},"status_check":["\"version_matches_pin\": false","not the pinned 1.6.2"]}
+{"case":"bad-status-version-mismatch","subcommand":"status","scenario":{"version":"9.9.9"},"status_check":["\"version_matches_pin\": false","'9.9.9' is not in measured versions (1.6.2)"]}
