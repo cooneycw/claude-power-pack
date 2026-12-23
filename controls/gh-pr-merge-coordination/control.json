@@ -2,6 +2,7 @@
   "gate": "scripts/gh-pr-merge-coordination.py",
   "invocation": [
     "python3",
+    "-s",
     "controls/gh-pr-merge-coordination/run_case.py",
     "{gate}",
     "{case}"
@@ -10,7 +11,7 @@
   "good_signal": "^MERGE_COORDINATION_CONTROL: merged$",
   "detect_signal": "^MERGE_COORDINATION_CONTROL: refused before merge$",
   "unavailable_signal": "^MERGE_COORDINATION_CONTROL: unavailable",
-  "limits": "Real shell entry point and supplied coordinator with fake GH and fake kyle-lock only. The BAD authorities are independently probed to return75. A late failure after any gh merge is a missed pre-merge refusal, never a successful detection. Proves unavailable acquire/begin refusal before merge and agreeing available merge. Unit transcript controls separately pin begin/record ordering, renewal during a blocked fake remote command, exact fence and SHA, terminal red CI, pending/unavailable CI, retries and a committed skip-begin mutant. Does not exercise live authorization, provider CI, or production lease expiry.",
+  "limits": "Real shell entry point and supplied coordinator with fake GH and fake kyle-lock only. The registered invocation passes -s so outer startup ignores host user site-packages; the runner pins HOME, XDG_CONFIG_HOME, PYTHONNOUSERSITE=1, and a PATH-safe python3 (sys.executable), validates and preserves usable short caller TMPDIRs while falling back to a private 0700 short socket dir when the effective temp root is unusable or exceeds the AF_UNIX limit (reporting unavailable if none is writable), and requires BAD detections to have consulted fake-lock.py. The BAD authorities are independently probed to return 75. A late failure after any gh merge is a missed pre-merge refusal, never a successful detection. Proves unavailable acquire/begin refusal before merge and agreeing available merge. Unit transcript controls separately pin begin/record ordering, renewal during a blocked fake remote command, exact fence and SHA, terminal red CI, pending/unavailable CI, retries and a committed skip-begin mutant. Does not exercise live authorization, provider CI, or production lease expiry.",
   "cases": [
     {
       "name": "good-held",

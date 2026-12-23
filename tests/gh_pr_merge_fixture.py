@@ -582,6 +582,10 @@ def _run(
     env = os.environ.copy()
     env.pop("CPP_KYLE_COORDINATION_ADMISSION", None)
     env.pop("CPP_GH_MERGE_SOCKET", None)
+    env.pop("CPP_GH_MERGE_CHILD", None)
+    env.pop("CPP_KYLE_MERGE_RENEW_SECONDS", None)
+    env.pop("CPP_KYLE_MERGE_CI_POLL_SECONDS", None)
+    env.pop("CPP_KYLE_MERGE_CI_WAIT_SECONDS", None)
     env["CPP_COORDINATION_ADMISSION_FILE"] = str(cwd / "absent-coordination-flag")
     env.pop("GH_PR_MERGE_STRICT_DELETIONS", None)  # host setting must not leak in
     # A real WOODPECKER_API_TOKEN/SERVER on the host must never leak into a test -
