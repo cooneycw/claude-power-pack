@@ -1690,11 +1690,11 @@
         420
       ],
       "candidate": [
-        "73b6a768054f00989f608a0cf3c2574f8e758946361f1d1a36f6ef8e5b080c34",
+        "31f61dd80d469f8d765f985bce1e83319c64db88b6799ace8c6b48516437be86",
         420
       ],
-      "source_commit": "175b1f0610fab77a498bb8bf17bd3503ba6c0e5f",
-      "reason": "#2136 Codex final-pass fixes: reviewer limit on every verdict, clean re-review counts, escalation flags, evidence-procedure pass rules"
+      "source_commit": "f4fb557a23f737f4b087b04a89ef326cff4695b7",
+      "reason": "#2197/#2198 counter-model verifier: shared receipt-identity check on both scopes, partial-scope patch recomputation and partial-pair materialization; checksum rows derive from the same Make build."
     },
     "flow-auto/docs/agents/issue-contract.md": {
       "baseline": [
@@ -1789,11 +1789,11 @@
         420
       ],
       "candidate": [
-        "01e305ccdb1ff91b8bd8cf141727136a32a16a5c7feeba397e5efa3c4c8299f3",
+        "984ee56a7e7d6e30b862761e7fdeb9881cf1c5175fd5b641c631fce88b546b43",
         420
       ],
-      "source_commit": "0ba8d8844c3d397b69ed7e215db6821fb4199aca",
-      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
+      "source_commit": "f4fb557a23f737f4b087b04a89ef326cff4695b7",
+      "reason": "#2197/#2198 counter-model verifier: shared receipt-identity check on both scopes, partial-scope patch recomputation and partial-pair materialization; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1843,11 +1843,11 @@
         493
       ],
       "candidate": [
-        "a791fa246d7d280982796c94b68488d019bda4a4ebcff2297f484bf5957f1c61",
+        "844a1f8e2dc58f71ef66bbb8da04acf76c2fadb6da38dd673232f7d8bfe34b9d",
         493
       ],
-      "source_commit": "0ba8d8844c3d397b69ed7e215db6821fb4199aca",
-      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
+      "source_commit": "f4fb557a23f737f4b087b04a89ef326cff4695b7",
+      "reason": "#2197/#2198 counter-model verifier: shared receipt-identity check on both scopes, partial-scope patch recomputation and partial-pair materialization; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2044,11 +2044,11 @@
         420
       ],
       "candidate": [
-        "258457727ea8d0169625240d883bdc3131a263a3f056fc583d73559d50d70cd7",
+        "8e8e3fffa3de8154ed48ac2eaa60ad2c41e81f623341aaef364f6c9adfe8292a",
         420
       ],
-      "source_commit": "0ba8d8844c3d397b69ed7e215db6821fb4199aca",
-      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
+      "source_commit": "f4fb557a23f737f4b087b04a89ef326cff4695b7",
+      "reason": "#2197/#2198 counter-model verifier: shared receipt-identity check on both scopes, partial-scope patch recomputation and partial-pair materialization; checksum rows derive from the same Make build."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2065,11 +2065,11 @@
         493
       ],
       "candidate": [
-        "a791fa246d7d280982796c94b68488d019bda4a4ebcff2297f484bf5957f1c61",
+        "844a1f8e2dc58f71ef66bbb8da04acf76c2fadb6da38dd673232f7d8bfe34b9d",
         493
       ],
-      "source_commit": "0ba8d8844c3d397b69ed7e215db6821fb4199aca",
-      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
+      "source_commit": "f4fb557a23f737f4b087b04a89ef326cff4695b7",
+      "reason": "#2197/#2198 counter-model verifier: shared receipt-identity check on both scopes, partial-scope patch recomputation and partial-pair materialization; checksum rows derive from the same Make build."
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2299,11 +2299,11 @@
         420
       ],
       "candidate": [
-        "ee8b35e620f887c42c194bbdf367eac9c4de57cf81c7d0ba4d73e34bb27ebc5d",
+        "fc8b197bcc4116c20be8ca56f6cdc7c39bbd33ad3d3362e161d9ff376071c267",
         420
       ],
-      "source_commit": "0ba8d8844c3d397b69ed7e215db6821fb4199aca",
-      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
+      "source_commit": "f4fb557a23f737f4b087b04a89ef326cff4695b7",
+      "reason": "#2197/#2198 counter-model verifier: shared receipt-identity check on both scopes, partial-scope patch recomputation and partial-pair materialization; checksum rows derive from the same Make build."
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
@@ -2335,11 +2335,11 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "a791fa246d7d280982796c94b68488d019bda4a4ebcff2297f484bf5957f1c61",
+        "844a1f8e2dc58f71ef66bbb8da04acf76c2fadb6da38dd673232f7d8bfe34b9d",
         493
       ],
-      "source_commit": "0ba8d8844c3d397b69ed7e215db6821fb4199aca",
-      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
+      "source_commit": "f4fb557a23f737f4b087b04a89ef326cff4695b7",
+      "reason": "#2197/#2198 counter-model verifier: shared receipt-identity check on both scopes, partial-scope patch recomputation and partial-pair materialization; checksum rows derive from the same Make build."
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2440,11 +2440,11 @@
         420
       ],
       "candidate": [
-        "73b6a768054f00989f608a0cf3c2574f8e758946361f1d1a36f6ef8e5b080c34",
+        "31f61dd80d469f8d765f985bce1e83319c64db88b6799ace8c6b48516437be86",
         420
       ],
-      "source_commit": "175b1f0610fab77a498bb8bf17bd3503ba6c0e5f",
-      "reason": "#2136 Codex final-pass fixes: reviewer limit on every verdict, clean re-review counts, escalation flags, evidence-procedure pass rules"
+      "source_commit": "f4fb557a23f737f4b087b04a89ef326cff4695b7",
+      "reason": "#2197/#2198 counter-model verifier: shared receipt-identity check on both scopes, partial-scope patch recomputation and partial-pair materialization; checksum rows derive from the same Make build."
     },
     "flow-finish/docs/agents/issue-contract.md": {
       "baseline": [
@@ -2539,11 +2539,11 @@
         420
       ],
       "candidate": [
-        "db2b0ac27c319b5ccad8504d048b4c54c903a008fa847acd587785994fd5c98b",
+        "d524fda76430e11440bfd9bcaea5aa11f128384f7735d0a59d3b3eb4a80497b4",
         420
       ],
-      "source_commit": "0ba8d8844c3d397b69ed7e215db6821fb4199aca",
-      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
+      "source_commit": "f4fb557a23f737f4b087b04a89ef326cff4695b7",
+      "reason": "#2197/#2198 counter-model verifier: shared receipt-identity check on both scopes, partial-scope patch recomputation and partial-pair materialization; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2572,11 +2572,11 @@
         493
       ],
       "candidate": [
-        "a791fa246d7d280982796c94b68488d019bda4a4ebcff2297f484bf5957f1c61",
+        "844a1f8e2dc58f71ef66bbb8da04acf76c2fadb6da38dd673232f7d8bfe34b9d",
         493
       ],
-      "source_commit": "0ba8d8844c3d397b69ed7e215db6821fb4199aca",
-      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
+      "source_commit": "f4fb557a23f737f4b087b04a89ef326cff4695b7",
+      "reason": "#2197/#2198 counter-model verifier: shared receipt-identity check on both scopes, partial-scope patch recomputation and partial-pair materialization; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2716,11 +2716,11 @@
         420
       ],
       "candidate": [
-        "1af5dc7b0017001c95018d8d41af14a7068bd5fd4134b9e841cb0779cd85629d",
+        "13e8029faed2ab87efae0ed4a957c7020e777723578ed8fb4fb037e06b6dac9c",
         420
       ],
-      "source_commit": "0ba8d8844c3d397b69ed7e215db6821fb4199aca",
-      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
+      "source_commit": "f4fb557a23f737f4b087b04a89ef326cff4695b7",
+      "reason": "#2197/#2198 counter-model verifier: shared receipt-identity check on both scopes, partial-scope patch recomputation and partial-pair materialization; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2737,11 +2737,11 @@
         493
       ],
       "candidate": [
-        "a791fa246d7d280982796c94b68488d019bda4a4ebcff2297f484bf5957f1c61",
+        "844a1f8e2dc58f71ef66bbb8da04acf76c2fadb6da38dd673232f7d8bfe34b9d",
         493
       ],
-      "source_commit": "0ba8d8844c3d397b69ed7e215db6821fb4199aca",
-      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
+      "source_commit": "f4fb557a23f737f4b087b04a89ef326cff4695b7",
+      "reason": "#2197/#2198 counter-model verifier: shared receipt-identity check on both scopes, partial-scope patch recomputation and partial-pair materialization; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -3004,11 +3004,11 @@
         420
       ],
       "candidate": [
-        "399d7b490a922afa65cd500fc0b63a1873727cb73075a377697519d778438eaf",
+        "e00defc4e0a552da6555251dc6cd4a110816133e2301003065eec3c702bca798",
         420
       ],
-      "source_commit": "0ba8d8844c3d397b69ed7e215db6821fb4199aca",
-      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
+      "source_commit": "f4fb557a23f737f4b087b04a89ef326cff4695b7",
+      "reason": "#2197/#2198 counter-model verifier: shared receipt-identity check on both scopes, partial-scope patch recomputation and partial-pair materialization; checksum rows derive from the same Make build."
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
@@ -3058,11 +3058,11 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "a791fa246d7d280982796c94b68488d019bda4a4ebcff2297f484bf5957f1c61",
+        "844a1f8e2dc58f71ef66bbb8da04acf76c2fadb6da38dd673232f7d8bfe34b9d",
         493
       ],
-      "source_commit": "0ba8d8844c3d397b69ed7e215db6821fb4199aca",
-      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
+      "source_commit": "f4fb557a23f737f4b087b04a89ef326cff4695b7",
+      "reason": "#2197/#2198 counter-model verifier: shared receipt-identity check on both scopes, partial-scope patch recomputation and partial-pair materialization; checksum rows derive from the same Make build."
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -3376,11 +3376,11 @@
         420
       ],
       "candidate": [
-        "f8ea23e59d50ba8b4da9c911be349a5b5a5851c3ec737663d46e5e3ac3556ab2",
+        "9ac8b7b749507752bea14e4e68899dbccc1d32a392560e3c288e605f1b4a46a4",
         420
       ],
-      "source_commit": "0ba8d8844c3d397b69ed7e215db6821fb4199aca",
-      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
+      "source_commit": "f4fb557a23f737f4b087b04a89ef326cff4695b7",
+      "reason": "#2197/#2198 counter-model verifier: shared receipt-identity check on both scopes, partial-scope patch recomputation and partial-pair materialization; checksum rows derive from the same Make build."
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -3394,11 +3394,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "a791fa246d7d280982796c94b68488d019bda4a4ebcff2297f484bf5957f1c61",
+        "844a1f8e2dc58f71ef66bbb8da04acf76c2fadb6da38dd673232f7d8bfe34b9d",
         493
       ],
-      "source_commit": "0ba8d8844c3d397b69ed7e215db6821fb4199aca",
-      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
+      "source_commit": "f4fb557a23f737f4b087b04a89ef326cff4695b7",
+      "reason": "#2197/#2198 counter-model verifier: shared receipt-identity check on both scopes, partial-scope patch recomputation and partial-pair materialization; checksum rows derive from the same Make build."
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [
