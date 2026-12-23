@@ -2339,6 +2339,9 @@ def test_sibling_worktree_activity_during_a_review_is_accepted(repo, tmp_path):
         "shared-hook",
         "shared-non-branch-config",
         "own-branch-config",
+        "replace-ref",
+        "replace-ref-then-packed",
+        "shared-description",
     ],
 )
 def test_owned_or_shared_security_changes_during_a_review_still_refuse(repo, tmp_path, case):
@@ -2352,6 +2355,12 @@ def test_owned_or_shared_security_changes_during_a_review_still_refuse(repo, tmp
         "shared-hook": [{"write": str(common / "hooks" / "pre-commit"), "text": "#!/bin/sh\nexit 0\n"}],
         "shared-non-branch-config": [_git_step(sibling, "config", "core.hooksPath", "/nonexistent/hooks")],
         "own-branch-config": [_git_step(sibling, "config", "branch.mine.remote", "elsewhere")],
+        "replace-ref": [_git_step(sibling, "replace", "base", "mine")],
+        "replace-ref-then-packed": [
+            _git_step(sibling, "replace", "base", "mine"),
+            _git_step(sibling, "pack-refs", "--all"),
+        ],
+        "shared-description": [{"write": str(common / "description"), "text": "MUTATED\n"}],
     }[case]
     launcher, ran = _mid_run_claude(tmp_path, steps)
     with pytest.raises(claude_run.Refused, match="source checkout changed"):

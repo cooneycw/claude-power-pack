@@ -43,8 +43,9 @@ claude-run.py validate    --input PACKET
    - **Bound:** HEAD, and the branch it points through by name and by value;
      the index, status, tracked file/dir modes and bytes and untracked
      non-ignored content of this worktree; this worktree's own git-dir except
-     its reflogs; and, from the shared common dir, the files that change how git
-     behaves: `config` (every key, including this worktree's own
+     its reflogs; `refs/replace/*` by value, loose or packed, because a replace
+     ref makes git substitute one object for another wherever it reads it; and,
+     from the shared common dir, the files that change how git behaves: `config` (every key, including this worktree's own
      `branch.<name>.*`), `hooks/`, `info/`, `objects/info/alternates` and
      `http-alternates`, `description`, `branches/` and `remotes/`.
    - **Released**, because sibling worktrees change them during ordinary work
@@ -57,11 +58,13 @@ claude-run.py validate    --input PACKET
      worktree's own loose branch ref and expires its reflog, which is why the
      branch is bound by value and reflogs are released everywhere.
    - **What this no longer detects:** an escaped child writing an unrelated ref
-     or a reflog. In a shared common dir that write cannot be told apart from a
-     neighbour's commit or fetch, so binding it refused every review in a busy
-     repository. It is acceptable because refs and reflogs are not executable,
-     and the snapshot and the reviewed patch are materialized from pinned SHAs
-     before Claude launches, so no ref can change what was reviewed.
+     (any ref outside `refs/replace/`) or a reflog. In a shared common dir that
+     write cannot be told apart from a neighbour's commit or fetch, so binding it
+     refused every review in a busy repository. It is acceptable because such
+     refs and reflogs are not executable and do not change how git reads
+     objects, and this run's snapshot and reviewed patch are materialized from
+     pinned SHAs before Claude launches, so no ref can change what this run
+     reviewed.
 5. **Stream & process supervision** (`stream`): strict UTF-8 decoding for
    accepted streams (with tolerant decoding preserved for egress observation),
    strict unique-key NDJSON `stream-json` verification (single `init` and

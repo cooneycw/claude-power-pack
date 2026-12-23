@@ -26,11 +26,13 @@ Read-only is defence in depth across five independent layers:
                  own git-dir minus reflogs, and the shared files that steer git
                  (config minus other branches' sections, hooks, info, object
                  alternates). Sibling worktrees' refs, reflogs, objects and
-                 bookkeeping are released (``RELEASED_GIT_PATHS``, #2211), so an
-                 escaped child writing an unrelated ref or a reflog is not
-                 detected: in a shared common dir it cannot be told from a
-                 neighbour, refs are not executable, and the snapshot and patch
-                 are pinned before launch.
+                 bookkeeping are released (``RELEASED_GIT_PATHS``, #2211), except
+                 refs/replace/*, which substitutes objects and stays bound by
+                 value. An escaped child writing an unrelated ref or a reflog is
+                 not detected: in a shared common dir it cannot be told from a
+                 neighbour, such refs are not executable and do not change how
+                 git reads objects, and this run's snapshot and patch are pinned
+                 before launch.
 5. stream      - strict ``stream-json`` verification: unique-key JSON, one init,
                  one result, consistent session_id on every record, role-specific
                  content blocks, real served Claude model, every completed tool
@@ -169,12 +171,13 @@ _RFC3339_RE = re.compile(
 # are materialized from pinned SHAs before claude launches. The cost, stated plainly:
 # an escaped child writing one of these (an unrelated ref, a reflog) is no longer
 # detected, because in a shared dir it cannot be told apart from a neighbour. Refs and
-# reflogs are not executable; everything that changes how git behaves stays bound.
+# reflogs are not executable; everything that changes how git behaves stays bound,
+# including refs/replace/*, which source_fingerprint binds by value.
 # A test pins this set; widening it is a reviewed change, never a quiet one.
 RELEASED_GIT_PATHS: dict[str, str] = {
     "refs": (
         "other worktrees' branches, tags and remote-tracking refs; this worktree's branch is bound by "
-        "name and value instead"
+        "name and value, and refs/replace/* (object substitution) is bound by value"
     ),
     "packed-refs": "rewritten by any worktree's gc, which packs even this worktree's own loose branch ref",
     "logs": (
@@ -967,6 +970,11 @@ def source_fingerprint(root: Path) -> dict[str, Any]:
     """
     head = _git(root, "rev-parse", "HEAD").strip()
     head_ref = _symbolic_head(root)
+    # refs/replace/* substitutes objects wherever git reads them, so it is bound
+    # by value (loose or packed) even though the rest of refs/ is released.
+    replace_refs = hashlib.sha256(
+        _git_bytes(root, "for-each-ref", "--format=%(objectname) %(refname)", "refs/replace/")
+    ).hexdigest()
     index = hashlib.sha256(_git_bytes(root, "ls-files", "-s", "-z")).hexdigest()
     status = _git_bytes(root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 
@@ -997,6 +1005,7 @@ def source_fingerprint(root: Path) -> dict[str, Any]:
     return {
         "head": head,
         "head_ref": head_ref,
+        "replace_refs": replace_refs,
         "index": index,
         "status": hashlib.sha256(status).hexdigest(),
         "tracked": tracked_digest.hexdigest(),
