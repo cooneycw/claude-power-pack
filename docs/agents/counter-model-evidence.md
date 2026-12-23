@@ -118,6 +118,11 @@ These compare endpoints, not transient changes restored between observations.
 Remove owned observation files after the receipt is written. Historical records
 without observations retain their shape contract; they do not acquire invented
 measurements. No historical receipt is rewritten.
+Live required evaluation verifies the same identities on every scope (#2197,
+#2198). The recorded patch fingerprint is recomputed from the merge base and
+target. A claimed `default_ref`, in the artifact or the observation, must be the
+authoritative default branch, and an observed `merge_base` must be the recomputed
+merge base. See [the receipt script](../scripts/counter-model-receipt.md).
 The patch producer refuses dirty work rather than silently omitting it:
 
 ```bash
