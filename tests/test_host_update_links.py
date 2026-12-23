@@ -752,3 +752,43 @@ def test_script_data_files_matches_flow_helpers_install_nonexec_helpers(source, 
     assert nonexec_helpers == set(links_mod.SCRIPT_DATA_FILES)
     assert all(modes[name] == "100644" for name in links_mod.SCRIPT_DATA_FILES)
     assert links_mod.SCRIPT_DATA_FILES.isdisjoint(links_mod.RETIRED_SCRIPT_DATA_FILES)
+
+
+def test_claude_links_batches_dir_fsync_once_per_modified_kind_and_fails_loudly(source, tmp_path, monkeypatch):
+    """ClaudeLinks flushes each modified kind dir once per refresh and propagates fsync errors."""
+    home = tmp_path / "home"
+    adapter = seed(home, source)
+    fsync_dirs: list[Path] = []
+    real_fsync = os.fsync
+
+    def traced_fsync(fd: int) -> None:
+        real_fsync(fd)
+        try:
+            fsync_dirs.append(Path(os.readlink(f"/proc/self/fd/{fd}")).resolve())
+        except OSError:
+            pass
+
+    monkeypatch.setattr(links_mod.os, "fsync", traced_fsync)
+    row = adapter.operate(request(source), verify_only=False)
+    assert row.exit_code == 0 and row.action == "refreshed", row
+    commands_dir = (home / ".claude/commands").resolve()
+    scripts_dir = (home / ".claude/scripts").resolve()
+    assert fsync_dirs.count(commands_dir) == 1, f"expected 1 batched fsync on commands dir, got {fsync_dirs}"
+    assert fsync_dirs.count(scripts_dir) == 1, f"expected 1 batched fsync on scripts dir, got {fsync_dirs}"
+
+    # No-op second refresh performs zero directory fsyncs.
+    fsync_dirs.clear()
+    noop = adapter.operate(request(source), verify_only=False)
+    assert noop.exit_code == 0 and noop.action == "unchanged", noop
+    assert not fsync_dirs, f"expected 0 fsyncs on unchanged links refresh, got {fsync_dirs}"
+
+    # Fault injection: an os.fsync error on a modified kind directory fails loudly (exit 1, action failed).
+    home_err = tmp_path / "home-err"
+    adapter_err = seed(home_err, source, ("scripts",))
+
+    def fail_fsync(fd: int) -> None:
+        raise OSError(5, "simulated links dir fsync EIO")
+
+    monkeypatch.setattr(links_mod.os, "fsync", fail_fsync)
+    failed = adapter_err.operate(request(source), verify_only=False)
+    assert failed.exit_code == 1 and failed.action == "failed", failed

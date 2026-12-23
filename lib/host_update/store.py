@@ -377,17 +377,21 @@ def publish(scope: Scope, build: ExpectedBuild, before: Snapshot, request: Reque
     scope.write(pending, (json.dumps(journal) + "\n").encode())
     expected = {p.name: p for p in packages}
     if not before.record_only:
+        staged_root = transaction / "staged"
         for package in packages:
-            dest = transaction / "staged" / package.name
+            dest = staged_root / package.name
             scope.mkdir(dest)
             for path, member in package.members.items():
-                scope.write(dest / path, member.content, member.mode)
-        for name in sorted((before.records.keys() | expected.keys()) - blocked):
-            dest = scope.package(name)
-            if scope.stat(dest) is not None:
-                scope.rename(dest, transaction / "backup" / name)
-            if name in expected:
-                scope.rename(transaction / "staged" / name, dest)
+                scope.stage_write(dest / path, member.content, member.mode)
+        if packages:
+            scope.sync_tree(staged_root)
+        with scope.deferred_dir_sync():
+            for name in sorted((before.records.keys() | expected.keys()) - blocked):
+                dest = scope.package(name)
+                if scope.stat(dest) is not None:
+                    scope.rename(dest, transaction / "backup" / name)
+                if name in expected:
+                    scope.rename(staged_root / name, dest)
     # Verify actual bytes independently BEFORE publishing their ownership record.
     for package in packages:
         wanted = {p: OwnedMember(m.sha256, m.mode) for p, m in package.members.items()}

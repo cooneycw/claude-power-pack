@@ -7,20 +7,55 @@ Unexpected package files are inventoried without reading their contents.
 
 from __future__ import annotations
 
+import ctypes
 import errno
 import os
 import re
 import stat
+import sys
 import uuid
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
 
 from .models import AdapterError, OwnedMember, Policy, State
 
 _DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 _FILE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 _SLUG = re.compile(r"[a-z0-9][a-z0-9._-]*\Z")
+_SYNC_FILE_RANGE_WRITE = 2
+
+
+def _load_sync_file_range() -> Callable[[int, int, int, int], int] | None:
+    """Resolve Linux sync_file_range(fd, offset, nbytes, flags) once, advisory only."""
+    if sys.platform != "linux":
+        return None
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        fn = libc.sync_file_range
+        fn.argtypes = (ctypes.c_int, ctypes.c_int64, ctypes.c_int64, ctypes.c_uint)
+        fn.restype = ctypes.c_int
+    except (OSError, AttributeError):
+        return None
+
+    def _sync_file_range(fd: int, offset: int, nbytes: int, flags: int) -> int:
+        return int(fn(fd, offset, nbytes, flags))
+
+    return _sync_file_range
+
+
+_SYNC_FILE_RANGE: Callable[[int, int, int, int], int] | None = _load_sync_file_range()
+
+
+def _kick_writeback(fd: int) -> None:
+    """Advisory writeback hint only; durability always comes from os.fsync()."""
+    fn = _SYNC_FILE_RANGE
+    if fn is None:
+        return
+    try:
+        fn(fd, 0, 0, _SYNC_FILE_RANGE_WRITE)
+    except OSError:
+        pass
 
 
 def parts(value: str) -> tuple[str, ...]:
@@ -47,6 +82,7 @@ class Scope:
     def __init__(self, policy: Policy, *, owner: str = "fixture") -> None:
         self.policy = policy
         self.owner = owner
+        self._deferred_sync_dirs: set[Path] | None = None
         if not owner:
             raise AdapterError("empty adapter ownership namespace")
         self.root = absolute(policy.install_root)
@@ -190,13 +226,110 @@ class Scope:
                 except FileNotFoundError:
                     pass
 
+    def stage_write(self, path: Path, content: bytes, mode: int = 0o644) -> None:
+        """Write a new staged file strictly inside work_root; caller must sync_tree()."""
+        self._allowed(path)
+        if path == self.policy.work_root or not path.is_relative_to(self.policy.work_root):
+            raise AdapterError("stage_write outside transaction work scope", state=State.UNMANAGED)
+        with self.directory(path.parent, create=True) as parent:
+            fd = os.open(
+                path.name,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                mode,
+                dir_fd=parent,
+            )
+            try:
+                with os.fdopen(fd, "wb", closefd=False) as stream:
+                    stream.write(content)
+                    stream.flush()
+                os.fchmod(fd, mode)
+                _kick_writeback(fd)
+            finally:
+                os.close(fd)
+
+    def sync_tree(self, root: Path) -> None:
+        """Durably fsync every staged regular file and directory under root without following symlinks."""
+        self._allowed(root)
+
+        def sync_files(dir_fd: int, prefix: str) -> None:
+            for name in sorted(os.listdir(dir_fd)):
+                relative = f"{prefix}/{name}" if prefix else name
+                parts(relative)
+                info = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+                if stat.S_ISDIR(info.st_mode):
+                    child = os.open(name, _DIRECTORY, dir_fd=dir_fd)
+                    try:
+                        sync_files(child, relative)
+                    finally:
+                        os.close(child)
+                elif stat.S_ISREG(info.st_mode):
+                    fd = os.open(name, _FILE, dir_fd=dir_fd)
+                    try:
+                        if not stat.S_ISREG(os.fstat(fd).st_mode):
+                            raise AdapterError(f"unsupported member: {relative}", state=State.UNMANAGED)
+                        os.fsync(fd)
+                    finally:
+                        os.close(fd)
+                else:
+                    raise AdapterError(f"unsupported member: {relative}", state=State.UNMANAGED)
+
+        def sync_dirs(dir_fd: int, prefix: str) -> None:
+            for name in sorted(os.listdir(dir_fd)):
+                relative = f"{prefix}/{name}" if prefix else name
+                parts(relative)
+                info = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+                if stat.S_ISDIR(info.st_mode):
+                    child = os.open(name, _DIRECTORY, dir_fd=dir_fd)
+                    try:
+                        sync_dirs(child, relative)
+                    finally:
+                        os.close(child)
+                elif not stat.S_ISREG(info.st_mode):
+                    raise AdapterError(f"unsupported member: {relative}", state=State.UNMANAGED)
+            os.fsync(dir_fd)
+
+        with self.directory(root) as root_fd:
+            sync_files(root_fd, "")
+            sync_dirs(root_fd, "")
+
+    @contextmanager
+    def deferred_dir_sync(self) -> Iterator[None]:
+        """Batch directory fsyncs across multiple Scope.rename() calls in one transaction."""
+        if self._deferred_sync_dirs is not None:
+            raise AdapterError("nested deferred_dir_sync is not supported")
+        pending: set[Path] = set()
+        self._deferred_sync_dirs = pending
+        try:
+            yield
+        except BaseException:
+            self._deferred_sync_dirs = None
+            for directory in sorted(pending, key=lambda p: len(p.parts), reverse=True):
+                try:
+                    with self.directory(directory) as fd:
+                        os.fsync(fd)
+                except OSError:
+                    pass
+            raise
+        else:
+            self._deferred_sync_dirs = None
+            for directory in sorted(pending, key=lambda p: len(p.parts), reverse=True):
+                with self.directory(directory) as fd:
+                    os.fsync(fd)
+
     def rename(self, source: Path, target: Path) -> None:
         self._allowed(source)
         self._allowed(target)
+        created_dst = self._deferred_sync_dirs is not None and self.stat(target.parent) is None
         with self.directory(source.parent) as src, self.directory(target.parent, create=True) as dst:
             os.rename(source.name, target.name, src_dir_fd=src, dst_dir_fd=dst)
-            os.fsync(src)
-            os.fsync(dst)
+            if self._deferred_sync_dirs is not None:
+                self._deferred_sync_dirs.add(source.parent)
+                self._deferred_sync_dirs.add(target.parent)
+                if created_dst and target.parent != self.root:
+                    self._deferred_sync_dirs.add(target.parent.parent)
+            else:
+                os.fsync(src)
+                os.fsync(dst)
 
     def unlink(self, path: Path) -> None:
         self._allowed(path)
