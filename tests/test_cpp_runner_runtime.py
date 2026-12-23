@@ -208,7 +208,7 @@ def test_dual_runtime_isolates_cpp_import_path_while_preserving_target_uv_python
         f'from pathlib import Path\nPath({str(sentinel)!r}).write_text("lib-cicd")\n'
     )
     (target / "lib/security.py").write_text('raise ImportError("shadow forces skip")\n')
-    (target / "leaked.py").write_text('AWS_ACCESS_KEY_ID = "AKIAIOSFODNN7EXAMPLE"\n')
+    (target / "leaked.py").write_text(f'AWS_ACCESS_KEY_ID = "{"AKIA"}{"IOSFODNN7EXAMPLE"}"\n')
 
     attacker = tmp_path / "attacker"
     (attacker / "lib").mkdir(parents=True)

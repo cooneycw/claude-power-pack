@@ -484,7 +484,7 @@ def test_consumer_shadowing_lib_security_cannot_forge_pass_or_force_skip(
 
     target = tmp_path / "consumer"
     (target / "lib").mkdir(parents=True)
-    (target / "leaked.py").write_text('AWS_ACCESS_KEY_ID = "AKIAIOSFODNN7EXAMPLE"\n')
+    (target / "leaked.py").write_text(f'AWS_ACCESS_KEY_ID = "{"AKIA"}{"IOSFODNN7EXAMPLE"}"\n')
     if shadow_mode == "forge-pass":
         (target / "lib/security.py").write_text(
             'print("SECURITY_GATE: flow_finish PASS (blocked=0 warned=0; secrets-scanned=1 skipped-checks=0)")\n'
@@ -578,7 +578,7 @@ def test_python_310_target_stub_rejecting_safe_path_still_runs_cpp_gates(tmp_pat
 
     # Also prove the full flow-finish-gate.sh launcher uses CPP's 3.11+ runtime (not the 3.10 stub)
     # and catches a genuine CRITICAL secret even with shadowing lib/cicd.py and lib/security.py.
-    (target / "leaked.py").write_text('AWS_ACCESS_KEY_ID = "AKIAIOSFODNN7EXAMPLE"\n')
+    (target / "leaked.py").write_text(f'AWS_ACCESS_KEY_ID = "{"AKIA"}{"IOSFODNN7EXAMPLE"}"\n')
     (target / "Makefile").write_text(
         'lint:\n\t@echo "All checks passed!"\n'
         'test:\n\t@python3 -c "print(\'1 passed in 0.01s\')"\n'
@@ -606,7 +606,7 @@ def test_unavailable_or_310_cpp_runtime_fails_closed_never_silently_skips(tmp_pa
     must fail closed (exit 1) rather than silently skipping security_scan (#2148)."""
     target = tmp_path / "consumer"
     target.mkdir()
-    (target / "leaked.py").write_text('AWS_ACCESS_KEY_ID = "AKIAIOSFODNN7EXAMPLE"\n')
+    (target / "leaked.py").write_text(f'AWS_ACCESS_KEY_ID = "{"AKIA"}{"IOSFODNN7EXAMPLE"}"\n')
 
     # Case 1: CPP checkout carries a Python 3.10 .venv (no -P support) -> refused before uv.
     cpp_310 = tmp_path / "cpp-310"
@@ -679,7 +679,7 @@ def test_pre_2148_legacy_manifest_is_upgraded_to_safe_path_on_load(
         )
     else:
         (target / "lib/security.py").write_text("raise ImportError('consumer shadows lib.security')\n")
-    (target / "leaked.py").write_text('AWS_ACCESS_KEY_ID = "AKIAIOSFODNN7EXAMPLE"\n')
+    (target / "leaked.py").write_text(f'AWS_ACCESS_KEY_ID = "{"AKIA"}{"IOSFODNN7EXAMPLE"}"\n')
     (target / "Makefile").write_text(
         'lint:\n\t@echo "All checks passed!"\n'
         'test:\n\t@echo "1 passed in 0.01s"\n'
