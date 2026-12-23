@@ -732,7 +732,8 @@ def measured(path, *args, **kwargs):
     if st.st_ino == {blob.stat().st_ino}:
         if {extra_bytes is None}:
             raise PermissionError(path)
-        return types.SimpleNamespace(st_mode=st.st_mode, st_dev=st.st_dev, st_ino=st.st_ino, st_blocks={blocks})
+        return types.SimpleNamespace(st_mode=st.st_mode, st_dev=st.st_dev, st_ino=st.st_ino,
+                                     st_nlink=st.st_nlink, st_blocks={blocks})
     return st
 os.lstat = measured
 """
@@ -810,3 +811,15 @@ gate_tmp_begin
                          env=env, capture_output=True, text=True, timeout=30)
     assert got.returncode == 0, got.stdout + got.stderr
     assert "FLOW_FINISH_GATE_TMP: removed " in got.stdout
+
+
+def test_kept_unverified_root_reports_unknown_usage_once(tmp_path: Path) -> None:
+    root = plant_root(tmp_path)
+    (root / ".cpp-gate").unlink()
+    command = 'source "$1"; GATE_TMP_ROOT="$2"; KEEP_BASETEMP=1 gate_tmp_end'
+    got = subprocess.run(["bash", "-c", command, "bash", str(LIB), str(root)],
+                         capture_output=True, text=True, timeout=30)
+    assert got.returncode == 0 and root.exists()
+    usage, retained = got.stdout.splitlines()
+    assert usage == f"FLOW_FINISH_GATE_TMP_USAGE: unknown root={root}"
+    assert retained.startswith(f"FLOW_FINISH_GATE_TMP: retained {root} (KEEP_BASETEMP=1:")

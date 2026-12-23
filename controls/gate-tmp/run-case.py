@@ -80,10 +80,9 @@ def unlock_all(path: Path) -> None:
 holder = None
 with tempfile.TemporaryDirectory(prefix="gate-tmp-control-") as tmp:
     parent = Path(tmp) / "parent"
-    parent.mkdir()
+    parent.mkdir(mode=0o700)
     try:
         if case["verb"] == "floor":
-            mine = plant(parent, "cgMin")
             mixed = case.get("neighbour") == "live-cpp"
             if mixed:
                 # 50 GiB admits two legacy budgets but falls short of 20 + 40.
@@ -96,7 +95,25 @@ with tempfile.TemporaryDirectory(prefix="gate-tmp-control-") as tmp:
                 fixture = Path(tmp) / "gate-tmp.sh"
                 fixture.write_text(program.replace(start, start + capacity, 1))
                 gate = str(fixture)
-                neighbour = plant(parent, "cgCpp", budget="40", inodes="6000000")
+                (Path(tmp) / "pyproject.toml").write_text('[project]\nname = "claude-power-pack"\n')
+                if "gate_tmp_begin()" in program:
+                    # Let the real CPP gate choose and publish its reservation.
+                    # Its shell exits, then hold() reacquires that same marker.
+                    env = dict(os.environ, TMPDIR=str(parent))
+                    for key in ("CPP_GATE_TMP_BUDGET_GIB", "CPP_GATE_TMP_INODE_BUDGET"):
+                        env.pop(key, None)
+                    started = subprocess.run(["bash", "-c", 'source "$1" && gate_tmp_begin', "bash", gate],
+                                             cwd=tmp, env=env, capture_output=True, text=True, timeout=60)
+                    roots = list(parent.glob("cg???"))
+                    if started.returncode or len(roots) != 1:
+                        verdict("ERROR", "CPP peer setup failed\n" + started.stdout + started.stderr)
+                        sys.exit(EXIT[outcome])
+                    neighbour = roots[0]
+                else:
+                    # The constructed shell-only anchor implements just the direct verbs.
+                    neighbour = plant(parent, "cgCpp")
+            mine = plant(parent, "cgMin")
+            if mixed:
                 first = run("floor", str(mine), case["budget"], case["inodes"])
                 if first.returncode != 0 or "GATE_TMP_FLOOR: ok" not in first.stdout:
                     verdict("ERROR", "baseline admission failed\n" + first.stdout)

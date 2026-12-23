@@ -99,26 +99,28 @@ def identity():
 
 def allocated(root):
     """Count the root and its entries once per device/inode, including links."""
-    seen = {}
-    total = 0
+    seen = set()
+    total = count = 0
     pending = [root]
     try:
         while pending:
             path = pending.pop()
             st = os.lstat(path)
-            if st.st_dev not in seen:
-                seen[st.st_dev] = set()
-            device = seen[st.st_dev]
-            if st.st_ino in device:
-                continue
-            device.add(st.st_ino)
+            # Only multiply linked files can recur in a normal directory tree.
+            # Track directories as well to avoid revisiting a bind mount.
+            if stat.S_ISDIR(st.st_mode) or st.st_nlink > 1:
+                key = (st.st_dev, st.st_ino)
+                if key in seen:
+                    continue
+                seen.add(key)
+            count += 1
             total += st.st_blocks * 512
             if stat.S_ISDIR(st.st_mode):
                 with os.scandir(path) as entries:
                     pending.extend(entry.path for entry in entries)
     except OSError:
         return None
-    return total, sum(map(len, seen.values()))
+    return total, count
 
 def report_usage(root, head):
     usage = allocated(root)
@@ -259,6 +261,8 @@ def cmd_floor(root, budget_gib, inode_budget):
 def cmd_remove(root, wait):
     got = marker_fd(root, want_head=True)
     if got is None:
+        if wait is None:
+            return 1  # The caller reports unknown usage and retention once.
         print(f"GATE_TMP_REMOVE: retained {root} (not a verified gate root)")
         return 1
     fd, head = got

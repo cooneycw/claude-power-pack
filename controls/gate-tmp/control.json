@@ -84,6 +84,14 @@
  ],
  "mutations": [
   {
+   "name": "cpp-marker-uses-measured-default",
+   "protection": "a CPP peer publishes its measured reservation (bad-undercharged-cpp-peer)",
+   "find": "cpp\\) budget=40; inodes=6000000",
+   "replace": "cpp) budget=20; inodes=1000000",
+   "count": 1,
+   "expect": "caught"
+  },
+  {
    "name": "sweep-respects-the-lock",
    "protection": "a root whose lifetime lock is held is never swept (bad-live-root-kept)",
    "find": "            if not try_lock\\(fd\\):\\n                kept \\+= 1",
