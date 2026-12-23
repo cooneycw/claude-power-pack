@@ -13,11 +13,13 @@ import shutil
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
+from contextlib import ExitStack
 from pathlib import Path
 
 import pytest
 
 from lib.disposable_git import init_disposable_repository, isolated_git_environment
+from tests.install_home import SHM, scratch_home
 from tests.test_host_update_adapters import cli as adapters_cli
 from tests.test_host_update_adapters import isolated_host_update_env
 from tests.test_host_update_adapters import source as source_fixture
@@ -188,6 +190,15 @@ def test_isolated_host_update_env_strips_git_endpoint_and_defer_defaults() -> No
     assert "SECOND_OPINION_URL" not in explicit_defer
 
 
+def _assert_scratch_home_route(home: Path, route: str, fallback_base: Path) -> None:
+    """Verify scratch_home selected either a tmpfs holder under /dev/shm or the on-disk fallback."""
+    if route.startswith("tmpfs "):
+        assert home.is_relative_to(SHM), f"tmpfs route {route!r} produced non-SHM home {home}"
+    else:
+        assert route.startswith("pytest tmp_path ("), f"unexpected scratch_home route: {route!r}"
+        assert home == fallback_base / "home", f"disk fallback {route!r} produced {home} != {fallback_base / 'home'}"
+
+
 @pytest.mark.timeout(300)
 @pytest.mark.parametrize("mode", ["index-only", "dir-and-worktree"])
 def test_host_update_fixtures_and_runners_leave_decoy_repo_byte_identical(
@@ -218,20 +229,25 @@ def test_host_update_fixtures_and_runners_leave_decoy_repo_byte_identical(
     cloned = source_fixture.__wrapped__(clone_tmp, template)
     assert _decoy_snapshot(decoy) == before, f"source fixture mutated decoy under {mode}"
 
-    home_cli = tmp_path / f"home-cli-{mode}"
-    home_cli.mkdir()
-    cli_proc, cli_report = adapters_cli(cloned, home_cli, "refresh", "--select", "codex")
-    assert cli_proc.returncode == 0, cli_report
-    assert _decoy_snapshot(decoy) == before, f"adapters.cli mutated decoy under {mode}"
+    with ExitStack() as stack:
+        cli_base = tmp_path / f"home-cli-{mode}"
+        home_cli, route_cli = stack.enter_context(scratch_home(cli_base))
+        _assert_scratch_home_route(home_cli, route_cli, cli_base)
+        home_cli.mkdir(parents=True)
+        cli_proc, cli_report = adapters_cli(cloned, home_cli, "refresh", "--select", "codex")
+        assert cli_proc.returncode == 0, cli_report
+        assert _decoy_snapshot(decoy) == before, f"adapters.cli mutated decoy under {mode}"
 
-    # 3. Exercise run_maintained (maintained /cpp:update bash fences) on an enrolled home.
-    home_maint = tmp_path / f"home-maint-{mode}"
-    home_maint.mkdir()
-    seed_proc, seed_report = adapters_cli(cloned, home_maint, "refresh", "--select", "codex")
-    assert seed_proc.returncode == 0, seed_report
-    maint = run_maintained(cloned, home_maint, finish=True)
-    assert "CPP_REFRESH_EXIT=0" in maint.stdout, maint.stdout + maint.stderr
-    assert _decoy_snapshot(decoy) == before, f"run_maintained mutated decoy under {mode}"
+        # 3. Exercise run_maintained (maintained /cpp:update bash fences) on an enrolled home.
+        maint_base = tmp_path / f"home-maint-{mode}"
+        home_maint, route_maint = stack.enter_context(scratch_home(maint_base))
+        _assert_scratch_home_route(home_maint, route_maint, maint_base)
+        home_maint.mkdir(parents=True)
+        seed_proc, seed_report = adapters_cli(cloned, home_maint, "refresh", "--select", "codex")
+        assert seed_proc.returncode == 0, seed_report
+        maint = run_maintained(cloned, home_maint, finish=True)
+        assert "CPP_REFRESH_EXIT=0" in maint.stdout, maint.stdout + maint.stderr
+        assert _decoy_snapshot(decoy) == before, f"run_maintained mutated decoy under {mode}"
 
     # 4. Exercise fixture CLI (test_host_update_cli.cli).
     case = Case(tmp_path / f"fixture-case-{mode}")
@@ -273,17 +289,19 @@ def test_second_opinion_sse_env_does_not_alter_host_update_verdicts(
     cloned = source_fixture.__wrapped__(clone_tmp, template)
 
     # 1. Subprocess cli() selecting antigravity + qwen (both read SECOND_OPINION_URL).
-    home_cli = tmp_path / "home-sse-cli"
-    home_cli.mkdir()
-    proc, report = adapters_cli(cloned, home_cli, "refresh", "--select", "antigravity", "--select", "qwen")
-    assert proc.returncode == 0, report
-    by_harness = {row["harness"]: row for row in report["results"]}
-    assert by_harness["antigravity"]["after"]["state"] == "current"
-    assert by_harness["qwen"]["after"]["state"] == "current"
+    sse_base = tmp_path / "home-sse-cli"
+    with scratch_home(sse_base) as (home_cli, route_sse):
+        _assert_scratch_home_route(home_cli, route_sse, sse_base)
+        home_cli.mkdir(parents=True)
+        proc, report = adapters_cli(cloned, home_cli, "refresh", "--select", "antigravity", "--select", "qwen")
+        assert proc.returncode == 0, report
+        by_harness = {row["harness"]: row for row in report["results"]}
+        assert by_harness["antigravity"]["after"]["state"] == "current"
+        assert by_harness["qwen"]["after"]["state"] == "current"
 
-    # 2. Subprocess run_maintained() with antigravity + qwen enrolled.
-    maint = run_maintained(cloned, home_cli, finish=True)
-    assert "CPP_REFRESH_EXIT=0" in maint.stdout, maint.stdout + maint.stderr
+        # 2. Subprocess run_maintained() with antigravity + qwen enrolled.
+        maint = run_maintained(cloned, home_cli, finish=True)
+        assert "CPP_REFRESH_EXIT=0" in maint.stdout, maint.stdout + maint.stderr
 
     # 3. Focused in-process adapter regression run via isolated nested pytest with
     #    SECOND_OPINION_URL=/sse, proving conftest.py autouse isolation and verifying
