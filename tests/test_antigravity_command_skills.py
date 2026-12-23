@@ -2760,6 +2760,7 @@ def test_flow_deploy_verify_runs_smoke_in_consumer_cwd_isolates_imports_and_chec
         "#!/usr/bin/env bash\n"
         f'pwd -P >> "{smoke_cwd_log}"\n'
         f'mode="$(cat "{smoke_mode_file}")"\n'
+        'if [ "$mode" = "delay_after_deploy" ] && [ -f .claude/deploy-ran ]; then sleep 0.2; fi\n'
         'if [ "$mode" = "fail_after_deploy" ] && [ -f .claude/deploy-ran ]; then exit 1; fi\n'
         'echo "consumer-smoke-ok"\n',
         encoding="utf-8",
@@ -2778,6 +2779,7 @@ def test_flow_deploy_verify_runs_smoke_in_consumer_cwd_isolates_imports_and_chec
         "health:\n"
         "  deploy_verification:\n"
         "    enabled: true\n"
+        "    on_latency_regression: ignore\n"
         "  smoke_tests:\n"
         "    - name: consumer-smoke\n"
         "      command: ./scripts/smoke.sh\n",
@@ -2811,6 +2813,17 @@ def test_flow_deploy_verify_runs_smoke_in_consumer_cwd_isolates_imports_and_chec
     assert len(recorded_cwds) >= 2 and all(c == str(consumer.resolve()) for c in recorded_cwds), recorded_cwds
     deploy_log = (consumer / ".claude/deploy.log").read_text(encoding="utf-8")
     assert "verify:proceed" in deploy_log, deploy_log
+
+    # 1b. #2204: artificial post-deploy smoke delay (> 100ms floor) must still record verify:proceed.
+    (consumer / ".claude/deploy.log").unlink()
+    (consumer / ".claude/deploy-ran").unlink(missing_ok=True)
+    smoke_mode_file.write_text("delay_after_deploy", encoding="utf-8")
+    r_delay = subprocess.run(["bash", "-c", step7b], cwd=tmp_path, env=gate_env,
+                             capture_output=True, text=True, check=False)
+    assert r_delay.returncode == 0, r_delay.stdout + r_delay.stderr
+    delay_log = (consumer / ".claude/deploy.log").read_text(encoding="utf-8")
+    assert "| 0 | verify:proceed" in delay_log, delay_log
+    smoke_mode_file.write_text("ok", encoding="utf-8")
 
     # 2. Rollback verdict: post-deploy smoke fails -> exit 1 and deploy.log records verify:rollback (not 0!).
     (consumer / ".claude/deploy.log").unlink()
@@ -2996,6 +3009,127 @@ def test_flow_deploy_verify_runs_smoke_in_consumer_cwd_isolates_imports_and_chec
     assert compose_log.read_text(encoding="utf-8").strip() == "prod_app"
     mast_log = (consumer / ".claude/deploy.log").read_text(encoding="utf-8")
     assert "| master | 0 | verify:proceed" in mast_log, mast_log
+
+
+def test_flow_deploy_verify_default_policy_maps_injected_latency_regression_to_verify_review(
+    tmp_path, owned_cpp_checkout
+):
+    """#2204: deterministic zero-sleep proof that default on_latency_regression ('review') maps an
+    injected smoke latency regression (50ms -> 250ms) through real lib.cicd.verify + Step 7b bash
+    into `| 0 | verify:review` (never `verify:proceed`), while `on_latency_regression: ignore` maps
+    the identical injected latency to `verify:proceed`."""
+    import json
+    import shutil
+
+    from lib.cicd.config import DeployVerificationConfig
+    from tests.conftest import uv_child_env
+
+    default_vconf = DeployVerificationConfig()
+    assert default_vconf.on_latency_regression == "review"
+    assert default_vconf.latency_floor_ms == 100.0
+    assert default_vconf.latency_regression_pct == 50.0
+
+    built_pkgs = {p.name: p.members["SKILL.md"].content.decode("utf-8") for p in build(head()).packages}
+    auto_fences = re.findall(r"^[ \t]*```bash\n(.*?)\n[ \t]*```[ \t]*$", built_pkgs["flow-auto"], flags=re.M | re.S)
+    step7b_raw = next(b for b in auto_fences if "lib.cicd verify" in b)
+    step7b = step7b_raw.replace("/opt/claude-power-pack", str(tmp_path / "fixture-opt-absent"))
+
+    consumer = tmp_path / "consumer-latency"
+    (consumer / ".claude").mkdir(parents=True)
+    (consumer / "Makefile").write_text(
+        ".PHONY: deploy\n"
+        "deploy:\n\t@mkdir -p .claude && touch .claude/deploy-ran && echo deployed\n",
+        encoding="utf-8",
+    )
+    default_cfg = (
+        "health:\n"
+        "  deploy_verification:\n"
+        "    enabled: true\n"
+        "  smoke_tests:\n"
+        "    - name: consumer-smoke\n"
+        "      command: true\n"
+    )
+    (consumer / ".claude/cicd.yml").write_text(default_cfg, encoding="utf-8")
+    init_and_commit(consumer, "consumer with default deploy_verification latency policy")
+    git(consumer, "branch", "-M", "main")
+
+    iso_home = tmp_path / "iso-home"
+    (iso_home / "Projects").mkdir(parents=True)
+    (iso_home / "Projects/claude-power-pack").symlink_to(owned_cpp_checkout)
+    st_file = tmp_path / "deploy-state" / "flow.json"
+    subprocess.run(
+        ["python3", "-I", "-c", commands._FLOW_STATE_SAVE_PY, str(st_file), "main_repo", str(consumer)],
+        check=True,
+    )
+
+    real_uv = shutil.which("uv")
+    assert real_uv is not None
+    # Intercept ONLY `python -m lib.cicd verify` inside real uv so capture_snapshot returns
+    # deterministic latencies (50ms baseline -> 250ms post-deploy, zero wall-clock sleep)
+    # while executing real CICDConfig.load(), save_baseline(), verify_deployment(), and Step 7b bash.
+    inject_script = tmp_path / "inject_latency_verify.py"
+    inject_script.write_text(
+        "import sys\n"
+        "from unittest.mock import patch\n"
+        "from lib.cicd import cli, verify\n"
+        "is_baseline = '--baseline' in sys.argv\n"
+        "elapsed = 50.0 if is_baseline else 250.0\n"
+        "snap = verify.VerificationSnapshot(probes=[\n"
+        "    verify.ProbeResult(name='consumer-smoke', kind='smoke', passed=True, elapsed_ms=elapsed, detail='ok'),\n"
+        "])\n"
+        "with patch.object(verify, 'capture_snapshot', return_value=snap):\n"
+        "    raise SystemExit(cli.main(sys.argv[1:]))\n",
+        encoding="utf-8",
+    )
+    wrap_bin = tmp_path / "wrap-uv-bin"
+    wrap_bin.mkdir()
+    (wrap_bin / "uv").write_text(
+        "#!/usr/bin/env bash\n"
+        'args=()\n'
+        'replaced=0\n'
+        'while [ "$#" -gt 0 ]; do\n'
+        '  if [ "$replaced" -eq 0 ] && [ "$1" = "-m" ] && [ "${2:-}" = "lib.cicd" ] && [ "${3:-}" = "verify" ]; then\n'
+        f'    args+=("{inject_script}" "verify")\n'
+        '    shift 3\n'
+        '    replaced=1\n'
+        '    continue\n'
+        '  fi\n'
+        '  args+=("$1")\n'
+        '  shift\n'
+        'done\n'
+        f'exec "{real_uv}" "${{args[@]}}"\n',
+        encoding="utf-8",
+    )
+    (wrap_bin / "uv").chmod(0o755)
+
+    gate_env = {
+        **uv_child_env(),
+        "HOME": str(iso_home),
+        "FLOW_STATE_FILE": str(st_file),
+        "PATH": f"{wrap_bin}:{uv_child_env()['PATH']}",
+    }
+
+    # 1. Default policy (on_latency_regression omitted -> 'review'): 50ms -> 250ms (+400%) -> verify:review!
+    r_review = subprocess.run(["bash", "-c", step7b], cwd=tmp_path, env=gate_env,
+                              capture_output=True, text=True, check=False)
+    assert r_review.returncode == 0, r_review.stdout + r_review.stderr
+    baseline_data = json.loads((consumer / ".claude/deploy-baseline.json").read_text(encoding="utf-8"))
+    assert baseline_data["probes"][0]["elapsed_ms"] == 50.0
+    review_log = (consumer / ".claude/deploy.log").read_text(encoding="utf-8")
+    assert "| 0 | verify:review" in review_log and "verify:proceed" not in review_log, review_log
+
+    # 2. Same injected 50ms -> 250ms regression with on_latency_regression: ignore -> verify:proceed!
+    (consumer / ".claude/deploy.log").unlink()
+    (consumer / ".claude/deploy-ran").unlink(missing_ok=True)
+    (consumer / ".claude/cicd.yml").write_text(
+        default_cfg.replace("enabled: true\n", "enabled: true\n    on_latency_regression: ignore\n"),
+        encoding="utf-8",
+    )
+    r_ignore = subprocess.run(["bash", "-c", step7b], cwd=tmp_path, env=gate_env,
+                              capture_output=True, text=True, check=False)
+    assert r_ignore.returncode == 0, r_ignore.stdout + r_ignore.stderr
+    ignore_log = (consumer / ".claude/deploy.log").read_text(encoding="utf-8")
+    assert "| 0 | verify:proceed" in ignore_log and "verify:review" not in ignore_log, ignore_log
 
 
 def test_flow_pass6_resolver_handoff_repo_closure_pin_prune_master_and_limits(tmp_path):
