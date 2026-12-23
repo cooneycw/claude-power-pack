@@ -112,7 +112,7 @@ EGRESS_TOOLS = {
 
 ALL_LAYERS = frozenset({"tools", "restricted", "snapshot", "observation", "stream"})
 STREAM_TYPES = frozenset({"system", "assistant", "user", "rate_limit_event", "result"})
-RATE_LIMIT_EVENT_ALLOWED_KEYS = frozenset({"type", "rate_limit_info", "session_id", "uuid"})
+RATE_LIMIT_EVENT_ALLOWED_KEYS = frozenset({"type", "rate_limit_info", "session_id", "uuid", "written_at"})
 ASSISTANT_BLOCK_TYPES = frozenset({"text", "thinking", "redacted_thinking", "tool_use"})
 USER_BLOCK_TYPES = frozenset({"text", "input_text", "tool_result"})
 KNOWN_RESULT_SUBTYPES = frozenset({
@@ -293,18 +293,26 @@ class RunResult:
 
 
 # rate_limit_info is metadata, checked by shape rather than by a list of payload
-# names (#2105): identifier keys, no lists, numeric, boolean or null leaves under
-# any key, and string leaves only under the named status keys, as short tokens.
-# Nesting is allowed only where live claude 2.1.322 nests: the named container
-# (unifiedWindows) holds one level of windows (unifiedWindows.<window>), and a
-# window holds leaves only. Text under any other key, and a dict under any key
-# other than a named container - content, message, tool_result, or a name
-# nobody listed - is refused without being named here.
+# names (#2105, #2205): identifier keys, no lists, numeric, boolean or null
+# leaves under any key, and string leaves only under the named status keys, as
+# short tokens. Nesting is allowed only where live claude nests:
+# - unifiedWindows (2.1.322+): one level of identifier-named windows holding
+#   leaves only (unifiedWindows.<window>).
+# - usageScopes (2.1.356+): allowlisted group names (currently "others") mapping
+#   lowercase-hex scope IDs (digit-leading allowed) to leaf-only dicts
+#   (usageScopes.others.<hex-id>).
+# Text under any other key, and a dict under any key other than a named
+# container - content, message, tool_result, or a name nobody listed - is
+# refused without being named here.
 RATE_LIMIT_INFO_TEXT_KEYS = frozenset({
     "status", "rateLimitType", "overageStatus", "overageDisabledReason",
 })
-RATE_LIMIT_INFO_CONTAINER_KEYS = frozenset({"unifiedWindows"})
+RATE_LIMIT_INFO_WINDOW_CONTAINERS = frozenset({"unifiedWindows"})
+RATE_LIMIT_INFO_SCOPE_CONTAINERS = frozenset({"usageScopes"})
+RATE_LIMIT_INFO_CONTAINER_KEYS = RATE_LIMIT_INFO_WINDOW_CONTAINERS | RATE_LIMIT_INFO_SCOPE_CONTAINERS
+RATE_LIMIT_USAGE_SCOPE_GROUPS = frozenset({"others"})
 _RATE_LIMIT_KEY_RE = re.compile(r"\A[A-Za-z][A-Za-z0-9_]{0,63}\Z")
+_RATE_LIMIT_SCOPE_ID_RE = re.compile(r"\A[0-9a-f]{1,64}\Z")
 
 
 def _rate_limit_leaf_ok(key: object, item: object) -> bool:
@@ -319,21 +327,40 @@ def _rate_limit_window_ok(window: object) -> bool:
     return isinstance(window, dict) and all(_rate_limit_leaf_ok(k, v) for k, v in window.items())
 
 
-def _rate_limit_info_ok(value: object) -> bool:
+def _rate_limit_info_error(value: object) -> str | None:
     if not isinstance(value, dict):
-        return False
+        return ""
     for key, item in value.items():
-        if isinstance(item, dict):
-            if key not in RATE_LIMIT_INFO_CONTAINER_KEYS:
-                return False
+        if key in RATE_LIMIT_INFO_WINDOW_CONTAINERS:
+            if not isinstance(item, dict):
+                return f"non-dict container: {_safe_display_token(key)}"
             for name, window in item.items():
                 if not isinstance(name, str) or not _RATE_LIMIT_KEY_RE.fullmatch(name):
-                    return False
+                    return ""
                 if not _rate_limit_window_ok(window):
-                    return False
+                    return ""
+        elif key in RATE_LIMIT_INFO_SCOPE_CONTAINERS:
+            if not isinstance(item, dict):
+                return f"non-dict container: {_safe_display_token(key)}"
+            for group, scopes in item.items():
+                if not isinstance(group, str) or group not in RATE_LIMIT_USAGE_SCOPE_GROUPS:
+                    return f"unexpected usageScopes group: {_safe_display_token(group)}"
+                if not isinstance(scopes, dict):
+                    return f"non-dict usageScopes group: {_safe_display_token(group)}"
+                for scope_id, entry in scopes.items():
+                    if not isinstance(scope_id, str) or not _RATE_LIMIT_SCOPE_ID_RE.fullmatch(scope_id):
+                        return ""
+                    if not _rate_limit_window_ok(entry):
+                        return ""
+        elif isinstance(item, dict):
+            return f"unexpected container: {_safe_display_token(key)}"
         elif not _rate_limit_leaf_ok(key, item):
-            return False
-    return True
+            return ""
+    return None
+
+
+def _rate_limit_info_ok(value: object) -> bool:
+    return _rate_limit_info_error(value) is None
 
 
 def _safe_display_token(value: object, *, fallback: str = "<unrecognised>") -> str:
@@ -1314,10 +1341,18 @@ def parse_stream(
                     "step": idx,
                 })
         elif etype == "rate_limit_event":
-            if not set(event).issubset(RATE_LIMIT_EVENT_ALLOWED_KEYS):
-                raise Refused("claude rate_limit_event carries unexpected fields")
-            if not _rate_limit_info_ok(event.get("rate_limit_info")):
-                raise Refused("claude rate_limit_event has malformed rate_limit_info")
+            unexpected = set(event) - RATE_LIMIT_EVENT_ALLOWED_KEYS
+            if unexpected:
+                names = ", ".join(sorted({_safe_display_token(k) for k in unexpected}))
+                raise Refused(f"claude rate_limit_event carries unexpected fields: {names}")
+            if "written_at" in event:
+                written_at = event.get("written_at")
+                if not isinstance(written_at, str) or not _RFC3339_RE.fullmatch(written_at):
+                    raise Refused("claude rate_limit_event has malformed written_at")
+            info_err = _rate_limit_info_error(event.get("rate_limit_info"))
+            if info_err is not None:
+                detail = f" ({info_err})" if info_err else ""
+                raise Refused(f"claude rate_limit_event has malformed rate_limit_info{detail}")
             ev_uuid = event.get("uuid")
             if not isinstance(ev_uuid, str) or not ev_uuid.strip():
                 raise Refused("claude rate_limit_event has malformed uuid")
