@@ -446,9 +446,14 @@ def check_version(agy: str, env: dict[str, str], cwd: Path) -> str:
     except OSError:
         raise Refused("agy --version could not be executed") from None
     version = (out.stdout or b"").decode("utf-8", errors="replace").strip()
-    if out.returncode == 0 and version in AGY_MEASURED_VERSIONS:
-        return version
     label = measured_versions_label()
+    if out.returncode != 0:
+        raise Refused(
+            "agy --version exited non-zero "
+            f"(expected one of measured versions: {label}; raw output omitted)"
+        )
+    if version in AGY_MEASURED_VERSIONS:
+        return version
     if _VERSION_TOKEN_RE.fullmatch(version):
         raise Refused(
             f"agy version {version!r} is not in measured versions ({label}); "
@@ -1511,9 +1516,9 @@ def validate_status_payload(payload: dict[str, Any]) -> None:
         raise Refused("status payload cli.pinned_version mismatch")
     if cli.get("measured_versions") != list(AGY_MEASURED_VERSIONS):
         raise Refused("status payload cli.measured_versions mismatch")
-    if cli["version_matches_pin"]:
-        if not cli["installed"] or cli.get("version") not in AGY_MEASURED_VERSIONS:
-            raise Refused("status payload cli.version_matches_pin disagrees with installed/version")
+    expected_match = bool(cli["installed"] and cli.get("version") in AGY_MEASURED_VERSIONS)
+    if cli["version_matches_pin"] != expected_match:
+        raise Refused("status payload cli.version_matches_pin disagrees with installed/version")
     if type(auth.get("signed_in")) is not bool:
         raise Refused("status payload auth.signed_in must be boolean")
     auth_state = auth.get("state")

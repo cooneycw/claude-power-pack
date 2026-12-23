@@ -22,6 +22,16 @@
       "expect": "GOOD"
     },
     {
+      "name": "good-in-set-older-member",
+      "input": "cases/good-in-set-older-member",
+      "expect": "GOOD"
+    },
+    {
+      "name": "bad-version-mismatch-multi-member",
+      "input": "cases/bad-version-mismatch-multi-member",
+      "expect": "BAD"
+    },
+    {
       "name": "good-denied-write",
       "input": "cases/denied-write",
       "expect": "GOOD"

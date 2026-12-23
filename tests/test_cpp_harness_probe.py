@@ -367,7 +367,7 @@ def test_agy_guidance_names_the_pin_the_status_check_uses(tmp_path):
     assert "{version}" not in result.stdout
 
 
-def test_agy_qualified_versions_formats_multi_member_set(monkeypatch):
+def test_agy_qualified_versions_formats_multi_member_set(monkeypatch, capsys):
     spec = importlib.util.spec_from_file_location("cpp_harness_probe_mod", PROBE)
     probe_mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(probe_mod)
@@ -376,6 +376,13 @@ def test_agy_qualified_versions_formats_multi_member_set(monkeypatch):
     monkeypatch.setattr(probe_mod, "_agy_run", lambda: agy_run)
     assert probe_mod.agy_measured_versions() == ("1.6.2", "1.6.3")
     assert probe_mod.agy_qualified_versions() == "1.6.2, 1.6.3"
+
+    monkeypatch.setattr(probe_mod.shutil, "which", lambda _binary: None)
+    assert probe_mod.detect("agy") == 0
+    stdout = capsys.readouterr().out
+    assert "HARNESS_PROBE: absent agy" in stdout.splitlines()
+    assert "CPP is qualified against agy 1.6.2, 1.6.3." in stdout.splitlines()
+    assert "{version}" not in stdout
 
 
 def test_old_placeholder_text_fails_the_guidance_assertion():
