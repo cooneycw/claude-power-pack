@@ -1789,11 +1789,11 @@
         420
       ],
       "candidate": [
-        "4725f70ad693c6c7719a0c6c21340577b993825632995c0698f5caae27d428c5",
+        "a7d3e0d4a33b9a5ed613da3d2e7f366294ed6d311cd3ea501d9c90e6e6fe2465",
         420
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "a42d4fdb3c3225393936cae5b6c4e394b15d94f0",
+      "reason": "Approved #2194 Codex login preflight before CI-shape qualification and its generated helper checksum."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1810,11 +1810,11 @@
         493
       ],
       "candidate": [
-        "00039e972619c80ae161fd19f841cab5949ad7ecb8ed752663c85aab3f738a36",
+        "86bc8e485e6a67fab65727afac833da4052e6239e5ea57e217ce5d7f1426a17a",
         493
       ],
-      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh. #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
+      "source_commit": "a42d4fdb3c3225393936cae5b6c4e394b15d94f0",
+      "reason": "Approved #2194 Codex login preflight before CI-shape qualification and its generated helper checksum."
     },
     "flow-auto/scripts/codex-skill-sync.py": {
       "baseline": [

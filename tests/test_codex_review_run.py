@@ -207,6 +207,10 @@ def review_stage(name: str) -> str:
     # Extracted-stage tests bypass main's installed-helper context. Supply the
     # real paired parser and running test interpreter; no copied vocabulary.
     prefix = f'CM_RECEIPT="${{CM_RECEIPT:-{RECEIPT}}}"\n' if name == "review_run" else ""
+    if name in {"review_preflight", "review_run"}:
+        login = re.search(r"^review_check_login\(\) \{\n.*?^\}\n", text, re.S | re.M)
+        assert login, f"{HELPER.name} defines no stage 'review_check_login'"
+        prefix += login.group(0)
     if name == "review_run":
         eff_match = re.search(r"^review_effective_scope\(\) \{\n.*?^\}\n", text, re.S | re.M)
         assert eff_match, f"{HELPER.name} defines no stage 'review_effective_scope'"
@@ -1269,6 +1273,69 @@ def test_review_refuses_mode_arguments_without_launching_codex(tmp_path: Path, o
     assert proc.returncode == 2
     assert _calls(env) == []
     assert not transcript.exists()
+
+
+@requires_git
+@pytest.mark.parametrize(("shape", "diagnostic"), [
+    ("unset", "CODEX_HOME is required for the dedicated Codex login"),
+    ("missing-dir", "CODEX_HOME must name an accessible directory"),
+    ("empty-auth", "CODEX_HOME/auth.json must be a readable, nonempty file"),
+    ("disappears", "CODEX_HOME/auth.json must be a readable, nonempty file"),
+    ("valid", None),
+    ("qualify-only", None),
+])
+def test_login_before_qualification(tmp_path: Path, shape: str, diagnostic: str | None) -> None:
+    work, env = _fixture(tmp_path)
+    auth = Path(env["CODEX_HOME"]) / "auth.json"
+    assert auth.stat().st_size > 0
+    if shape in {"unset", "qualify-only"}:
+        del env["CODEX_HOME"]
+        assert "CODEX_HOME" not in env
+    elif shape == "missing-dir":
+        env["CODEX_HOME"] = str(tmp_path / "absent")
+        assert not Path(env["CODEX_HOME"]).exists()
+    elif shape == "empty-auth":
+        auth.write_bytes(b"")
+        assert auth.stat().st_size == 0
+
+    caller_file = tmp_path / "caller.patch"
+    caller_file.write_text("keep")
+    calls = tmp_path / "qualification-calls"
+    transcript = tmp_path / "transcript.md"
+    assert not calls.exists()
+    # Keep the real entry, diff and launch stages. Only qualification is simulated.
+    script = """
+source "$1"
+shift
+review_ci_shape() {
+    echo qualified >> "$QUALIFICATION_CALLS"
+    if [[ $SHAPE == disappears ]]; then
+        mv -- "$FIXTURE_AUTH" "$FIXTURE_AUTH.moved" || exit 97
+    fi
+}
+codex_review_main "$@"
+"""
+    args = ["--qualify-only"] if shape == "qualify-only" else ["--base", "origin/main", "--transcript", str(transcript)]
+    proc = subprocess.run(["bash", "-c", script, "bash", str(HELPER), *args], cwd=work,
+                          env=dict(env, QUALIFICATION_CALLS=str(calls), SHAPE=shape,
+                                   FIXTURE_AUTH=str(auth), DIFF_FILE=str(caller_file)),
+                          capture_output=True, text=True, timeout=30)
+    try:
+        expected = ["qualified"] if shape in {"valid", "qualify-only", "disappears"} else []
+        assert (calls.read_text().splitlines() if calls.exists() else []) == expected, proc
+        assert caller_file.read_text() == "keep"
+        if diagnostic:
+            assert proc.returncode == 3, proc
+            assert f"CODEX_REVIEW: unavailable ({diagnostic})" in proc.stderr.splitlines()
+        else:
+            assert proc.returncode == 0, proc
+        if shape == "valid":
+            assert "exec" in _calls(env)
+        else:
+            assert _calls(env) == []
+            assert not transcript.exists()
+    finally:
+        _cleanup_stream(proc.stdout)
 
 
 @requires_git

@@ -13,7 +13,7 @@
 #
 # The review mode runs six stages in order, each a function below whose body
 # is the former document block, unchanged except where noted:
-#   review_preflight     codex on PATH, else unavailable
+#   review_preflight     codex on PATH and dedicated login files accessible
 #   review_collect_diff  merge-base diff, untracked files included, the
 #                        canonical committed patch in an enrolled repository
 #   review_ci_shape      mandatory CPP qualification; ordinary consumers no-op
@@ -64,12 +64,29 @@
 
 CODEX_REVIEW_RUNNER_PATH=$(readlink -f -- "${BASH_SOURCE[0]}")
 
+# Check file metadata only. Preflight owns no diff to clean up.
+review_check_login() {
+if [ -z "${CODEX_HOME:-}" ]; then
+    echo "CODEX_REVIEW: unavailable (CODEX_HOME is required for the dedicated Codex login)" >&2
+    return 3
+fi
+if ! CODEX_HOME=$(cd -- "$CODEX_HOME" && pwd -P) 2>/dev/null; then
+    echo "CODEX_REVIEW: unavailable (CODEX_HOME must name an accessible directory)" >&2
+    return 3
+fi
+if ! [[ -f $CODEX_HOME/auth.json && -r $CODEX_HOME/auth.json && -s $CODEX_HOME/auth.json ]]; then
+    echo "CODEX_REVIEW: unavailable (CODEX_HOME/auth.json must be a readable, nonempty file)" >&2
+    return 3
+fi
+}
+
 # Step 1 - exit 3 is the "unavailable" contract: a caller degrades and continues.
 review_preflight() {
 if ! command -v codex >/dev/null 2>&1; then
     echo "CODEX_REVIEW: unavailable (Codex CLI not found - npm install -g @openai/codex; codex login)"
     exit 3
 fi
+review_check_login || exit 3
 }
 
 # Step 2 - what the review is about: committed and uncommitted work since the merge base.
@@ -320,16 +337,8 @@ esac
 # absolute path. approval_policy is pinned to "never" so no host configuration
 # can approve a sandbox-denied command into running outside the sandbox.
 # Fail CLOSED: an empty HOME that could not be made would hand over the real one.
-if [ -z "${CODEX_HOME:-}" ]; then
-    echo "CODEX_REVIEW: unavailable (CODEX_HOME is required for the dedicated Codex login)" >&2
-    rm -f "$DIFF_FILE"; exit 3
-fi
-if ! CODEX_HOME=$(cd -- "$CODEX_HOME" && pwd -P) 2>/dev/null; then
-    echo "CODEX_REVIEW: unavailable (CODEX_HOME must name an accessible directory)" >&2
-    rm -f "$DIFF_FILE"; exit 3
-fi
-if ! [[ -f $CODEX_HOME/auth.json && -r $CODEX_HOME/auth.json && -s $CODEX_HOME/auth.json ]]; then
-    echo "CODEX_REVIEW: unavailable (CODEX_HOME/auth.json must be a readable, nonempty file)" >&2
+# Qualification can take minutes. Recheck before setting up the reviewer.
+if ! review_check_login; then
     rm -f "$DIFF_FILE"; exit 3
 fi
 config_dir=${CODEX_REVIEW_RUNNER_PATH%/*}
