@@ -71,7 +71,29 @@ def _bump_patch(version: str, delta: int) -> str:
     return f"{parts[0]}.{parts[1]}.{int(parts[2]) + delta}"
 
 
+def _derive_older_unmeasured(measured: tuple[str, ...]) -> str:
+    """Derive a semver strictly below every measured member so it can never collide."""
+    parsed = []
+    for ver in measured:
+        core = re.split(r"[-+]", ver, maxsplit=1)[0]
+        parts = core.split(".")
+        assert len(parts) >= 3 and all(p.isdigit() for p in parts[:3]), f"non-semver version: {ver!r}"
+        parsed.append((int(parts[0]), int(parts[1]), int(parts[2])))
+    major, minor, patch = min(parsed)
+    if patch > 0:
+        candidate = f"{major}.{minor}.{patch - 1}"
+    elif minor > 0:
+        candidate = f"{major}.{minor - 1}.0"
+    elif major > 0:
+        candidate = f"{major - 1}.0.0"
+    else:
+        candidate = _bump_patch(measured[-1], 3)
+    assert candidate not in measured
+    return candidate
+
+
 _NEWEST_MEASURED = agy_run.AGY_MEASURED_VERSIONS[-1]
+_OLDER_UNMEASURED = _derive_older_unmeasured(agy_run.AGY_MEASURED_VERSIONS)
 _NEXT_UNMEASURED = _bump_patch(_NEWEST_MEASURED, 1)
 _NEXT2_UNMEASURED = _bump_patch(_NEWEST_MEASURED, 2)
 _SYNTH_LOG_VERSION = _bump_patch(_NEWEST_MEASURED, 97)
@@ -199,7 +221,7 @@ def test_auto_update_disabled_in_version_probe_and_model_call(repo, tmp_path, ca
 
 # --- measured version set and permission mode ---------------------------------
 
-@pytest.mark.parametrize("version", ["0.0.1", _NEXT_UNMEASURED, _NEXT2_UNMEASURED])
+@pytest.mark.parametrize("version", [_OLDER_UNMEASURED, _NEXT_UNMEASURED, _NEXT2_UNMEASURED])
 def test_any_other_agy_version_is_refused_by_name(repo, tmp_path, version):
     """Any unmeasured older or newer CLI version outside AGY_MEASURED_VERSIONS is refused
     by name, citing the measured set (#2068, #2175, #2188, #2189)."""
@@ -221,6 +243,24 @@ def test_the_re_measured_agy_version_is_accepted(tmp_path):
         ver_dir.mkdir()
         fake = make_fake(ver_dir, version=ver)
         assert agy_run.check_version(str(fake), ENV, ver_dir) == ver
+
+
+def test_singleton_measured_set_accepts_member_and_refuses_outside(tmp_path, monkeypatch):
+    """#2188/#2189: explicit singleton measured-set coverage persists even when production has >1 member."""
+    singleton = (_NEWEST_MEASURED,)
+    monkeypatch.setattr(agy_run, "AGY_MEASURED_VERSIONS", singleton)
+    ok_dir = tmp_path / "singleton-ok"
+    ok_dir.mkdir()
+    ok_fake = make_fake(ok_dir, version=_NEWEST_MEASURED)
+    assert agy_run.check_version(str(ok_fake), ENV, ok_dir) == _NEWEST_MEASURED
+    bad_dir = tmp_path / "singleton-bad"
+    bad_dir.mkdir()
+    bad_fake = make_fake(bad_dir, version=_NEXT_UNMEASURED)
+    with pytest.raises(
+        agy_run.Refused,
+        match=rf"'{re.escape(_NEXT_UNMEASURED)}' is not in measured versions \({re.escape(_NEWEST_MEASURED)}\)",
+    ):
+        agy_run.check_version(str(bad_fake), ENV, bad_dir)
 
 
 def test_measured_version_set_accepts_every_member_and_refuses_outside(repo, tmp_path, monkeypatch):
@@ -264,7 +304,7 @@ def test_measured_version_set_accepts_every_member_and_refuses_outside(repo, tmp
     ):
         agy_run.validate_exec_packet(bad_exec)
 
-    for bad in ("0.0.1", _NEXT2_UNMEASURED):
+    for bad in (_OLDER_UNMEASURED, _NEXT2_UNMEASURED):
         d = tmp_path / f"bad-{bad}"
         d.mkdir()
         fake = make_fake(d, version=bad)
@@ -2136,7 +2176,7 @@ def test_status_not_signed_in_and_version_mismatch_and_enoexec(tmp_path):
     # Unpinned version
     d2 = tmp_path / "wrong-ver"
     d2.mkdir()
-    fake2 = make_fake(d2, version="9.9.9")
+    fake2 = make_fake(d2, version=_NEXT_UNMEASURED)
     res2 = _cli("status", "--json", cwd=d2, env=_fake_path_env(fake2))
     assert res2.returncode == 3
     p2 = agy_run.strict_json_loads(res2.stdout)

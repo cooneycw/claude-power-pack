@@ -48,7 +48,7 @@ case = json.loads((Path(sys.argv[1]) / "case.fixture").read_text(encoding="utf-8
 gate = sys.argv[2]
 subcommand = case.get("subcommand", "ask")
 
-_VERSION_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9._%+-])@[A-Za-z][A-Za-z0-9_]*")
+_PROSE_VERSION_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9._%+-])@[A-Za-z0-9_-]+(?![A-Za-z0-9_-])")
 
 
 def _bump_patch(version: str, delta: int) -> str:
@@ -59,16 +59,33 @@ def _bump_patch(version: str, delta: int) -> str:
     return f"{parts[0]}.{parts[1]}.{int(parts[2]) + delta}"
 
 
-def _resolve_tokens(text: str, mapping: dict[str, str]) -> str:
+def _unknown_token_error(tok: str) -> None:
+    sys.stderr.write(f"unknown symbolic version token: {tok}\n")
+    print("AGY_RUN_CONTROL: ERROR")
+    raise SystemExit(3)
+
+
+def _resolve_exact_version_token(value: str, mapping: dict[str, str]) -> str:
+    """Resolve an exact symbolic version field (scenario.version or extra_measured_versions).
+
+    Any value containing '@' must match a known symbolic token in its entirety so
+    typos like '@next_patch-2' or '@_unknown' never partially substitute or slip through.
+    """
+    if "@" not in value:
+        return value
+    if value not in mapping:
+        _unknown_token_error(value)
+    return mapping[value]
+
+
+def _resolve_prose_tokens(text: str, mapping: dict[str, str]) -> str:
     def _replace(match: re.Match[str]) -> str:
         tok = match.group(0)
         if tok not in mapping:
-            sys.stderr.write(f"unknown symbolic version token: {tok}\n")
-            print("AGY_RUN_CONTROL: ERROR")
-            raise SystemExit(3)
+            _unknown_token_error(tok)
         return mapping[tok]
 
-    return _VERSION_TOKEN_RE.sub(_replace, text)
+    return _PROSE_VERSION_TOKEN_RE.sub(_replace, text)
 
 
 def _resolve_case_versions(raw_case: dict) -> tuple[dict, list[str]]:
@@ -81,28 +98,28 @@ def _resolve_case_versions(raw_case: dict) -> tuple[dict, list[str]]:
         "@next_patch_2": _bump_patch(newest, 2),
     }
     raw_extra = raw_case.get("extra_measured_versions") or []
-    extra_versions = [_resolve_tokens(str(v), base_tokens) for v in raw_extra]
+    extra_versions = [_resolve_exact_version_token(str(v), base_tokens) for v in raw_extra]
     effective = tuple(dict.fromkeys([*agy_run.AGY_MEASURED_VERSIONS, *extra_versions]))
     all_tokens = {**base_tokens, "@measured_set": ", ".join(effective)}
 
     resolved = dict(raw_case)
     scenario_copy = dict(raw_case.get("scenario", {}))
     if isinstance(scenario_copy.get("version"), str):
-        scenario_copy["version"] = _resolve_tokens(scenario_copy["version"], all_tokens)
+        scenario_copy["version"] = _resolve_exact_version_token(scenario_copy["version"], base_tokens)
     resolved["scenario"] = scenario_copy
 
     if "refusal" in raw_case:
         ref = raw_case["refusal"]
         if isinstance(ref, str):
-            resolved["refusal"] = _resolve_tokens(ref, all_tokens)
+            resolved["refusal"] = _resolve_prose_tokens(ref, all_tokens)
         elif isinstance(ref, list):
-            resolved["refusal"] = [_resolve_tokens(str(x), all_tokens) for x in ref]
+            resolved["refusal"] = [_resolve_prose_tokens(str(x), all_tokens) for x in ref]
     if "status_check" in raw_case:
         sc = raw_case["status_check"]
         if isinstance(sc, str):
-            resolved["status_check"] = _resolve_tokens(sc, all_tokens)
+            resolved["status_check"] = _resolve_prose_tokens(sc, all_tokens)
         elif isinstance(sc, list):
-            resolved["status_check"] = [_resolve_tokens(str(x), all_tokens) for x in sc]
+            resolved["status_check"] = [_resolve_prose_tokens(str(x), all_tokens) for x in sc]
     return resolved, extra_versions
 
 
