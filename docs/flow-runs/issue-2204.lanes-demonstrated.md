@@ -1,10 +1,10 @@
-<!-- lanes-demonstrated run=9a37bfe5b90b4a978e2b1981b376f3ad plan=d94b743d5b5b36bb332cc495f5f221d10df6bd7b23d76498893803c5f47f71b4 -->
+<!-- lanes-demonstrated run=9a37bfe5b90b4a978e2b1981b376f3ad plan=38fa062dd22e5a2a8488569cbbe08438abe53fd0a211749892a7a6827e338b51 -->
 
 | Lane | Result | Evidence |
 |---|---|---|
-| Checkout | passed | Linked worktree `/home/cooneycw/Projects/claude-power-pack-issue-2204-fix-tests-deploy-verify-green-path-test-reads-wall` plus disposable consumer git repos in `tmp_path` |
-| Harness | passed | Claude install (`lib/antigravity_commands.py` building real `flow-auto` Step 7b bash from `.claude/commands/flow/auto.md`; codex install not covered — test-only change) |
-| Project state | passed | Both consumer `.claude/cicd.yml` with `on_latency_regression: ignore` (green path + 0.2s artificial post-deploy delay) and default policy (`on_latency_regression` omitted -> `"review"`, zero-sleep injected `50ms -> 250ms` latency -> `| 0 | verify:review`) |
+| Checkout | passed | Linked worktree (`../claude-power-pack-issue-2204-fix-tests-deploy-verify-green-path-test-reads-wall`) plus disposable consumer git repos in `tmp_path` |
+| Harness | passed | Claude install (`lib/antigravity_commands.py` building real `flow-auto` Step 7b bash from `.claude/commands/flow/auto.md`; codex install not covered - test-only change) |
+| Project state | passed | Both non-adopted consumer (no `.claude/cicd.yml` -> `| 0 | verify:none`) and adopted `.claude/cicd.yml` (`on_latency_regression: ignore` with verified 0.2s delay marker -> `verify:proceed`; default `review` policy with non-regressed `50ms -> 50ms` -> `verify:proceed` and injected regression -> `verify:review`) |
 | Toolchain version | passed | Host Python 3.11 + real `uv` child runtime (`uv_child_env()`); CI pinned uv/Python runs in Woodpecker CI |
 | Run location | passed | CPP worktree root (`pytest`) and external `tmp_path` cwd outside consumer and CPP roots (Step 7b bash execution) |
 | Gate target | passed | Consumer repo with decoy `lib/cicd.py` and `./scripts/smoke.sh`, plus CPP itself via `make verify` / `flow-finish-gate.sh` |

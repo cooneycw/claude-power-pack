@@ -21,7 +21,7 @@ section; nothing earlier is edited, and every check reads only its own run.
 
 ### Section B evidence
 - Commits since 2026-12-23T04:46:10Z: none touching tests/test_antigravity_command_skills.py or lib/cicd/.
-- Merged PRs since 2026-12-23: #2203 (06:19:59Z, merge-renewal test), #2201 (05:38:05Z, #2170 counter-model) — neither touches tests/test_antigravity_command_skills.py or lib/cicd/.
+- Merged PRs since 2026-12-23: #2203 (06:19:59Z, merge-renewal test), #2201 (05:38:05Z, #2170 counter-model) - neither touches tests/test_antigravity_command_skills.py or lib/cicd/.
 - Duplicate/superseding issues: none (test added by #2109 / PR #2152; no open issue supersedes #2204).
 - Sibling worktrees on this host: none touching tests/test_antigravity_command_skills.py.
 
@@ -36,7 +36,7 @@ Risks: Step 7b bash must be extracted from `.claude/commands/flow/auto.md` (not 
 | Lane | Status | Values / notes |
 |---|---|---|
 | Checkout | will test | linked worktree for this run + disposable consumer git repos in `tmp_path` |
-| Harness | will test | claude install (Antigravity command-skill generator executing real Step 7b bash from `.claude/commands/flow/auto.md`; codex install not covered — test-only change) |
+| Harness | will test | claude install (Antigravity command-skill generator executing real Step 7b bash from `.claude/commands/flow/auto.md`; codex install not covered - test-only change) |
 | Driver | not applicable | test-only change; no driver dispatch logic changed |
 | Coordination | not applicable | no coordination lock or admission logic changed |
 | CI provider | not applicable | no CI provider logic changed |
