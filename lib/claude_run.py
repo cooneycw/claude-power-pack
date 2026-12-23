@@ -328,9 +328,26 @@ def _rate_limit_window_ok(window: object) -> bool:
     return isinstance(window, dict) and all(_rate_limit_leaf_ok(k, v) for k, v in window.items())
 
 
+def _named_drift(label: str, names: list[object]) -> str:
+    """Every unexpected sibling name, sanitized and sorted, so one live run names
+    all of a CLI release's additions rather than only the first (#2205)."""
+    shown = sorted({_safe_display_token(name) for name in names})
+    return f"unexpected {label}{'s' if len(shown) > 1 else ''}: {', '.join(shown)}"
+
+
 def _rate_limit_info_error(value: object) -> str | None:
     if not isinstance(value, dict):
         return ""
+    known = RATE_LIMIT_INFO_WINDOW_CONTAINERS | RATE_LIMIT_INFO_SCOPE_CONTAINERS
+    drifted = [key for key, item in value.items() if key not in known and isinstance(item, dict)]
+    if drifted:
+        return _named_drift("container", drifted)
+    for key in RATE_LIMIT_INFO_SCOPE_CONTAINERS:
+        scopes_by_group = value.get(key)
+        if isinstance(scopes_by_group, dict):
+            groups = [g for g in scopes_by_group if not isinstance(g, str) or g not in RATE_LIMIT_USAGE_SCOPE_GROUPS]
+            if groups:
+                return _named_drift("usageScopes group", groups)
     for key, item in value.items():
         if key in RATE_LIMIT_INFO_WINDOW_CONTAINERS:
             if item is None:

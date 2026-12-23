@@ -1894,6 +1894,59 @@ def test_rate_limit_event_refuses_unexpected_top_level_keys_with_sanitized_names
     assert "\n" not in msg
 
 
+def _live_2_1_356_event(**extra: object) -> dict[str, object]:
+    """The complete accepted 2.1.356 event, so a drift case differs from it by one key."""
+    return {
+        "type": "rate_limit_event",
+        "written_at": "2026-12-23T07:35:00.123456Z",
+        "rate_limit_info": {
+            "status": "allowed",
+            "unifiedWindows": {"seven_day": {"utilization": 0.42, "resetsAt": 1700000000, "status": "allowed"}},
+            "usageScopes": {"others": {"264d05e766ec": {"at_limit": False, "resets_at": 1700000000,
+                                                        "utilization": 0}}},
+        },
+        "session_id": "11111111-2222-3333-4444-555555555555",
+        "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        **extra,
+    }
+
+
+def test_an_unexpected_key_on_the_complete_2_1_356_event_is_still_refused():
+    """Codex pass 1 (#2205): drift is refused even when written_at and usageScopes are present,
+    so a regression that relaxes the allowlist whenever the new fields appear is caught."""
+    genuine = claude_run.parse_stream(_stream(INIT, ASST_OK, _live_2_1_356_event(), RES_OK))
+    assert genuine["session_id"] == "11111111-2222-3333-4444-555555555555", \
+        "precondition: the complete 2.1.356 event without the extra key is accepted"
+    with pytest.raises(claude_run.Refused) as exc:
+        claude_run.parse_stream(_stream(INIT, ASST_OK, _live_2_1_356_event(extra_drift_key="RL-SECRET-VAL"),
+                                        RES_OK))
+    msg = str(exc.value)
+    assert "claude rate_limit_event carries unexpected fields: extra_drift_key" in msg
+    assert "RL-SECRET" not in msg
+
+
+@pytest.mark.parametrize(
+    ("info", "expected"),
+    [
+        ({"status": "allowed", "zetaBox": {}, "alphaBox": {}}, "unexpected containers: alphaBox, zetaBox"),
+        ({"status": "allowed", "alphaBox": {}, "zetaBox": {}}, "unexpected containers: alphaBox, zetaBox"),
+        ({"usageScopes": {"team": {}, "primary": {}}}, "unexpected usageScopes groups: primary, team"),
+        ({"usageScopes": {"primary": {}, "team": {}, "others": {}}}, "unexpected usageScopes groups: primary, team"),
+        ({"usageScopes": {"RL-SECRET a": {}, "RL-SECRET b": {}}}, "unexpected usageScopes group: <unrecognised>"),
+    ],
+    ids=["containers-reverse-order", "containers-forward-order", "groups", "groups-beside-a-valid-one",
+         "unsafe-groups-collapse"],
+)
+def test_every_unexpected_nested_name_is_named_together(info, expected):
+    """Codex pass 1 (#2205): one live run names every addition, sorted, whatever the
+    order the CLI emitted them in - not only the first one met."""
+    with pytest.raises(claude_run.Refused) as exc:
+        claude_run.parse_stream(_rate_limit_stream(info))
+    msg = str(exc.value)
+    assert "malformed rate_limit_info" in msg and expected in msg, msg
+    assert "RL-SECRET" not in msg
+
+
 @pytest.mark.parametrize(
     "bad_written_at",
     [12345, None, True, {"ts": "2026-12-23T00:00:00Z"}, "", "   ", "2026-12-23", "RL-SECRET-NOT-RFC3339"],
