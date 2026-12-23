@@ -2185,20 +2185,20 @@
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "4282938d41ffd343e2058ff367a71085374413ce87fef6d31c574d971047b34c",
+        "9ae4ba0918bc068c8bd0d309a34fb2c01eaec6186a334b939bc2d2e1d6973521",
         420
       ],
-      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh. #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
+      "source_commit": "667d42295101559bcc5416f623a18b3788985df2",
+      "reason": "#2205 claude-run rate_limit_event fields (lib/claude_run.py and its manifest), re-derived on main 786805ff; checksum rows derive from the same Make build."
     },
     "flow-doctor/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "dd55751374e814d002af891b54c056654bdd0d51c3c69f0795d1f30410e34eb4",
+        "45f55d12b488c34394690badba0f46480eec450da4694b63fcb8b5a80e35976e",
         420
       ],
-      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh. #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
+      "source_commit": "667d42295101559bcc5416f623a18b3788985df2",
+      "reason": "#2205 claude-run rate_limit_event fields (lib/claude_run.py and its manifest), re-derived on main 786805ff; checksum rows derive from the same Make build."
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2890,20 +2890,20 @@
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "4282938d41ffd343e2058ff367a71085374413ce87fef6d31c574d971047b34c",
+        "9ae4ba0918bc068c8bd0d309a34fb2c01eaec6186a334b939bc2d2e1d6973521",
         420
       ],
-      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh. #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
+      "source_commit": "667d42295101559bcc5416f623a18b3788985df2",
+      "reason": "#2205 claude-run rate_limit_event fields (lib/claude_run.py and its manifest), re-derived on main 786805ff; checksum rows derive from the same Make build."
     },
     "flow-repair/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "dd55751374e814d002af891b54c056654bdd0d51c3c69f0795d1f30410e34eb4",
+        "45f55d12b488c34394690badba0f46480eec450da4694b63fcb8b5a80e35976e",
         420
       ],
-      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh. #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
+      "source_commit": "667d42295101559bcc5416f623a18b3788985df2",
+      "reason": "#2205 claude-run rate_limit_event fields (lib/claude_run.py and its manifest), re-derived on main 786805ff; checksum rows derive from the same Make build."
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
