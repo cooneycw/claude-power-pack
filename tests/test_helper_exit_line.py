@@ -124,14 +124,15 @@ NAMESPACES = {
 #: helper basename -> the installed helper that invokes it (#2021).
 #:
 #: The contract above exists for helpers a CALLER runs and trims. An internal
-#: helper's status reaches no caller directly: `gh-pr-merge.sh` execs the
-#: coordinator, which relays the merger as its child, and `GH_PR_MERGE_EXIT=` is
-#: the LAST stderr line callers tail for (#1031). A second exit line from the
-#: coordinator would land after it and break that, so the coordinator is exempt
-#: from a namespace instead - but only on EVIDENCE, checked below: it is invoked
-#: by its named installed caller, and by no caller-facing surface (command doc,
-#: skill, Makefile, template, AGENTS.md/CLAUDE.md). A member that any of those
-#: names directly is a caller-invoked helper and must declare a namespace.
+#: helper has no caller-facing namespace of its own: when `gh-pr-merge.sh` execs
+#: the coordinator, the child merger suppresses its shell trap and the
+#: coordinator writes the single final `GH_PR_MERGE_EXIT=` line after lease
+#: release (#2051), while standalone invocations and pre-exec errors keep the
+#: merger's trap. The coordinator is therefore exempt from a separate namespace
+#: - but only on EVIDENCE, checked below: it is invoked by its named installed
+#: caller, and by no caller-facing surface (command doc, skill, Makefile,
+#: template, AGENTS.md/CLAUDE.md). A member that any of those names directly is
+#: a caller-invoked helper and must declare a namespace.
 INTERNAL_HELPERS = {
     "gh-pr-merge-coordination.py": "gh-pr-merge.sh",
 }
