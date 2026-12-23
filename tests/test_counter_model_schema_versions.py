@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -309,7 +310,7 @@ def test_genuine_partial_scope_records_on_the_default_branch_still_validate(tmp_
 # Each row forges ONE field on an otherwise true receipt.
 
 
-def _identity_repo(tmp_path: Path) -> dict[str, object]:
+def _identity_repo(tmp_path: Path) -> dict[str, Any]:
     """main -> c1 -> head on the branch, plus a commit off to the side."""
     from lib.disposable_git import init_disposable_repository
 
