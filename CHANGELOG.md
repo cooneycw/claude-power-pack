@@ -88,6 +88,10 @@ checkout) to pick up the changed helpers and packaged skills.
 
 ### Fixed
 
+- Coordinated merges now use a short private socket directory when the
+  temporary path is too long. Directory and bind failures explain why the
+  merge stopped before it requested a lease (#2209).
+
 - **Refuse delta (`--since`) review base as `scope=full` merge evidence**
   (#2137, PR #2147). `scripts/counter-model-receipt.py` (`write`, `validate`,
   and `enrolment`) persists `reviewed_artifact.review_delta`, canonical
