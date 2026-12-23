@@ -73,13 +73,15 @@ def invoke(
         binary.rename(original)
         active = str(stubs["_call_log"]) + ".active"
         timed_out = str(stubs["_call_log"]) + ".timed_out"
+        wait_seconds_file = str(stubs["_call_log"]) + ".wait_seconds"
         assert not Path(active).exists()
-        binary.write_text(
-            f"#!{sys.executable}\n"
+        wait_script = binary.with_name("gh-wait.py")
+        wait_script.write_text(
             "import os, pathlib, signal, subprocess, sys, time\n"
             f"original = {str(original)!r}\n"
             f"active = pathlib.Path({active!r})\n"
             f"timed_out = pathlib.Path({timed_out!r})\n"
+            f"wait_seconds_file = pathlib.Path({wait_seconds_file!r})\n"
             f"call_log = pathlib.Path({str(stubs['_call_log'])!r})\n"
             f"mode = {merge_wait!r}\n"
             f"timeout = {float(merge_wait_timeout)!r}\n"
@@ -98,16 +100,22 @@ def invoke(
             "        raise SystemExit(128 + signum)\n"
             "    signal.signal(signal.SIGTERM, _on_signal)\n"
             "    signal.signal(signal.SIGINT, _on_signal)\n"
-            "    active.write_text('', encoding='utf-8')\n"
+            "    baseline = (\n"
+            "        call_log.read_text(encoding='utf-8').splitlines().count('event heartbeat-during-merge')\n"
+            "        if call_log.exists()\n"
+            "        else 0\n"
+            "    )\n"
+            "    wait_started = time.monotonic()\n"
             "    try:\n"
-            "        deadline = time.monotonic() + timeout\n"
+            "        active.write_text('', encoding='utf-8')\n"
+            "        deadline = wait_started + timeout\n"
             "        if mode == 'heartbeats':\n"
             "            while True:\n"
             "                lines = call_log.read_text(encoding='utf-8').splitlines() if call_log.exists() else []\n"
-            "                if lines.count('event heartbeat-during-merge') >= 2:\n"
+            "                seen = lines.count('event heartbeat-during-merge') - baseline\n"
+            "                if seen >= 2:\n"
             "                    break\n"
             "                if time.monotonic() >= deadline:\n"
-            "                    seen = lines.count('event heartbeat-during-merge')\n"
             "                    timed_out.write_text('', encoding='utf-8')\n"
             "                    print(\n"
             "                        f'stub gh pr merge timed out after {timeout}s waiting for 2 heartbeats '\n"
@@ -130,8 +138,14 @@ def invoke(
             "        proc = subprocess.run([original, *argv], check=False)\n"
             "        raise SystemExit(proc.returncode)\n"
             "    finally:\n"
+            "        wait_seconds_file.write_text(f'{time.monotonic() - wait_started:.6f}', encoding='utf-8')\n"
             "        active.unlink(missing_ok=True)\n"
             "os.execv(original, [original, *argv])\n",
+            encoding="utf-8",
+        )
+        binary.write_text(
+            "#!/usr/bin/env bash\n"
+            f"exec {shlex.quote(sys.executable)} {shlex.quote(str(wait_script))} \"$@\"\n",
             encoding="utf-8",
         )
         binary.chmod(0o755)
@@ -189,6 +203,8 @@ def test_admission_off_keeps_legacy_merge_and_never_calls_lock(tmp_path):
     result, calls = invoke(tmp_path, on=False)
     assert result.returncode == 0, result.stderr
     assert actions(calls) == ["merge"]
+    assert "event heartbeat-during-merge" not in calls
+    assert not (tmp_path / "calls.log.active").exists()
 
 
 def test_unlisted_neighbor_repository_keeps_its_legacy_path(tmp_path):
@@ -225,11 +241,24 @@ def test_renewal_continues_under_slow_renewal_startup(tmp_path, monkeypatch):
 
 
 def test_no_renewal_mutant_fails_heartbeat_during_merge_check(tmp_path, monkeypatch):
-    # First prove the real coordinator passes the exact same assertion helper.
+    # First prove the real coordinator passes the exact same assertion helper under default timeout.
     real_run = tmp_path / "real"
     real_run.mkdir()
-    real_result, real_calls = invoke(real_run, merge_wait="heartbeats", merge_wait_timeout=2.0)
+    real_result, real_calls = invoke(real_run, merge_wait="heartbeats")
     assert_renewal_during_merge(real_result, real_calls, real_run / "calls.log.active")
+
+    # Independently prove the helper rejects a successful run with only 1 heartbeat-during-merge.
+    single_heartbeat_calls: list[str] = []
+    kept = 0
+    for row in real_calls:
+        if row == "event heartbeat-during-merge":
+            if kept >= 1:
+                continue
+            kept += 1
+        single_heartbeat_calls.append(row)
+    assert single_heartbeat_calls.count("event heartbeat-during-merge") == 1
+    with pytest.raises(AssertionError):
+        assert_renewal_during_merge(real_result, single_heartbeat_calls, real_run / "calls.log.active")
 
     # Mutate a temporary copy of the coordinator so heartbeat() never renews during merge.
     scripts = tmp_path / "driver/scripts"
@@ -245,10 +274,9 @@ def test_no_renewal_mutant_fails_heartbeat_during_merge_check(tmp_path, monkeypa
 
     mutant_run = tmp_path / "mutant"
     mutant_run.mkdir()
-    started = time.monotonic()
     result, calls = invoke(mutant_run, merge_wait="heartbeats", merge_wait_timeout=0.5)
-    elapsed = time.monotonic() - started
-    assert elapsed < 3.0, f"no-renewal mutant took {elapsed:.2f}s (expected < 3.0s)"
+    wait_elapsed = float((mutant_run / "calls.log.wait_seconds").read_text(encoding="utf-8"))
+    assert wait_elapsed < 3.0, f"no-renewal mutant merge wait took {wait_elapsed:.2f}s (expected < 3.0s)"
     assert result.returncode != 0, result.stdout + result.stderr
     assert "timed out after 0.5s waiting for 2 heartbeats" in result.stderr
     assert calls.count("event heartbeat-during-merge") < 2
@@ -258,10 +286,9 @@ def test_no_renewal_mutant_fails_heartbeat_during_merge_check(tmp_path, monkeypa
 
 
 def test_renewal_loss_stops_inflight_work_and_never_records_a_guess(tmp_path):
-    started = time.monotonic()
     result, calls = invoke(tmp_path, scenario="lost-during-merge", merge_wait="signal")
-    elapsed = time.monotonic() - started
-    assert elapsed < 5.0, f"renewal-loss path took {elapsed:.2f}s (expected < 5.0s)"
+    wait_elapsed = float((tmp_path / "calls.log.wait_seconds").read_text(encoding="utf-8"))
+    assert wait_elapsed < 5.0, f"renewal-loss merge wait took {wait_elapsed:.2f}s (expected < 5.0s)"
     assert result.returncode == 75, result.stderr
     assert "begin-merge" in actions(calls)
     assert "record-merge" not in actions(calls)
