@@ -1795,6 +1795,237 @@ def test_rate_limit_info_tolerates_new_numeric_and_boolean_fields():
     assert facts["session_id"] == "11111111-2222-3333-4444-555555555555"
 
 
+def test_rate_limit_event_accepts_the_live_2_1_356_shape():
+    """#2205: live claude 2.1.356 adds top-level written_at (RFC3339) and rate_limit_info.usageScopes."""
+    raw = _stream(
+        INIT,
+        ASST_OK,
+        {
+            "type": "rate_limit_event",
+            "written_at": "2026-12-23T07:35:00.123456Z",
+            "rate_limit_info": {
+                "status": "allowed",
+                "resetsAt": 1700000000,
+                "rateLimitType": "seven_day",
+                "overageStatus": "rejected",
+                "overageDisabledReason": "org_level_disabled",
+                "isUsingOverage": False,
+                "unifiedWindows": {
+                    "seven_day": {"utilization": 0.42, "resetsAt": 1700000000, "status": "allowed"},
+                },
+                "usageScopes": {
+                    "others": {
+                        "264d05e766ec": {"at_limit": False, "resets_at": 1700000000, "utilization": 0},
+                        "abcdef012345": {"at_limit": True, "resets_at": 1700003600, "utilization": 0.5},
+                    },
+                },
+            },
+            "session_id": "11111111-2222-3333-4444-555555555555",
+            "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        },
+        RES_OK,
+    )
+    facts = claude_run.parse_stream(raw)
+    assert facts["model"] == "claude/claude-sonnet-4-6"
+    assert facts["session_id"] == "11111111-2222-3333-4444-555555555555"
+
+
+def test_code_review_prompt_requires_literal_brackets_the_receipt_parser_reads(repo, tmp_path):
+    """#2205 bonus fix: the code-review prompt tells Claude to keep the literal
+    square brackets around the severity label. The reader is
+    counter-model-receipt.py's parser: `### [MEDIUM] ...` is a finding, while
+    `### MEDIUM ...` (the shape a live 2.1.356 review produced) is a
+    format-mismatch that cannot be receipted."""
+    head = _git(repo, "rev-parse", "HEAD").strip()
+    prompt_text, _ = claude_run.build_prompt(plan(repo, tmp_path / "placeholder", command="code-review",
+                                                  text="review"), head)
+    instruction = "keep the literal square brackets"
+    assert instruction in prompt_text, "the instruction must reach the prompt Claude receives"
+    assert "`### [MEDIUM] short summary`" in prompt_text and "never `### MEDIUM`" in prompt_text
+
+    def parse(heading: str) -> subprocess.CompletedProcess[str]:
+        answer = tmp_path / f"answer-{len(heading)}.md"
+        answer.write_text(f"## Findings\n\n{heading}\n- Location: `pkg/mod.py:1`\n", encoding="utf-8")
+        return subprocess.run([sys.executable, str(RECEIPT), "parse", str(answer)],
+                              text=True, capture_output=True, check=False)
+
+    bracketed = parse("### [MEDIUM] short summary")
+    assert bracketed.returncode == 0 and "COUNTER_MODEL_REVIEW: findings" in bracketed.stdout, bracketed.stdout
+    bare = parse("### MEDIUM short summary")
+    assert "COUNTER_MODEL_REVIEW: format-mismatch" in bare.stdout, \
+        "precondition: the shape the instruction forbids is one the parser refuses"
+
+
+def test_rate_limit_info_accepts_null_containers():
+    """Null unifiedWindows / usageScopes stay accepted (availability: no windows/scopes reported)."""
+    facts = claude_run.parse_stream(
+        _rate_limit_stream({"status": "allowed", "unifiedWindows": None, "usageScopes": None})
+    )
+    assert facts["session_id"] == "11111111-2222-3333-4444-555555555555"
+
+
+@pytest.mark.parametrize(
+    ("extra_fields", "expected_names", "forbidden"),
+    [
+        ({"extra_field": "RL-SECRET-VAL"}, "extra_field", "RL-SECRET-VAL"),
+        ({"zeta_key": 1, "alpha_key": "RL-SECRET-VAL"}, "alpha_key, zeta_key", "RL-SECRET-VAL"),
+        ({"RL-SECRET bad key\nline2": "RL-SECRET-VAL"}, "<unrecognised>", "RL-SECRET"),
+        ({"a" * 65: "RL-SECRET-VAL"}, "<unrecognised>", "RL-SECRET-VAL"),
+    ],
+    ids=["single-safe-key", "multiple-safe-keys-sorted", "unsafe-key-collapsed", "oversized-key-collapsed"],
+)
+def test_rate_limit_event_refuses_unexpected_top_level_keys_with_sanitized_names(
+    extra_fields, expected_names, forbidden,
+):
+    """#2205: unexpected top-level keys are named through _safe_display_token without echoing values."""
+    event = {
+        "type": "rate_limit_event",
+        "rate_limit_info": {"status": "allowed"},
+        "session_id": "11111111-2222-3333-4444-555555555555",
+        "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        **extra_fields,
+    }
+    with pytest.raises(claude_run.Refused) as exc:
+        claude_run.parse_stream(_stream(INIT, ASST_OK, event, RES_OK))
+    msg = str(exc.value)
+    assert "claude rate_limit_event carries unexpected fields:" in msg
+    assert expected_names in msg
+    assert forbidden not in msg
+    assert "\n" not in msg
+
+
+def _live_2_1_356_event(**extra: object) -> dict[str, object]:
+    """The complete accepted 2.1.356 event, so a drift case differs from it by one key."""
+    return {
+        "type": "rate_limit_event",
+        "written_at": "2026-12-23T07:35:00.123456Z",
+        "rate_limit_info": {
+            "status": "allowed",
+            "unifiedWindows": {"seven_day": {"utilization": 0.42, "resetsAt": 1700000000, "status": "allowed"}},
+            "usageScopes": {"others": {"264d05e766ec": {"at_limit": False, "resets_at": 1700000000,
+                                                        "utilization": 0}}},
+        },
+        "session_id": "11111111-2222-3333-4444-555555555555",
+        "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        **extra,
+    }
+
+
+def test_an_unexpected_key_on_the_complete_2_1_356_event_is_still_refused():
+    """Codex pass 1 (#2205): drift is refused even when written_at and usageScopes are present,
+    so a regression that relaxes the allowlist whenever the new fields appear is caught."""
+    genuine = claude_run.parse_stream(_stream(INIT, ASST_OK, _live_2_1_356_event(), RES_OK))
+    assert genuine["session_id"] == "11111111-2222-3333-4444-555555555555", \
+        "precondition: the complete 2.1.356 event without the extra key is accepted"
+    with pytest.raises(claude_run.Refused) as exc:
+        claude_run.parse_stream(_stream(INIT, ASST_OK, _live_2_1_356_event(extra_drift_key="RL-SECRET-VAL"),
+                                        RES_OK))
+    msg = str(exc.value)
+    assert "claude rate_limit_event carries unexpected fields: extra_drift_key" in msg
+    assert "RL-SECRET" not in msg
+
+
+@pytest.mark.parametrize(
+    ("info", "expected"),
+    [
+        ({"status": "allowed", "zetaBox": {}, "alphaBox": {}}, "unexpected containers: alphaBox, zetaBox"),
+        ({"status": "allowed", "alphaBox": {}, "zetaBox": {}}, "unexpected containers: alphaBox, zetaBox"),
+        ({"usageScopes": {"team": {}, "primary": {}}}, "unexpected usageScopes groups: primary, team"),
+        ({"usageScopes": {"primary": {}, "team": {}, "others": {}}}, "unexpected usageScopes groups: primary, team"),
+        ({"usageScopes": {"RL-SECRET a": {}, "RL-SECRET b": {}}}, "unexpected usageScopes group: <unrecognised>"),
+    ],
+    ids=["containers-reverse-order", "containers-forward-order", "groups", "groups-beside-a-valid-one",
+         "unsafe-groups-collapse"],
+)
+def test_every_unexpected_nested_name_is_named_together(info, expected):
+    """Codex pass 1 (#2205): one live run names every addition, sorted, whatever the
+    order the CLI emitted them in - not only the first one met."""
+    with pytest.raises(claude_run.Refused) as exc:
+        claude_run.parse_stream(_rate_limit_stream(info))
+    msg = str(exc.value)
+    assert "malformed rate_limit_info" in msg and expected in msg, msg
+    assert "RL-SECRET" not in msg
+
+
+@pytest.mark.parametrize(
+    "bad_written_at",
+    [12345, None, True, {"ts": "2026-12-23T00:00:00Z"}, "", "   ", "2026-12-23", "RL-SECRET-NOT-RFC3339"],
+    ids=["int", "null", "bool", "dict", "empty", "whitespace", "date-only", "non-rfc3339-secret"],
+)
+def test_rate_limit_event_refuses_malformed_written_at(bad_written_at):
+    """#2205: optional written_at must be a valid RFC3339 timestamp string when present."""
+    event = {
+        "type": "rate_limit_event",
+        "written_at": bad_written_at,
+        "rate_limit_info": {"status": "allowed"},
+        "session_id": "11111111-2222-3333-4444-555555555555",
+        "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+    }
+    with pytest.raises(claude_run.Refused) as exc:
+        claude_run.parse_stream(_stream(INIT, ASST_OK, event, RES_OK))
+    msg = str(exc.value)
+    assert "malformed written_at" in msg
+    assert "RL-SECRET" not in msg
+
+
+@pytest.mark.parametrize(
+    ("info", "expected_diag"),
+    [
+        ({"otherContainer": {"w": {"status": "allowed"}}}, "otherContainer"),
+        ({"usageScopes": {"primary": {"264d05e766ec": {"at_limit": False}}}}, "primary"),
+        ({"usageScopes": {"RL-SECRET bad group": {"264d05e766ec": {"at_limit": False}}}}, "<unrecognised>"),
+        ({"unifiedWindows": 123}, "unifiedWindows"),
+        ({"unifiedWindows": True}, "unifiedWindows"),
+        ({"usageScopes": "RL-SECRET"}, None),
+        ({"usageScopes": ["RL-SECRET"]}, None),
+        ({"usageScopes": 123}, "usageScopes"),
+        ({"usageScopes": True}, "usageScopes"),
+        ({"usageScopes": {"others": "RL-SECRET"}}, None),
+        ({"usageScopes": {"others": ["RL-SECRET"]}}, None),
+        ({"usageScopes": {"others": {"": {"at_limit": False}}}}, None),
+        ({"usageScopes": {"others": {"264D05E766EC": {"at_limit": False}}}}, None),
+        ({"usageScopes": {"others": {"not-hex-id": {"at_limit": False}}}}, None),
+        ({"usageScopes": {"others": {"RL-SECRET id": {"at_limit": False}}}}, None),
+        ({"usageScopes": {"others": {"a" * 65: {"at_limit": False}}}}, None),
+        ({"usageScopes": {"others": {"264d05e766ec": "RL-SECRET"}}}, None),
+        ({"usageScopes": {"others": {"264d05e766ec": {"text": "RL-SECRET"}}}}, None),
+        ({"usageScopes": {"others": {"264d05e766ec": {"items": ["RL-SECRET"]}}}}, None),
+        ({"usageScopes": {"others": {"264d05e766ec": {"nested": {"at_limit": False}}}}}, None),
+    ],
+    ids=[
+        "unknown-top-container",
+        "unknown-scope-group",
+        "unsafe-scope-group-name",
+        "unifiedWindows-int",
+        "unifiedWindows-bool",
+        "usageScopes-str",
+        "usageScopes-list",
+        "usageScopes-int",
+        "usageScopes-bool",
+        "others-str",
+        "others-list",
+        "empty-scope-id",
+        "uppercase-hex-scope-id",
+        "non-hex-scope-id",
+        "unsafe-scope-id",
+        "oversized-hex-scope-id",
+        "scope-entry-scalar",
+        "scope-entry-smuggled-text",
+        "scope-entry-smuggled-list",
+        "scope-entry-nested-dict",
+    ],
+)
+def test_rate_limit_info_usage_scopes_strict_allowlist(info, expected_diag):
+    """#2205: usageScopes allows only others.<lowercase-hex-id>.<leaf>; invalid shapes refuse without leaking."""
+    with pytest.raises(claude_run.Refused) as exc:
+        claude_run.parse_stream(_rate_limit_stream(info))
+    msg = str(exc.value)
+    assert "malformed rate_limit_info" in msg
+    if expected_diag is not None:
+        assert expected_diag in msg
+    assert "RL-SECRET" not in msg
+
+
 def test_dot_git_fixture_file_does_not_hide_subdir_mode_change(repo, tmp_path):
     """P4-F1 (#2061): arbitrary .git fixture files do not prune directory observation; real nested git repos do."""
     fixture_dir = repo / "fixture_pkg"
