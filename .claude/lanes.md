@@ -21,7 +21,7 @@ row; the format and the rule are in
 | Wave role state | a fresh role / a released role returning to work | `test_flow_wave_registry.py` exercises registration and release; `test_flow_wave_reregister_review_regressions.py` checks that a released role returning to work starts empty, against the pre-#1762 anchor that does not. See [#1804](https://github.com/cooneycw/claude-power-pack/issues/1804) |
 
 | CI shape identity | non-root local / real uid 0 pinned image | Opt-in `make ci-shape-check` records separate tier receipts. Local GOOD leaves root UNKNOWN; only a real image/root run closes that column (#1917) |
-| Source permissions | ordinary umask / umask 000 | Both isolated clone lanes assert actual tracked 0666/0777 inputs before focused tests; the historical mode witness compares RED/GREEN |
+| Source permissions | ordinary umask / umask 000 / umask 0002 | Finish-gate tests run fixture setup in subprocesses under umask 0002. Both isolated clone lanes assert actual tracked 0666/0777 inputs before focused tests; the historical mode witness compares RED/GREEN |
 | Home and temporary paths | ordinary HOME / private HOME; direct TMPDIR / symlink TMPDIR | Shape runs use 0700 private HOME and assert the TMPDIR link spelling and resolved identity before pytest |
 | Tool discovery | host PATH / minimal runtime PATH with staged Git and Make | Shape runs select only the existing content-pinned Git/Make stagers; committed missing-tool and sanitized-PATH BAD cases cannot be green |
 | CI environment | CI unset / CI=true | Both shape lanes run with CI=true; the 4058 historical byte-assertion witness and explicit-raise green child exercise pytest's rich-diff distinction |

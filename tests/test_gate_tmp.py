@@ -17,6 +17,7 @@ import shutil
 import signal
 import stat
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -270,7 +271,7 @@ def gate_env(tmp_path: Path, **extra: str) -> tuple[dict[str, str], Path]:
     make.chmod(0o755)
     (tmp_path / "Makefile").write_text("lint:\ntest:\ntypecheck:\nverify:\n")
     private = tmp_path / "tmp"
-    private.mkdir(exist_ok=True)
+    private.mkdir(mode=0o700, exist_ok=True)
     env = {
         "PATH": f"{bindir}:{os.environ['PATH']}",
         "HOME": os.environ.get("HOME", str(tmp_path)),
@@ -663,3 +664,15 @@ def test_the_runner_never_hands_on_an_unrelated_descriptor(tmp_path: Path, monke
         assert result.exit_code != 0, "an unrelated descriptor was handed to the step"
     finally:
         os.close(fd)
+
+
+def test_gate_parent_under_group_writable_umask() -> None:
+    """Exercise both the private default and deliberate unsafe overrides (#2191)."""
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q",
+         f"{__file__}::test_a_gate_removes_its_root_whatever_the_verdict",
+         f"{__file__}::test_a_parent_others_can_write_needs_the_sticky_bit"],
+        cwd=ROOT, umask=0o002, capture_output=True, text=True,
+        env={**os.environ, "PYTEST_ADDOPTS": ""},
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
