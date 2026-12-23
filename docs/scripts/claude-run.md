@@ -37,10 +37,31 @@ claude-run.py validate    --input PACKET
    argv) so large diffs never hit Linux `MAX_ARG_STRLEN`. `code-review` refuses
    dirty checkouts.
 4. **Observation** (`observation`): before/after fingerprints of the source
-   checkout (HEAD, refs, index, status, tracked file/dir modes and bytes,
-   untracked non-ignored content, and git metadata under git-dir/common-dir) and
-   snapshot; any change refuses. Cleanup never follows a swapped workspace
-   symlink.
+   checkout and snapshot; any change refuses. Cleanup never follows a swapped
+   workspace symlink. What the source fingerprint binds and what it releases
+   (#2211) is the whole claim this layer makes:
+   - **Bound:** HEAD, and the branch it points through by name and by value;
+     the index, status, tracked file/dir modes and bytes and untracked
+     non-ignored content of this worktree; this worktree's own git-dir except
+     its reflogs; and, from the shared common dir, the files that change how git
+     behaves: `config` (every key, including this worktree's own
+     `branch.<name>.*`), `hooks/`, `info/`, `objects/info/alternates` and
+     `http-alternates`, `description`, `branches/` and `remotes/`.
+   - **Released**, because sibling worktrees change them during ordinary work
+     and the review never reads them after launch (`RELEASED_GIT_PATHS` in
+     `lib/claude_run.py`, pinned by a test): `refs`, `packed-refs`, `logs`,
+     `objects`, `info/refs`, `FETCH_HEAD`, `worktrees`, `rr-cache`, `shallow`,
+     `gc.log`, `gc.pid`, `*.lock` at the common-dir top level,
+     `branch.<other>.*` config entries, and `<main checkout state>` when the
+     reviewed root is a linked worktree. A sibling's `gc` packs even this
+     worktree's own loose branch ref and expires its reflog, which is why the
+     branch is bound by value and reflogs are released everywhere.
+   - **What this no longer detects:** an escaped child writing an unrelated ref
+     or a reflog. In a shared common dir that write cannot be told apart from a
+     neighbour's commit or fetch, so binding it refused every review in a busy
+     repository. It is acceptable because refs and reflogs are not executable,
+     and the snapshot and the reviewed patch are materialized from pinned SHAs
+     before Claude launches, so no ref can change what was reviewed.
 5. **Stream & process supervision** (`stream`): strict UTF-8 decoding for
    accepted streams (with tolerant decoding preserved for egress observation),
    strict unique-key NDJSON `stream-json` verification (single `init` and

@@ -2212,3 +2212,229 @@ def test_rate_limit_window_names_and_window_objects_are_validated(refused, accep
         claude_run.parse_stream(_rate_limit_stream(refused))
     assert "malformed rate_limit_info" in str(exc.value)
     claude_run.parse_stream(_rate_limit_stream(accepted))
+
+
+# --- #2211: sibling worktrees must not refuse a review; owned changes still must ---
+
+_HOOK_GIT_ENV = {
+    "PATH": os.environ["PATH"],
+    "LANG": "C.UTF-8",
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_CONFIG_SYSTEM": os.devnull,
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_AUTHOR_NAME": "sibling",
+    "GIT_AUTHOR_EMAIL": "sibling@example.invalid",
+    "GIT_COMMITTER_NAME": "sibling",
+    "GIT_COMMITTER_EMAIL": "sibling@example.invalid",
+}
+
+_HOOK_WRAPPER = """#!{python}
+import json, os, subprocess, sys
+argv = sys.argv[1:]
+if argv != ["--version"] and argv[:2] != ["auth", "status"]:
+    for step in json.loads(open({steps!r}).read()):
+        if "write" in step:
+            with open(step["write"], "w") as handle:
+                handle.write(step["text"])
+        else:
+            subprocess.run(
+                [{git!r}, "-C", step["cwd"], *step["git"]],
+                check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, env={env!r},
+            )
+    open({ran!r}, "w").close()
+os.execv({fake!r}, [{fake!r}, *argv])
+"""
+
+
+def _mid_run_claude(tmp_path: Path, steps: list[dict[str, Any]]) -> tuple[Path, Path]:
+    """A fake claude that performs ``steps`` while the review is running.
+
+    The steps run only on the review invocation (not ``--version`` or
+    ``auth status``), so they land between the before and after fingerprints.
+    Returns the launcher and a marker that exists once every step succeeded.
+    """
+    fake = make_fake(tmp_path, actions=[{"tool": "Read"}])
+    hook_dir = tmp_path / "midrun"
+    hook_dir.mkdir()
+    steps_file = hook_dir / "steps.json"
+    steps_file.write_text(json.dumps(steps))
+    ran = hook_dir / "ran"
+    launcher = hook_dir / "claude"
+    git = shutil.which("git")
+    assert git is not None
+    launcher.write_text(
+        _HOOK_WRAPPER.format(
+            python=sys.executable,
+            steps=str(steps_file),
+            git=git,
+            env=_HOOK_GIT_ENV,
+            ran=str(ran),
+            fake=str(fake),
+        )
+    )
+    launcher.chmod(0o755)
+    return launcher, ran
+
+
+def _git_step(cwd: Path, *args: str) -> dict[str, Any]:
+    return {"cwd": str(cwd), "git": list(args)}
+
+
+def _linked_pair(repo: Path, tmp_path: Path, own_branch: str = "mine") -> tuple[Path, Path]:
+    """Two linked worktrees of ``repo``: the reviewed one and a sibling."""
+    own = tmp_path / "own-wt"
+    sibling = tmp_path / "sibling-wt"
+    _git(repo, "worktree", "add", "-q", "-b", own_branch, str(own))
+    _git(repo, "worktree", "add", "-q", "-b", "sib", str(sibling))
+    return own, sibling
+
+
+def _common_dir(path: Path) -> Path:
+    return Path(_git(path, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+
+
+def _sibling_work(sibling: Path) -> list[dict[str, Any]]:
+    """Ordinary sibling activity: commit, push -u config, fetch-shaped ref move, gc."""
+    return [
+        {"write": str(sibling / "sib.txt"), "text": "sibling work\n"},
+        _git_step(sibling, "add", "sib.txt"),
+        _git_step(sibling, "commit", "-qm", "sibling commit"),
+        _git_step(sibling, "config", "branch.sib.remote", "origin"),
+        _git_step(sibling, "config", "branch.sib.merge", "refs/heads/sib"),
+        _git_step(sibling, "update-ref", "refs/remotes/origin/main", "HEAD"),
+        _git_step(sibling, "reflog", "expire", "--expire=now", "--all"),
+        _git_step(sibling, "gc", "-q"),
+    ]
+
+
+def test_sibling_worktree_activity_during_a_review_is_accepted(repo, tmp_path):
+    """#2211 T1: a sibling's commit, push -u config, fetch and gc do not refuse the run."""
+    own, sibling = _linked_pair(repo, tmp_path)
+    common = _common_dir(own)
+    own_reflog = common / "worktrees" / own.name / "logs" / "HEAD"
+    reflog_before = own_reflog.read_bytes()
+    assert (common / "refs" / "heads" / "mine").is_file(), "precondition: own branch ref is loose"
+
+    launcher, ran = _mid_run_claude(tmp_path, _sibling_work(sibling))
+    packet = claude_run.run(plan(own, launcher), ENV).packet
+
+    assert ran.exists(), "precondition: every sibling step ran mid-review"
+    assert not (common / "refs" / "heads" / "mine").exists(), (
+        "precondition: the sibling's gc packed this worktree's own loose branch ref"
+    )
+    assert own_reflog.read_bytes() != reflog_before, (
+        "precondition: the sibling's reflog expiry rewrote this worktree's own reflog"
+    )
+    assert _git(own, "config", "branch.sib.remote") == "origin"
+    assert packet["answer"] == "CLAUDE-ANSWER"
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "own-tracked-file",
+        "own-branch-moved-by-sibling",
+        "own-index",
+        "shared-hook",
+        "shared-non-branch-config",
+        "own-branch-config",
+    ],
+)
+def test_owned_or_shared_security_changes_during_a_review_still_refuse(repo, tmp_path, case):
+    """#2211 T2: what the review owns, or what changes git's behaviour, stays bound."""
+    own, sibling = _linked_pair(repo, tmp_path)
+    common = _common_dir(own)
+    steps = {
+        "own-tracked-file": [{"write": str(own / "a.txt"), "text": "edited mid-review\n"}],
+        "own-branch-moved-by-sibling": [_git_step(sibling, "update-ref", "refs/heads/mine", "base")],
+        "own-index": [_git_step(own, "update-index", "--chmod=+x", "a.txt")],
+        "shared-hook": [{"write": str(common / "hooks" / "pre-commit"), "text": "#!/bin/sh\nexit 0\n"}],
+        "shared-non-branch-config": [_git_step(sibling, "config", "core.hooksPath", "/nonexistent/hooks")],
+        "own-branch-config": [_git_step(sibling, "config", "branch.mine.remote", "elsewhere")],
+    }[case]
+    launcher, ran = _mid_run_claude(tmp_path, steps)
+    with pytest.raises(claude_run.Refused, match="source checkout changed"):
+        claude_run.run(plan(own, launcher), ENV)
+    assert ran.exists(), f"precondition: the {case} change was made mid-review"
+
+
+@pytest.mark.parametrize(
+    ("config_key", "refused"),
+    [
+        ("branch.feat.v1.2.remote", True),
+        ("branch.feat.v1.3.remote", False),
+        ("branch.feat.remote", False),
+        ("branch.feat.v1.remote", False),
+    ],
+)
+def test_config_filter_matches_a_dotted_own_branch_exactly(repo, tmp_path, config_key, refused):
+    """#2211: branch.<name>.* is released only for names other than HEAD's own branch."""
+    own, sibling = _linked_pair(repo, tmp_path, own_branch="feat.v1.2")
+    assert _git(own, "symbolic-ref", "--short", "HEAD") == "feat.v1.2", "precondition: dotted own branch"
+    launcher, ran = _mid_run_claude(tmp_path, [_git_step(sibling, "config", config_key, "origin")])
+    if refused:
+        with pytest.raises(claude_run.Refused, match="source checkout changed"):
+            claude_run.run(plan(own, launcher), ENV)
+    else:
+        assert claude_run.run(plan(own, launcher), ENV).packet["answer"] == "CLAUDE-ANSWER"
+    assert ran.exists(), "precondition: the config key was written mid-review"
+
+
+def test_main_checkout_layout_accepts_sibling_work_and_refuses_its_own_changes(repo, tmp_path):
+    """#2211 T3: the main checkout is reviewed while a linked sibling works, and vice versa."""
+    sibling = tmp_path / "sibling-wt"
+    _git(repo, "worktree", "add", "-q", "-b", "sib", str(sibling))
+
+    accept_dir = tmp_path / "main-accepts"
+    accept_dir.mkdir()
+    launcher, ran = _mid_run_claude(accept_dir, _sibling_work(sibling))
+    assert claude_run.run(plan(repo, launcher), ENV).packet["answer"] == "CLAUDE-ANSWER"
+    assert ran.exists(), "precondition: the linked sibling worked mid-review"
+
+    refuse_dir = tmp_path / "main-refuses"
+    refuse_dir.mkdir()
+    launcher, ran = _mid_run_claude(refuse_dir, [_git_step(repo, "update-index", "--chmod=+x", "a.txt")])
+    with pytest.raises(claude_run.Refused, match="source checkout changed"):
+        claude_run.run(plan(repo, launcher), ENV)
+    assert ran.exists(), "precondition: the main checkout's own index changed mid-review"
+
+
+def test_linked_worktree_accepts_the_main_checkout_working_as_a_sibling(repo, tmp_path):
+    """#2211 T3, other direction: the main checkout's HEAD and index belong to a sibling."""
+    own = tmp_path / "own-wt"
+    _git(repo, "worktree", "add", "-q", "-b", "mine", str(own))
+    steps = [
+        {"write": str(repo / "main-work.txt"), "text": "main checkout work\n"},
+        _git_step(repo, "add", "main-work.txt"),
+        _git_step(repo, "commit", "-qm", "main checkout commit"),
+    ]
+    launcher, ran = _mid_run_claude(tmp_path, steps)
+    assert claude_run.run(plan(own, launcher), ENV).packet["answer"] == "CLAUDE-ANSWER"
+    assert ran.exists(), "precondition: the main checkout committed mid-review"
+
+
+def test_released_git_paths_are_pinned_and_documented():
+    """#2211: the narrowed observation claim cannot widen without changing this pin."""
+    assert set(claude_run.RELEASED_GIT_PATHS) == {
+        "refs",
+        "packed-refs",
+        "logs",
+        "objects",
+        "info/refs",
+        "FETCH_HEAD",
+        "worktrees",
+        "rr-cache",
+        "shallow",
+        "gc.log",
+        "gc.pid",
+        "*.lock",
+        "branch.<other>.*",
+        "<main checkout state>",
+    }
+    for name, reason in claude_run.RELEASED_GIT_PATHS.items():
+        assert reason.strip(), f"{name} needs a one-line reason"
+        assert "\n" not in reason, f"{name}'s reason must be one line"
+    doc = (ROOT / "docs" / "scripts" / "claude-run.md").read_text()
+    for name in claude_run.RELEASED_GIT_PATHS:
+        assert f"`{name}`" in doc, f"docs/scripts/claude-run.md must name released entry {name}"
