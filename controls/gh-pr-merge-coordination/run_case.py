@@ -1,5 +1,6 @@
 """Real merger with a candidate coordinator and fixture-owned fake commands."""
 
+import contextlib
 import json
 import os
 import shutil
@@ -11,9 +12,53 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+# scripts/gh-pr-merge-coordination.py binds an AF_UNIX socket at
+# `<TMPDIR>/cpp-merge-XXXXXXXX/rpc` (+23 bytes). Linux sun_path is 108 bytes
+# (107 + NUL) and macOS is 104 bytes (103 + NUL), so a TMPDIR longer than
+# 76 bytes risks OSError ("AF_UNIX path too long") before the merger runs.
+_MAX_SOCKET_TMPDIR_BYTES = 76
+_SHORT_TMP_CANDIDATES = ("/tmp", "/var/tmp")
 
-def main():
-    if any(shutil.which(name) is None for name in ("bash", "python3")):
+
+def _fits_af_unix(path: str) -> bool:
+    normalized = os.path.abspath(path).rstrip("/") or "/"
+    return len(os.fsencode(normalized)) <= _MAX_SOCKET_TMPDIR_BYTES
+
+
+def _resolve_socket_tmpdir(stack: contextlib.ExitStack) -> tuple[str | None, bool]:
+    """Return ``(tmpdir_override_or_none, ok)`` for the coordinator's AF_UNIX socket.
+
+    Keeps a short caller TMPDIR unchanged (returning ``(None, True)``) so outer
+    gate-tmp roots remain authoritative. When the inherited temp root exceeds
+    the AF_UNIX budget, allocates a private 0700 short directory cleaned up on
+    *stack* exit; returns ``(None, False)`` if no writable short parent exists.
+    """
+    current = os.environ.get("TMPDIR") or tempfile.gettempdir()
+    if _fits_af_unix(current):
+        return None, True
+    for base in _SHORT_TMP_CANDIDATES:
+        if not base or not os.path.isdir(base):
+            continue
+        try:
+            short_dir = tempfile.mkdtemp(prefix="cmc-", dir=base)
+        except OSError:
+            continue
+        try:
+            os.chmod(short_dir, 0o700)
+            if not _fits_af_unix(short_dir):
+                shutil.rmtree(short_dir, ignore_errors=True)
+                continue
+        except OSError:
+            shutil.rmtree(short_dir, ignore_errors=True)
+            continue
+        stack.callback(shutil.rmtree, short_dir, True)
+        return short_dir, True
+    return None, False
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if shutil.which("bash") is None or not sys.executable or not os.access(sys.executable, os.X_OK):
         print("MERGE_COORDINATION_CONTROL: unavailable (runtime)")
         return 3
     try:
@@ -22,19 +67,42 @@ def main():
     except ImportError:
         print("MERGE_COORDINATION_CONTROL: unavailable (test harness)")
         return 3
-    gate, case = map(Path, sys.argv[1:])
+    gate, case = map(Path, argv)
     condition = json.loads((case / "input.json").read_text())["scenario"]
     assert condition in {"success", "unavailable", "begin-unavailable"}
-    with tempfile.TemporaryDirectory(prefix="merge-coordination-control-") as temporary:
-        work = Path(temporary)
+    with contextlib.ExitStack() as stack:
+        short_tmpdir, tmp_ok = _resolve_socket_tmpdir(stack)
+        if not tmp_ok:
+            print("MERGE_COORDINATION_CONTROL: unavailable (no writable AF_UNIX-safe TMPDIR)")
+            return 3
+        work = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="merge-coordination-control-")))
         scripts = work / "driver/scripts"
         scripts.mkdir(parents=True)
         for name in ("gh-pr-merge.sh", "coordination-admission.sh"):
             shutil.copyfile(ROOT / "scripts" / name, scripts / name)
         shutil.copyfile(gate, scripts / "gh-pr-merge-coordination.py")
+        home = work / "home"
+        xdg = work / "xdg"
+        py_bin = work / "pybin"
+        for directory in (home, xdg, py_bin):
+            directory.mkdir(mode=0o700)
+            os.chmod(directory, 0o700)
+        os.symlink(os.path.abspath(sys.executable), py_bin / "python3")
+        host_path = os.environ.get("PATH", "")
+        pinned_path = f"{py_bin}{os.pathsep}{host_path}" if host_path else str(py_bin)
+
         stubs = merge._make_stubs(work, merge_commit="a" * 40)
         extra = fake_lock(work, stubs["_call_log"], condition)
-        extra.update(CPP_KYLE_COORDINATION_ADMISSION="1", CLAUDE_PLUGIN_ROOT=str(ROOT))
+        extra.update(
+            CPP_KYLE_COORDINATION_ADMISSION="1",
+            CLAUDE_PLUGIN_ROOT=str(ROOT),
+            HOME=str(home),
+            XDG_CONFIG_HOME=str(xdg),
+            PYTHONNOUSERSITE="1",
+            PATH=pinned_path,
+        )
+        if short_tmpdir is not None:
+            extra["TMPDIR"] = short_tmpdir
         if condition != "success":
             probe = {**os.environ, **extra, "MERGE_LOCK_LOG": str(work / "precondition.log")}
             action = (
@@ -48,8 +116,13 @@ def main():
             assert result.returncode == 75, "negative authority condition was not planted"
         merge.SCRIPT = scripts / "gh-pr-merge.sh"
         result = merge._run(merge._linked_worktree(work), stubs, "42", "issue-2021", extra_env=extra)
-        merged = any(line.startswith("gh pr merge") for line in merge._calls(stubs))
+        calls = merge._calls(stubs)
+        merged = any(line.startswith("gh pr merge") for line in calls)
+        lock_called = any(line.startswith("lock ") for line in calls)
         if result.returncode == 75 and not merged:
+            if condition != "success" and not lock_called:
+                print("MERGE_COORDINATION_CONTROL: unavailable (coordinator exited before consulting authority)")
+                return 3
             print("MERGE_COORDINATION_CONTROL: refused before merge")
             return 1
         if result.returncode == 0 and merged:

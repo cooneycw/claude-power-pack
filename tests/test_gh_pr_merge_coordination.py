@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import importlib.util
 import json
 import os
 import shlex
@@ -9,6 +11,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -488,3 +491,232 @@ def test_interrupt_stops_the_child_before_releasing_the_lease(tmp_path, signum):
         if result.poll() is None:
             result.kill()
             result.communicate()
+
+
+def _load_control_runner():
+    runner_path = merge.ROOT / "controls/gh-pr-merge-coordination/run_case.py"
+    spec = importlib.util.spec_from_file_location("gh_pr_merge_coordination_run_case", runner_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _run_control_case(
+    case: str,
+    *,
+    gate: Path = COORDINATOR,
+    env: dict[str, str],
+    cwd: Path = merge.ROOT,
+    python_bin: str = sys.executable,
+    python_flags: tuple[str, ...] = (),
+) -> subprocess.CompletedProcess[str]:
+    family = merge.ROOT / "controls/gh-pr-merge-coordination"
+    return subprocess.run(
+        [python_bin, *python_flags, str(family / "run_case.py"), str(gate), str(family / "cases" / case)],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_control_survives_long_tmpdir_above_af_unix_limit(tmp_path):
+    """Red-first anchor (a) for #2133: TMPDIR >= 85 bytes failed AF_UNIX bind on 545c074c."""
+    pad = max(1, 90 - len(str(tmp_path)) - 1)
+    long_tmp = tmp_path / ("t" * pad)
+    long_tmp.mkdir()
+    assert len(os.fsencode(str(long_tmp))) >= 85
+    home = tmp_path / "home"
+    home.mkdir()
+    env = {"HOME": str(home), "PATH": os.environ["PATH"], "TMPDIR": str(long_tmp)}
+
+    for cwd in (merge.ROOT, tmp_path):
+        good = _run_control_case("good-held", env=env, cwd=cwd)
+        assert good.returncode == 0, good.stdout + good.stderr
+        assert "MERGE_COORDINATION_CONTROL: merged" in good.stdout
+
+    for bad_case in ("bad-unavailable", "bad-begin-unavailable"):
+        bad = _run_control_case(bad_case, env=env)
+        assert bad.returncode == 1, bad.stdout + bad.stderr
+        assert "MERGE_COORDINATION_CONTROL: refused before merge" in bad.stdout
+
+
+def test_control_survives_noisy_home_usercustomize(tmp_path):
+    """Red-first anchor (b) for #2133: noisy HOME usercustomize.py broke JSON lock parsing on 545c074c."""
+    # Pick a Python binary whose site module actually loads HOME usercustomize.py
+    # (a venv with include-system-site-packages=false skips user site-packages,
+    # and `uv run` prepends `.venv/bin` ahead of `/usr/bin` on PATH).
+    candidates: list[str] = []
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        if not entry:
+            continue
+        found = os.path.join(entry, "python3")
+        if os.path.isfile(found) and os.access(found, os.X_OK) and found not in candidates:
+            candidates.append(found)
+    for fallback in (os.path.join(sys.base_prefix, "bin", "python3"), "/usr/bin/python3", sys.executable):
+        if fallback and os.path.isfile(fallback) and os.access(fallback, os.X_OK) and fallback not in candidates:
+            candidates.append(fallback)
+
+    hostile_home = tmp_path / "hostile_home"
+    hostile_home.mkdir()
+    selected_python = None
+    for candidate in candidates:
+        ver_proc = subprocess.run(
+            [candidate, "-c", "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if ver_proc.returncode != 0:
+            continue
+        version = ver_proc.stdout.strip()
+        sp = hostile_home / ".local" / "lib" / f"python{version}" / "site-packages"
+        sp.mkdir(parents=True, exist_ok=True)
+        (sp / "usercustomize.py").write_text("print('noise-from-home-usersite')\n", encoding="utf-8")
+        probe = subprocess.run(
+            [candidate, "-c", "print('ok')"],
+            env={"HOME": str(hostile_home), "PATH": os.environ["PATH"]},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if "noise-from-home-usersite" in probe.stdout:
+            selected_python = candidate
+            break
+    assert selected_python is not None, f"no Python interpreter in {candidates!r} loads HOME usercustomize.py"
+
+    short_tmp = tmp_path / "t"
+    short_tmp.mkdir()
+    env = {"HOME": str(hostile_home), "PATH": os.environ["PATH"], "TMPDIR": str(short_tmp)}
+    # Pass -s only to the outer runner so child python3 invocations inside
+    # gh-pr-merge.sh and fake-lock.py rely solely on run_case.py's HOME and
+    # PYTHONNOUSERSITE=1 isolation.
+    good = _run_control_case("good-held", env=env, python_bin=selected_python, python_flags=("-s",))
+    assert good.returncode == 0, good.stdout + good.stderr
+    assert "MERGE_COORDINATION_CONTROL: merged" in good.stdout
+    assert "noise-from-home-usersite" not in good.stdout
+
+    for bad_case in ("bad-unavailable", "bad-begin-unavailable"):
+        bad = _run_control_case(bad_case, env=env, python_bin=selected_python, python_flags=("-s",))
+        assert bad.returncode == 1, bad.stdout + bad.stderr
+        assert "MERGE_COORDINATION_CONTROL: refused before merge" in bad.stdout
+        assert "noise-from-home-usersite" not in bad.stdout
+
+
+def test_control_defensive_guard_decoy_kyle_lock_and_home_config(tmp_path):
+    """Defensive guard (passes on 545c074c): decoy kyle-lock on PATH and HOME config never reach the control."""
+    decoy_bin = tmp_path / "decoy_bin"
+    decoy_bin.mkdir()
+    sentinel = tmp_path / "decoy-invoked.marker"
+    decoy = decoy_bin / "kyle-lock"
+    decoy.write_text(
+        "#!/usr/bin/env bash\n"
+        f"printf 'called\\n' > {shlex.quote(str(sentinel))}\n"
+        "echo '{\"error\":\"HTTP 403\"}'\n"
+        "exit 75\n",
+        encoding="utf-8",
+    )
+    decoy.chmod(0o755)
+
+    decoy_home = tmp_path / "decoy_home"
+    (decoy_home / ".config/kyle").mkdir(parents=True)
+    (decoy_home / ".config/kyle/lock.json").write_text('{"url":"http://127.0.0.1:1"}\n', encoding="utf-8")
+    (decoy_home / ".config/claude-power-pack/coordination").mkdir(parents=True)
+    (decoy_home / ".config/claude-power-pack/coordination/admission").write_text("on\n", encoding="utf-8")
+
+    env = {
+        "HOME": str(decoy_home),
+        "PATH": f"{decoy_bin}{os.pathsep}{os.environ['PATH']}",
+        "TMPDIR": str(tmp_path),
+        "CPP_KYLE_LOCK_BIN": str(decoy),
+    }
+    good = _run_control_case("good-held", env=env)
+    assert good.returncode == 0, good.stdout + good.stderr
+    assert "MERGE_COORDINATION_CONTROL: merged" in good.stdout
+    for bad_case in ("bad-unavailable", "bad-begin-unavailable"):
+        bad = _run_control_case(bad_case, env=env)
+        assert bad.returncode == 1, bad.stdout + bad.stderr
+        assert "MERGE_COORDINATION_CONTROL: refused before merge" in bad.stdout
+    assert not sentinel.exists(), "decoy kyle-lock must never be invoked by the control"
+
+
+def test_control_bad_case_refuses_pre_authority_exit_75_as_unavailable(tmp_path):
+    """A coordinator exiting 75 before consulting fake-lock.py must report unavailable (exit 3), not BAD."""
+    crashing_gate = tmp_path / "pre_authority_crash.py"
+    crashing_gate.write_text(
+        "import sys\n"
+        "print('GH_PR_MERGE_COORDINATION: wait (coordination unavailable)', file=sys.stderr)\n"
+        "print('GH_PR_MERGE_EXIT=75', file=sys.stderr)\n"
+        "raise SystemExit(75)\n",
+        encoding="utf-8",
+    )
+    env = {"HOME": str(tmp_path), "PATH": os.environ["PATH"], "TMPDIR": str(tmp_path)}
+    for bad_case in ("bad-unavailable", "bad-begin-unavailable"):
+        res = _run_control_case(bad_case, gate=crashing_gate, env=env)
+        assert res.returncode == 3, res.stdout + res.stderr
+        assert "MERGE_COORDINATION_CONTROL: unavailable" in res.stdout
+
+    # good-held still flags an unexpected pre-merge exit 75 as refused (BLIND).
+    good = _run_control_case("good-held", gate=crashing_gate, env=env)
+    assert good.returncode == 1, good.stdout + good.stderr
+    assert "MERGE_COORDINATION_CONTROL: refused before merge" in good.stdout
+
+
+def test_control_preserves_short_tmpdir_and_reports_unavailable_when_fallback_unwritable(
+    tmp_path, monkeypatch, capsys
+):
+    """Keep short caller TMPDIRs unchanged; clean up 0700 fallback; report unavailable if none is writable."""
+    runner = _load_control_runner()
+
+    # 1. Short direct and short symlink TMPDIRs stay unchanged (returns (None, True)).
+    real_short = Path(tempfile.mkdtemp(prefix="cs-", dir="/tmp"))
+    link_short = Path(f"{real_short}-l")
+    try:
+        link_short.symlink_to(real_short, target_is_directory=True)
+
+        for short_path in (real_short, link_short):
+            monkeypatch.setenv("TMPDIR", str(short_path))
+            with contextlib.ExitStack() as stack:
+                override, ok = runner._resolve_socket_tmpdir(stack)
+                assert ok is True
+                assert override is None
+
+        # 2. Long TMPDIR allocates a private 0700 dir under _SHORT_TMP_CANDIDATES and cleans it up.
+        long_tmp = tmp_path / ("l" * max(1, 90 - len(str(tmp_path)) - 1))
+        long_tmp.mkdir()
+        monkeypatch.setenv("TMPDIR", str(long_tmp))
+        monkeypatch.setattr(runner, "_SHORT_TMP_CANDIDATES", (str(real_short),))
+        with contextlib.ExitStack() as stack:
+            override, ok = runner._resolve_socket_tmpdir(stack)
+            assert ok is True
+            assert override is not None
+            created = Path(override)
+            assert created.parent == real_short
+            assert created.stat().st_mode & 0o777 == 0o700
+            assert runner._fits_af_unix(override)
+        assert not created.exists(), "fallback short TMPDIR must be cleaned up on exit"
+
+        # 3. Long TMPDIR with no writable short candidate reports unavailable (exit 3), never BAD.
+        monkeypatch.setattr(runner, "_SHORT_TMP_CANDIDATES", (str(tmp_path / "nonexistent"),))
+        family = merge.ROOT / "controls/gh-pr-merge-coordination"
+        rc = runner.main([str(COORDINATOR), str(family / "cases/good-held")])
+        out = capsys.readouterr().out
+        assert rc == 3, out
+        assert "MERGE_COORDINATION_CONTROL: unavailable" in out
+    finally:
+        if link_short.is_symlink() or link_short.exists():
+            link_short.unlink()
+        shutil.rmtree(real_short, ignore_errors=True)
+
+
+def test_fixture_run_scrubs_inherited_coordinator_env(tmp_path, monkeypatch):
+    """gh_pr_merge_fixture._run() drops ambient coordinator env vars before applying extra_env."""
+    monkeypatch.setenv("CPP_KYLE_MERGE_RENEW_SECONDS", "not-a-number")
+    monkeypatch.setenv("CPP_KYLE_MERGE_CI_POLL_SECONDS", "not-a-number")
+    monkeypatch.setenv("CPP_KYLE_MERGE_CI_WAIT_SECONDS", "not-a-number")
+    monkeypatch.setenv("CPP_GH_MERGE_CHILD", "1")
+    result, calls = invoke(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert_barrier_order(calls)
