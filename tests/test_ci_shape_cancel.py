@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -19,8 +20,15 @@ def live(pid, *, started=None):
         # A zombie is already stopped; orphaned grandchildren are reaped by init.
         fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
         return fields[0] != "Z" and (started is None or int(fields[19]) == started)
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
         return False
+
+
+def test_live_read_errors(monkeypatch):
+    monkeypatch.setattr(Path, "read_text", Mock(side_effect=[ProcessLookupError(), PermissionError()]))
+    assert not live(123)
+    with pytest.raises(PermissionError):
+        live(123)
 
 
 def until(predicate, seconds=15):

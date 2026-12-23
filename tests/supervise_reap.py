@@ -437,6 +437,17 @@ def owner_marker(pid: int | None = None) -> str:
     return f"{pid}:{proc_starttime(pid) or '-'}"
 
 
+def pid_directory_gone(pid: int) -> bool:
+    """Only confirmed disappearance counts. An inaccessible PID stays protected."""
+    try:
+        Path(f"/proc/{pid}").stat()
+    except (FileNotFoundError, ProcessLookupError):
+        return True
+    except OSError:
+        return False
+    return False
+
+
 def owner_gone(marker: str) -> bool:
     """True only when the process instance `marker` names is CONFIRMED gone.
 
@@ -455,12 +466,10 @@ def owner_gone(marker: str) -> bool:
         return False  # unparseable is not evidence of death
     if pid <= 1:
         return False
-    if not Path(f"/proc/{pid}").exists():
-        return True
     fields = _proc_fields(pid)
     if fields is None:
-        # Vanished between the two reads is gone; still present is unreadable.
-        return not Path(f"/proc/{pid}").exists()
+        # A failed read alone cannot authorize reaping a live owner's daemon.
+        return pid_directory_gone(pid)
     if fields[0] == "Z":
         return True
     now = proc_starttime(pid)

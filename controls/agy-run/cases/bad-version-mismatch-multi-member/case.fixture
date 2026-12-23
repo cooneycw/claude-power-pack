@@ -1,0 +1,1 @@
+{"case":"bad-version-mismatch-multi-member","extra_measured_versions":["1.6.3"],"scenario":{"version":"1.6.4"},"refusal":"'1.6.4' is not in measured versions (1.6.2, 1.6.3)","witness":"no-model-run"}
