@@ -262,19 +262,25 @@ because:
 
 ### What changed
 
-- **`lib/host_update/scope.py`**: added `Scope.stage_write()` (confined strictly
-  inside `policy.work_root`, direct `O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW` +
-  `fchmod` + advisory-only Linux `sync_file_range(SYNC_FILE_RANGE_WRITE)` kick
-  with explicit `ctypes` signature and swallowed load/call failures),
-  `Scope.sync_tree()` (`O_NOFOLLOW`/`dir_fd` walk calling unconditional
-  `os.fsync()` on every staged regular file and then every staged directory),
-  and `Scope.deferred_dir_sync()` (preserves the 2-arg `Scope.rename(source, target)`
-  signature while flushing deduplicated rename parent directories once at exit).
-- **`lib/host_update/store.py`**: `publish()` stages members via
-  `scope.stage_write()`, calls `scope.sync_tree(transaction / "staged")` before
-  any package rename, wraps package swaps in `scope.deferred_dir_sync()`, and
-  keeps `scope.write(pending)`, `scope.write(ledger_path)`, and
-  `scope.unlink(pending)` unchanged.
+- **`lib/host_update/scope.py`**: added `Scope.staged_batch()` (keeps staged
+  writable file descriptors open through `os.fsync()` in bounded batches well
+  below `RLIMIT_NOFILE`, closing every descriptor on error so delayed writeback
+  errors cannot be lost across close/reopen), `Scope.stage_write()` (confined
+  strictly inside `policy.work_root`, direct `O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW`
+  + `fchmod` + advisory-only Linux `sync_file_range(SYNC_FILE_RANGE_WRITE)` kick
+  with lazy Linux-only `ctypes` import, explicit signature, and swallowed
+  load/call failures), `Scope.sync_tree()` (flushes open batch writable
+  descriptors, validates every staged member via `O_NOFOLLOW`/`dir_fd`, calls
+  unconditional `os.fsync()` on any unbatched regular file and then every staged
+  directory), and `Scope.deferred_dir_sync()` (preserves the 2-arg
+  `Scope.rename(source, target)` signature while flushing deduplicated rename
+  parent directories, including a newly created backup directory's parent, once
+  at exit and draining all remaining parents even if an earlier flush fails).
+- **`lib/host_update/store.py`**: `publish()` wraps staging and
+  `scope.sync_tree(transaction / "staged")` in `scope.staged_batch()` before any
+  package rename, wraps package swaps in `scope.deferred_dir_sync()`, and keeps
+  `scope.write(pending)`, `scope.write(ledger_path)`, and `scope.unlink(pending)`
+  unchanged.
 - **`lib/host_update/links.py`**: `ClaudeLinks` flushes each modified kind
   directory once per refresh after its symlink/unlink loop (and best-effort on
   error) instead of once per link entry.
@@ -289,30 +295,33 @@ rising to `9.75` during the candidate's second half because the sibling gate's
 unslotted negative-controls tail ran concurrently after `test-slot.sh` early
 release. Because of that concurrent load rise, the wall-time totals on the
 long-running `scoped --strict` and `test_second_opinion_sse_env` rows are
-load-skewed and reported honestly below; the clean disk-vs-tmpfs delta (`disk -
-tmpfs`) isolates disk-fsync latency directly.
+load-skewed and reported honestly below. The `disk - tmpfs` column reports the
+observed end-to-end wall-time difference between separate ext4 and tmpfs runs
+(reflecting disk durability and metadata overhead plus run-to-run scheduling
+and load variance, not kernel-isolated `fsync()` syscall time alone).
 
 **1. Real `run_host()` refresh (`disk` = `/tmp` ext4, `tmpfs` = `/dev/shm`):**
 
-| target | base `545c074c` disk / tmpfs (fsync, rename) | candidate `801d1b23` kick-off disk / tmpfs (fsync, rename) | candidate `801d1b23` kick-on disk / tmpfs (fsync, rename) | disk-fsync penalty (`disk - tmpfs`), base -> kick-on |
+| target | base `545c074c` disk / tmpfs (fsync, rename) | candidate `801d1b23` kick-off disk / tmpfs (fsync, rename) | candidate `801d1b23` kick-on disk / tmpfs (fsync, rename) | observed end-to-end `disk - tmpfs` diff, base -> kick-on |
 |---|---|---|---|---|
-| `codex` | 5.726 s / 1.932 s (1149, 574) | 4.016 s / 1.918 s (667, 82) | 2.217 s / 1.993 s (667, 82) | +3.794 s -> +0.224 s (16.9x less) |
-| `antigravity` | 1.437 s / 0.773 s (205, 102) | 1.243 s / 0.880 s (143, 45) | 0.984 s / 0.957 s (143, 45) | +0.664 s -> +0.027 s (24.6x less) |
-| `qwen` | 1.009 s / 0.511 s (165, 82) | 0.852 s / 0.528 s (123, 35) | 0.603 s / 0.622 s (123, 35) | +0.498 s -> ~0 s |
-| `INCLUDED` (all 4 copy) | 8.328 s / 3.509 s (1596, 796) | 6.371 s / 3.604 s (977, 182) | 3.987 s / 3.881 s (977, 182) | +4.819 s -> +0.106 s (45.5x less) |
+| `codex` | 5.726 s / 1.932 s (1149, 574) | 4.016 s / 1.918 s (667, 82) | 2.217 s / 1.993 s (667, 82) | +3.794 s -> +0.224 s |
+| `antigravity` | 1.437 s / 0.773 s (205, 102) | 1.243 s / 0.880 s (143, 45) | 0.984 s / 0.957 s (143, 45) | +0.664 s -> +0.027 s |
+| `qwen` | 1.009 s / 0.511 s (165, 82) | 0.852 s / 0.528 s (123, 35) | 0.603 s / 0.622 s (123, 35) | +0.498 s -> -0.019 s (within run noise) |
+| `INCLUDED` (all 4 copy) | 8.328 s / 3.509 s (1596, 796) | 6.371 s / 3.604 s (977, 182) | 3.987 s / 3.881 s (977, 182) | +4.819 s -> +0.106 s |
 
 Even with the advisory Linux `sync_file_range` kick disabled (`kick-off`,
 non-Linux fallback), batched staging and deduplicated directory syncs cut
-`INCLUDED` fsyncs from 1,596 to 977, renames from 796 to 182, and disk-fsync
-overhead from +4.819 s to +2.767 s. With the advisory kick enabled (`kick-on`),
-disk refresh wall time is within 3-11% of tmpfs while preserving unconditional
-`os.fsync()` on every staged file and directory before package rename.
+`INCLUDED` fsyncs from 1,596 to 977, renames from 796 to 182, and the observed
+end-to-end `disk - tmpfs` difference from +4.819 s to +2.767 s. With the
+advisory kick enabled (`kick-on`), disk refresh wall time is within 3-11% of
+tmpfs while preserving unconditional `os.fsync()` on every staged file (on its
+original writable descriptor) and every staged directory before package rename.
 
 **2. `controls/antigravity-skill-install-fidelity` (verdicts unchanged: PASS, exit 0):**
 
 | measurement | base `545c074c` | candidate `801d1b23` | notes |
 |---|---|---|---|
-| `good-refresh` (forced disk) | 22.289 s | 16.342 s | disk penalty (`disk - tmpfs`) dropped from +8.422 s to +0.511 s (16.5x less) |
+| `good-refresh` (forced disk) | 22.289 s | 16.342 s | observed `disk - tmpfs` diff dropped from +8.422 s to +0.511 s |
 | `good-refresh` (tmpfs `/dev/shm`) | 13.867 s | 15.831 s | host load rose concurrently during candidate run |
 | `scoped --strict` (all 9 cases + 4 anchors) | 129.467 s | 293.869 s | load-skewed (host 1m load hit 9.75 from unslotted sibling negative-controls tail) |
 
@@ -327,17 +336,29 @@ disk refresh wall time is within 3-11% of tmpfs while preserving unconditional
 
 ### Durability and confinement checks added
 
-- `tests/test_host_update_transactions.py`: strict barrier-ordering test
-  (parametrized kick-on/kick-off) asserting every staged file and staged
-  directory is `os.fsync`'d before the first package rename and rename parent
-  directories are flushed once each before `ownership.json` write and
-  `pending.json` unlink; committed negative mutation proving a reordered
-  `sync_tree` after rename fails the ordering check; mid-publish `os.fsync`
-  fault injection (`sync_tree` file and `deferred_dir_sync` parent) proving
-  `pending.json` stays, no ledger is written, subsequent refresh refuses until
-  recovery clears `pending.json`, and recovery refresh converges; advisory kick
-  error-swallowing test; and confinement refusal tests (`stage_write` outside
-  `work_root`, `O_EXCL` overwrite, `O_NOFOLLOW` symlink, `sync_tree` symlink).
-- `tests/test_host_update_links.py`: verifies `ClaudeLinks` calls `os.fsync`
-  once per modified kind directory (0 on unchanged) and fails loudly on `os.fsync`
-  errors.
+- `tests/test_host_update_transactions.py`: portable POSIX `os.fstat`
+  inode-based barrier-ordering test (parametrized kick-on/kick-off) asserting
+  every staged file is written and then `os.fsync`'d before the first package
+  rename, every staged directory is `os.fsync`'d before the first package
+  rename, and every rename parent directory (including the `transaction` parent
+  of a newly created `backup` directory) is flushed exactly once between the
+  last rename and `ownership.json` write before `pending.json` unlink; committed
+  negative mutations proving both a reordered `sync_tree` after rename (same
+  inodes, wrong order) and a dropped `transaction` parent flush fail the
+  ordering check; original-writable-descriptor EIO fault and bounded-batch
+  descriptor limit tests; mid-publish `os.fsync` fault injection proving
+  pre-rename `sync_tree` failure leaves the live tree untouched (clearing
+  `pending.json` recovers cleanly) while post-rename `deferred_dir_sync` failure
+  still drains all remaining rename parents, retains `pending.json` and full v1
+  backups, and recovers cleanly after restoring backups while `pending.json`
+  remains in place and then unlinking `pending.json`; advisory loader
+  (non-Linux, missing `_ctypes`, absent symbol) and call-error (`OSError` and
+  `-1` return) tests; and confinement/guard refusal tests (`stage_write` outside
+  `work_root`, explicit `O_NOFOLLOW|O_CREAT|O_EXCL` flags, symlinked
+  intermediate directory, `sync_tree` symlink/FIFO rejection, and nested context
+  manager refusal).
+- `tests/test_host_update_links.py`: portable `os.fstat`-based checks verifying
+  `ClaudeLinks` calls `os.fsync` once per modified kind directory (with >=2
+  links created per kind), zero times on those kind directories on unchanged
+  refresh, and fails loudly with `OSError` when EIO is injected specifically on
+  the modified scripts directory.

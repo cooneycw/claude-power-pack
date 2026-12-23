@@ -378,13 +378,14 @@ def publish(scope: Scope, build: ExpectedBuild, before: Snapshot, request: Reque
     expected = {p.name: p for p in packages}
     if not before.record_only:
         staged_root = transaction / "staged"
-        for package in packages:
-            dest = staged_root / package.name
-            scope.mkdir(dest)
-            for path, member in package.members.items():
-                scope.stage_write(dest / path, member.content, member.mode)
-        if packages:
-            scope.sync_tree(staged_root)
+        with scope.staged_batch():
+            for package in packages:
+                dest = staged_root / package.name
+                scope.mkdir(dest)
+                for path, member in package.members.items():
+                    scope.stage_write(dest / path, member.content, member.mode)
+            if packages:
+                scope.sync_tree(staged_root)
         with scope.deferred_dir_sync():
             for name in sorted((before.records.keys() | expected.keys()) - blocked):
                 dest = scope.package(name)

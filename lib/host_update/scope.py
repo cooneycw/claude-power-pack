@@ -7,7 +7,6 @@ Unexpected package files are inventoried without reading their contents.
 
 from __future__ import annotations
 
-import ctypes
 import errno
 import os
 import re
@@ -24,6 +23,20 @@ _DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 _FILE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 _SLUG = re.compile(r"[a-z0-9][a-z0-9._-]*\Z")
 _SYNC_FILE_RANGE_WRITE = 2
+_MAX_STAGE_BATCH_FDS = 128
+
+
+def _stage_batch_limit() -> int:
+    """Bound concurrently open staged file descriptors well below RLIMIT_NOFILE."""
+    try:
+        import resource
+
+        soft, _ = resource.getrlimit(resource.RLIMIT_NOFILE)
+        if soft > 0:
+            return max(1, min(_MAX_STAGE_BATCH_FDS, soft // 8))
+    except (ImportError, OSError, ValueError):
+        pass
+    return 64
 
 
 def _load_sync_file_range() -> Callable[[int, int, int, int], int] | None:
@@ -31,11 +44,13 @@ def _load_sync_file_range() -> Callable[[int, int, int, int], int] | None:
     if sys.platform != "linux":
         return None
     try:
+        import ctypes
+
         libc = ctypes.CDLL(None, use_errno=True)
         fn = libc.sync_file_range
         fn.argtypes = (ctypes.c_int, ctypes.c_int64, ctypes.c_int64, ctypes.c_uint)
         fn.restype = ctypes.c_int
-    except (OSError, AttributeError):
+    except (ImportError, OSError, AttributeError):
         return None
 
     def _sync_file_range(fd: int, offset: int, nbytes: int, flags: int) -> int:
@@ -83,6 +98,9 @@ class Scope:
         self.policy = policy
         self.owner = owner
         self._deferred_sync_dirs: set[Path] | None = None
+        self._staged_fds: list[tuple[Path, int]] | None = None
+        self._staged_synced: set[tuple[int, int]] | None = None
+        self._staged_batch_limit: int = _MAX_STAGE_BATCH_FDS
         if not owner:
             raise AdapterError("empty adapter ownership namespace")
         self.root = absolute(policy.install_root)
@@ -226,6 +244,49 @@ class Scope:
                 except FileNotFoundError:
                     pass
 
+    def _flush_staged_fds(self, *, sync: bool) -> None:
+        """Sync (when requested) and close every open staged writable descriptor."""
+        if not self._staged_fds:
+            return
+        entries = list(self._staged_fds)
+        self._staged_fds.clear()
+        first_error: OSError | None = None
+        for _path, fd in entries:
+            try:
+                if sync:
+                    os.fsync(fd)
+                    info = os.fstat(fd)
+                    if self._staged_synced is not None:
+                        self._staged_synced.add((info.st_dev, info.st_ino))
+            except OSError as exc:
+                if first_error is None:
+                    first_error = exc
+            finally:
+                os.close(fd)
+        if first_error is not None:
+            raise first_error
+
+    @contextmanager
+    def staged_batch(self, *, max_open: int | None = None) -> Iterator[None]:
+        """Keep staged writable descriptors open through fsync in bounded batches."""
+        if self._staged_fds is not None:
+            raise AdapterError("nested staged_batch is not supported")
+        limit = _stage_batch_limit() if max_open is None else max_open
+        if limit < 1:
+            raise AdapterError("staged_batch max_open must be >= 1")
+        self._staged_fds = []
+        self._staged_synced = set()
+        self._staged_batch_limit = limit
+        try:
+            yield
+        finally:
+            try:
+                self._flush_staged_fds(sync=False)
+            finally:
+                self._staged_fds = None
+                self._staged_synced = None
+                self._staged_batch_limit = _MAX_STAGE_BATCH_FDS
+
     def stage_write(self, path: Path, content: bytes, mode: int = 0o644) -> None:
         """Write a new staged file strictly inside work_root; caller must sync_tree()."""
         self._allowed(path)
@@ -238,18 +299,28 @@ class Scope:
                 mode,
                 dir_fd=parent,
             )
+            keep_open = False
             try:
                 with os.fdopen(fd, "wb", closefd=False) as stream:
                     stream.write(content)
                     stream.flush()
                 os.fchmod(fd, mode)
                 _kick_writeback(fd)
+                if self._staged_fds is not None:
+                    self._staged_fds.append((path, fd))
+                    keep_open = True
             finally:
-                os.close(fd)
+                if not keep_open:
+                    os.close(fd)
+        if self._staged_fds is not None and len(self._staged_fds) >= self._staged_batch_limit:
+            self._flush_staged_fds(sync=True)
 
     def sync_tree(self, root: Path) -> None:
         """Durably fsync every staged regular file and directory under root without following symlinks."""
         self._allowed(root)
+        if self._staged_fds is not None:
+            self._flush_staged_fds(sync=True)
+        already_synced = self._staged_synced if self._staged_synced is not None else set()
 
         def sync_files(dir_fd: int, prefix: str) -> None:
             for name in sorted(os.listdir(dir_fd)):
@@ -263,6 +334,8 @@ class Scope:
                     finally:
                         os.close(child)
                 elif stat.S_ISREG(info.st_mode):
+                    if (info.st_dev, info.st_ino) in already_synced:
+                        continue
                     fd = os.open(name, _FILE, dir_fd=dir_fd)
                     try:
                         if not stat.S_ISREG(os.fstat(fd).st_mode):
@@ -299,22 +372,24 @@ class Scope:
             raise AdapterError("nested deferred_dir_sync is not supported")
         pending: set[Path] = set()
         self._deferred_sync_dirs = pending
+        body_failed = False
         try:
             yield
         except BaseException:
+            body_failed = True
+            raise
+        finally:
             self._deferred_sync_dirs = None
-            for directory in sorted(pending, key=lambda p: len(p.parts), reverse=True):
+            first_error: Exception | None = None
+            for directory in sorted(pending, key=lambda p: (-len(p.parts), str(p))):
                 try:
                     with self.directory(directory) as fd:
                         os.fsync(fd)
-                except OSError:
-                    pass
-            raise
-        else:
-            self._deferred_sync_dirs = None
-            for directory in sorted(pending, key=lambda p: len(p.parts), reverse=True):
-                with self.directory(directory) as fd:
-                    os.fsync(fd)
+                except (OSError, AdapterError) as exc:
+                    if first_error is None:
+                        first_error = exc
+            if not body_failed and first_error is not None:
+                raise first_error
 
     def rename(self, source: Path, target: Path) -> None:
         self._allowed(source)
