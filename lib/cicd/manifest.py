@@ -298,7 +298,39 @@ def step_model_to_step_def(step_id: str, model: StepModel) -> Any:
 
     This bridges the manifest layer (Pydantic) with the execution layer (dataclasses).
     """
-    from .steps import GATE_STEP_IDS, StepDef, _test_step_timeout
+    from .steps import (
+        _CPP_ROOT,
+        _SECURITY_DEPLOY_COMMAND,
+        _SECURITY_FINISH_COMMAND,
+        _SECURITY_SKIP_IF,
+        GATE_STEP_IDS,
+        StepDef,
+        _test_step_timeout,
+    )
+
+    # Upgrade exact pre-#2148 generated security/bootstrap commands and skip_if
+    # probes to Python safe-path mode (-P) on load so already-adopted consumer
+    # .claude/cicd_tasks.yml manifests cannot be shadowed by consumer lib/
+    # modules without requiring manual regeneration (Claude review M2, #2148).
+    legacy_commands = {
+        '"$CPP_RUNNER_PYTHON" -m lib.security gate flow_finish': _SECURITY_FINISH_COMMAND,
+        '"$CPP_RUNNER_PYTHON" -m lib.security gate flow_deploy': _SECURITY_DEPLOY_COMMAND,
+        '"$CPP_RUNNER_PYTHON" -m lib.cicd.bootstrap check': '"$CPP_RUNNER_PYTHON" -P -m lib.cicd.bootstrap check',
+    }
+    legacy_skip_if = "! \"$CPP_RUNNER_PYTHON\" -c 'import lib.security' 2>/dev/null"
+
+    command = model.command
+    skip_if = model.skip_if
+    env = dict(model.env)
+    upgraded = False
+    if command in legacy_commands:
+        command = legacy_commands[command]
+        upgraded = True
+    if skip_if == legacy_skip_if:
+        skip_if = _SECURITY_SKIP_IF
+        upgraded = True
+    if upgraded:
+        env.setdefault("PYTHONPATH", _CPP_ROOT)
 
     return StepDef(
         id=step_id,
@@ -323,15 +355,15 @@ def step_model_to_step_def(step_id: str, model: StepModel) -> Any:
         # is id-keyed and tests/test_runner.py::TestGateDeclarationIsExhaustive
         # already refuses an id that is a gate in one plan and not another.
         gate=step_id in GATE_STEP_IDS,
-        command=model.command,
+        command=command,
         description=model.description,
         timeout_seconds=_test_step_timeout() if model.timeout == "CPP_GATE_TEST_TIMEOUT" else model.timeout,
         max_attempts=model.max_attempts,
         backoff_seconds=model.backoff_seconds,
         idempotent=model.idempotent,
-        skip_if=model.skip_if,
+        skip_if=skip_if,
         depends_on=list(model.depends_on),
-        env=dict(model.env),
+        env=env,
         unsupported_runner=model.unsupported_runner,
         silent_success=model.silent_success,
         expected_red=model.expected_red,
@@ -455,13 +487,13 @@ def generate_manifest(
     # the step env (derived from the CPP checkout location, not a hardcoded
     # "${HOME}/Projects/..." that breaks under a sandbox / alternate checkout) so
     # ``"$CPP_RUNNER_PYTHON" -m lib.security`` resolves wherever CPP lives (issue #534).
-    from .steps import _CPP_ROOT
+    from .steps import _CPP_ROOT, _SECURITY_FINISH_COMMAND, _SECURITY_SKIP_IF
 
     steps["security_scan"] = StepModel(
-        command="\"$CPP_RUNNER_PYTHON\" -m lib.security gate flow_finish",
+        command=_SECURITY_FINISH_COMMAND,
         description="Run security quick scan",
         timeout=120,
-        skip_if="! \"$CPP_RUNNER_PYTHON\" -c 'import lib.security' 2>/dev/null",
+        skip_if=_SECURITY_SKIP_IF,
         env={"PYTHONPATH": _CPP_ROOT},
     )
 

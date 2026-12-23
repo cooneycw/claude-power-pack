@@ -21,6 +21,15 @@ TARGET.add("check")
 OTHER = {"detect", "container", "infra-discover", "infra-init", "infra-pipeline", "provider", "pipeline",
          "checks", "host-ci", "doctor-ci", "flow-host", "status", "evidence"}
 ASSIGNMENTS = {"CPP_RUNNER_TARGET_PATH=${PATH-}", "CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}"}
+ALLOWED_ENV_UNSETS = frozenset({
+    "UV_PROJECT_ENVIRONMENT",
+    "VIRTUAL_ENV",
+    "UV_PROJECT",
+    "UV_WORKING_DIR",
+    "UV_WORKING_DIRECTORY",
+    "UV_CONFIG_FILE",
+    "PYTHONHOME",
+})
 MATCH = re.compile(r"-m\s+lib\.cicd\b(?P<module>\.[a-z_]+)?(?:[ \t]+(?P<command><command>|[a-z][a-z0-9-]*))?")
 PYTHON_INVOKER = (
     r'''(?:"(?:[^"\n]*/)?python[0-9.]*"|'(?:[^'\n]*/)?python[0-9.]*'|'''
@@ -49,9 +58,14 @@ def direct_uv_python(tokens: list[str], file_token: str | None = None) -> bool:
     if "uv" not in tokens or terminal not in tokens:
         return False
     command = tokens[tokens.index("uv"):tokens.index(terminal)]
-    if command[:2] != ["uv", "run"] or command[-1:] not in (["python"], ["python3"]):
+    if command[:2] != ["uv", "run"]:
         return False
-    options = command[2:-1]
+    if len(command) >= 4 and command[-1] == "-P" and command[-2] in {"python", "python3"}:
+        options = command[2:-2]
+    elif command[-1:] in (["python"], ["python3"]):
+        options = command[2:-1]
+    else:
+        return False
     seen = set()
     while options:
         option, *options = options
@@ -68,6 +82,38 @@ def direct_uv_python(tokens: list[str], file_token: str | None = None) -> bool:
         if option == "--python" and not re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", value):
             return False
     return True
+
+
+def _isolated_env_handoff(prefix: list[str], env_index: int, safe_path: bool) -> bool:
+    """Validate exact env unsets and assignments on a uv/Python handoff."""
+    pre_env = prefix[:env_index]
+    if safe_path and any(
+        token.startswith("PYTHONPATH=") and token != "PYTHONPATH=$CPP_DIR"
+        for token in pre_env
+    ):
+        return False
+    arguments = prefix[env_index + 1:]
+    seen_unsets: set[str] = set()
+    index = 0
+    while index < len(arguments) and arguments[index] == "-u":
+        if index + 1 >= len(arguments):
+            return False
+        target = arguments[index + 1]
+        if target not in ALLOWED_ENV_UNSETS or target in seen_unsets:
+            return False
+        seen_unsets.add(target)
+        index += 2
+    remaining = arguments[index:]
+    allowed = ASSIGNMENTS | {
+        "CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-}",
+        "CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT=${UV_PROJECT_ENVIRONMENT+x}",
+        "PYTHONPATH=$CPP_DIR",
+    }
+    return (
+        ASSIGNMENTS.issubset(set(remaining))
+        and len(remaining) == len(set(remaining))
+        and set(remaining) <= allowed
+    )
 
 
 def statements(text: str) -> list[tuple[int, str]]:
@@ -261,17 +307,16 @@ def inventory(root: Path, *, complete: bool = False) -> list[dict[str, object]]:
                 prefix = tokens[:tokens.index("uv")]
                 environments = [i for i, token in enumerate(prefix) if token == "env" or token.endswith("(env")]
                 if environments:
-                    arguments = prefix[environments[-1] + 1:]
-                    # The existing verify lane unsets only this uv selector.
-                    if arguments[:2] == ["-u", "UV_PROJECT_ENVIRONMENT"]:
-                        arguments = arguments[2:]
-                    allowed = ASSIGNMENTS | {
-                        "CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-}",
-                        "CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT=${UV_PROJECT_ENVIRONMENT+x}",
-                    }
-                    handed = (ASSIGNMENTS.issubset(set(arguments))
-                              and len(arguments) == len(set(arguments))
-                              and set(arguments) <= allowed and direct_uv_python(tokens, file_token))
+                    terminal = file_token if file_token is not None else "-m"
+                    safe_path = (
+                        terminal in tokens
+                        and tokens.index(terminal) > tokens.index("uv")
+                        and tokens[tokens.index(terminal) - 1] == "-P"
+                    )
+                    handed = (
+                        _isolated_env_handoff(prefix, environments[-1], safe_path)
+                        and direct_uv_python(tokens, file_token)
+                    )
             reason = "record/generation or fixed CPP probes; no target-configured step"
             category = "ii"
             error = ""
@@ -711,3 +756,93 @@ def test_unlabelled_or_unknown_fence_keeps_path_state(tmp_path: Path, language: 
     source.write_text(fixture.read_text().replace("```\n", "```" + language + "\n", 1))
     rows = inventory(tmp_path)
     assert len(rows) == 1 and rows[0]["error"], rows
+
+
+def test_exact_isolated_cpp_launcher_is_accepted(tmp_path: Path) -> None:
+    source = tmp_path / "scripts/owned.sh"
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        'CPP_RUN=(env -u UV_PROJECT_ENVIRONMENT -u VIRTUAL_ENV -u UV_PROJECT\n'
+        '    -u UV_WORKING_DIR -u UV_WORKING_DIRECTORY -u UV_CONFIG_FILE -u PYTHONHOME\n'
+        '    "CPP_RUNNER_TARGET_PATH=${PATH-}"\n'
+        '    "CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}"\n'
+        '    "CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-}"\n'
+        '    "CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT=${UV_PROJECT_ENVIRONMENT+x}"\n'
+        '    "PYTHONPATH=$CPP_DIR"\n'
+        '    uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" python -P -m lib.cicd)\n'
+    )
+    rows = inventory(tmp_path)
+    assert len(rows) == 1 and rows[0]["handoff"] and not rows[0]["error"], rows
+
+
+@pytest.mark.parametrize("label,mutated", [
+    (
+        "unset-PATH",
+        'env -u PATH "CPP_RUNNER_TARGET_PATH=${PATH-}" "CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}" '
+        '"PYTHONPATH=$CPP_DIR" uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" '
+        'python -P -m lib.cicd run --plan finish',
+    ),
+    (
+        "unset-UV_PYTHON",
+        'env -u UV_PYTHON "CPP_RUNNER_TARGET_PATH=${PATH-}" "CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}" '
+        '"PYTHONPATH=$CPP_DIR" uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" '
+        'python -P -m lib.cicd run --plan finish',
+    ),
+    (
+        "duplicate-unset",
+        'env -u VIRTUAL_ENV -u VIRTUAL_ENV "CPP_RUNNER_TARGET_PATH=${PATH-}" '
+        '"CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}" "PYTHONPATH=$CPP_DIR" '
+        'uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" '
+        'python -P -m lib.cicd run --plan finish',
+    ),
+    (
+        "trailing-colon-PYTHONPATH",
+        'env -u UV_PROJECT_ENVIRONMENT "CPP_RUNNER_TARGET_PATH=${PATH-}" '
+        '"CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}" "PYTHONPATH=$CPP_DIR:" '
+        'uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" '
+        'python -P -m lib.cicd run --plan finish',
+    ),
+    (
+        "concatenated-PYTHONPATH",
+        'env -u UV_PROJECT_ENVIRONMENT "CPP_RUNNER_TARGET_PATH=${PATH-}" '
+        '"CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}" "PYTHONPATH=$CPP_DIR:${PYTHONPATH:-}" '
+        'uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" '
+        'python -P -m lib.cicd run --plan finish',
+    ),
+    (
+        "pre-env-trailing-colon-PYTHONPATH",
+        'PYTHONPATH="$CPP_DIR:" env -u UV_PROJECT_ENVIRONMENT "CPP_RUNNER_TARGET_PATH=${PATH-}" '
+        '"CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}" '
+        'uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" '
+        'python -P -m lib.cicd run --plan finish',
+    ),
+    (
+        "python-flag-I",
+        'env -u UV_PROJECT_ENVIRONMENT "CPP_RUNNER_TARGET_PATH=${PATH-}" '
+        '"CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}" "PYTHONPATH=$CPP_DIR" '
+        'uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" '
+        'python -I -m lib.cicd run --plan finish',
+    ),
+    (
+        "python-flag-X",
+        'env -u UV_PROJECT_ENVIRONMENT "CPP_RUNNER_TARGET_PATH=${PATH-}" '
+        '"CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}" "PYTHONPATH=$CPP_DIR" '
+        'uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" '
+        'python -X dev -m lib.cicd run --plan finish',
+    ),
+    (
+        "duplicate-P",
+        'env -u UV_PROJECT_ENVIRONMENT "CPP_RUNNER_TARGET_PATH=${PATH-}" '
+        '"CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}" "PYTHONPATH=$CPP_DIR" '
+        'uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" '
+        'python -P -P -m lib.cicd run --plan finish',
+    ),
+])
+def test_isolated_launcher_rejects_unauthorized_unsets_pythonpath_and_flags(
+    tmp_path: Path, label: str, mutated: str,
+) -> None:
+    source = tmp_path / "scripts/owned.sh"
+    source.parent.mkdir(parents=True)
+    source.write_text(mutated + "\n")
+    rows = inventory(tmp_path)
+    assert len(rows) == 1 and not rows[0]["handoff"] and rows[0]["error"], (label, rows)
