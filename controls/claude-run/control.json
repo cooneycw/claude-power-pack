@@ -32,6 +32,11 @@
       "expect": "BAD"
     },
     {
+      "name": "bad-unexpected-rate-limit-key",
+      "input": "cases/bad-unexpected-rate-limit-key",
+      "expect": "BAD"
+    },
+    {
       "name": "bad-planted-write",
       "input": "cases/planted-write",
       "expect": "BAD"
