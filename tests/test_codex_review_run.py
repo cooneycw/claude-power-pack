@@ -37,6 +37,7 @@ import time
 import tomllib
 from hashlib import sha256
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -1545,6 +1546,35 @@ def test_review_interrupts_a_stalled_probe_before_copying_auth(
     assert "exec" not in _calls(env)
 
 
+def exited_or_zombie(pid: int) -> bool:
+    """A process can disappear even as the kernel opens its stat file (#2195)."""
+    try:
+        raw = Path(f"/proc/{pid}/stat").read_text()
+    except (FileNotFoundError, ProcessLookupError):
+        return True
+    return raw.rsplit(")", 1)[1].split()[0] == "Z"
+
+
+@pytest.mark.parametrize("error", [FileNotFoundError, ProcessLookupError, PermissionError])
+def test_probe_exit_read_errors(monkeypatch: pytest.MonkeyPatch, error: type[OSError]) -> None:
+    read = Mock(side_effect=error)
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "exists", Mock(side_effect=AssertionError("racy precheck")))
+        patch.setattr(Path, "read_text", read)
+        if error is PermissionError:
+            with pytest.raises(PermissionError):
+                exited_or_zombie(123)
+        else:
+            assert exited_or_zombie(123)
+    read.assert_called_once_with()
+
+
+@pytest.mark.parametrize(("state", "gone"), [("Z", True), ("S", False)])
+def test_probe_exit_requires_zombie_when_present(monkeypatch: pytest.MonkeyPatch, state: str, gone: bool) -> None:
+    monkeypatch.setattr(Path, "read_text", lambda path: f"123 (probe ) worker) {state} 1")
+    assert exited_or_zombie(123) is gone
+
+
 @requires_git
 @pytest.mark.parametrize("probe", ["--version", "sandbox"])
 def test_review_reaps_a_probe_that_ignores_term(tmp_path: Path, probe: str) -> None:
@@ -1568,12 +1598,7 @@ def test_review_reaps_a_probe_that_ignores_term(tmp_path: Path, probe: str) -> N
         out, err = proc.communicate(timeout=5)
         assert proc.returncode == 143, out + err
         assert re.findall(r"^CODEX_REVIEW_EXIT=\d+$", err, re.M) == ["CODEX_REVIEW_EXIT=143"]
-        state = Path(f"/proc/{child_pid}/stat")
-        if state.exists():
-            try:
-                assert state.read_text().rsplit(")", 1)[1].split()[0] == "Z", "probe that ignored TERM survived"
-            except FileNotFoundError:
-                pass
+        assert exited_or_zombie(child_pid), "probe that ignored TERM survived"
     finally:
         if group is not None:
             try:

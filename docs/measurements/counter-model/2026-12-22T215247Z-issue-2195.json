@@ -1,0 +1,95 @@
+{
+  "branch": "issue-2195-fix-tests-proc-pid-stat-esrch-race-makes-test-revi",
+  "counts": {
+    "accepted": 0,
+    "deferred": 0,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": null,
+    "report_record": 107,
+    "scope": "selected_report"
+  },
+  "head": "a285f94b13ecfc2a1993fe574b145c92fdc9eac4",
+  "implementer": "codex/gpt-6.3-astra",
+  "implementer_evidence": {
+    "kind": "thread_id",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/22/rollout-2026-12-22T11-33-12-01a29d86-e3a4-7562-9f77-d02797033e40.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 6719325,
+        "path": "2026/12/22/rollout-2026-12-22T11-33-12-01a29d86-e3a4-7562-9f77-d02797033e40.jsonl",
+        "sha256": "8b50af569aea5b9463e94c6d4593a2c105607d23712e5f92e9e3a293b646fd19"
+      }
+    ],
+    "thread_id": "01a29d86-e3a4-7562-9f77-d02797033e40"
+  },
+  "issue": "2195",
+  "local_credentials": "unknown",
+  "network": "unverified",
+  "passes": 1,
+  "recorded_at": "2026-12-22T21:52:47Z",
+  "red_cases": {
+    "already_covered": 0,
+    "proposed": 0
+  },
+  "review_limitations": [
+    "network-unprobed"
+  ],
+  "reviewed_artifact": {
+    "base_sha": "c76d91ec2229bb2dd3c04b2cf3109f7fd2b13252",
+    "merge_base": "c76d91ec2229bb2dd3c04b2cf3109f7fd2b13252",
+    "method": "runtime-head",
+    "patch_sha256": "a7f2275a7ddca219adac7ae20f68e137742b22b8223da0eb1f355de7c1631273",
+    "report_record": 107,
+    "review_delta": false,
+    "target_head": "a285f94b13ecfc2a1993fe574b145c92fdc9eac4",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "1d0bc2afe5a2315195b11c303150db9f77e22fc5a532ce48885dee7ceb0fbb91",
+        "head": "a285f94b13ecfc2a1993fe574b145c92fdc9eac4",
+        "paths": 6624,
+        "tree": "6fe16dca8ef9108fe2c764f0573a6757c3e3f73d"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "1d0bc2afe5a2315195b11c303150db9f77e22fc5a532ce48885dee7ceb0fbb91",
+        "head": "a285f94b13ecfc2a1993fe574b145c92fdc9eac4",
+        "paths": 6624,
+        "tree": "6fe16dca8ef9108fe2c764f0573a6757c3e3f73d"
+      },
+      "measurements": {
+        "exec_log_sha256": null,
+        "network": "unverified",
+        "network_source": "unverified",
+        "scope": "full"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "claude/claude-opus-5-5",
+  "reviewer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "2683219d-c214-4811-bce8-de55c321fc13",
+    "sources": [
+      {
+        "bytes": 453673,
+        "path": "-home-user-Projects-claude-power-pack-issue-2195-fix-tests-proc-pid-stat-esrch-race-makes-test-revi/2683219d-c214-4811-bce8-de55c321fc13.jsonl",
+        "sha256": "96db25a1ac0e68ea56fe7663b1a97c7d4eb4c123421c39808d96bb6a27f898ea"
+      }
+    ],
+    "transcript": "-home-user-Projects-claude-power-pack-issue-2195-fix-tests-proc-pid-stat-esrch-race-makes-test-revi/2683219d-c214-4811-bce8-de55c321fc13.jsonl"
+  },
+  "schema": 5,
+  "scope": "full",
+  "status": "ran"
+}
