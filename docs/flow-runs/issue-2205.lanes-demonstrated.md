@@ -2,7 +2,7 @@
 
 | Lane | Result | Evidence |
 |---|---|---|
-| Checkout | passed | Linked worktree `/home/cooneycw/Projects/claude-power-pack-issue-2205-fix-claude-run-native-claude-reviews-refused-rate` plus disposable repos in `controls/claude-run` (`linked_worktree: true`) and `tests/test_claude_run.py` |
+| Checkout | passed | Linked worktree `../claude-power-pack-issue-2205-fix-claude-run-native-claude-reviews-refused-rate` plus disposable repos in `controls/claude-run` (`linked_worktree: true`) and `tests/test_claude_run.py` |
 | Harness | passed | Live `scripts/claude-run.py code-review` on Claude Code `2.1.356` against this `#2205` branch + `lib/claude_run.MANIFEST.sha256` integrity checks (`tests/test_claude_run.py`, `tests/test_flow_helpers_install.py`); Codex baseline sync is deferred until `#2197` merges per wave serialization |
 | Project state | passed | Adopted git checkout with `lib/claude_run.MANIFEST.sha256` (`tests/test_claude_run.py`, live `code-review`) and disposable non-CPP fake-Claude repos (`controls/claude-run`) |
 | Toolchain version | passed | Host Python 3.11 + live Claude Code `2.1.356` CLI (`rate_limit_event` with `written_at` + `usageScopes.others.<hex>`) and backward-compatible `2.1.322` fixture; CI pinned uv/Python runs in Woodpecker CI |

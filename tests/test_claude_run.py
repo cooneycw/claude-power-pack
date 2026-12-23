@@ -1830,6 +1830,32 @@ def test_rate_limit_event_accepts_the_live_2_1_356_shape():
     assert facts["session_id"] == "11111111-2222-3333-4444-555555555555"
 
 
+def test_code_review_prompt_requires_literal_brackets_the_receipt_parser_reads(repo, tmp_path):
+    """#2205 bonus fix: the code-review prompt tells Claude to keep the literal
+    square brackets around the severity label. The reader is
+    counter-model-receipt.py's parser: `### [MEDIUM] ...` is a finding, while
+    `### MEDIUM ...` (the shape a live 2.1.356 review produced) is a
+    format-mismatch that cannot be receipted."""
+    head = _git(repo, "rev-parse", "HEAD").strip()
+    prompt_text, _ = claude_run.build_prompt(plan(repo, tmp_path / "placeholder", command="code-review",
+                                                  text="review"), head)
+    instruction = "keep the literal square brackets"
+    assert instruction in prompt_text, "the instruction must reach the prompt Claude receives"
+    assert "`### [MEDIUM] short summary`" in prompt_text and "never `### MEDIUM`" in prompt_text
+
+    def parse(heading: str) -> subprocess.CompletedProcess[str]:
+        answer = tmp_path / f"answer-{len(heading)}.md"
+        answer.write_text(f"## Findings\n\n{heading}\n- Location: `pkg/mod.py:1`\n", encoding="utf-8")
+        return subprocess.run([sys.executable, str(RECEIPT), "parse", str(answer)],
+                              text=True, capture_output=True, check=False)
+
+    bracketed = parse("### [MEDIUM] short summary")
+    assert bracketed.returncode == 0 and "COUNTER_MODEL_REVIEW: findings" in bracketed.stdout, bracketed.stdout
+    bare = parse("### MEDIUM short summary")
+    assert "COUNTER_MODEL_REVIEW: format-mismatch" in bare.stdout, \
+        "precondition: the shape the instruction forbids is one the parser refuses"
+
+
 def test_rate_limit_info_accepts_null_containers():
     """Null unifiedWindows / usageScopes stay accepted (availability: no windows/scopes reported)."""
     facts = claude_run.parse_stream(

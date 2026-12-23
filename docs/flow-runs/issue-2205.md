@@ -21,7 +21,7 @@ section; nothing earlier is edited, and every check reads only its own run.
 
 ### Section B evidence
 - Commits since 2026-12-23T07:34:19Z: none touching lib/claude_run.py, lib/claude_run.MANIFEST.sha256, tests/test_claude_run.py, controls/claude-run.
-- Merged PRs since 2026-12-23: #2203 (06:19:59Z), #2201 (05:38:05Z) — both merged before #2205 was filed; neither touches lib/claude_run.py.
+- Merged PRs since 2026-12-23: #2203 (06:19:59Z), #2201 (05:38:05Z) - both merged before #2205 was filed; neither touches lib/claude_run.py.
 - Duplicate/superseding issues: closed #2105 (PR #2118) added initial rate_limit_event support for Claude 2.1.322; no open issue supersedes #2205.
 - Sibling worktrees on this host: none touching lib/claude_run.py, lib/claude_run.MANIFEST.sha256, tests/test_claude_run.py, controls/claude-run.
 - Live 2.1.356 probe (key names and Python types only, zero values): top-level adds `written_at: str` (matches `_RFC3339_RE`); nested `rate_limit_info` adds `usageScopes: {"others": {"<12-char-lowercase-hex-id>": {"at_limit": bool, "resets_at": int, "utilization": int}}}`. Both fail on bd2acab2.
