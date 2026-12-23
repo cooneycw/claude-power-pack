@@ -29,6 +29,7 @@
 #: NEGATIVE-CONTROL: controls/flow-finish-gate-resume
 #: NEGATIVE-CONTROL: controls/flow-finish-gate-interrupted
 #: NEGATIVE-CONTROL: controls/flow-finish-gate-owner
+#: NEGATIVE-CONTROL: controls/flow-finish-gate-import-isolation
 #
 # Usage:
 #   flow-finish-gate.sh                  # run the 'finish' quality-gate plan
@@ -714,14 +715,17 @@ else
     REASON=$([[ -z "$CPP_DIR" ]] && echo "CPP checkout not found" || echo "uv not installed")
 fi
 
-# Select only CPP's outer interpreter. Do not export UV_PYTHON: the runner's
-# child gates must retain the target's pin or the caller's explicit policy.
-CPP_RUN=(env -u UV_PROJECT_ENVIRONMENT
+# Select only CPP's outer interpreter with isolated Python import path (-P +
+# pinned PYTHONPATH, scrubbing launcher/venv overrides). Do not unset or export
+# UV_PYTHON: child gates must retain the target's pin or caller policy (#2148).
+CPP_RUN=(env -u UV_PROJECT_ENVIRONMENT -u VIRTUAL_ENV -u UV_PROJECT
+    -u UV_WORKING_DIR -u UV_WORKING_DIRECTORY -u UV_CONFIG_FILE -u PYTHONHOME
     "CPP_RUNNER_TARGET_PATH=${PATH-}"
     "CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}"
     "CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-}"
     "CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT=${UV_PROJECT_ENVIRONMENT+x}"
-    uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" python -m lib.cicd)
+    "PYTHONPATH=$CPP_DIR"
+    uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" python -P -m lib.cicd)
 
 # uv otherwise replaces an incompatible environment before it starts Python.
 # Read both sources directly: asking uv would already have performed the repair.
@@ -806,7 +810,7 @@ if [[ "$MODE" == "check-summary" ]]; then
         gate_exit skipped
     fi
     cpp_environment_check
-    if PYTHONPATH="$CPP_DIR:${PYTHONPATH:-}" "${CPP_RUN[@]}" check --summary; then
+    if "${CPP_RUN[@]}" check --summary; then
         verdict ok
         gate_exit ok
     else
@@ -1043,7 +1047,7 @@ if [[ "$RUNNER_OK" -eq 1 ]]; then
     # exported it). FLOW_GATE_RERUN=0 has to override an inherited value.
     _rerun_flag=0
     [[ "$RERUN_ENABLED" == "1" ]] && _rerun_flag=1
-    CPP_GATE_RERUN_FAILED="$_rerun_flag" PYTHONPATH="$CPP_DIR:${PYTHONPATH:-}" "${CPP_RUN[@]}" run --plan "$PLAN" \
+    CPP_GATE_RERUN_FAILED="$_rerun_flag" "${CPP_RUN[@]}" run --plan "$PLAN" \
         | tee /dev/fd/9
     RUNNER_EXIT=${PIPESTATUS[0]}
     QUALIFIED=0

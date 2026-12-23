@@ -1,0 +1,6 @@
+{
+  "secret": true,
+  "shadow_lib_cicd": true,
+  "pollute_env": true,
+  "check_env_isolation": true
+}

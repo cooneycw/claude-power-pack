@@ -1260,13 +1260,69 @@ class TestStepDefinitionsSandboxAware:
         step = {s.id: s for s in BUILTIN_PLANS["finish"]}["security_scan"]
         assert "Projects/claude-power-pack" not in step.command
         assert "Projects/claude-power-pack" not in (step.skip_if or "")
+        assert step.command == '"$CPP_RUNNER_PYTHON" -P -m lib.security gate flow_finish'
+        assert step.skip_if == "! \"$CPP_RUNNER_PYTHON\" -P -c 'import lib.security' 2>/dev/null"
         assert step.env.get("PYTHONPATH") == _CPP_ROOT
+
+    def test_generated_manifest_security_scan_uses_safe_path(self, tmp_project: Path):
+        """Generated consumer manifests must use the same -P safe-path isolation (#2148)."""
+        from lib.cicd.manifest import generate_manifest
+
+        (tmp_project / "pyproject.toml").write_text("[tool.ruff]\n")
+        generated = generate_manifest(tmp_project)
+        sec = generated.steps["security_scan"]
+        assert sec.command == '"$CPP_RUNNER_PYTHON" -P -m lib.security gate flow_finish'
+        assert sec.skip_if == "! \"$CPP_RUNNER_PYTHON\" -P -c 'import lib.security' 2>/dev/null"
+        assert sec.env.get("PYTHONPATH") == _CPP_ROOT
+
+    def test_legacy_manifest_steps_upgrade_to_safe_path_while_custom_commands_stay_untouched(self):
+        """Claude review M2 (#2148): exact pre-#2148 generated security/bootstrap commands and
+        skip_if probes upgrade to -P (with PYTHONPATH defaulted to _CPP_ROOT) on manifest load;
+        unrelated or custom commands are never rewritten."""
+        from lib.cicd.manifest import StepModel, step_model_to_step_def
+
+        legacy_finish = step_model_to_step_def(
+            "security_scan",
+            StepModel(
+                command='"$CPP_RUNNER_PYTHON" -m lib.security gate flow_finish',
+                skip_if="! \"$CPP_RUNNER_PYTHON\" -c 'import lib.security' 2>/dev/null",
+            ),
+        )
+        assert legacy_finish.command == '"$CPP_RUNNER_PYTHON" -P -m lib.security gate flow_finish'
+        assert legacy_finish.skip_if == "! \"$CPP_RUNNER_PYTHON\" -P -c 'import lib.security' 2>/dev/null"
+        assert legacy_finish.env.get("PYTHONPATH") == _CPP_ROOT
+
+        legacy_deploy = step_model_to_step_def(
+            "deploy_security_scan",
+            StepModel(
+                command='"$CPP_RUNNER_PYTHON" -m lib.security gate flow_deploy',
+                skip_if="! \"$CPP_RUNNER_PYTHON\" -c 'import lib.security' 2>/dev/null",
+            ),
+        )
+        assert legacy_deploy.command == '"$CPP_RUNNER_PYTHON" -P -m lib.security gate flow_deploy'
+        assert legacy_deploy.skip_if == "! \"$CPP_RUNNER_PYTHON\" -P -c 'import lib.security' 2>/dev/null"
+        assert legacy_deploy.env.get("PYTHONPATH") == _CPP_ROOT
+
+        legacy_boot = step_model_to_step_def(
+            "bootstrap_check",
+            StepModel(command='"$CPP_RUNNER_PYTHON" -m lib.cicd.bootstrap check'),
+        )
+        assert legacy_boot.command == '"$CPP_RUNNER_PYTHON" -P -m lib.cicd.bootstrap check'
+        assert legacy_boot.env.get("PYTHONPATH") == _CPP_ROOT
+
+        custom = step_model_to_step_def(
+            "security_scan",
+            StepModel(command="my-custom-scanner --strict", skip_if="false"),
+        )
+        assert custom.command == "my-custom-scanner --strict"
+        assert custom.skip_if == "false"
+        assert "PYTHONPATH" not in custom.env
 
     def test_deploy_bootstrap_check_path_fixed(self):
         """bootstrap_check previously pointed PYTHONPATH at .../lib (wrong for
-        -m lib.cicd.bootstrap); it now derives the parent-of-lib root."""
+        -m lib.cicd.bootstrap); it now derives the parent-of-lib root with -P."""
         step = {s.id: s for s in BUILTIN_PLANS["deploy"]}["bootstrap_check"]
-        assert step.command == '"$CPP_RUNNER_PYTHON" -m lib.cicd.bootstrap check'
+        assert step.command == '"$CPP_RUNNER_PYTHON" -P -m lib.cicd.bootstrap check'
         assert step.env.get("PYTHONPATH") == _CPP_ROOT
 
     @pytest.mark.skipif(shutil.which("sh") is None, reason="requires sh")
@@ -1309,9 +1365,11 @@ class TestStepDefinitionsSandboxAware:
     def test_deploy_security_step_dehardcoded(self):
         """Renamed with its subject (#1155): the deploy plan's security step is
         `deploy_security_scan`, not `security_scan`. The PROPERTY is unchanged -
-        no hardcoded checkout path, PYTHONPATH from _CPP_ROOT."""
+        no hardcoded checkout path, PYTHONPATH from _CPP_ROOT, safe-path -P."""
         step = {s.id: s for s in BUILTIN_PLANS["deploy"]}["deploy_security_scan"]
         assert "Projects/claude-power-pack" not in step.command
+        assert step.command == '"$CPP_RUNNER_PYTHON" -P -m lib.security gate flow_deploy'
+        assert step.skip_if == "! \"$CPP_RUNNER_PYTHON\" -P -c 'import lib.security' 2>/dev/null"
         assert step.env.get("PYTHONPATH") == _CPP_ROOT
 
     def test_the_deploy_plan_runs_the_DEPLOY_security_policy(self):

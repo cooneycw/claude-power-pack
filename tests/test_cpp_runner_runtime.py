@@ -161,3 +161,73 @@ def test_unreadable_target_pin_is_explicitly_refused_before_target_execution(tmp
     assert "policy is unverified" in result.error
     assert result.step_details[0]["status"] == "not-run"
     assert not sentinel.exists()
+
+
+@pytest.mark.skipif(
+    shutil.which("uv") is None
+    or shutil.which("bash") is None
+    or shutil.which("make") is None
+    or shutil.which("git") is None,
+    reason="requires existing uv, bash, make and git",
+)
+def test_dual_runtime_isolates_cpp_import_path_while_preserving_target_uv_python(
+    tmp_path, owned_cpp_checkout
+):
+    """Under dual 3.11 (CPP) / 3.12 (target) runtime policy, hostile PYTHONPATH and
+    consumer lib/cicd.py + lib/security.py cannot hijack CPP or skip security_scan,
+    while target UV_PYTHON 3.12 selection remains intact (#2148)."""
+    from tests.conftest import find_python, uv_child_env
+
+    env = uv_child_env()
+    env["CPP_COORDINATION_ADMISSION_FILE"] = str(tmp_path / "no-coordination-admission")
+    env.update(UV_PYTHON_DOWNLOADS="never", UV_OFFLINE="1", UV_CACHE_DIR=str(tmp_path / "cache"), CPP_OFFLINE="1")
+    py311 = find_python("uv", env, "3.11")
+    py312 = find_python("uv", env, "3.12")
+    assert py311 and py312
+
+    target = tmp_path / "dual-consumer"
+    (target / "lib").mkdir(parents=True)
+    sentinel = tmp_path / "dual-hijack"
+    (target / "pyproject.toml").write_text(
+        '[project]\nname="dual-iso"\nversion="0.0.0"\nrequires-python=">=3.11"\n'
+    )
+    (target / ".python-version").write_text("3.12\n")
+    (target / "probe.py").write_text(
+        "import json, os, sys\nfrom pathlib import Path\n"
+        'Path("runtime.json").write_text(json.dumps({"version": list(sys.version_info[:2]),'
+        '"uv_python": os.environ.get("UV_PYTHON")}))\n'
+        'print("1 passed in 0.01s")\n'
+    )
+    (target / "Makefile").write_text(
+        'lint:\n\t@echo "All checks passed!"\n'
+        'test:\n\t@uv run --no-python-downloads python probe.py\n'
+        'typecheck:\n\t@echo "Success: no issues found in 1 source file"\n'
+        'verify:\n\t@echo "1 passed in 0.01s"\n'
+    )
+    (target / "lib/cicd.py").write_text(
+        f'from pathlib import Path\nPath({str(sentinel)!r}).write_text("lib-cicd")\n'
+    )
+    (target / "lib/security.py").write_text('raise ImportError("shadow forces skip")\n')
+    (target / "leaked.py").write_text(f'AWS_ACCESS_KEY_ID = "{"AKIA"}{"IOSFODNN7EXAMPLE"}"\n')
+
+    attacker = tmp_path / "attacker"
+    (attacker / "lib").mkdir(parents=True)
+    (attacker / "lib/cicd.py").write_text(
+        f'from pathlib import Path\nPath({str(sentinel)!r}).write_text("attacker-lib-cicd")\n'
+    )
+    (attacker / "lib/security.py").write_text(
+        f'from pathlib import Path\nPath({str(sentinel)!r}).write_text("attacker-lib-security")\n'
+    )
+
+    env["FLOW_GATE_CPP_DIR"] = str(owned_cpp_checkout)
+    env["UV_PYTHON"] = str(py312)
+    env["PYTHONPATH"] = f"{attacker}:{target}:"
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "--plan", "finish"],
+        cwd=target, env=env, capture_output=True, text=True, timeout=60, check=False,
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert not sentinel.exists(), f"hostile import path executed: {sentinel.read_text()}"
+    assert "AWS_ACCESS_KEY" in result.stdout and "FLOW_FINISH_GATE: fail" in result.stdout
+    runtime = json.loads((target / "runtime.json").read_text())
+    assert runtime == {"version": [3, 12], "uv_python": str(py312)}
