@@ -1,4 +1,5 @@
 """Real merger with a candidate coordinator and fixture-owned fake commands."""
+from __future__ import annotations
 
 import contextlib
 import json
@@ -14,9 +15,12 @@ sys.path.insert(0, str(ROOT))
 
 # scripts/gh-pr-merge-coordination.py binds an AF_UNIX socket at
 # `<TMPDIR>/cpp-merge-XXXXXXXX/rpc` (+23 bytes). Linux sun_path is 108 bytes
-# (107 + NUL) and macOS is 104 bytes (103 + NUL), so a TMPDIR longer than
-# 76 bytes risks OSError ("AF_UNIX path too long") before the merger runs.
-_MAX_SOCKET_TMPDIR_BYTES = 76
+# (107 usable + NUL) and macOS is 104 bytes (103 usable + NUL), so a TMPDIR
+# longer than (_AF_UNIX_USABLE_BYTES - _SOCKET_SUFFIX_BYTES) fails bind with
+# OSError ("AF_UNIX path too long") before the merger runs.
+_SOCKET_SUFFIX_BYTES = len(b"/cpp-merge-xxxxxxxx/rpc")
+_AF_UNIX_USABLE_BYTES = 103 if sys.platform == "darwin" else 107
+_MAX_SOCKET_TMPDIR_BYTES = _AF_UNIX_USABLE_BYTES - _SOCKET_SUFFIX_BYTES
 _SHORT_TMP_CANDIDATES = ("/tmp", "/var/tmp")
 
 
@@ -28,13 +32,20 @@ def _fits_af_unix(path: str) -> bool:
 def _resolve_socket_tmpdir(stack: contextlib.ExitStack) -> tuple[str | None, bool]:
     """Return ``(tmpdir_override_or_none, ok)`` for the coordinator's AF_UNIX socket.
 
-    Keeps a short caller TMPDIR unchanged (returning ``(None, True)``) so outer
-    gate-tmp roots remain authoritative. When the inherited temp root exceeds
-    the AF_UNIX budget, allocates a private 0700 short directory cleaned up on
-    *stack* exit; returns ``(None, False)`` if no writable short parent exists.
+    Keeps an absolute short caller TMPDIR unchanged (returning ``(None, True)``)
+    so outer gate-tmp roots and absolute symlink spellings remain authoritative.
+    Resolves a relative short caller TMPDIR against the launch directory so the
+    deeper linked-worktree child cannot turn it into an overlong socket path.
+    When the inherited temp root exceeds the AF_UNIX budget, allocates a private
+    0700 short directory cleaned up on *stack* exit; returns ``(None, False)``
+    if no writable short parent exists.
     """
-    current = os.environ.get("TMPDIR") or tempfile.gettempdir()
-    if _fits_af_unix(current):
+    raw = os.environ.get("TMPDIR")
+    current = raw or tempfile.gettempdir()
+    resolved = os.path.abspath(current)
+    if _fits_af_unix(resolved):
+        if raw and not os.path.isabs(raw):
+            return resolved, True
         return None, True
     for base in _SHORT_TMP_CANDIDATES:
         if not base or not os.path.isdir(base):
@@ -75,7 +86,9 @@ def main(argv=None):
         if not tmp_ok:
             print("MERGE_COORDINATION_CONTROL: unavailable (no writable AF_UNIX-safe TMPDIR)")
             return 3
-        work = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="merge-coordination-control-")))
+        work = Path(
+            os.path.abspath(stack.enter_context(tempfile.TemporaryDirectory(prefix="merge-coordination-control-")))
+        )
         scripts = work / "driver/scripts"
         scripts.mkdir(parents=True)
         for name in ("gh-pr-merge.sh", "coordination-admission.sh"):
@@ -105,6 +118,7 @@ def main(argv=None):
             extra["TMPDIR"] = short_tmpdir
         if condition != "success":
             probe = {**os.environ, **extra, "MERGE_LOCK_LOG": str(work / "precondition.log")}
+            probe.pop("MERGE_LOCK_STATE", None)
             action = (
                 ["acquire", "main-merge"]
                 if condition == "unavailable"
@@ -118,9 +132,14 @@ def main(argv=None):
         result = merge._run(merge._linked_worktree(work), stubs, "42", "issue-2021", extra_env=extra)
         calls = merge._calls(stubs)
         merged = any(line.startswith("gh pr merge") for line in calls)
-        lock_called = any(line.startswith("lock ") for line in calls)
+        expected_action = {"unavailable": "acquire", "begin-unavailable": "begin-merge"}.get(condition)
+        lock_consulted = (
+            any(line.startswith(f'lock ["{expected_action}",') for line in calls)
+            if expected_action is not None
+            else any(line.startswith("lock ") for line in calls)
+        )
         if result.returncode == 75 and not merged:
-            if condition != "success" and not lock_called:
+            if condition != "success" and not lock_consulted:
                 print("MERGE_COORDINATION_CONTROL: unavailable (coordinator exited before consulting authority)")
                 return 3
             print("MERGE_COORDINATION_CONTROL: refused before merge")

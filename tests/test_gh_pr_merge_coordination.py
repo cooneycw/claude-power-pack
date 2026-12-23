@@ -524,10 +524,11 @@ def _run_control_case(
 
 def test_control_survives_long_tmpdir_above_af_unix_limit(tmp_path):
     """Red-first anchor (a) for #2133: TMPDIR >= 85 bytes failed AF_UNIX bind on 545c074c."""
-    pad = max(1, 90 - len(str(tmp_path)) - 1)
+    runner = _load_control_runner()
+    pad = max(1, (runner._MAX_SOCKET_TMPDIR_BYTES + 6) - len(str(tmp_path)) - 1)
     long_tmp = tmp_path / ("t" * pad)
     long_tmp.mkdir()
-    assert len(os.fsencode(str(long_tmp))) >= 85
+    assert len(os.fsencode(str(long_tmp))) >= runner._MAX_SOCKET_TMPDIR_BYTES + 1
     home = tmp_path / "home"
     home.mkdir()
     env = {"HOME": str(home), "PATH": os.environ["PATH"], "TMPDIR": str(long_tmp)}
@@ -545,36 +546,51 @@ def test_control_survives_long_tmpdir_above_af_unix_limit(tmp_path):
 
 def test_control_survives_noisy_home_usercustomize(tmp_path):
     """Red-first anchor (b) for #2133: noisy HOME usercustomize.py broke JSON lock parsing on 545c074c."""
-    # Pick a Python binary whose site module actually loads HOME usercustomize.py
-    # (a venv with include-system-site-packages=false skips user site-packages,
-    # and `uv run` prepends `.venv/bin` ahead of `/usr/bin` on PATH).
+    # Prefer the active toolchain's base interpreter (which has user sites
+    # enabled unlike a venv with include-system-site-packages=false), then fall
+    # back to compatible python3 binaries on PATH.
     candidates: list[str] = []
+    for preferred in (os.path.join(sys.base_prefix, "bin", "python3"), sys.executable):
+        if preferred and os.path.isfile(preferred) and os.access(preferred, os.X_OK) and preferred not in candidates:
+            candidates.append(preferred)
     for entry in os.environ.get("PATH", "").split(os.pathsep):
         if not entry:
             continue
         found = os.path.join(entry, "python3")
         if os.path.isfile(found) and os.access(found, os.X_OK) and found not in candidates:
             candidates.append(found)
-    for fallback in (os.path.join(sys.base_prefix, "bin", "python3"), "/usr/bin/python3", sys.executable):
-        if fallback and os.path.isfile(fallback) and os.access(fallback, os.X_OK) and fallback not in candidates:
-            candidates.append(fallback)
+    if (
+        os.path.isfile("/usr/bin/python3")
+        and os.access("/usr/bin/python3", os.X_OK)
+        and "/usr/bin/python3" not in candidates
+    ):
+        candidates.append("/usr/bin/python3")
 
     hostile_home = tmp_path / "hostile_home"
     hostile_home.mkdir()
     selected_python = None
     for candidate in candidates:
-        ver_proc = subprocess.run(
-            [candidate, "-c", "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"],
+        # Query user-site with -s and hostile_home so ambient HOME startup
+        # customization cannot corrupt the path, and check Python >= 3.10.
+        site_proc = subprocess.run(
+            [
+                candidate,
+                "-s",
+                "-c",
+                "import site, sys; assert sys.version_info >= (3, 10); print(site.getusersitepackages())",
+            ],
+            env={"HOME": str(hostile_home), "PATH": os.environ["PATH"]},
             capture_output=True,
             text=True,
             check=False,
         )
-        if ver_proc.returncode != 0:
+        if site_proc.returncode != 0:
             continue
-        version = ver_proc.stdout.strip()
-        sp = hostile_home / ".local" / "lib" / f"python{version}" / "site-packages"
-        sp.mkdir(parents=True, exist_ok=True)
-        (sp / "usercustomize.py").write_text("print('noise-from-home-usersite')\n", encoding="utf-8")
+        user_site = Path(site_proc.stdout.strip())
+        if not str(user_site).startswith(str(hostile_home)):
+            continue
+        user_site.mkdir(parents=True, exist_ok=True)
+        (user_site / "usercustomize.py").write_text("print('noise-from-home-usersite')\n", encoding="utf-8")
         probe = subprocess.run(
             [candidate, "-c", "print('ok')"],
             env={"HOME": str(hostile_home), "PATH": os.environ["PATH"]},
@@ -585,11 +601,20 @@ def test_control_survives_noisy_home_usercustomize(tmp_path):
         if "noise-from-home-usersite" in probe.stdout:
             selected_python = candidate
             break
-    assert selected_python is not None, f"no Python interpreter in {candidates!r} loads HOME usercustomize.py"
+    assert selected_python is not None, (
+        f"no compatible Python interpreter in {candidates!r} loads HOME usercustomize.py"
+    )
 
     short_tmp = tmp_path / "t"
     short_tmp.mkdir()
-    env = {"HOME": str(hostile_home), "PATH": os.environ["PATH"], "TMPDIR": str(short_tmp)}
+    # Put the user-site-enabled interpreter first on PATH so child `python3`
+    # calls would pick it up even without the runner's PATH pin.
+    selected_dir = os.path.dirname(os.path.abspath(selected_python))
+    env = {
+        "HOME": str(hostile_home),
+        "PATH": f"{selected_dir}{os.pathsep}{os.environ['PATH']}",
+        "TMPDIR": str(short_tmp),
+    }
     # Pass -s only to the outer runner so child python3 invocations inside
     # gh-pr-merge.sh and fake-lock.py rely solely on run_case.py's HOME and
     # PYTHONNOUSERSITE=1 isolation.
@@ -603,6 +628,34 @@ def test_control_survives_noisy_home_usercustomize(tmp_path):
         assert bad.returncode == 1, bad.stdout + bad.stderr
         assert "MERGE_COORDINATION_CONTROL: refused before merge" in bad.stdout
         assert "noise-from-home-usersite" not in bad.stdout
+
+
+def test_control_pins_python3_to_sys_executable_over_decoy_on_path(tmp_path):
+    """Discriminating test for the pybin/python3 PATH pin: a decoy python3 on PATH is never invoked."""
+    decoy_bin = tmp_path / "decoy_py"
+    decoy_bin.mkdir()
+    sentinel = tmp_path / "decoy-python3-invoked.marker"
+    decoy = decoy_bin / "python3"
+    decoy.write_text(
+        "#!/usr/bin/env bash\n"
+        f"printf 'called\\n' > {shlex.quote(str(sentinel))}\n"
+        "exit 75\n",
+        encoding="utf-8",
+    )
+    decoy.chmod(0o755)
+
+    env = {
+        "HOME": str(tmp_path),
+        "PATH": f"{decoy_bin}{os.pathsep}{os.environ['PATH']}",
+        "TMPDIR": str(tmp_path),
+    }
+    good = _run_control_case("good-held", env=env, python_bin=sys.executable)
+    assert good.returncode == 0, good.stdout + good.stderr
+    assert "MERGE_COORDINATION_CONTROL: merged" in good.stdout
+    bad = _run_control_case("bad-unavailable", env=env, python_bin=sys.executable)
+    assert bad.returncode == 1, bad.stdout + bad.stderr
+    assert "MERGE_COORDINATION_CONTROL: refused before merge" in bad.stdout
+    assert not sentinel.exists(), "decoy python3 ahead of PATH must not be invoked when run_case pins sys.executable"
 
 
 def test_control_defensive_guard_decoy_kyle_lock_and_home_config(tmp_path):
@@ -643,7 +696,7 @@ def test_control_defensive_guard_decoy_kyle_lock_and_home_config(tmp_path):
 
 
 def test_control_bad_case_refuses_pre_authority_exit_75_as_unavailable(tmp_path):
-    """A coordinator exiting 75 before consulting fake-lock.py must report unavailable (exit 3), not BAD."""
+    """A coordinator exiting 75 before consulting the scenario's authority action must report unavailable (exit 3)."""
     crashing_gate = tmp_path / "pre_authority_crash.py"
     crashing_gate.write_text(
         "import sys\n"
@@ -663,19 +716,51 @@ def test_control_bad_case_refuses_pre_authority_exit_75_as_unavailable(tmp_path)
     assert good.returncode == 1, good.stdout + good.stderr
     assert "MERGE_COORDINATION_CONTROL: refused before merge" in good.stdout
 
+    # A mutant that acquires successfully and exits 75 BEFORE begin-merge must
+    # NOT pass bad-begin-unavailable as a valid detection (must report exit 3).
+    acquire_only_gate = tmp_path / "acquire_only_crash.py"
+    acquire_only_gate.write_text(
+        "import os, subprocess, sys\n"
+        "lock = os.environ['CPP_KYLE_LOCK_BIN']\n"
+        "subprocess.run(\n"
+        "    [lock, 'acquire', 'main-merge', '--request-key', 'k', '--pr', '42', '--purpose', 'p'],\n"
+        "    check=False,\n"
+        ")\n"
+        "print('GH_PR_MERGE_COORDINATION: wait (before begin)', file=sys.stderr)\n"
+        "print('GH_PR_MERGE_EXIT=75', file=sys.stderr)\n"
+        "raise SystemExit(75)\n",
+        encoding="utf-8",
+    )
+    begin_res = _run_control_case("bad-begin-unavailable", gate=acquire_only_gate, env=env)
+    assert begin_res.returncode == 3, begin_res.stdout + begin_res.stderr
+    assert "MERGE_COORDINATION_CONTROL: unavailable" in begin_res.stdout
+
 
 def test_control_preserves_short_tmpdir_and_reports_unavailable_when_fallback_unwritable(
     tmp_path, monkeypatch, capsys
 ):
-    """Keep short caller TMPDIRs unchanged; clean up 0700 fallback; report unavailable if none is writable."""
+    """Exercise AF_UNIX boundary, relative TMPDIR, fallback recovery, and PermissionError exhaustion."""
     runner = _load_control_runner()
+    usable_parent = next(
+        (Path(p) for p in ("/tmp", "/var/tmp") if os.path.isdir(p) and os.access(p, os.W_OK)),
+        None,
+    )
+    assert usable_parent is not None, "no writable short temp parent (/tmp or /var/tmp) on host"
 
-    # 1. Short direct and short symlink TMPDIRs stay unchanged (returns (None, True)).
-    real_short = Path(tempfile.mkdtemp(prefix="cs-", dir="/tmp"))
+    real_short = Path(tempfile.mkdtemp(prefix="cs-", dir=str(usable_parent)))
     link_short = Path(f"{real_short}-l")
+    second_short = Path(tempfile.mkdtemp(prefix="c2-", dir=str(usable_parent)))
     try:
         link_short.symlink_to(real_short, target_is_directory=True)
 
+        # 1. Exact AF_UNIX boundary: max length fits; max+1 triggers fallback.
+        exact_len = runner._MAX_SOCKET_TMPDIR_BYTES
+        exact_path = "/" + "a" * (exact_len - 1)
+        over_path = "/" + "a" * exact_len
+        assert runner._fits_af_unix(exact_path) is True
+        assert runner._fits_af_unix(over_path) is False
+
+        # 2. Absolute short direct and short symlink TMPDIRs stay unchanged.
         for short_path in (real_short, link_short):
             monkeypatch.setenv("TMPDIR", str(short_path))
             with contextlib.ExitStack() as stack:
@@ -683,23 +768,51 @@ def test_control_preserves_short_tmpdir_and_reports_unavailable_when_fallback_un
                 assert ok is True
                 assert override is None
 
-        # 2. Long TMPDIR allocates a private 0700 dir under _SHORT_TMP_CANDIDATES and cleans it up.
-        long_tmp = tmp_path / ("l" * max(1, 90 - len(str(tmp_path)) - 1))
+        # 3. Relative short TMPDIR (TMPDIR=.) resolves against launch cwd so
+        #    a deeper linked-worktree child cannot re-resolve it over limit.
+        monkeypatch.chdir(real_short)
+        monkeypatch.setenv("TMPDIR", ".")
+        with contextlib.ExitStack() as stack:
+            override, ok = runner._resolve_socket_tmpdir(stack)
+            assert ok is True
+            assert override == str(real_short)
+        # End-to-end relative TMPDIR=. from a short cwd whose nested child would be deeper.
+        rel_env = {"HOME": str(tmp_path), "PATH": os.environ["PATH"], "TMPDIR": "."}
+        rel_good = _run_control_case("good-held", env=rel_env, cwd=real_short)
+        assert rel_good.returncode == 0, rel_good.stdout + rel_good.stderr
+        assert "MERGE_COORDINATION_CONTROL: merged" in rel_good.stdout
+
+        # 4. Long TMPDIR allocates a private 0700 dir under the second candidate
+        #    when the first existing candidate fails mkdtemp with PermissionError,
+        #    and cleans it up when ExitStack exits.
+        long_tmp = tmp_path / ("l" * max(1, (runner._MAX_SOCKET_TMPDIR_BYTES + 6) - len(str(tmp_path)) - 1))
         long_tmp.mkdir()
         monkeypatch.setenv("TMPDIR", str(long_tmp))
-        monkeypatch.setattr(runner, "_SHORT_TMP_CANDIDATES", (str(real_short),))
+        real_mkdtemp = tempfile.mkdtemp
+
+        def _deny_first(suffix=None, prefix=None, dir=None):
+            if dir == str(real_short):
+                raise PermissionError("injected unwritable first candidate")
+            return real_mkdtemp(suffix=suffix, prefix=prefix, dir=dir)
+
+        monkeypatch.setattr(runner, "_SHORT_TMP_CANDIDATES", (str(real_short), str(second_short)))
+        monkeypatch.setattr(runner.tempfile, "mkdtemp", _deny_first)
         with contextlib.ExitStack() as stack:
             override, ok = runner._resolve_socket_tmpdir(stack)
             assert ok is True
             assert override is not None
             created = Path(override)
-            assert created.parent == real_short
+            assert created.parent == second_short
             assert created.stat().st_mode & 0o777 == 0o700
             assert runner._fits_af_unix(override)
         assert not created.exists(), "fallback short TMPDIR must be cleaned up on exit"
 
-        # 3. Long TMPDIR with no writable short candidate reports unavailable (exit 3), never BAD.
-        monkeypatch.setattr(runner, "_SHORT_TMP_CANDIDATES", (str(tmp_path / "nonexistent"),))
+        # 5. Long TMPDIR where every existing candidate raises PermissionError
+        #    from mkdtemp reports unavailable (exit 3), never BAD.
+        def _deny_all(suffix=None, prefix=None, dir=None):
+            raise PermissionError("injected unwritable candidate")
+
+        monkeypatch.setattr(runner.tempfile, "mkdtemp", _deny_all)
         family = merge.ROOT / "controls/gh-pr-merge-coordination"
         rc = runner.main([str(COORDINATOR), str(family / "cases/good-held")])
         out = capsys.readouterr().out
@@ -709,14 +822,27 @@ def test_control_preserves_short_tmpdir_and_reports_unavailable_when_fallback_un
         if link_short.is_symlink() or link_short.exists():
             link_short.unlink()
         shutil.rmtree(real_short, ignore_errors=True)
+        shutil.rmtree(second_short, ignore_errors=True)
 
 
-def test_fixture_run_scrubs_inherited_coordinator_env(tmp_path, monkeypatch):
-    """gh_pr_merge_fixture._run() drops ambient coordinator env vars before applying extra_env."""
+@pytest.mark.parametrize("layout", ["worktree", "main"])
+@pytest.mark.parametrize("admission_on", [True, False])
+def test_fixture_run_scrubs_inherited_coordinator_env(tmp_path, monkeypatch, layout, admission_on):
+    """gh_pr_merge_fixture._run() drops ambient coordinator env vars across both layouts and admission states."""
     monkeypatch.setenv("CPP_KYLE_MERGE_RENEW_SECONDS", "not-a-number")
     monkeypatch.setenv("CPP_KYLE_MERGE_CI_POLL_SECONDS", "not-a-number")
     monkeypatch.setenv("CPP_KYLE_MERGE_CI_WAIT_SECONDS", "not-a-number")
     monkeypatch.setenv("CPP_GH_MERGE_CHILD", "1")
-    result, calls = invoke(tmp_path)
+    stubs = merge._make_stubs(tmp_path, merge_commit=SQUASH)
+    extra = fake_lock(tmp_path, stubs["_call_log"], "success")
+    extra["CLAUDE_PLUGIN_ROOT"] = str(merge.ROOT)
+    extra["CPP_KYLE_COORDINATION_ADMISSION"] = "1" if admission_on else "0"
+    cwd = merge._linked_worktree(tmp_path) if layout == "worktree" else merge._primary_repo(tmp_path)
+    result = merge._run(cwd, stubs, "42", "issue-2021", extra_env=extra)
+    assert_exit_marker(result)
     assert result.returncode == 0, result.stderr
-    assert_barrier_order(calls)
+    calls = merge._calls(stubs)
+    if admission_on:
+        assert_barrier_order(calls)
+    else:
+        assert actions(calls) == ["merge"]
