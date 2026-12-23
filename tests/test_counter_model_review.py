@@ -5034,3 +5034,60 @@ def test_an_ordinary_directory_reached_through_dotdot_keeps_filesystem_semantics
         assert (opened.st_dev, opened.st_ino) == (expected.st_dev, expected.st_ino)
     finally:
         os.close(fd)
+
+
+@requires_git
+def test_fetch_helper_materializes_partial_receipt_observation_trees_in_a_treeless_clone(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#2170 CI rework (Woodpecker 4451): CI clones with `--filter=tree:0`, so a
+    partial receipt's observed head is present but its TREE is not, and the
+    offline verifier reads `committed tree None`. The fetch helper materialized
+    trees for full-scope receipts only; it must do so for partial scope too,
+    and only for heads this checkout holds and HEAD contains."""
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+
+    def git(cwd: Path, *args: str, extra: dict[str, str] | None = None) -> str:
+        return subprocess.run(["git", *args], cwd=cwd, env={**env, **(extra or {})}, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    git(origin, "init", "-q", "-b", "main")
+    (origin / "a.txt").write_text("main\n", encoding="utf-8")
+    git(origin, "add", "-A")
+    git(origin, "commit", "-q", "-m", "main")
+    branch = "issue-2170-treeless"
+    git(origin, "checkout", "-q", "-b", branch)
+    (origin / "a.txt").write_text("reviewed\n", encoding="utf-8")
+    git(origin, "commit", "-q", "-am", "reviewed")
+    reviewed = git(origin, "rev-parse", "HEAD")
+    receipts = origin / "docs/measurements/counter-model"
+    receipts.mkdir(parents=True)
+    observation = {"head": reviewed, "tree": git(origin, "rev-parse", f"{reviewed}^{{tree}}")}
+    (receipts / "2026-12-23T000000Z-issue-2170.json").write_text(json.dumps({
+        "schema": 5, "branch": branch, "status": "ran", "scope": "diff-only",
+        "reviewed_artifact": {"tree_observation": {"before": observation, "after": observation}},
+    }), encoding="utf-8")
+    git(origin, "add", "-A")
+    git(origin, "commit", "-q", "-m", "receipt")
+    git(origin, "config", "uploadpack.allowFilter", "true")
+
+    clone = tmp_path / "clone"
+    git(tmp_path, "-c", "protocol.file.allow=always", "clone", "-q", "--filter=tree:0", "--branch", branch,
+        origin.resolve().as_uri(), str(clone))
+    git(clone, "config", "protocol.file.allow", "always")
+    git(clone, "update-ref", "refs/remotes/origin/main", git(origin, "rev-parse", "main"))
+    offline = {"GIT_NO_LAZY_FETCH": "1"}
+    probe = ["git", "-c", "protocol.allow=never", "cat-file", "-e", f"{reviewed}^{{tree}}"]
+    missing = subprocess.run(probe, cwd=clone, env={**env, **offline}, capture_output=True, check=False)
+    assert git(clone, "config", "--get", "remote.origin.promisor") == "true", "precondition: a partial clone"
+    assert missing.returncode != 0, "precondition: the reviewed commit's tree is absent from the treeless clone"
+
+    monkeypatch.chdir(clone)
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "protocol.file.allow")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "always")
+    CM._materialize_online_diff_objects("refs/remotes/origin/main", declared_branch=branch)
+    present = subprocess.run(probe, cwd=clone, env={**env, **offline}, capture_output=True, check=False)
+    assert present.returncode == 0, "the observed head's tree is materialized for the offline verifier"

@@ -88,14 +88,19 @@ one past the live checks, and for every partial scope (`diff-only`, `unverified`
 history whose committed trees match the observation, the observation's `default_ref`
 must exist and be the authoritative default, and its `merge_base` must be a real
 ancestor. Archival default-branch records keep their offline validation unchanged.
+Those trees are read offline, so in a treeless partial clone (CI's `--filter=tree:0`)
+`prepare-default-ref --fetch` materializes them first: for every `ran` receipt of the
+target branch, the committed trees of observed heads this checkout holds and HEAD
+contains, failing `unknown` when one cannot be fetched (full scope already had this,
+#2137).
 Every reader reaches receipts through one walk of `docs`, `docs/measurements` and
 `docs/measurements/counter-model` that refuses symlinked, non-directory and unsearchable
 components (`unknown`, never `not-enrolled`) and reads files through the pinned
 directory descriptor; every receipt is decoded by one bounded loader (256 KiB, nesting
 refused, integers capped at 64 digits independently of the interpreter's own
 conversion limit), and `recorded_at` must be an exact UTC second that exists on the
-calendar. `write` takes the same walk with the same refusals, keeps filesystem meaning
-for `..` in `--dir`, refuses a component it cannot create rather than raising, and
+calendar. `write` takes the same walk with the same refusals, refuses any `..` in a `--dir` that names
+the receipts directory (an ordinary directory keeps filesystem meaning for `..`), refuses a component it cannot create rather than raising, and
 refuses a receipt whose serialised form exceeds the readers' 256 KiB bound.
 Intermediate components need read as well as search permission: an unreadable but
 searchable `docs` reads `unknown` (fail-closed), because opening a directory without

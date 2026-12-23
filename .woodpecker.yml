@@ -351,6 +351,12 @@ steps:
         # `negative-controls` step deepens this same workspace on pull requests,
         # so a fetch here can lose a lock race to it, and `--unshallow` on a
         # clone the other step has just completed is an error, not a no-op.
+        # Both steps' fetch blocks hold ONE lock on the shared workspace (#2170):
+        # a fetch racing the other step's unshallow logged "fatal: shallow file
+        # has changed since we read it" (pipeline 4451). The retry loop stays.
+        mkdir -p "$PWD/.ci-bin"
+        exec 9>"$PWD/.ci-bin/cpp-ci-fetch.lock"
+        flock -w 900 9 || { echo "counter-model-enrolment: could not take the workspace fetch lock in 900s - retry the pipeline"; exit 1; }
         ok=0
         for attempt in 1 2 3; do
           if [ "$(git rev-parse --is-shallow-repository)" != true ]; then ok=1; break; fi
@@ -368,6 +374,7 @@ steps:
           sleep 10
         done
         [ "$main_ok" = 1 ] || { echo "counter-model-enrolment: could not fetch main reference after 3 attempts - retry the pipeline"; exit 1; }
+        exec 9>&-
       - bash scripts/flow-finish-gate.sh --enrolment-only --branch "$CI_COMMIT_SOURCE_BRANCH"
 
   negative-controls:
@@ -379,6 +386,10 @@ steps:
         PROVENANCE=""
         case "${CI_PIPELINE_EVENT:-}" in
           pull_request)
+            # The same workspace fetch lock as counter-model-enrolment (#2170).
+            mkdir -p "$PWD/.ci-bin"
+            exec 9>"$PWD/.ci-bin/cpp-ci-fetch.lock"
+            flock -w 900 9 || { echo "negative-controls: could not take the workspace fetch lock in 900s - retry the pipeline"; exit 1; }
             ok=0
             for attempt in 1 2 3; do
               if [ "$(PATH="$PWD/.ci-bin:$PATH" git rev-parse --is-shallow-repository)" != true ]; then ok=1; break; fi
@@ -394,6 +405,7 @@ steps:
               sleep 10
             done
             [ "$ok" = 1 ] || { echo "negative-controls: could not fetch main retention reference after 3 attempts - retry the pipeline"; exit 1; }
+            exec 9>&-
             PROVENANCE="--verify-provenance"
             ;;
           "") echo "negative-controls: CI_PIPELINE_EVENT is not set, so this step cannot tell whether to verify anchor provenance - refusing to run without knowing"; exit 1 ;;

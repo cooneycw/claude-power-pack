@@ -3489,6 +3489,11 @@ def _materialize_online_diff_objects(default_ref: str, *, declared_branch: str |
         if sym_head.returncode == 0 and sym_head.stdout.strip():
             target_branch = sym_head.stdout.strip()
     pairs: set[tuple[str, str]] = set()
+    # Committed trees a PARTIAL-scope receipt's live tree_observation check
+    # reads (#2170). A treeless partial clone (CI's `--filter=tree:0`) holds the
+    # commits but not their trees, and the offline verifier cannot lazy-fetch,
+    # so without this every partial receipt reads unknown in CI.
+    observed_heads: set[str] = set()
     mb_head = subprocess.run(
         ["git", "-c", "protocol.allow=never", "merge-base", default_ref, head_oid],
         env=_offline_git_env(),
@@ -3517,11 +3522,18 @@ def _materialize_online_diff_objects(default_ref: str, *, declared_branch: str |
                 not isinstance(rec, dict)
                 or rec.get("branch") != target_branch
                 or rec.get("status") != "ran"
-                or rec.get("scope") != "full"
             ):
                 continue
             art = rec.get("reviewed_artifact")
             if not isinstance(art, dict):
+                continue
+            if rec.get("scope") != "full":
+                obs = art.get("tree_observation")
+                for when in ("before", "after"):
+                    side = obs.get(when) if isinstance(obs, dict) else None
+                    head = side.get("head") if isinstance(side, dict) else None
+                    if isinstance(head, str) and re.fullmatch(r"[0-9a-f]{40}", head):
+                        observed_heads.add(head)
                 continue
             th = art.get("target_head")
             mb = art.get("merge_base")
@@ -3545,6 +3557,31 @@ def _materialize_online_diff_objects(default_ref: str, *, declared_branch: str |
             if anc.returncode != 0:
                 continue
             pairs.add((mb, th))
+    for observed in sorted(observed_heads):
+        # Only a commit this checkout already holds and that HEAD contains:
+        # a receipt naming a foreign or unreachable head fetches nothing, and
+        # the verifier refuses it offline exactly as before.
+        if not _git_commit_exists(cwd, observed):
+            continue
+        reachable = subprocess.run(
+            ["git", "-c", "protocol.allow=never", "merge-base", "--is-ancestor", observed, head_oid],
+            env=_offline_git_env(),
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        if reachable.returncode != 0:
+            continue
+        observed_tree = subprocess.run(
+            ["git", "cat-file", "-e", f"{observed}^{{tree}}"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        if observed_tree.returncode != 0:
+            raise EvidenceUnknown(f"could not materialize committed tree for {observed}")
     for mb_oid, th_oid in sorted(pairs):
         tree_check = subprocess.run(
             ["git", "cat-file", "-e", f"{th_oid}^{{tree}}"],
