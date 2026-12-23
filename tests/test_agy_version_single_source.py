@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -20,6 +21,11 @@ import pytest
 from lib import agy_run
 
 ROOT = Path(__file__).resolve().parents[1]
+
+requires_git = pytest.mark.skipif(
+    shutil.which("git") is None,
+    reason="git absent in the CI validate image",
+)
 
 # Paths excluded because they are point-in-time historical records explicitly
 # exempted by #2189, not live claims of the currently trusted agy version pin.
@@ -313,6 +319,7 @@ def scan_repository(
     return findings
 
 
+@requires_git
 def test_no_stale_agy_version_literals_in_tracked_docs_controls_or_tests():
     """lib/agy_run.py::AGY_MEASURED_VERSIONS is the sole place trusted agy versions are written."""
     findings = scan_repository(ROOT, agy_run.AGY_MEASURED_VERSIONS)
@@ -463,17 +470,18 @@ def test_detector_rule_b_catches_control_and_test_literals_and_allows_measuremen
     assert scan_code_or_fixture_lines("tests/test_agy_run.py", [ok_comment], ("1.6.2",)) == []
 
 
+@requires_git
 def test_scan_repository_handles_non_ascii_paths_and_requires_nonempty_populations(tmp_path: Path):
     """git ls-files -z decodes non-ASCII paths cleanly and refuses empty scan populations."""
     repo = tmp_path / "repo"
     repo.mkdir()
-    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
-    subprocess.run(["git", "-C", str(repo), "config", "user.email", "test@example.invalid"], check=True)
-    subprocess.run(["git", "-C", str(repo), "config", "user.name", "Test"], check=True)
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True, timeout=30)
+    subprocess.run(["git", "-C", str(repo), "config", "user.email", "test@example.invalid"], check=True, timeout=30)
+    subprocess.run(["git", "-C", str(repo), "config", "user.name", "Test"], check=True, timeout=30)
 
     # Repo with only an unrelated file fails the nonempty-populations assertion.
     (repo / "unrelated.py").write_text("x = 1\n", encoding="utf-8")
-    subprocess.run(["git", "-C", str(repo), "add", "unrelated.py"], check=True)
+    subprocess.run(["git", "-C", str(repo), "add", "unrelated.py"], check=True, timeout=30)
     with pytest.raises(AssertionError, match="no eligible tracked .md documents scanned"):
         scan_repository(repo, ("1.6.2",))
 
@@ -485,13 +493,14 @@ def test_scan_repository_handles_non_ascii_paths_and_requires_nonempty_populatio
     (repo / "controls" / "agy-run" / "dummy.py").write_text("# clean\n", encoding="utf-8")
     (repo / "tests").mkdir()
     (repo / "tests" / "test_agy_dummy.py").write_text("# clean\n", encoding="utf-8")
-    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True, timeout=30)
 
     findings = scan_repository(repo, ("1.6.2",))
     assert len(findings) == 1, findings
     assert findings[0].startswith("docs/guía.md:1: [A1:pinned_agy_literal]")
 
 
+@requires_git
 @pytest.mark.parametrize(
     ("fixture_name", "fixture_payload", "expected_token"),
     [
