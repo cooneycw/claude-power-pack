@@ -1,0 +1,110 @@
+{
+  "branch": "issue-2133-gh-pr-merge-coordination-negative-control-good-hel",
+  "counts": {
+    "accepted": 15,
+    "deferred": 7,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 2,
+      "edge-case": 1,
+      "plan-bookkeeping": 0,
+      "security": 1,
+      "simplification": 0,
+      "test-adequacy": 3,
+      "unstated": 0
+    },
+    "report_record": 95,
+    "scope": "selected_report"
+  },
+  "extra_passes_reason": "Passes 1 and 2 hit CODEX_REVIEW: blocked when origin/main moved mid-review in the shared wave repo; Pass 3 is the binding pass after merging origin/main and fixing the 15 findings from the two blocked streams (worker-04)",
+  "head": "0822e7ab229b6f794a8dc74a6bdc76e47b86e802",
+  "implementer": "agy/gemini-4-neon-high",
+  "implementer_evidence": {
+    "agy_conversation_id": "7da6e691-e7cf-4cd9-a927-f49be375f124",
+    "kind": "agy_conversation_id",
+    "models": [
+      "agy/gemini-4-neon-high"
+    ],
+    "runtime": "agy",
+    "sources": [
+      {
+        "bytes": 2312104,
+        "path": "7da6e691-e7cf-4cd9-a927-f49be375f124/.system_generated/logs/transcript_full.jsonl",
+        "sha256": "520856ee5c56370dd0ac3bd7c080599217111cf38e771a239b5e25d1ab0dd16a"
+      }
+    ],
+    "transcript": "7da6e691-e7cf-4cd9-a927-f49be375f124/.system_generated/logs/transcript_full.jsonl"
+  },
+  "issue": "2133",
+  "local_credentials": "absent",
+  "network": "unverified",
+  "passes": 3,
+  "recorded_at": "2026-12-23T15:23:32Z",
+  "red_cases": {
+    "already_covered": 8,
+    "proposed": 10
+  },
+  "required_review_skip_reason": "codex sandbox unavailable on host (measured scope=diff-only, network=unverified)",
+  "reviewed_artifact": {
+    "base_sha": "786805ff33d2c2135987bdadb2bc8c134c030af4",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "083b2212184c5b8b21581db216155da0352e4c22",
+    "method": "captured-patch",
+    "patch_sha256": "d04e2e30d0a780f0023a04379d54ca8cacd7baa8d2618328986a2ef921fb33d0",
+    "report_record": 95,
+    "review_delta": false,
+    "target_head": "0822e7ab229b6f794a8dc74a6bdc76e47b86e802",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "b8947dcc93c2517dc227f15c12b81c824989fe134f70799709511a34aa50a3f2",
+        "head": "0822e7ab229b6f794a8dc74a6bdc76e47b86e802",
+        "paths": 6654,
+        "tree": "8b8f9f0f904f193688b118b1496dce439d1369fd"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "b8947dcc93c2517dc227f15c12b81c824989fe134f70799709511a34aa50a3f2",
+        "head": "0822e7ab229b6f794a8dc74a6bdc76e47b86e802",
+        "paths": 6654,
+        "tree": "8b8f9f0f904f193688b118b1496dce439d1369fd"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "c0a660d19cc2c5a88fcb7fd0d30f9a4e104efaf3026e4fe70a6744cb5294ce0b",
+        "network": "unverified",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "diff-only"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.JBdjZw",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/23/rollout-2026-12-23T09-45-25-01a2a35d-36b2-7f73-8d33-2978b2ef4560.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 10449,
+        "path": "codex-review-stream.JBdjZw",
+        "sha256": "c0a660d19cc2c5a88fcb7fd0d30f9a4e104efaf3026e4fe70a6744cb5294ce0b"
+      },
+      {
+        "bytes": 586356,
+        "path": "2026/12/23/rollout-2026-12-23T09-45-25-01a2a35d-36b2-7f73-8d33-2978b2ef4560.jsonl",
+        "sha256": "8d748ef8495f67260f350cfdc6442af19e10bf3d1fa917272773a9f3990e814e"
+      }
+    ],
+    "thread_id": "01a2a35d-36b2-7f73-8d33-2978b2ef4560"
+  },
+  "schema": 5,
+  "scope": "diff-only",
+  "status": "ran"
+}

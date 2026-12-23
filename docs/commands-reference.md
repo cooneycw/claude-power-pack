@@ -544,17 +544,17 @@ tool policy, and strict stream verification. See the [runner reference](scripts/
 
 ### Antigravity Orchestration (`/agy:*`)
 
-- `/agy:ask <QUESTION>` - ask the pinned Antigravity CLI (agy 1.5.30) a read-only question; the answer is attributed to "Antigravity (model unattested)".
+- `/agy:ask <QUESTION>` - ask the pinned Antigravity CLI (agy 1.6.2) a read-only question; the answer is attributed to "Antigravity (model unattested)".
 - `/agy:code_review [BASE]` - agy reviews the branch's committed diff read-only and returns `## Findings`; advisory only.
 - `/agy:exec <PROMPT>` - one-shot Antigravity execution in the current directory (greenfield non-git supported) via `agy-run.py exec` with bounded stdin transport, process-group cleanup, and optional redacted JSONL stream monitoring.
 - `/agy:auto <ISSUE>` - full issue lifecycle driven by Antigravity (worktree, plan record, non-skippable Step 3 approval gate, `flow-driver-capability.sh show agy`, `#1886` native-transcript receipt, quality gates, and PR).
-- `/agy:status` - check `agy` install, pinned version (`1.5.30`), login state (refused by name without raw stderr/account echo), and `#1886` `AgyAdapter` availability via `agy-run.py status --json`.
+- `/agy:status` - check `agy` install, pinned version (`1.6.2`), login state (refused by name without raw stderr/account echo), and `#1886` `AgyAdapter` availability via `agy-run.py status --json`.
 - `/agy:help` - Antigravity command family overview and capability contract.
 
 `ask`, `code_review`, `exec`, and `status` run through `scripts/agy-run.py`
 (#2023, #2064), installed by `scripts/flow-helpers-install.sh` with paired
 `lib/agy_run.py`: an allowlisted child environment (`AGY_CLI_DISABLE_AUTO_UPDATE=true`),
-strict version pin (`1.5.30`), fast not-signed-in refusal (#2060), and 5-layer
+strict version pin (`1.6.2`), fast not-signed-in refusal (#2060), and 5-layer
 read-only isolation on `ask`/`code_review`. Headless `agy -p` streams carry no
 served-model identity (`provenance: unattested`), while native AGY brain
 transcripts are supported by `#1886`'s `AgyAdapter` in `counter-model-receipt.py`.

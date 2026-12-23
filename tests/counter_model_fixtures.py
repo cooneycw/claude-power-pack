@@ -90,71 +90,76 @@ def modern_receipt(
         "measurements": {"scope": measured_scope, "network": receipt["network"],
                          "network_source": "unverified", "exec_log_sha256": None},
     }
+    # EVERY ran carrier is schema 5 with identities read from the repository
+    # (#2170). A partial scope used to stay at the input schema with placeholder
+    # trees - the exact shape #2170 closes, and one no writer produces: every
+    # committed receipt carrying a tree observation is schema 5. Partial
+    # carriers differ from full ones only in their limitation and skip reason.
+    receipt["schema"] = 5
     if scope == "full":
-        receipt["schema"] = 5
         receipt.setdefault("review_limitations", ["network-unprobed"])
-        base_sha = head
-        merge_base = head
-        patch_sha = hashlib.sha256(b"").hexdigest()
-        git_cwd = Path(repo) if repo is not None else Path.cwd()
-        git_env = isolated_git_environment()
-        if valid_head:
-            try:
-                head_ok = subprocess.run(
-                    ["git", "cat-file", "-e", f"{head}^{{commit}}"],
+    base_sha = head
+    merge_base = head
+    patch_sha = hashlib.sha256(b"").hexdigest()
+    git_cwd = Path(repo) if repo is not None else Path.cwd()
+    git_env = isolated_git_environment()
+    if valid_head:
+        try:
+            head_ok = subprocess.run(
+                ["git", "cat-file", "-e", f"{head}^{{commit}}"],
+                cwd=git_cwd,
+                env=git_env,
+                capture_output=True,
+                check=False,
+            ).returncode == 0
+            if head_ok:
+                actual_tree = subprocess.check_output(
+                    ["git", "rev-parse", f"{head}^{{tree}}"],
                     cwd=git_cwd,
                     env=git_env,
-                    capture_output=True,
-                    check=False,
-                ).returncode == 0
-                if head_ok:
-                    actual_tree = subprocess.check_output(
-                        ["git", "rev-parse", f"{head}^{{tree}}"],
+                    stderr=subprocess.PIPE,
+                    text=True,
+                ).strip()
+                for when in ("before", "after"):
+                    artifact["tree_observation"][when]["tree"] = actual_tree
+                for cand in (
+                    "refs/remotes/origin/main",
+                    "refs/remotes/origin/master",
+                    "refs/heads/main",
+                    "refs/heads/master",
+                ):
+                    sr = subprocess.run(
+                        ["git", "show-ref", "--verify", "--quiet", cand],
                         cwd=git_cwd,
                         env=git_env,
-                        stderr=subprocess.PIPE,
-                        text=True,
-                    ).strip()
-                    for when in ("before", "after"):
-                        artifact["tree_observation"][when]["tree"] = actual_tree
-                    for cand in (
-                        "refs/remotes/origin/main",
-                        "refs/remotes/origin/master",
-                        "refs/heads/main",
-                        "refs/heads/master",
-                    ):
-                        sr = subprocess.run(
-                            ["git", "show-ref", "--verify", "--quiet", cand],
+                        capture_output=True,
+                        check=False,
+                    )
+                    if sr.returncode == 0:
+                        base_sha = subprocess.check_output(
+                            ["git", "rev-parse", f"{cand}^{{commit}}"],
                             cwd=git_cwd,
                             env=git_env,
-                            capture_output=True,
-                            check=False,
-                        )
-                        if sr.returncode == 0:
-                            base_sha = subprocess.check_output(
-                                ["git", "rev-parse", f"{cand}^{{commit}}"],
-                                cwd=git_cwd,
-                                env=git_env,
-                                stderr=subprocess.PIPE,
-                                text=True,
-                            ).strip()
-                            break
-                    merge_base = subprocess.check_output(
-                        ["git", "merge-base", str(base_sha), str(head)],
-                        cwd=git_cwd,
-                        env=git_env,
-                        stderr=subprocess.PIPE,
-                        text=True,
-                    ).strip()
-                    patch_sha = _canonical_patch_sha256(git_cwd, merge_base, str(head))
-            except (OSError, subprocess.SubprocessError):
-                pass
-        artifact.setdefault("target_head", head)
-        artifact.setdefault("base_sha", base_sha)
-        artifact.setdefault("merge_base", merge_base)
-        artifact.setdefault("patch_sha256", patch_sha)
-        artifact.setdefault("method", "runtime-head")
-    else:
+                            stderr=subprocess.PIPE,
+                            text=True,
+                        ).strip()
+                        break
+                merge_base = subprocess.check_output(
+                    ["git", "merge-base", str(base_sha), str(head)],
+                    cwd=git_cwd,
+                    env=git_env,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                ).strip()
+                patch_sha = _canonical_patch_sha256(git_cwd, merge_base, str(head))
+        except (OSError, subprocess.SubprocessError):
+            pass
+    artifact.setdefault("target_head", head)
+    artifact.setdefault("base_sha", base_sha)
+    artifact.setdefault("merge_base", merge_base)
+    artifact.setdefault("patch_sha256", patch_sha)
+    artifact.setdefault("method", "runtime-head")
+    if scope != "full":
         receipt.setdefault("required_review_skip_reason", "Fixture review intentionally covers partial scope.")
     return receipt
 
@@ -182,3 +187,76 @@ def fixture_graph_shape(row: dict) -> dict:
 
 if __name__ == "__main__":
     print(json.dumps(modern_receipt(json.load(sys.stdin)), indent=2))
+
+
+# --- #2170: forged partial receipts and receipt-path component defects --------
+
+#: The three components between a checkout root and its receipts, outermost first.
+RECEIPT_COMPONENTS = ("docs", "docs/measurements", "docs/measurements/counter-model")
+#: Defects that must read UNKNOWN, never not-enrolled. ``symlink`` points at a real
+#: directory OUTSIDE the checkout (the read-from-elsewhere case); ``non-dir`` puts a
+#: regular file in the component's place; ``unsearchable`` drops every mode bit.
+COMPONENT_DEFECTS = ("symlink", "non-dir", "unsearchable")
+
+
+def fabricated_partial_receipt(head: str, branch: str, *, schema: int = 1) -> dict:
+    """The #2170 forgery: a partial review whose tree observation names nothing real.
+
+    The observed head does not exist, the tree OID was never committed, the
+    default ref is absent and the merge base is all zeros. ``head`` is a real,
+    reachable commit, so selection and ancestry checks accept the receipt and
+    only the tree-observation policy stands between it and enrolment.
+    """
+    side = {"head": "1" * 40, "tree": "2" * 40, "content_hash": "3" * 64, "paths": 1, "clean": True}
+    return {
+        "schema": schema, "recorded_at": "2026-12-21T00:00:00Z", "issue": "2170",
+        "branch": branch, "head": head, "status": "ran",
+        "reviewer": "codex/gpt-6-astra", "implementer": "claude/claude-opus-5",
+        "passes": 1, "scope": "diff-only", "network": "unverified",
+        "required_review_skip_reason": "partial review: diff only",
+        "counts": {"accepted": 0, "rejected": 0, "deferred": 0},
+        "red_cases": {"proposed": 0, "already_covered": 0},
+        "reviewed_artifact": {"tree_observation": {
+            "version": 1, "before": dict(side), "after": dict(side),
+            "default_ref": "refs/remotes/origin/does-not-exist", "merge_base": "0" * 40,
+            "measurements": {"scope": "diff-only", "network": "unverified",
+                             "network_source": "unverified", "exec_log_sha256": None},
+        }},
+    }
+
+
+def apply_component_defect(repo: Path, component: str, defect: str, outside: Path) -> None:
+    """Turn one existing receipt-path component into ``defect`` and assert it took.
+
+    ``outside`` is a scratch directory that is NOT inside ``repo``; a symlinked
+    component points into it, carrying the original contents along, so the
+    receipts are still reachable THROUGH the link. Every branch asserts its own
+    precondition before returning (the negative-fixture rule).
+    """
+    path = repo / component
+    assert path.is_dir() and not path.is_symlink(), f"precondition: {component} starts as a real directory"
+    if defect == "symlink":
+        target = outside / component.replace("/", "-")
+        os.rename(path, target)
+        path.symlink_to(target, target_is_directory=True)
+        assert path.is_symlink() and path.resolve() == target.resolve() and target.is_dir()
+        assert not str(path.resolve()).startswith(str(repo.resolve()) + os.sep), \
+            "precondition: the symlink leaves the checkout"
+    elif defect == "non-dir":
+        target = outside / (component.replace("/", "-") + "-moved")
+        os.rename(path, target)
+        path.write_text("not a directory\n")
+        assert path.is_file() and not path.is_symlink()
+    elif defect == "unsearchable":
+        path.chmod(0)
+        assert not os.access(path, os.X_OK), "precondition: the component cannot be searched"
+    else:  # pragma: no cover - a typo in a parametrization
+        raise ValueError(defect)
+
+
+def restore_component_modes(repo: Path) -> None:
+    """Give every component its search bit back so tmp_path cleanup can remove it."""
+    for component in RECEIPT_COMPONENTS:
+        path = repo / component
+        if path.is_dir() and not path.is_symlink():
+            path.chmod(0o755)

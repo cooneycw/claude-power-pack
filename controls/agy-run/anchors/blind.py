@@ -30,8 +30,9 @@ if args.command == "status":
         "status": "ready",
         "cli": {
             "installed": True,
-            "version": "1.5.30",
-            "pinned_version": "1.5.30",
+            "version": "1.6.2",
+            "pinned_version": "1.6.2",
+            "measured_versions": ["1.6.2"],
             "version_matches_pin": True,
             "error": None,
         },
@@ -80,7 +81,7 @@ if args.command == "exec":
     packet = {
         "schema": "agy-run-exec/1",
         "command": "exec",
-        "agy_version": "1.5.30",
+        "agy_version": "1.6.2",
         "conversation_id": "blind-conv",
         "cwd": args.cwd,
         "requested_mode": "auto",

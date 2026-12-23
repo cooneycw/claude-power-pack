@@ -1,0 +1,111 @@
+{
+  "branch": "issue-2170-security-counter-model-close-legacy-schema-1-parti",
+  "counts": {
+    "accepted": 8,
+    "deferred": 1,
+    "rejected": 1
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 2,
+      "edge-case": 0,
+      "plan-bookkeeping": 0,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 0,
+      "unstated": 0
+    },
+    "report_record": 37,
+    "scope": "selected_report"
+  },
+  "head": "6c091e77bd126bc9fd347fc79e87cb0d70324b98",
+  "implementer": "claude/claude-opus-5-5",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "a0b45cae-7968-4734-8b07-056febf26b9c",
+    "sources": [
+      {
+        "bytes": 7274632,
+        "path": "-home-user-Projects/a0b45cae-7968-4734-8b07-056febf26b9c.jsonl",
+        "sha256": "8bea8a6ba070676ba05b7576b35e6ce605f7f783a7e7f7ff1fb3a550c41071dd"
+      }
+    ],
+    "transcript": "-home-user-Projects/a0b45cae-7968-4734-8b07-056febf26b9c.jsonl"
+  },
+  "issue": "2170",
+  "local_credentials": "absent",
+  "network": "unverified",
+  "passes": 2,
+  "recorded_at": "2026-12-22T17:25:12Z",
+  "red_cases": {
+    "already_covered": 15,
+    "proposed": 16
+  },
+  "required_review_skip_reason": "Pass 2 was a --since delta review of the pass-1 fix commits (scope unverified, network unverified). This receipt binds pre-rebase head 6c091e77 and is kept as history; the binding receipt comes from the post-rebase Codex pass per the wave orchestrator.",
+  "reviewed_artifact": {
+    "base_sha": "52c4a2eda1e5f937681700abcb8cef4ec28d42b5",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "52c4a2eda1e5f937681700abcb8cef4ec28d42b5",
+    "method": "captured-patch",
+    "patch_sha256": "9f0a3c70aff7a428f1feb0efde9520fc5225d7afbc1275c78fbf39900def75bf",
+    "report_record": 37,
+    "review_delta": true,
+    "target_head": "6c091e77bd126bc9fd347fc79e87cb0d70324b98",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "bbdf9c8208f1e3b8a55eeeadb311a65e9cfbdf6c708edd2698bdc7c48b02c889",
+        "head": "6c091e77bd126bc9fd347fc79e87cb0d70324b98",
+        "paths": 6621,
+        "tree": "483d8c946e60bbbce574aa3e06fc2914da123afb"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "bbdf9c8208f1e3b8a55eeeadb311a65e9cfbdf6c708edd2698bdc7c48b02c889",
+        "head": "6c091e77bd126bc9fd347fc79e87cb0d70324b98",
+        "paths": 6621,
+        "tree": "483d8c946e60bbbce574aa3e06fc2914da123afb"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "413c518021d78a5c0ee51110a6340ebf23f227199f3f9280d0a6070b7ecbddf9",
+        "network": "unverified",
+        "network_source": "sandbox-probe-proxy",
+        "review_delta": true,
+        "scope": "unverified"
+      },
+      "review_delta": true,
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.FMOnMU",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/22/rollout-2026-12-22T12-22-35-01a29ec6-bde9-77b1-af48-f1d828e1cb42.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 3772,
+        "path": "codex-review-stream.FMOnMU",
+        "sha256": "413c518021d78a5c0ee51110a6340ebf23f227199f3f9280d0a6070b7ecbddf9"
+      },
+      {
+        "bytes": 271356,
+        "path": "2026/12/22/rollout-2026-12-22T12-22-35-01a29ec6-bde9-77b1-af48-f1d828e1cb42.jsonl",
+        "sha256": "068a8829b4e6a806e4dea340c02421d2050d8ed2124bae131b6068b87bf52214"
+      }
+    ],
+    "thread_id": "01a29ec6-bde9-77b1-af48-f1d828e1cb42"
+  },
+  "schema": 5,
+  "scope": "unverified",
+  "status": "ran"
+}

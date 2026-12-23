@@ -153,6 +153,18 @@
       "input": "cases/bad-dangling-receipt-dir-symlink",
       "expect": "BAD",
       "why": "A dangling docs/measurements/counter-model symlink must fail closed as unknown rather than short-circuiting as not-enrolled."
+    },
+    {
+      "name": "bad-receipts-component-not-a-directory",
+      "input": "cases/bad-receipts-component-not-a-directory",
+      "expect": "BAD",
+      "why": "A receipts-path component that is a regular file (docs/measurements) must fail closed as unknown, not answer not-enrolled (#2170)."
+    },
+    {
+      "name": "bad-docs-symlink-out-of-checkout",
+      "input": "cases/bad-docs-symlink-out-of-checkout",
+      "expect": "BAD",
+      "why": "A docs symlink to a real directory outside the checkout must fail closed as unknown, not be followed to a not-enrolled answer (#2170)."
     }
   ],
   "anchors": [

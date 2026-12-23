@@ -1,7 +1,7 @@
 """Run the actual agy-run.py gate against one committed case (#2023, #2064).
 
 Each case is a scenario for a fake ``agy`` (fake-agy.py.tmpl, shared with
-tests/test_agy_run.py: a model of the measured 1.5.29/1.5.30 behaviour), run
+tests/test_agy_run.py: a model of the measured 1.5.29/1.5.30/1.6.2 behaviour), run
 against ``ask``, ``exec``, or ``status``. The gate under test is ``sys.argv[2]``:
 the real runner, or a blind anchor.
 
@@ -14,6 +14,7 @@ ERROR: anything else.
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -129,17 +130,39 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp_str:
         raise SystemExit(3)
 
     effective_gate = gate
-    if case.get("disable_adapter") and Path(gate).resolve() == (root / "scripts" / "agy-run.py").resolve():
-        staged = tmp / "staged-no-adapter"
+    extra_versions = case.get("extra_measured_versions") or []
+    if (case.get("disable_adapter") or extra_versions) and Path(gate).resolve() == (
+        root / "scripts" / "agy-run.py"
+    ).resolve():
+        staged = tmp / "staged-runner"
         (staged / "scripts").mkdir(parents=True)
-        (staged / "lib" / "counter_model").mkdir(parents=True)
+        (staged / "lib").mkdir(parents=True)
         shutil.copy2(root / "scripts" / "agy-run.py", staged / "scripts" / "agy-run.py")
-        shutil.copy2(root / "lib" / "agy_run.py", staged / "lib" / "agy_run.py")
-        (staged / "lib" / "counter_model" / "__init__.py").write_text(
-            "def build_default_registry(**_kwargs):\n"
-            "    raise RuntimeError('agy adapter disabled for negative control')\n",
-            encoding="utf-8",
-        )
+        lib_text = (root / "lib" / "agy_run.py").read_text(encoding="utf-8")
+        if extra_versions:
+            extended = tuple(dict.fromkeys([*agy_run.AGY_MEASURED_VERSIONS, *extra_versions]))
+            new_decl = f"AGY_MEASURED_VERSIONS: tuple[str, ...] = {extended!r}"
+            lib_text, n_sub = re.subn(
+                r"^AGY_MEASURED_VERSIONS: tuple\[str, \.\.\.\] = .*$",
+                new_decl,
+                lib_text,
+                count=1,
+                flags=re.M,
+            )
+            if n_sub != 1:
+                print("AGY_RUN_CONTROL: ERROR")
+                raise SystemExit(3)
+            agy_run.AGY_MEASURED_VERSIONS = extended
+        (staged / "lib" / "agy_run.py").write_text(lib_text, encoding="utf-8")
+        if case.get("disable_adapter"):
+            (staged / "lib" / "counter_model").mkdir(parents=True)
+            (staged / "lib" / "counter_model" / "__init__.py").write_text(
+                "def build_default_registry(**_kwargs):\n"
+                "    raise RuntimeError('agy adapter disabled for negative control')\n",
+                encoding="utf-8",
+            )
+        else:
+            os.symlink(root / "lib" / "counter_model", staged / "lib" / "counter_model")
         effective_gate = str(staged / "scripts" / "agy-run.py")
 
     out = tmp / "packet.json"

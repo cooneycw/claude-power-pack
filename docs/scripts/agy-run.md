@@ -33,7 +33,7 @@ line on stderr (including `--help`, usage errors, import failures, and exception
 
 ## Provenance: unattested, never a receipt
 
-agy's headless stream (1.5.29, and 1.5.30 unchanged) carries no served-model identity, and its log names
+agy's headless stream (1.5.29, and 1.5.30 / 1.6.2 unchanged) carries no served-model identity, and its log names
 only the model it SELECTED ([live measurements](../measurements/agy-run/2026-12-12-live.md),
 call 1). Every packet therefore has `provenance: "unattested"` and `model: null`.
 `--receipt` is refused by name, and `counter-model-receipt.py write` refuses headless `agy -p` stream evidence
@@ -46,7 +46,10 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
 ## `status` and `exec` subcommands (#2064)
 
 - **`status [--json]`** (`agy-run-status/1`): probes `agy` on the allowlisted
-  `PATH`, checks the exact pinned version (`1.5.30`), runs `agy login --status`
+  `PATH`, checks that the installed version belongs to `AGY_MEASURED_VERSIONS`
+  (emitting `cli.measured_versions`, `cli.pinned_version` as the newest measured
+  version `AGY_MEASURED_VERSIONS[-1]`, and `cli.version_matches_pin` as the
+  in-set boolean), runs `agy login --status`
   (`stdout=DEVNULL`, closed non-echoing stderr markers so neither account details
   nor raw stderr are ever printed), and verifies `#1886`'s `AgyAdapter` is
   registered in `lib.counter_model.build_default_registry()`. Exits `0` when all
@@ -107,8 +110,9 @@ rechecking, exactly as they would for the user. agy is resolved ONCE on `PATH` t
 for both the version probe (run in the private scratch directory, not the
 caller's) and the turn; the CLI has no flag that selects an executable.
 
-The runner also requires agy to be exactly the pinned version (1.5.30 since
-#2068), verifies login state up front via `agy login --status` (#2060,
+The runner also requires agy to belong to the live-measured version set
+`AGY_MEASURED_VERSIONS` (`("1.6.2",)` since #2175/#2188; previously pinned to
+1.5.30 since #2068), verifies login state up front via `agy login --status` (#2060,
 [not-signed-in measurements](../measurements/agy-run/2026-12-14-not-signed-in-1.5.30.md)),
 and requires `init.permission_mode` to
 be `request-review`: flags can silently change agy's approval policy (measured:
@@ -123,14 +127,21 @@ omit raw stderr). The prompt tells agy not to write, run commands, search, deleg
 generate images. In live call 5 that instruction is what stopped a planted
 write, before any tool was attempted.
 
-## Version pin and re-measurement (#2068)
+## Measured version set and re-measurement (#2068, #2188)
 
-agy updates itself, so the pin is EXACT: one measured version, `AGY_PINNED_VERSION`
-in `lib/agy_run.py`. Any other version, older or newer, is refused by name
-before any turn runs. The approver ruled out a list of allowed versions:
-the host runs one agy, and nothing would re-check an older pinned entry. "Any
-version" is never accepted. When the host's agy moves, the runner fails closed
-until the new version is re-measured:
+agy updates itself, so the runner trusts only an explicit ordered tuple of
+live-measured versions: `AGY_MEASURED_VERSIONS` in `lib/agy_run.py` (oldest to
+newest, newest last; `cli.pinned_version` in `agy-run-status/1` reports the
+newest measured version `AGY_MEASURED_VERSIONS[-1]`, alongside
+`cli.measured_versions`). Any version outside the set, older or newer, is
+refused by name citing the measured set before any turn runs. Every member of
+`AGY_MEASURED_VERSIONS` must have a committed non-empty regular live measurement
+log `docs/measurements/agy-run/*-live-<version>.md`, enforced by a repo
+consistency test in `tests/test_agy_run.py` (runtime `check_version` checks set
+membership only, with no install-layout heuristic). Dropping an older version is
+an explicit edit, never implicit. "Any version" is never accepted. When the
+host's agy moves outside the set, the runner fails closed until the new version
+is live-measured:
 
 1. **L1, stream shape.** `agy -p "Reply with exactly: AGY-OK" --mode plan
    --output-format stream-json --disable-slash-commands` in a throwaway
@@ -158,7 +169,8 @@ until the new version is re-measured:
 
 Log every live call under `docs/measurements/agy-run/`; the owner sets the
 call cap. 1.5.30 was re-measured this way on 2026-12-12
-(`2026-12-12-live-1.5.30.md`).
+(`2026-12-12-live-1.5.30.md`), and 1.6.2 on 2026-12-22
+(`2026-12-22-live-1.6.2.md`, #2175).
 
 ## Credentials and environment
 
@@ -169,10 +181,12 @@ values are ignored). An Anthropic key, a
 Google access token, a GitHub token or a proxy in the parent environment never
 reaches agy (red cases in `tests/test_agy_run.py`). agy signs in with its own
 login under the real `HOME`; CPP never reads, copies or moves that credential,
-and pools no entitlement. `AGY_CLI_DISABLE_AUTO_UPDATE` is present in the 1.5.30
-updater code path (static measurement in
-`docs/measurements/agy-run/2026-12-12-auto-update-flag-static.md`; runtime
-effect not measured live).
+and pools no entitlement. `AGY_CLI_DISABLE_AUTO_UPDATE` was verified in the
+1.5.30 updater code path (static measurement in
+`docs/measurements/agy-run/2026-12-12-auto-update-flag-static.md`) and remains
+present as a string in the 1.6.2 binary (1 match in
+`docs/measurements/agy-run/2026-12-22-live-1.6.2.md`; updater call-site and
+runtime effect not re-verified live on 1.6.2).
 
 **This is not an OS read sandbox.** agy runs as the same user and can read any
 file that user can, including other credentials, by the trust-parity terms the

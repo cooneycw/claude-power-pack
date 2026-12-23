@@ -1,1 +1,1 @@
-{"case":"bad-exec-version-mismatch","subcommand":"exec","scenario":{"version":"9.9.9"},"refusal":"not the pinned 1.5.30","witness":"no-model-run"}
+{"case":"bad-exec-version-mismatch","subcommand":"exec","scenario":{"version":"9.9.9"},"refusal":"'9.9.9' is not in measured versions (1.6.2)","witness":"no-model-run"}

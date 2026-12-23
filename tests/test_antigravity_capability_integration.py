@@ -822,7 +822,7 @@ def _agy_block_rows(tmp_path: Path, *, fake_agy: bool, skills_only: bool,
         (bin_dir / "agy").write_text(
             "#!/bin/sh\n"
             f"printf '%s\\n' \"$*\" >> '{calls}'\n"
-            "[ \"$1\" = --version ] && echo 1.5.30 && exit 0\n"
+            "[ \"$1\" = --version ] && echo 1.6.2 && exit 0\n"
             f"[ \"$1 $2\" = 'login --status' ] && exit {login_rc}\n"
             "exit 9\n")
         (bin_dir / "agy").chmod(0o755)

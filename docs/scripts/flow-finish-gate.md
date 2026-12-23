@@ -10,7 +10,12 @@ JSON and maps only a fixed private answer code. A missing, crashed, empty,
 undeclared or inconsistent helper answer is `unknown`. Zero from that helper is
 not a declared answer. The public gate exit codes and the counter-model line's
 name, stdout channel and position are unchanged. A bootstrap check for an
-absent receipts directory reads no JSON and still works without Python.
+absent receipts directory reads no JSON and still works without Python. It walks
+each of `docs`, `docs/measurements` and `docs/measurements/counter-model` (#2170):
+only a component that is genuinely absent reads `not-enrolled`; a symlink (dangling
+or not), a non-directory or an unsearchable component reads `unknown`, naming the
+component, because `not-enrolled` would switch the requirement off for a state the
+gate cannot see.
 
 The table assumes other quality gates pass; `proceed` preserves their final
 `ok`, `warn` or `skipped` verdict. An existing quality failure stays a failure.
@@ -20,7 +25,7 @@ The table assumes other quality gates pass; `proceed` preserves their final
 | `receipt:` | selected `ran`, positive integer count at most 3 | proceed | 0 |
 | `escalated:` | selected `ran` above 3, complete ruling, within raised cap and outer bound 10 | proceed | 0 |
 | `skipped:` | exact committed skip reason, printed on the line | proceed | 0 |
-| `not-enrolled:` | receipts directory absent | proceed | 1 |
+| `not-enrolled:` | a receipts-path component absent (never a symlink, non-directory or unsearchable one, which is `unknown`) | proceed | 1 |
 | `not-applicable:` | ordinary `--plan check` produces no PR | proceed | not exempted in this mode |
 | `missing:` | full known history, no matching receipt | 1 | 1 |
 | `unknown:` | unusable evidence or evaluation failure | 1 | 1 |

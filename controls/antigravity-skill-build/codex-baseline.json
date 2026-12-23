@@ -1690,11 +1690,11 @@
         420
       ],
       "candidate": [
-        "73b6a768054f00989f608a0cf3c2574f8e758946361f1d1a36f6ef8e5b080c34",
+        "31f61dd80d469f8d765f985bce1e83319c64db88b6799ace8c6b48516437be86",
         420
       ],
-      "source_commit": "175b1f0610fab77a498bb8bf17bd3503ba6c0e5f",
-      "reason": "#2136 Codex final-pass fixes: reviewer limit on every verdict, clean re-review counts, escalation flags, evidence-procedure pass rules"
+      "source_commit": "f4fb557a23f737f4b087b04a89ef326cff4695b7",
+      "reason": "#2197/#2198 counter-model verifier: shared receipt-identity check on both scopes, partial-scope patch recomputation and partial-pair materialization; checksum rows derive from the same Make build."
     },
     "flow-auto/docs/agents/issue-contract.md": {
       "baseline": [
@@ -1789,11 +1789,11 @@
         420
       ],
       "candidate": [
-        "5a1e2e1977c650d36ad567c823f189121fb705992d0959b8ce3b4648e098a357",
+        "4725f70ad693c6c7719a0c6c21340577b993825632995c0698f5caae27d428c5",
         420
       ],
-      "source_commit": "7a097d77050d8ee82a466e25b7e08ffe13d62d1e",
-      "reason": "Issue #2192 changes the bundled gate-tmp.sh scratch budgets and cleanup reporting. Checksum rows derive from the same Make build."
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1843,11 +1843,11 @@
         493
       ],
       "candidate": [
-        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
+        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
         493
       ],
-      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
-      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -1867,11 +1867,11 @@
         493
       ],
       "candidate": [
-        "062ad1d4a8ae155059b52ac093eee4c26f48793889a26a1690c1f56a6d9b2299",
+        "1740e53c405b250757fd2ace074f432a971d31ad18f7608373e192fc2ebfe965",
         493
       ],
-      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
-      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
+      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/flow-plan-record.py": {
       "baseline": [
@@ -1912,11 +1912,11 @@
     "flow-auto/scripts/gate-tmp.sh": {
       "baseline": null,
       "candidate": [
-        "8762baee2a08c988b95ffdf687d4cd91adeed62a53af6b681c6fdb21bda6458c",
+        "602b9179243cc07f463610732946091a86f85cbff65b97d1455dbbac219e3fe6",
         493
       ],
-      "source_commit": "7a097d77050d8ee82a466e25b7e08ffe13d62d1e",
-      "reason": "Issue #2192 changes the bundled gate-tmp.sh scratch budgets and cleanup reporting. Checksum rows derive from the same Make build."
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
@@ -2044,11 +2044,11 @@
         420
       ],
       "candidate": [
-        "e287c7c593269527e3618c4806819a9618007c5b1cd559bcc1a436527309202c",
+        "eeb2c82073bb2ff5364a26851f902613e6c678e7e64dbb117977f12b33d1f284",
         420
       ],
-      "source_commit": "7a097d77050d8ee82a466e25b7e08ffe13d62d1e",
-      "reason": "Issue #2192 changes the bundled gate-tmp.sh scratch budgets and cleanup reporting. Checksum rows derive from the same Make build."
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2065,11 +2065,11 @@
         493
       ],
       "candidate": [
-        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
+        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
         493
       ],
-      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
-      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2077,20 +2077,20 @@
         493
       ],
       "candidate": [
-        "062ad1d4a8ae155059b52ac093eee4c26f48793889a26a1690c1f56a6d9b2299",
+        "1740e53c405b250757fd2ace074f432a971d31ad18f7608373e192fc2ebfe965",
         493
       ],
-      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
-      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
+      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-check/scripts/gate-tmp.sh": {
       "baseline": null,
       "candidate": [
-        "8762baee2a08c988b95ffdf687d4cd91adeed62a53af6b681c6fdb21bda6458c",
+        "602b9179243cc07f463610732946091a86f85cbff65b97d1455dbbac219e3fe6",
         493
       ],
-      "source_commit": "7a097d77050d8ee82a466e25b7e08ffe13d62d1e",
-      "reason": "Issue #2192 changes the bundled gate-tmp.sh scratch budgets and cleanup reporting. Checksum rows derive from the same Make build."
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
     },
     "flow-cleanup/scripts/SHA256SUMS": {
       "baseline": [
@@ -2167,20 +2167,20 @@
     "flow-doctor/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "0b9219f1f14b9643dd05021fd13eab335a6c3e60975b13308ffebd5f07071a95",
+        "897ff0b51205c26176cae315e82665a62fc8234f00d1cf3d099db42c96d16331",
         420
       ],
-      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
-      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
+      "source_commit": "87f6b35481ba2233280a1ea23e44ad10d7029a75",
+      "reason": "Issue #2188 pass 1 fix: refresh lib/agy_run.py and lib/agy_run.MANIFEST.sha256 mirrors"
     },
     "flow-doctor/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "f2bdaf7eb7d4e3b7a6891fce99eabdaf7fd738a6c64c061d36260680815d95a8",
+        "116865f6b8cc95fbbc55f660b8e9f3b5e3a835b33d113023f94d3f225ad8f990",
         420
       ],
-      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
-      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
+      "source_commit": "87f6b35481ba2233280a1ea23e44ad10d7029a75",
+      "reason": "Issue #2188 pass 1 fix: refresh lib/agy_run.py and lib/agy_run.MANIFEST.sha256 mirrors"
     },
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
@@ -2299,11 +2299,11 @@
         420
       ],
       "candidate": [
-        "da34f67cd819252e0ada2c7e4ab02914e0c589fa141f7567a19a58d3b1c3cfb7",
+        "73df9473c6839e21123f859e7dd01b922ef77727da3b05c83ed6d770be3fbd19",
         420
       ],
-      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
-      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
@@ -2335,11 +2335,11 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
+        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
         493
       ],
-      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
-      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2440,11 +2440,11 @@
         420
       ],
       "candidate": [
-        "73b6a768054f00989f608a0cf3c2574f8e758946361f1d1a36f6ef8e5b080c34",
+        "31f61dd80d469f8d765f985bce1e83319c64db88b6799ace8c6b48516437be86",
         420
       ],
-      "source_commit": "175b1f0610fab77a498bb8bf17bd3503ba6c0e5f",
-      "reason": "#2136 Codex final-pass fixes: reviewer limit on every verdict, clean re-review counts, escalation flags, evidence-procedure pass rules"
+      "source_commit": "f4fb557a23f737f4b087b04a89ef326cff4695b7",
+      "reason": "#2197/#2198 counter-model verifier: shared receipt-identity check on both scopes, partial-scope patch recomputation and partial-pair materialization; checksum rows derive from the same Make build."
     },
     "flow-finish/docs/agents/issue-contract.md": {
       "baseline": [
@@ -2539,11 +2539,11 @@
         420
       ],
       "candidate": [
-        "7adcec7dd062268984d61fd6ea64892d56c26b34df062571ba87c16fe24f14ed",
+        "73b188a869a31a966aafe9fba34baa20d66db4b0dee4ba295d06f0681d11ec88",
         420
       ],
-      "source_commit": "7a097d77050d8ee82a466e25b7e08ffe13d62d1e",
-      "reason": "Issue #2192 changes the bundled gate-tmp.sh scratch budgets and cleanup reporting. Checksum rows derive from the same Make build."
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2572,11 +2572,11 @@
         493
       ],
       "candidate": [
-        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
+        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
         493
       ],
-      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
-      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2584,20 +2584,20 @@
         493
       ],
       "candidate": [
-        "062ad1d4a8ae155059b52ac093eee4c26f48793889a26a1690c1f56a6d9b2299",
+        "1740e53c405b250757fd2ace074f432a971d31ad18f7608373e192fc2ebfe965",
         493
       ],
-      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
-      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
+      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/gate-tmp.sh": {
       "baseline": null,
       "candidate": [
-        "8762baee2a08c988b95ffdf687d4cd91adeed62a53af6b681c6fdb21bda6458c",
+        "602b9179243cc07f463610732946091a86f85cbff65b97d1455dbbac219e3fe6",
         493
       ],
-      "source_commit": "7a097d77050d8ee82a466e25b7e08ffe13d62d1e",
-      "reason": "Issue #2192 changes the bundled gate-tmp.sh scratch budgets and cleanup reporting. Checksum rows derive from the same Make build."
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
     },
     "flow-merge/PROVENANCE.md": {
       "baseline": [
@@ -2716,11 +2716,11 @@
         420
       ],
       "candidate": [
-        "575a5d6ee573c473010bd4ced648786d1c7ea9baf7fbe7bf012dca31d3b85194",
+        "043e41fd911ace5b103d048c444f8a8995302b095dacae9e1ba7d7b460376f60",
         420
       ],
-      "source_commit": "7a097d77050d8ee82a466e25b7e08ffe13d62d1e",
-      "reason": "Issue #2192 changes the bundled gate-tmp.sh scratch budgets and cleanup reporting. Checksum rows derive from the same Make build."
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2737,11 +2737,11 @@
         493
       ],
       "candidate": [
-        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
+        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
         493
       ],
-      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
-      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2749,11 +2749,11 @@
         493
       ],
       "candidate": [
-        "062ad1d4a8ae155059b52ac093eee4c26f48793889a26a1690c1f56a6d9b2299",
+        "1740e53c405b250757fd2ace074f432a971d31ad18f7608373e192fc2ebfe965",
         493
       ],
-      "source_commit": "cb0e055b4be296d22fdd89d626b9fc041451bd06",
-      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md"
+      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
+      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/flow-worktree-claim.sh": {
       "baseline": [
@@ -2770,11 +2770,11 @@
     "flow-merge/scripts/gate-tmp.sh": {
       "baseline": null,
       "candidate": [
-        "8762baee2a08c988b95ffdf687d4cd91adeed62a53af6b681c6fdb21bda6458c",
+        "602b9179243cc07f463610732946091a86f85cbff65b97d1455dbbac219e3fe6",
         493
       ],
-      "source_commit": "7a097d77050d8ee82a466e25b7e08ffe13d62d1e",
-      "reason": "Issue #2192 changes the bundled gate-tmp.sh scratch budgets and cleanup reporting. Checksum rows derive from the same Make build."
+      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
+      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
@@ -2872,20 +2872,20 @@
     "flow-repair/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "0b9219f1f14b9643dd05021fd13eab335a6c3e60975b13308ffebd5f07071a95",
+        "897ff0b51205c26176cae315e82665a62fc8234f00d1cf3d099db42c96d16331",
         420
       ],
-      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
-      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
+      "source_commit": "87f6b35481ba2233280a1ea23e44ad10d7029a75",
+      "reason": "Issue #2188 pass 1 fix: refresh lib/agy_run.py and lib/agy_run.MANIFEST.sha256 mirrors"
     },
     "flow-repair/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "f2bdaf7eb7d4e3b7a6891fce99eabdaf7fd738a6c64c061d36260680815d95a8",
+        "116865f6b8cc95fbbc55f660b8e9f3b5e3a835b33d113023f94d3f225ad8f990",
         420
       ],
-      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
-      "reason": "Issue #2136 Codex Pass 1 fixes: delta relay/admission/filter in codex-review-run.sh, agy_run CRITICAL shape (manifest refreshed), canonical deferral routing and receipt accounting in issue-contract.md and the flow drivers #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
+      "source_commit": "87f6b35481ba2233280a1ea23e44ad10d7029a75",
+      "reason": "Issue #2188 pass 1 fix: refresh lib/agy_run.py and lib/agy_run.MANIFEST.sha256 mirrors"
     },
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
@@ -3004,11 +3004,11 @@
         420
       ],
       "candidate": [
-        "1faef7d19569f0437e804b6d1c5d8c85ae2583577029e1aeb513f12b21a260be",
+        "59406a57b00a10bc0bbcc4db69f63efd86dd2b680b284ebbaeb6583d6431b299",
         420
       ],
-      "source_commit": "7caeda4e4aedba6731169e46176b3e50ece2cca7",
-      "reason": "issue #2150: use type -P codex in codex-child-env.sh --exec-ask"
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
@@ -3058,11 +3058,11 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
+        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
         493
       ],
-      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
-      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -3376,11 +3376,11 @@
         420
       ],
       "candidate": [
-        "b89d5b3d1cdcf8337d9c5d314123df9e59ec3fb3ee6d135db032ddf768f59cb8",
+        "a60bb9ee39b97b0bbd9a6d2d93de431c71a0382bcded18458095b2944a206114",
         420
       ],
-      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
-      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -3394,11 +3394,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "2801c29acae8f36af89657231dc21202112e36f5574776ac93f51758d23f500d",
+        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
         493
       ],
-      "source_commit": "dd6dde42fcc51417c0c25f02c1b803f466fb1eee",
-      "reason": "Issue #2166: attribute shell cd and unfamiliar utility refusal operands to the checkout; paired real Bash and diagnostic boundary controls."
+      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
+      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [

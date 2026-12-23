@@ -295,7 +295,7 @@ def test_failed_step_reports_failed_after_the_final_gate_line(tmp_path, capsys):
     from lib.host_update.probe_native import ProbeFailed
 
     def failing(_binding):
-        raise ProbeFailed("agy version '9.9.9' is not the pinned 1.5.30")
+        raise ProbeFailed("agy --version did not report a measured version (1.6.2)")
 
     argv = ["run", "--lane", "ambient-session", "--operation", "version", "--run", RUN,
             "--ruling", str(write(tmp_path, record()))]
@@ -303,7 +303,34 @@ def test_failed_step_reports_failed_after_the_final_gate_line(tmp_path, capsys):
     assert code == 1
     assert capsys.readouterr().out.splitlines() == [
         f"AGY_PROBE_GATE: authorized - fixture verifier ({REFERENCE})",
-        "AGY_PROBE: failed - agy version '9.9.9' is not the pinned 1.5.30"]
+        "AGY_PROBE: failed - agy --version did not report a measured version (1.6.2)"]
+
+
+def test_real_native_version_callback_refuses_unpinned_agy_through_gate(tmp_path, monkeypatch, capsys):
+    script = load_script()
+    pin_run(script)
+    from lib.host_update import probe_native
+
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    fake_agy = fake_bin / "agy"
+    fake_agy.write_text("#!/bin/sh\necho 1.6.3\n", encoding="utf-8")
+    fake_agy.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}")
+    assert shutil.which("agy") == str(fake_agy)
+
+    argv = ["run", "--lane", "ambient-session", "--operation", "version", "--run", RUN,
+            "--ruling", str(write(tmp_path, record()))]
+    code = script.main(
+        argv,
+        callbacks={("ambient-session", "version"): probe_native.version},
+        verifier=verified,
+    )
+    assert code == 1
+    assert capsys.readouterr().out.splitlines() == [
+        f"AGY_PROBE_GATE: authorized - fixture verifier ({REFERENCE})",
+        "AGY_PROBE: failed - agy --version did not report a measured version (1.6.2)",
+    ]
 
 
 def test_head_moved_between_checks_refuses_at_invoke(tmp_path, capsys):

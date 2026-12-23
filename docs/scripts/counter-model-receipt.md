@@ -82,6 +82,43 @@ a partial scope or explicitly unverified network needs a nonblank, explicit
 `--required-review-skip-reason`. This records why the required review was honestly
 skipped; it does not upgrade its scope or network label.
 
+Live (non-archival) required evaluation verifies a partial review too (#2170): a
+`reviewed_artifact.tree_observation` requires schema 5, so a lower schema cannot carry
+one past the live checks, and for every partial scope (`diff-only`, `unverified`) the observed heads must be commits in
+history whose committed trees match the observation, the observation's `default_ref`
+must exist and be the authoritative default, and its `merge_base` must be a real
+ancestor. Archival default-branch records keep their offline validation unchanged.
+Those trees are read offline, so in a treeless partial clone (CI's `--filter=tree:0`)
+`prepare-default-ref --fetch` materializes them first: for every `ran` receipt of the
+target branch, the committed trees of observed heads this checkout holds and HEAD
+contains, failing `unknown` when one cannot be fetched (full scope already had this,
+#2137).
+Both scopes now verify every identity a receipt carries, through one shared check
+(#2197, #2198). Before, each path checked only its own half. Full scope verified
+`reviewed_artifact` but never the observation's `default_ref` or `merge_base`.
+Partial scope verified the observation but never recomputed
+`reviewed_artifact.patch_sha256` or checked `reviewed_artifact.default_ref`, and it
+accepted any ancestor as the observed merge base. On either scope, a `default_ref` the receipt claims, in the
+observation or the artifact, must be the authoritative default branch. An observed
+`merge_base` must equal the merge base recomputed from git, not merely some ancestor.
+A partial review's patch fingerprint is recomputed with the same canonical diff and
+legacy forms as a full one. An absent optional field stays unchecked, because older
+writers omit it. For CI's treeless clone, `prepare-default-ref --fetch` also
+materializes each partial receipt's (merge base, target) diff objects, under the same
+rules: only "not an ancestor" skips, and one deadline bounds every git call.
+Every reader reaches receipts through one walk of `docs`, `docs/measurements` and
+`docs/measurements/counter-model` that refuses symlinked, non-directory and unsearchable
+components (`unknown`, never `not-enrolled`) and reads files through the pinned
+directory descriptor; every receipt is decoded by one bounded loader (256 KiB, nesting
+refused, integers capped at 64 digits independently of the interpreter's own
+conversion limit), and `recorded_at` must be an exact UTC second that exists on the
+calendar. `write` takes the same walk with the same refusals, refuses any `..` in a `--dir` that names
+the receipts directory (an ordinary directory keeps filesystem meaning for `..`), refuses a component it cannot create rather than raising, and
+refuses a receipt whose serialised form exceeds the readers' 256 KiB bound.
+Intermediate components need read as well as search permission: an unreadable but
+searchable `docs` reads `unknown` (fail-closed), because opening a directory without
+read permission portably would need `O_PATH`/`O_SEARCH`.
+
 `render --receipt RECEIPT [--required]` emits the PR block using validated measured labels,
 including whether the review was advisory or honestly skipped. Network labels
 from a Codex launch remain sandbox-probe proxies, not continuous network proof.

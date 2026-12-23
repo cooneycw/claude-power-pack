@@ -1,0 +1,6 @@
+{
+  "receipt_fixture": true,
+  "expected": "BAD",
+  "forge": {"reviewed_artifact.patch_sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"},
+  "detect_contains": "recorded patch_sha256 disagrees with canonical diff"
+}

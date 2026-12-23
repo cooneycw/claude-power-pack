@@ -8,6 +8,18 @@
   Consumer defaults and explicit overrides are unchanged. Cleanup warns
   when measured usage exceeds either reservation (#2192).
 
+### Changed
+
+- **Antigravity runner trusts an explicit set of live-measured versions** (#2188).
+  Replaces the single `AGY_PINNED_VERSION` constant in `lib/agy_run.py` with
+  one canonical ordered tuple `AGY_MEASURED_VERSIONS` (`("1.6.2",)`, newest
+  last), backed by a repo consistency test requiring a committed non-empty
+  regular `docs/measurements/agy-run/*-live-<version>.md` log for every member.
+  `agy-run.py status --json` (`agy-run-status/1`) stays additive: keeps
+  `cli.pinned_version` (newest measured version) and `cli.version_matches_pin`
+  (in-set boolean) and adds `cli.measured_versions`. `lib/host_update/probe_native.py`
+  and `scripts/cpp-harness-probe.py` read the same measured set.
+
 ## [16.1.0] - 2026-12-19
 
 Eleven delivery PRs since v16.0.0 (`#2118`, `#2119`, `#2121`, `#2126`, `#2132`,

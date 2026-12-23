@@ -131,8 +131,9 @@ def test_t6_honest_skip_satisfies_policy_without_upgrading_labels(evidence):
     assert passed.returncode == 0, passed.stderr
     receipt = json.loads(next((e["tmp"] / "out").glob("*.json")).read_text())
     assert receipt["scope"] == "diff-only" and receipt["network"] == "unverified"
-    assert load().validate(receipt, required=True) == []
-    block = load().render_receipt(receipt, required=True)
+    # Live required checks verify a partial review against ITS repository (#2170).
+    assert load().validate(receipt, required=True, repo_root=e["repo"]) == []
+    block = load().render_receipt(receipt, required=True, repo_root=e["repo"])
     assert "honestly skipped: " + reason in block
     assert "Scope: diff-only" in block and "Network: unverified" in block
 

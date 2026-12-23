@@ -3090,7 +3090,7 @@ def test_an_interrupted_gate_leaves_no_runner_json_behind(tmp_path: Path) -> Non
     The runner stub here SIGTERMs the gate itself mid-run."""
     cpp = _fake_cpp(tmp_path)
     tmpdir = tmp_path / "tmp"
-    tmpdir.mkdir()
+    tmpdir.mkdir(mode=0o700)
     bindir = tmp_path / "bin"
     bindir.mkdir()
     stub = bindir / "uv"
@@ -3143,7 +3143,7 @@ def test_a_late_tee_cannot_recreate_the_runner_json_after_the_trap(tmp_path: Pat
     """
     cpp = _fake_cpp(tmp_path)
     tmpdir = tmp_path / "tmp"
-    tmpdir.mkdir()
+    tmpdir.mkdir(mode=0o700)
     bindir = tmp_path / "bin"
     bindir.mkdir()
     stub = bindir / "uv"
@@ -3216,7 +3216,7 @@ def test_an_uninterrupted_run_reads_the_complete_runner_json(
     tee'd to stdout verbatim, and the file is still removed at the end.
     """
     tmpdir = tmp_path / "tmp"
-    tmpdir.mkdir()
+    tmpdir.mkdir(mode=0o700)
     cpp = _fake_cpp(tmp_path)
     payload = _runner_json(_NO_TESTS_WARNING)
     # Named, not inherited: the base environment no longer carries TMPDIR.
@@ -3789,7 +3789,7 @@ def test_coordination_interrupted_parent_removes_its_temp_files(tmp_path: Path):
     supervisor.chmod(0o755)
     (tmp_path / "Makefile").write_text("lint:\ntest:\ntypecheck:\nverify:\n")
     scratch = tmp_path / "tmp"
-    scratch.mkdir()
+    scratch.mkdir(mode=0o700)
     flag = tmp_path / "coordination-flag"
     flag.write_text("on\n")
     env = _gate_env()
@@ -3840,7 +3840,7 @@ def test_coordination_writers_outliving_the_parent_cannot_recreate_its_files(tmp
     supervisor.chmod(0o755)
     (tmp_path / "Makefile").write_text("lint:\ntest:\ntypecheck:\nverify:\n")
     scratch = tmp_path / "tmp"
-    scratch.mkdir()
+    scratch.mkdir(mode=0o700)
     flag = tmp_path / "coordination-flag"
     flag.write_text("on\n")
     env = _gate_env()
@@ -4068,7 +4068,7 @@ def test_coordination_off_is_byte_exact_prechange_behavior(tmp_path: Path, conte
         flag.write_bytes(content)
     # Its own TMPDIR, so the sweep sees no other test's gate root (#2048).
     private_tmp = tmp_path / "tmp"
-    private_tmp.mkdir()
+    private_tmp.mkdir(mode=0o700)
     env = _gate_env(PATH=f"{bindir}:{os.environ['PATH']}", FLOW_GATE_CPP_DIR="",
                CLAUDE_PLUGIN_ROOT=str(ROOT), CPP_COORDINATION_ADMISSION_FILE=str(flag),
                TMPDIR=str(private_tmp))
@@ -5676,3 +5676,90 @@ def test_auto_command_docs_require_pre_review_before_counter_model_review(tmp_pa
     )
     assert r_codex_ok.returncode == 0, r_codex_ok.stdout + r_codex_ok.stderr
     assert _verdict(r_codex_ok) == "FLOW_FINISH_GATE: ok"
+
+
+# --- #2170: every receipt-path component, in the shell walk -------------------
+
+_GATE_IS_ROOT = hasattr(os, "geteuid") and os.geteuid() == 0
+_SHELL_DEFECT_WORDS = {"symlink": "is a symlink", "non-dir": "is not a directory",
+                       "unsearchable": "cannot be searched or read"}
+
+
+@requires_bash
+@requires_git
+@pytest.mark.parametrize("defect", ["symlink", "non-dir", "unsearchable"])
+@pytest.mark.parametrize("component", ["docs", "docs/measurements", "docs/measurements/counter-model"])
+def test_enrolment_only_reads_unknown_for_every_receipt_path_component_defect(
+        tmp_path: Path, component: str, defect: str) -> None:
+    """The shell answers before Python is asked: the line names the component,
+    which only cm_enrolment_evaluate's own walk emits. Never not-enrolled."""
+    from tests.counter_model_fixtures import apply_component_defect, restore_component_modes
+
+    if defect == "unsearchable" and _GATE_IS_ROOT:
+        pytest.skip("uid 0 searches a mode-000 directory anyway; the unsearchable case needs a non-root run")
+    repo = _enrolled_repo(tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    try:
+        apply_component_defect(repo, component, defect, outside)
+        got = _enrolment_only(repo)
+    finally:
+        restore_component_modes(repo)
+    line = _counter_model_line(got)
+    assert line == (f"FLOW_FINISH_GATE_COUNTER_MODEL: unknown: the counter-model receipts path component "
+                    f"{component} {_SHELL_DEFECT_WORDS[defect]}"), got.stdout + got.stderr
+    assert _verdict(got) == "FLOW_FINISH_GATE: fail (counter-model line unknown)"
+    assert got.returncode == 1
+
+
+@requires_bash
+@requires_git
+@pytest.mark.parametrize("component", ["docs", "docs/measurements", "docs/measurements/counter-model"])
+def test_enrolment_only_still_reads_not_enrolled_when_a_component_is_absent(
+        tmp_path: Path, component: str) -> None:
+    repo = _enrolled_repo(tmp_path)
+    shutil.rmtree(repo / component)
+    assert not os.path.lexists(repo / component), "precondition: the component is genuinely absent"
+    got = _enrolment_only(repo)
+    assert _counter_model_line(got).startswith("FLOW_FINISH_GATE_COUNTER_MODEL: not-enrolled: "), got.stdout
+
+
+@requires_bash
+@requires_git
+def test_enrolment_only_relays_the_real_helpers_unknown_through_ordinary_directories(tmp_path: Path) -> None:
+    """Codex pass 1 (#2170): every component-defect case stops in the shell walk,
+    so none reaches Python. Here all three components are ordinary directories,
+    the shell walk passes, and the REAL helper is the one that refuses a hostile
+    receipt; the gate must relay that verdict, not read it as not-enrolled."""
+    repo = _enrolled_repo(tmp_path)
+    receipts = repo / "docs" / "measurements" / "counter-model"
+    for component in ("docs", "docs/measurements", "docs/measurements/counter-model"):
+        path = repo / component
+        assert path.is_dir() and not path.is_symlink(), f"precondition: {component} is an ordinary directory"
+    (receipts / "deep.json").write_bytes(b"[" * 100_000 + b"]" * 100_000)
+    got = _enrolment_only(repo)
+    line = _counter_model_line(got)
+    assert line.startswith("FLOW_FINISH_GATE_COUNTER_MODEL: unknown: "), got.stdout
+    assert "deep.json" in line and "nested too deeply" in line, line
+    assert "FLOW_FINISH_GATE: fail (counter-model line unknown)" in got.stdout, got.stdout
+    assert got.returncode == 1, got.stdout + got.stderr
+
+
+@requires_bash
+@requires_git
+def test_finish_gate_parents_under_group_writable_umask() -> None:
+    """Set the mask before fixture setup, without changing the pytest worker (#2191)."""
+    cases = (
+        "test_an_interrupted_gate_leaves_no_runner_json_behind",
+        "test_a_late_tee_cannot_recreate_the_runner_json_after_the_trap",
+        "test_an_uninterrupted_run_reads_the_complete_runner_json",
+        "test_coordination_interrupted_parent_removes_its_temp_files",
+        "test_coordination_writers_outliving_the_parent_cannot_recreate_its_files",
+        "test_coordination_off_is_byte_exact_prechange_behavior",
+    )
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", *(f"{__file__}::{case}" for case in cases)],
+        cwd=ROOT, umask=0o002, capture_output=True, text=True,
+        env={**os.environ, "PYTEST_ADDOPTS": ""},
+    )
+    assert result.returncode == 0, result.stdout + result.stderr

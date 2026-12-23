@@ -1,0 +1,117 @@
+{
+  "branch": "issue-2175-fix-agy-re-pin-antigravity-cli-to-1-6-1-after-live",
+  "counts": {
+    "accepted": 13,
+    "deferred": 0,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 0,
+      "edge-case": 0,
+      "plan-bookkeeping": 0,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 0,
+      "unstated": 0
+    },
+    "report_record": 21,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 5,
+    "reference": "https://github.com/cooneycw/claude-power-pack/issues/2175#issuecomment-7964935325",
+    "ruled_by": "claude-complete wave orchestrator (owner-delegated)"
+  },
+  "extra_passes_reason": "final gate caught command-docs-budget overrun from pass-1/2 security wording in agy/ask.md",
+  "head": "c3df59ceb77863ba4e42b4483baad746aff40435",
+  "implementer": "agy/gemini-4-neon-high",
+  "implementer_evidence": {
+    "agy_conversation_id": "b0823154-fbd1-48ae-a20c-b962fd212474",
+    "kind": "agy_conversation_id",
+    "models": [
+      "agy/gemini-4-neon-high"
+    ],
+    "runtime": "agy",
+    "sources": [
+      {
+        "bytes": 3285527,
+        "path": "b0823154-fbd1-48ae-a20c-b962fd212474/.system_generated/logs/transcript_full.jsonl",
+        "sha256": "58bfa9dc2a159a05afac73d64497e9b970be6d23ad740c4fd96cd8a5e6f2bf2c"
+      }
+    ],
+    "transcript": "b0823154-fbd1-48ae-a20c-b962fd212474/.system_generated/logs/transcript_full.jsonl"
+  },
+  "issue": "2175",
+  "local_credentials": "absent",
+  "network": "unverified",
+  "passes": 5,
+  "recorded_at": "2026-12-22T19:52:39Z",
+  "red_cases": {
+    "already_covered": 18,
+    "proposed": 18
+  },
+  "required_review_skip_reason": "Host codex sandbox probe reported unverified scope and network on Pass 5 delta re-review (Pass 2 ran full diff-only review on 1ea177fd; Pass 3, Pass 4, and Pass 5 delta re-reviews confirmed 0 findings on 4fa7c099, 854d535e, and c3df59ce)",
+  "reviewed_artifact": {
+    "base_sha": "854d535e3fc64540885e1fa863e8a48a4b141428",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "854d535e3fc64540885e1fa863e8a48a4b141428",
+    "method": "captured-patch",
+    "patch_sha256": "e510752283237cbc3163e7cf6243ad21a2fd6bd8670f88a31047f486440d16e8",
+    "report_record": 21,
+    "review_delta": true,
+    "target_head": "c3df59ceb77863ba4e42b4483baad746aff40435",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "e003b16afa686178714801e8265f5310aed4204a256a0e77df4d620f952c12a0",
+        "head": "c3df59ceb77863ba4e42b4483baad746aff40435",
+        "paths": 6621,
+        "tree": "83ebde0906eb11452ad9f215af75425958beeb3c"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "e003b16afa686178714801e8265f5310aed4204a256a0e77df4d620f952c12a0",
+        "head": "c3df59ceb77863ba4e42b4483baad746aff40435",
+        "paths": 6621,
+        "tree": "83ebde0906eb11452ad9f215af75425958beeb3c"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "7770849fa3cffcdb90ab2aed8c13e11456c7711a8b98faa7d8680db98e62cd1f",
+        "network": "unverified",
+        "network_source": "sandbox-probe-proxy",
+        "review_delta": true,
+        "scope": "unverified"
+      },
+      "review_delta": true,
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.zmAyrY",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/22/rollout-2026-12-22T14-51-58-01a29f4f-8418-7130-a057-d90d71e7b73b.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 457,
+        "path": "codex-review-stream.zmAyrY",
+        "sha256": "7770849fa3cffcdb90ab2aed8c13e11456c7711a8b98faa7d8680db98e62cd1f"
+      },
+      {
+        "bytes": 146142,
+        "path": "2026/12/22/rollout-2026-12-22T14-51-58-01a29f4f-8418-7130-a057-d90d71e7b73b.jsonl",
+        "sha256": "f85e01d229c19430d3e29f4c08b67d27ce30c227e284c5ea966827ae6c4aab55"
+      }
+    ],
+    "thread_id": "01a29f4f-8418-7130-a057-d90d71e7b73b"
+  },
+  "schema": 5,
+  "scope": "unverified",
+  "status": "ran"
+}

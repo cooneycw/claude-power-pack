@@ -1,9 +1,10 @@
 """Read-only Antigravity (agy) second-opinion runner for /agy:ask and /agy:code_review (#2023).
 
 The answer is a SECOND OPINION with provenance "unattested": agy's headless stream
-(measured on 1.5.29, unchanged on 1.5.30) carries no served-model identity (measured 2026-12-12, see
-docs/measurements/agy-run/), so nothing produced here can become a counter-model
-receipt. Receipt-grade AGY provenance waits for #1929 then #1886.
+(measured on 1.5.29, unchanged on 1.5.30 and 1.6.2) carries no served-model identity
+(measured 2026-12-12, re-measured 2026-12-22, see docs/measurements/agy-run/), so nothing
+produced here can become a counter-model receipt. Receipt-grade AGY provenance waits for
+#1929 then #1886.
 
 Read-only is defence in depth. Each layer is independent and each has a test
 that removes it and shows the others still refuse a planted write:
@@ -49,7 +50,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-AGY_PINNED_VERSION = "1.5.30"  # re-measured from 1.5.29, unchanged (#2068)
+# Ordered oldest-to-newest (newest last); every entry must be backed by a
+# committed docs/measurements/agy-run/*-live-<version>.md log (#2188).
+AGY_MEASURED_VERSIONS: tuple[str, ...] = ("1.6.2",)
 PACKET_SCHEMA = "agy-run/1"
 EXEC_PACKET_SCHEMA = "agy-run-exec/1"
 STATUS_SCHEMA = "agy-run-status/1"
@@ -150,8 +153,8 @@ READ_ONLY_TOOLS = frozenset({
     # checkout and snapshot were unchanged and read_file(...) is agy's read kind).
     "read_file",
 })
-# The tool population agy 1.5.29 announced in its init event (measured), and 1.5.30
-# announced identically (re-measured, #2068: the same 60 names). A name
+# The tool population agy 1.5.29 announced in its init event (measured), and 1.5.30 / 1.6.2
+# announced identically (re-measured, #2068, #2175: the same 60 names). A name
 # outside this set and outside READ_ONLY_TOOLS is UNKNOWN: a later agy added it,
 # so its effect is unmeasured and the run fails closed.
 MEASURED_TOOLS = frozenset({
@@ -185,8 +188,8 @@ UNDENIABLE_TOOLS = {
 ALL_LAYERS = frozenset({"deny", "snapshot", "sandbox", "observation", "stream"})
 MAX_PATCH_BYTES = 1_000_000
 STREAM_EVENTS = frozenset({"init", "step_update", "result"})
-# step_type values measured in agy 1.5.29 streams (unchanged in 1.5.30, #2068); tool-bearing ones must name a tool
-# and end DONE or ERROR.
+# step_type values measured in agy 1.5.29 streams (unchanged in 1.5.30 and 1.6.2,
+# #2068, #2175); tool-bearing ones must name a tool and end DONE or ERROR.
 TEXT_STEP_TYPES = frozenset({"user_input", "agent_response", "system_message"})
 TOOL_STEP_TYPES = frozenset({"tool", "subagent"})
 TERMINAL_STATES = frozenset({"DONE", "ERROR"})
@@ -393,6 +396,44 @@ def resolve_agy(requested: str | None, env: dict[str, str]) -> str:
     return str(Path(found).absolute())
 
 
+def measured_versions_label(versions: tuple[str, ...] | None = None) -> str:
+    """Deterministic comma-separated label for refusal messages and probe guidance."""
+    items = AGY_MEASURED_VERSIONS if versions is None else versions
+    return ", ".join(items)
+
+
+def measurement_logs_for_version(version: str, measurements_dir: Path) -> list[Path]:
+    """Return non-empty regular non-symlink `*-live-<version>.md` logs in `measurements_dir`."""
+    if not _VERSION_TOKEN_RE.fullmatch(version) or not measurements_dir.is_dir():
+        return []
+    suffix = f"-live-{version}.md"
+    matches: list[Path] = []
+    for entry in sorted(measurements_dir.iterdir()):
+        if not entry.name.endswith(suffix) or entry.name == suffix:
+            continue
+        try:
+            st = os.lstat(entry)
+        except OSError:
+            continue
+        if stat.S_ISREG(st.st_mode) and st.st_size > 0:
+            matches.append(entry)
+    return matches
+
+
+def missing_measurement_logs(
+    versions: tuple[str, ...] | None = None,
+    measurements_dir: Path | None = None,
+) -> list[str]:
+    """Return versions lacking a non-empty regular `*-live-<version>.md` measurement log."""
+    items = AGY_MEASURED_VERSIONS if versions is None else versions
+    target_dir = (
+        Path(__file__).resolve().parent.parent / "docs" / "measurements" / "agy-run"
+        if measurements_dir is None
+        else measurements_dir
+    )
+    return [ver for ver in items if not measurement_logs_for_version(ver, target_dir)]
+
+
 def check_version(agy: str, env: dict[str, str], cwd: Path) -> str:
     try:
         out = subprocess.run([agy, "--version"], capture_output=True,
@@ -405,16 +446,22 @@ def check_version(agy: str, env: dict[str, str], cwd: Path) -> str:
     except OSError:
         raise Refused("agy --version could not be executed") from None
     version = (out.stdout or b"").decode("utf-8", errors="replace").strip()
-    if out.returncode == 0 and version == AGY_PINNED_VERSION:
+    label = measured_versions_label()
+    if out.returncode != 0:
+        raise Refused(
+            "agy --version exited non-zero "
+            f"(expected one of measured versions: {label}; raw output omitted)"
+        )
+    if version in AGY_MEASURED_VERSIONS:
         return version
     if _VERSION_TOKEN_RE.fullmatch(version):
         raise Refused(
-            f"agy version {version!r} is not the pinned {AGY_PINNED_VERSION}; "
+            f"agy version {version!r} is not in measured versions ({label}); "
             "refusing an unmeasured CLI"
         )
     raise Refused(
-        f"agy --version output is malformed or unrecognised "
-        f"(expected pinned {AGY_PINNED_VERSION}; raw output omitted)"
+        "agy --version output is malformed or unrecognised "
+        f"(expected one of measured versions: {label}; raw output omitted)"
     )
 
 
@@ -733,7 +780,7 @@ def stream_violations(tools: list[dict]) -> list[str]:
                 else "<unrecognised>"
             )
             problems.append(f"unknown tool {shown} (not measured for agy "
-                            f"{AGY_PINNED_VERSION}; failing closed)")
+                            f"{measured_versions_label()}; failing closed)")
         elif tool["state"] == "DONE" and name not in READ_ONLY_TOOLS:
             problems.append(f"{name}: {UNDENIABLE_TOOLS.get(name, 'a non-read tool completed')}")
     return problems
@@ -1380,7 +1427,8 @@ def collect_status(
     cli_info: dict[str, Any] = {
         "installed": False,
         "version": None,
-        "pinned_version": AGY_PINNED_VERSION,
+        "pinned_version": AGY_MEASURED_VERSIONS[-1],
+        "measured_versions": list(AGY_MEASURED_VERSIONS),
         "version_matches_pin": False,
         "error": None,
     }
@@ -1464,11 +1512,13 @@ def validate_status_payload(payload: dict[str, Any]) -> None:
     adapter = payload["runtime_evidence_adapter"]
     if type(cli.get("installed")) is not bool or type(cli.get("version_matches_pin")) is not bool:
         raise Refused("status payload cli flags must be booleans")
-    if cli.get("pinned_version") != AGY_PINNED_VERSION:
+    if cli.get("pinned_version") != AGY_MEASURED_VERSIONS[-1]:
         raise Refused("status payload cli.pinned_version mismatch")
-    if cli["version_matches_pin"]:
-        if not cli["installed"] or cli.get("version") != AGY_PINNED_VERSION:
-            raise Refused("status payload cli.version_matches_pin disagrees with installed/version")
+    if cli.get("measured_versions") != list(AGY_MEASURED_VERSIONS):
+        raise Refused("status payload cli.measured_versions mismatch")
+    expected_match = bool(cli["installed"] and cli.get("version") in AGY_MEASURED_VERSIONS)
+    if cli["version_matches_pin"] != expected_match:
+        raise Refused("status payload cli.version_matches_pin disagrees with installed/version")
     if type(auth.get("signed_in")) is not bool:
         raise Refused("status payload auth.signed_in must be boolean")
     auth_state = auth.get("state")
@@ -1505,7 +1555,10 @@ def format_status_text(payload: dict[str, Any]) -> str:
     auth = payload["auth"]
     adapter = payload["runtime_evidence_adapter"]
     if cli["installed"] and cli["version_matches_pin"]:
-        lines.append(f"[x] Antigravity CLI: {cli['version']} (matches pin {cli['pinned_version']})")
+        lines.append(
+            f"[x] Antigravity CLI: {cli['version']} "
+            f"(measured set: {', '.join(cli['measured_versions'])})"
+        )
     elif cli["installed"]:
         lines.append(f"[ ] Antigravity CLI: {cli['error']}")
     else:
@@ -1710,8 +1763,8 @@ def validate_exec_packet(packet: dict[str, Any]) -> None:
         raise Refused("not an agy-run exec packet")
     if packet.get("command") != "exec":
         raise Refused("exec packet command must be 'exec'")
-    if packet.get("agy_version") != AGY_PINNED_VERSION:
-        raise Refused("exec packet agy_version must match pinned version")
+    if packet.get("agy_version") not in AGY_MEASURED_VERSIONS:
+        raise Refused("exec packet agy_version must be in measured versions")
     if not isinstance(packet.get("cwd"), str) or not packet["cwd"].strip():
         raise Refused("exec packet missing cwd")
     if packet.get("requested_mode") not in _ALLOWED_PERMISSION_MODES:

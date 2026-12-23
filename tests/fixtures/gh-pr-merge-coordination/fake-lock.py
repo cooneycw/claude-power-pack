@@ -39,6 +39,7 @@ if action == "acquire":
         sys.exit(75)
     print(json.dumps(dict(fence, state="held")))
 elif action == "renew":
+    time.sleep(float(os.environ.get("MERGE_LOCK_RENEW_DELAY_SECONDS", "0")))
     assert value("--request-id") == "17" and value("--lease-id") == "fixture-lease" and value("--generation") == "2"
     if scenario == "lost-before-merge" or scenario == "lost-during-merge" and merge_active.exists():
         print(json.dumps({"state": "lost"}))
