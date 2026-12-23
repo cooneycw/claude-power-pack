@@ -1,0 +1,117 @@
+{
+  "branch": "issue-2170-security-counter-model-close-legacy-schema-1-parti",
+  "counts": {
+    "accepted": 14,
+    "deferred": 7,
+    "rejected": 1
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 1,
+      "edge-case": 0,
+      "plan-bookkeeping": 0,
+      "security": 2,
+      "simplification": 0,
+      "test-adequacy": 3,
+      "unstated": 0
+    },
+    "report_record": 47,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 6,
+    "reference": "https://github.com/cooneycw/claude-power-pack/issues/2170#issuecomment-7974955918",
+    "ruled_by": "claude-complete wave orchestrator (owner-delegated)"
+  },
+  "extra_passes_reason": "pass-5 MEDIUMs 1-4 in gen6 rework (fail-open ancestry skip, unbounded prep, inherited CI lock fd, lazy-fetch probe) fixed inside reviewed scope",
+  "head": "d54daa6dc6b922ebdff2edee12d9a47f95995e08",
+  "implementer": "claude/claude-opus-5-5",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "a0b45cae-7968-4734-8b07-056febf26b9c",
+    "sources": [
+      {
+        "bytes": 11760599,
+        "path": "-home-user-Projects/a0b45cae-7968-4734-8b07-056febf26b9c.jsonl",
+        "sha256": "a7a3d1c4d2be8e4a2a0e1c902921aaefd9986dc865ca7729e890b13b82ecacb8"
+      }
+    ],
+    "transcript": "-home-user-Projects/a0b45cae-7968-4734-8b07-056febf26b9c.jsonl"
+  },
+  "issue": "2170",
+  "local_credentials": "absent",
+  "network": "unverified",
+  "passes": 6,
+  "recorded_at": "2026-12-23T01:56:50Z",
+  "red_cases": {
+    "already_covered": 30,
+    "proposed": 38
+  },
+  "required_review_skip_reason": "Final pass 6 was a --since delta review (scope unverified, network unverified) of the gen6 CI rework on the rebased head; passes 1-3 covered the full branch. Deferred by wave-orchestrator ruling: two pre-existing HIGHs to #2197 and #2198, and pass 6's four test-strength MEDIUMs (deadline before the commit-existence check, lock-test mutation sensitivity, negative-controls test child cleanup, non-ancestor test execution proof) to a follow-up the orchestrator files; the cap is 6 and there is no pass 7.",
+  "reviewed_artifact": {
+    "base_sha": "9fabd33d654900633d6d0787b999392062675789",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "9fabd33d654900633d6d0787b999392062675789",
+    "method": "captured-patch",
+    "patch_sha256": "35385e05215c528823cf8977da754b7e85e4f5e20c8441f98ec257fee61ad8d6",
+    "report_record": 47,
+    "review_delta": true,
+    "target_head": "d54daa6dc6b922ebdff2edee12d9a47f95995e08",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "1b4cc1dab10fa33efa2676ddb5ff5c825b05e51175b10b65011bda50460339dd",
+        "head": "d54daa6dc6b922ebdff2edee12d9a47f95995e08",
+        "paths": 6631,
+        "tree": "d63379803b3b45fde62064d8665cf899bdafc3a5"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "1b4cc1dab10fa33efa2676ddb5ff5c825b05e51175b10b65011bda50460339dd",
+        "head": "d54daa6dc6b922ebdff2edee12d9a47f95995e08",
+        "paths": 6631,
+        "tree": "d63379803b3b45fde62064d8665cf899bdafc3a5"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "3f4fc524aacfba1dad3ef89d723aad0be30ec5cdfe5f7ed793ae42262bf03bc8",
+        "network": "unverified",
+        "network_source": "sandbox-probe-proxy",
+        "review_delta": true,
+        "scope": "unverified"
+      },
+      "review_delta": true,
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.DQGE28",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/22/rollout-2026-12-22T20-53-06-01a2a09a-24f0-7ee0-afc2-c5b576b0e9c3.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 7326,
+        "path": "codex-review-stream.DQGE28",
+        "sha256": "3f4fc524aacfba1dad3ef89d723aad0be30ec5cdfe5f7ed793ae42262bf03bc8"
+      },
+      {
+        "bytes": 326042,
+        "path": "2026/12/22/rollout-2026-12-22T20-53-06-01a2a09a-24f0-7ee0-afc2-c5b576b0e9c3.jsonl",
+        "sha256": "2f7f62b41920d944119d65e718e099938e6690b015787d8bd33ca927df3d28ab"
+      }
+    ],
+    "thread_id": "01a2a09a-24f0-7ee0-afc2-c5b576b0e9c3"
+  },
+  "schema": 5,
+  "scope": "unverified",
+  "status": "ran"
+}

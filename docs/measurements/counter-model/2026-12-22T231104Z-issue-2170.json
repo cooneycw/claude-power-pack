@@ -1,0 +1,117 @@
+{
+  "branch": "issue-2170-security-counter-model-close-legacy-schema-1-parti",
+  "counts": {
+    "accepted": 9,
+    "deferred": 3,
+    "rejected": 1
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 0,
+      "edge-case": 0,
+      "plan-bookkeeping": 0,
+      "security": 2,
+      "simplification": 0,
+      "test-adequacy": 0,
+      "unstated": 0
+    },
+    "report_record": 29,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 4,
+    "reference": "https://github.com/cooneycw/claude-power-pack/issues/2170#issuecomment-7969615839",
+    "ruled_by": "claude-complete wave orchestrator (owner-delegated)"
+  },
+  "extra_passes_reason": "pass 3 found a new HIGH: ambiguous .. anchor escaped the checkout via a symlinked docs",
+  "head": "6a706d1d09737d5e2c476ee2dcdf99beb3b21027",
+  "implementer": "claude/claude-opus-5-5",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "a0b45cae-7968-4734-8b07-056febf26b9c",
+    "sources": [
+      {
+        "bytes": 8683776,
+        "path": "-home-user-Projects/a0b45cae-7968-4734-8b07-056febf26b9c.jsonl",
+        "sha256": "281407d9a9f04b0f2d395b1642acd708f47434471cc08a9768ad54dd6fe655ae"
+      }
+    ],
+    "transcript": "-home-user-Projects/a0b45cae-7968-4734-8b07-056febf26b9c.jsonl"
+  },
+  "issue": "2170",
+  "local_credentials": "absent",
+  "network": "unverified",
+  "passes": 4,
+  "recorded_at": "2026-12-22T23:11:04Z",
+  "red_cases": {
+    "already_covered": 22,
+    "proposed": 23
+  },
+  "required_review_skip_reason": "Binding pass 4 was a --since delta review (scope unverified, network unverified) of the final fix and test commits on the rebased head; passes 1-3 covered the full branch. Two HIGHs are deferred by wave-orchestrator ruling to #2197 and #2198 (pre-existing live-receipt verification gaps outside #2170).",
+  "reviewed_artifact": {
+    "base_sha": "5d98dc8659221b1e0a11b351e1e35b46a0bf08d1",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "5d98dc8659221b1e0a11b351e1e35b46a0bf08d1",
+    "method": "captured-patch",
+    "patch_sha256": "311d31c896bc5a865b668ade2e6fafc52a4babaeb3357ceeb7ad1942d2951140",
+    "report_record": 29,
+    "review_delta": true,
+    "target_head": "6a706d1d09737d5e2c476ee2dcdf99beb3b21027",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "5306e3790b7aa05449995e345d975d060cbcf74eae8ab4f28516a59633105020",
+        "head": "6a706d1d09737d5e2c476ee2dcdf99beb3b21027",
+        "paths": 6629,
+        "tree": "374890b3e95d10fabe9f80fc22783ba38a1c2c1a"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "5306e3790b7aa05449995e345d975d060cbcf74eae8ab4f28516a59633105020",
+        "head": "6a706d1d09737d5e2c476ee2dcdf99beb3b21027",
+        "paths": 6629,
+        "tree": "374890b3e95d10fabe9f80fc22783ba38a1c2c1a"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "e5a6d43056b4d02a8b0f0ec37c03aa60709e085fdec517331015afec113b6663",
+        "network": "unverified",
+        "network_source": "sandbox-probe-proxy",
+        "review_delta": true,
+        "scope": "unverified"
+      },
+      "review_delta": true,
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.UmQXDr",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/22/rollout-2026-12-22T18-09-38-01a2a004-7ab4-77a3-9aed-a10d6ad0574d.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 3410,
+        "path": "codex-review-stream.UmQXDr",
+        "sha256": "e5a6d43056b4d02a8b0f0ec37c03aa60709e085fdec517331015afec113b6663"
+      },
+      {
+        "bytes": 214725,
+        "path": "2026/12/22/rollout-2026-12-22T18-09-38-01a2a004-7ab4-77a3-9aed-a10d6ad0574d.jsonl",
+        "sha256": "0916c378d560982ca9b16811e1f68a1dbb185665828447e06e3acb5716191b30"
+      }
+    ],
+    "thread_id": "01a2a004-7ab4-77a3-9aed-a10d6ad0574d"
+  },
+  "schema": 5,
+  "scope": "unverified",
+  "status": "ran"
+}

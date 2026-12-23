@@ -22,7 +22,9 @@ infer from the absence of a network call.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import itertools
 import json
 import os
 import re
@@ -4602,3 +4604,597 @@ def test_finding_kind_stays_with_its_own_heading() -> None:
     assert "Kind:" not in text.split("### [LOW]")[0]
     _, findings = CM.parse_review(text)
     assert [f["kind"] for f in findings] == ["unstated", "simplification"]
+
+
+# --- #2170: receipt-path components, bounded decoding, strict timestamps ------
+
+from tests.counter_model_fixtures import (  # noqa: E402
+    COMPONENT_DEFECTS,
+    RECEIPT_COMPONENTS,
+    apply_component_defect,
+    restore_component_modes,
+)
+
+_IS_ROOT = hasattr(os, "geteuid") and os.geteuid() == 0
+
+
+def _receipts_repo(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    from lib.disposable_git import init_disposable_repository
+
+    repo = tmp_path / "repo"
+    env = init_disposable_repository(repo, initial_branch="issue-2170-fixture")
+    receipts = repo / "docs/measurements/counter-model"
+    receipts.mkdir(parents=True)
+    (receipts / "r.json").write_text(json.dumps(dict(_RAN_BASE, branch="issue-2170-fixture")))
+    (repo / "f.txt").write_text("x\n")
+    subprocess.run(["git", "add", "-A"], cwd=repo, env=env, check=True)
+    subprocess.run(["git", "commit", "-qm", "base"], cwd=repo, env=env, check=True)
+    return repo, env
+
+
+def _enrol_in_process(repo: Path, mode: str = "enrolment"):
+    saved = {k: os.environ.pop(k) for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE") if k in os.environ}
+    try:
+        return CM.evaluate_enrolment(repo, "issue-2170-fixture", mode)
+    finally:
+        os.environ.update(saved)
+
+
+@pytest.fixture
+def defect_repo(tmp_path: Path):
+    repo, env = _receipts_repo(tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    yield repo, env, outside
+    restore_component_modes(repo)
+
+
+@requires_git
+@pytest.mark.parametrize("defect", COMPONENT_DEFECTS)
+@pytest.mark.parametrize("component", RECEIPT_COMPONENTS)
+def test_receipt_path_component_defect_reads_unknown_in_the_python_tool(
+        defect_repo, component: str, defect: str) -> None:
+    """Symlink, non-directory or unsearchable at ANY of the three components is
+    unknown - in enrolment, in validate, and for the writer - never not-enrolled."""
+    if defect == "unsearchable" and _IS_ROOT:
+        pytest.skip("uid 0 searches a mode-000 directory anyway; the unsearchable case needs a non-root run")
+    repo, env, outside = defect_repo
+    apply_component_defect(repo, component, defect, outside)
+
+    for mode in ("enrolment", "gate"):
+        answer = _enrol_in_process(repo, mode)
+        assert answer.state == "unknown", (mode, answer.state, answer.line)
+        assert "cannot be examined" in answer.line, answer.line
+
+    receipts = repo / "docs/measurements/counter-model"
+    validated = subprocess.run([sys.executable, str(SCRIPT), "validate", "--dir", str(receipts)],
+                               cwd=repo, env=env, capture_output=True, text=True, check=False)
+    assert validated.returncode == 1, validated.stdout + validated.stderr
+    assert "COUNTER_MODEL_RECEIPTS: unknown" in validated.stdout
+    assert "not examinable" in validated.stdout
+
+    single = subprocess.run([sys.executable, str(SCRIPT), "render", "--receipt", str(receipts / "r.json")],
+                            cwd=repo, env=env, capture_output=True, text=True, check=False)
+    assert single.returncode == 1 and "COUNTER_MODEL_RENDER: unknown" in single.stderr, single.stderr
+
+
+@requires_git
+@pytest.mark.parametrize("component", RECEIPT_COMPONENTS)
+def test_absent_receipt_path_component_still_reads_not_enrolled(tmp_path: Path, component: str) -> None:
+    repo, _env = _receipts_repo(tmp_path)
+    shutil.rmtree(repo / component)
+    assert not os.path.lexists(repo / component), "precondition: the component is genuinely absent"
+    answer = _enrol_in_process(repo)
+    assert answer.state == "not-enrolled", answer.line
+
+
+@requires_git
+def test_symlinked_receipt_file_reads_unknown_not_its_target(tmp_path: Path) -> None:
+    repo, _env = _receipts_repo(tmp_path)
+    outside = tmp_path / "planted.json"
+    outside.write_text(json.dumps(dict(_RAN_BASE, branch="issue-2170-fixture")))
+    link = repo / "docs/measurements/counter-model/planted.json"
+    link.symlink_to(outside)
+    assert link.is_symlink() and link.resolve() == outside.resolve(), "precondition: a symlinked receipt"
+    answer = _enrol_in_process(repo)
+    assert answer.state == "unknown" and "planted.json" in answer.line, answer.line
+
+
+@requires_git
+@pytest.mark.parametrize("defect", ["symlink", "non-dir"])
+def test_writer_refuses_an_unexaminable_receipts_path(tmp_path: Path, defect: str) -> None:
+    repo, _env = _receipts_repo(tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    apply_component_defect(repo, "docs/measurements", defect, outside)
+    before = sorted(p.name for p in outside.rglob("*"))
+    result = _write_ran(tmp_path, "--dir", str(repo / "docs/measurements/counter-model"))
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "cannot be examined" in result.stderr
+    assert sorted(p.name for p in outside.rglob("*")) == before, "nothing was written through the link"
+
+
+@requires_git
+@pytest.mark.parametrize("payload", [
+    b"[" * 100_000 + b"]" * 100_000,
+    b'{"passes": ' + b"9" * 10_000 + b"}",
+], ids=["deep-nesting", "oversized-int"])  # short ids: the id lands in the child's env
+def test_hostile_receipt_json_is_a_controlled_refusal(tmp_path: Path, payload: bytes) -> None:
+    receipts = tmp_path / "receipts"
+    receipts.mkdir()
+    (receipts / "hostile.json").write_bytes(payload)
+    with pytest.raises(ValueError):
+        CM.load_receipt_json(payload)
+    for argv in (["validate", "--dir", str(receipts)],
+                 ["validate", "--file", str(receipts / "hostile.json")],
+                 ["render", "--receipt", str(receipts / "hostile.json")]):
+        result = subprocess.run([sys.executable, str(SCRIPT), *argv], capture_output=True, text=True, check=False)
+        assert result.returncode == 1, (argv, result.stdout, result.stderr)
+        assert "Traceback" not in result.stderr, (argv, result.stderr)
+
+
+@requires_git
+def test_hostile_receipt_json_reads_unknown_in_enrolment(tmp_path: Path) -> None:
+    repo, _env = _receipts_repo(tmp_path)
+    (repo / "docs/measurements/counter-model/deep.json").write_bytes(b"[" * 100_000 + b"]" * 100_000)
+    answer = _enrol_in_process(repo)
+    assert answer.state == "unknown" and "deep.json" in answer.line, answer.line
+
+
+_VALID_RAN = dict(_RAN_BASE, passes=1)
+
+
+def _padded_receipt(size: int) -> bytes:
+    """A receipt `validate --file` accepts, grown to `size` bytes with legal JSON whitespace."""
+    body = json.dumps(_VALID_RAN).encode()
+    assert len(body) < size
+    return body[:-1] + b" " * (size - len(body)) + b"}"
+
+
+@requires_git
+def test_the_byte_limit_is_what_refuses_an_oversized_receipt(tmp_path: Path) -> None:
+    """Codex pass 1 (#2170): an oversized carrier lacking receipt fields could fail
+    for the missing fields instead. Both files below are the SAME valid receipt;
+    only the size differs, so only the byte limit can tell them apart."""
+    receipts = tmp_path / "receipts"
+    receipts.mkdir()
+    under = receipts / "under.json"
+    over = receipts / "over.json"
+    under.write_bytes(_padded_receipt(CM.MAX_RECEIPT_BYTES))
+    over.write_bytes(_padded_receipt(CM.MAX_RECEIPT_BYTES + 1))
+    assert CM.load_receipt_json(under.read_bytes()) == _VALID_RAN
+    for argv in (["validate", "--file"], ["render", "--receipt"]):
+        ok = subprocess.run([sys.executable, str(SCRIPT), *argv, str(under)],
+                            capture_output=True, text=True, check=False)
+        assert ok.returncode == 0, (argv, ok.stdout, ok.stderr)
+        bad = subprocess.run([sys.executable, str(SCRIPT), *argv, str(over)],
+                             capture_output=True, text=True, check=False)
+        assert bad.returncode == 1 and "Traceback" not in bad.stderr, (argv, bad.stderr)
+        assert f"exceeds {CM.MAX_RECEIPT_BYTES} bytes" in bad.stdout + bad.stderr, (argv, bad.stdout, bad.stderr)
+
+
+def test_the_integer_limit_does_not_depend_on_the_interpreter_setting() -> None:
+    saved = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(0)  # unlimited: the interpreter would accept anything
+    try:
+        digits = CM.MAX_RECEIPT_INT_DIGITS
+        assert CM.load_receipt_json(b'{"passes": ' + b"9" * digits + b"}") == {"passes": int("9" * digits)}
+        for literal in (b"9" * (digits + 1), b"-" + b"9" * (digits + 1), b"9" * 10_000):
+            with pytest.raises(ValueError, match="integer exceeds"):
+                CM.load_receipt_json(b'{"passes": ' + literal + b"}")
+    finally:
+        sys.set_int_max_str_digits(saved)
+
+
+def test_the_writer_refuses_a_receipt_its_readers_would_refuse() -> None:
+    """Serialisation escapes non-ASCII to six bytes a character, so a field under
+    the cap can serialise over it. The writer and the readers share one bound."""
+    receipt = dict(_RAN_BASE, extra_passes_reason="\u00e9" * (CM.MAX_RECEIPT_BYTES // 6 + 1))
+    assert len(receipt["extra_passes_reason"].encode()) < CM.MAX_RECEIPT_BYTES
+    with pytest.raises(ValueError, match="readers refuse"):
+        CM.encode_receipt(receipt)
+    fits = CM.encode_receipt(_RAN_BASE)
+    assert CM.load_receipt_json(fits) == _RAN_BASE
+
+
+@requires_git
+@pytest.mark.skipif(_IS_ROOT, reason="root bypasses directory write permission, so the refusal cannot be provoked")
+def test_writer_refuses_cleanly_when_a_component_cannot_be_created(tmp_path: Path) -> None:
+    docs = tmp_path / "ro/docs"
+    docs.mkdir(parents=True)
+    docs.chmod(0o555)
+    try:
+        assert not os.access(docs, os.W_OK), "precondition: docs must be unwritable"
+        result = _write_ran(tmp_path, "--dir", str(docs / "measurements/counter-model"))
+    finally:
+        docs.chmod(0o755)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "Traceback" not in result.stderr, result.stderr
+    assert "measurements cannot be created" in result.stderr, result.stderr
+
+
+@requires_git
+def test_writer_keeps_filesystem_semantics_for_dotdot_through_a_symlink(tmp_path: Path) -> None:
+    """`current/../x` means the parent of current's TARGET, not a lexical sibling.
+
+    Codex pass 1 asked for filesystem semantics; passes 2 and 3 showed that a
+    `..` in a path naming the receipts directory can carry the strict walk
+    outside the checkout. So the receipts-directory spelling is refused, and an
+    ordinary directory keeps filesystem semantics."""
+    (tmp_path / "releases/v1").mkdir(parents=True)
+    (tmp_path / "current").symlink_to("releases/v1")
+    assert (tmp_path / "current/..").resolve() == (tmp_path / "releases").resolve()
+    refused = _write_ran(tmp_path, "--dir", str(tmp_path / "current/../docs/measurements/counter-model"))
+    assert refused.returncode == 1 and "through '..'" in refused.stderr, refused.stderr
+    assert not (tmp_path / "docs").exists() and not (tmp_path / "releases/docs").exists(), "nothing written"
+    second = tmp_path / "second-writer"
+    second.mkdir()
+    result = _write_ran(second, "--dir", str(tmp_path / "current/../receipts"))
+    assert result.returncode == 0, result.stdout + result.stderr
+    written = sorted((tmp_path / "releases/receipts").glob("*.json"))
+    assert len(written) == 1, "the receipt lands where the filesystem resolves the path"
+    assert not (tmp_path / "receipts").exists(), "nothing at the lexical spelling"
+    printed = next(line.split(": ", 1)[1] for line in result.stdout.splitlines()
+                   if line.startswith("COUNTER_MODEL_RECEIPT: "))
+    assert Path(printed).read_bytes() == written[0].read_bytes(), "the printed path reads back the receipt"
+
+
+@pytest.mark.parametrize("stamp", [
+    "2026-02-30T00:00:00Z", "2026-12-21T25:00:00Z", "2026-12-21T12:61:00Z",
+    "2026-12-21T12:00:60Z", "2026-02-30T25:61:61Z", "2026-13-01T00:00:00Z",
+    "2026-12-21T12:00:00+00:00", "2026-12-21T12:00:00.5Z", "2026-12-21 12:00:00Z",
+])
+def test_impossible_or_non_canonical_recorded_at_is_refused(stamp: str) -> None:
+    receipt = dict(_RAN_BASE, recorded_at=stamp)
+    problems = CM.validate(receipt, "fixture")
+    assert any("recorded_at" in problem for problem in problems), problems
+
+
+def test_real_recorded_at_passes_the_calendar_check() -> None:
+    assert CM.recorded_at_problem("2024-02-29T23:59:59Z") is None
+    assert CM.recorded_at_problem("2026-02-29T00:00:00Z") is not None
+
+
+@requires_git
+def test_an_embedded_dotdot_cannot_drop_a_symlinked_docs_from_the_strict_walk(tmp_path: Path) -> None:
+    """Codex pass 2 (#2170): `docs/measurements/../measurements/counter-model`
+    names the receipts directory without spelling the protected suffix. It must
+    be refused, not opened with a plain open that follows a symlinked `docs`."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    outside = tmp_path / "outside"
+    (outside / "measurements").mkdir(parents=True)
+    (repo / "docs").symlink_to(outside)
+    assert (repo / "docs").is_symlink() and (repo / "docs/measurements").is_dir(), \
+        "precondition: docs is a symlink and measurements an ordinary directory beneath it"
+    before = sorted(p.relative_to(outside).as_posix() for p in outside.rglob("*"))
+    spelled = repo / "docs/measurements/../measurements/counter-model"
+    result = _write_ran(tmp_path, "--dir", str(spelled))
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "through '..'" in result.stderr and "Traceback" not in result.stderr, result.stderr
+    assert sorted(p.relative_to(outside).as_posix() for p in outside.rglob("*")) == before, \
+        "nothing was written through the link"
+    validated = subprocess.run([sys.executable, str(SCRIPT), "validate", "--dir", str(spelled)],
+                               capture_output=True, text=True, check=False)
+    assert validated.returncode == 1 and "not examinable" in validated.stdout, validated.stdout
+
+
+def test_the_writer_round_trips_through_the_readers_integer_bound() -> None:
+    digits = CM.MAX_RECEIPT_INT_DIGITS
+    fits = CM.encode_receipt(dict(_VALID_RAN, passes=int("9" * digits)))
+    assert CM.load_receipt_json(fits)["passes"] == int("9" * digits)
+    with pytest.raises(ValueError, match="integer exceeds"):
+        CM.encode_receipt(dict(_VALID_RAN, passes=10 ** digits))
+
+
+@requires_git
+def test_a_refused_oversized_write_leaves_no_receipts_directory(tmp_path: Path) -> None:
+    """agy review (#2170): the writer created docs/measurements/counter-model
+    before refusing an oversized receipt, and the empty directory flips an
+    unenrolled repository from not-enrolled to missing."""
+    out = tmp_path / "fresh/docs/measurements/counter-model"
+    assert not (tmp_path / "fresh").exists(), "precondition: nothing exists yet"
+    reason = "\u00e9" * (CM.MAX_RECEIPT_BYTES // 6 + 1)
+    result = _write_ran(tmp_path, "--dir", str(out), "--passes", "3", "--extra-pass-reason", reason)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "readers refuse" in result.stderr, result.stderr
+    assert not (tmp_path / "fresh/docs").exists(), "a refused write must create nothing"
+
+
+@requires_git
+def test_a_literal_receipts_suffix_with_an_earlier_dotdot_is_refused(tmp_path: Path) -> None:
+    """Codex pass 3 (#2170): `docs/../docs/measurements/counter-model` matches the
+    literal suffix, and the anchor `docs/..` follows a symlinked first `docs`."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "inner").mkdir(parents=True)
+    (repo / "docs").symlink_to(elsewhere / "inner")
+    assert (repo / "docs/..").resolve() == elsewhere.resolve(), "precondition: docs/.. leaves the checkout"
+    before = sorted(p.relative_to(elsewhere).as_posix() for p in elsewhere.rglob("*"))
+    spelled = repo / "docs/../docs/measurements/counter-model"
+    result = _write_ran(tmp_path, "--dir", str(spelled))
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "through '..'" in result.stderr and "Traceback" not in result.stderr, result.stderr
+    assert sorted(p.relative_to(elsewhere).as_posix() for p in elsewhere.rglob("*")) == before, \
+        "nothing was written outside the checkout"
+
+
+# --- #2170: `..` handling closed by ENUMERATION (it regressed twice by example) ---
+#
+# A detour is a `..` placed so the path still names the receipts directory:
+#   position 0 (leading)        sib/..            before docs
+#   position 1 (docs|meas.)     ../docs           after docs
+#   position 2 (meas.|c-m)      ../measurements   after measurements
+#   position 3 (trailing)       ../counter-model  after counter-model
+# Every non-empty set of positions, each detour once or repeated twice, is
+# combined with no symlink or a symlink at each component. Every one of those
+# spellings names the receipts directory, so every one must be refused - before
+# any filesystem access, so nothing is created anywhere.
+
+_DETOUR_COMPONENTS = ("docs", "measurements", "counter-model")
+
+
+def _detour_spelling(positions: frozenset[int], repeat: int) -> tuple[str, ...]:
+    parts: list[str] = []
+    for position in range(4):
+        if position in positions:
+            detour = ["sib", ".."] if position == 0 else ["..", _DETOUR_COMPONENTS[position - 1]]
+            parts.extend(detour * repeat)
+        if position < 3:
+            parts.append(_DETOUR_COMPONENTS[position])
+    return tuple(parts)
+
+
+_DETOUR_CASES = [
+    (frozenset(subset), repeat)
+    for size in range(1, 5)
+    for subset in itertools.combinations(range(4), size)
+    for repeat in (1, 2)
+]
+
+
+def _symlinked_layout(root: Path, symlinked: str | None) -> Path:
+    """A checkout whose receipts directory exists, with at most one component a symlink."""
+    repo = root / "repo"
+    elsewhere = root / "elsewhere"
+    (repo / "sib").mkdir(parents=True)
+    target = repo
+    for depth, name in enumerate(_DETOUR_COMPONENTS):
+        if symlinked == name:
+            real = elsewhere / f"level-{depth}"
+            real.mkdir(parents=True)
+            (target / name).symlink_to(real)
+            assert (target / name).is_symlink(), f"precondition: {name} is a symlink"
+            target = target / name
+        else:
+            (target / name).mkdir()
+            target = target / name
+    return repo
+
+
+@pytest.mark.parametrize("symlinked", [None, *_DETOUR_COMPONENTS])
+@pytest.mark.parametrize("positions,repeat", _DETOUR_CASES,
+                         ids=[f"at{''.join(map(str, sorted(p)))}x{r}" for p, r in _DETOUR_CASES])
+def test_every_dotdot_spelling_of_the_receipts_directory_is_refused(
+        tmp_path: Path, positions: frozenset[int], repeat: int, symlinked: str | None) -> None:
+    repo = _symlinked_layout(tmp_path, symlinked)
+    spelled = repo.joinpath(*_detour_spelling(positions, repeat))
+    assert ".." in spelled.parts, "precondition: the spelling carries a `..`"
+    assert Path(os.path.normpath(spelled)).parts[-3:] == _DETOUR_COMPONENTS, \
+        "precondition: the spelling names the receipts directory"
+    before = sorted(str(p) for p in tmp_path.rglob("*"))
+    with pytest.raises(CM.ReceiptPathUnknown, match="through '..'"):
+        CM._split_receipt_directory(spelled)
+    for create in (False, True):
+        with pytest.raises(CM.ReceiptPathUnknown, match="through '..'"):
+            CM.open_receipt_directory(spelled, create=create)
+    with pytest.raises(CM.ReceiptPathUnknown):
+        CM.snapshot_receipt_directory(spelled)
+    assert sorted(str(p) for p in tmp_path.rglob("*")) == before, "a refused spelling creates nothing"
+
+
+# Ordinary directories reached through `..` keep filesystem semantics: none of
+# these names the receipts directory, so none is refused, and each opens the
+# directory the KERNEL resolves (through the symlink when there is one).
+_ORDINARY_DOTDOT = [
+    ("sib", "..", "plain"),
+    ("docs", "..", "plain"),
+    ("docs", "measurements", "counter-model", ".."),
+    ("docs", "measurements", "counter-model", "..", ".."),
+    ("docs", "measurements", "..", "plain"),
+    ("docs", "..", "docs", "measurements"),
+]
+
+
+@pytest.mark.parametrize("symlinked", [None, *_DETOUR_COMPONENTS])
+@pytest.mark.parametrize("parts", _ORDINARY_DOTDOT, ids=["/".join(p) for p in _ORDINARY_DOTDOT])
+def test_an_ordinary_directory_reached_through_dotdot_keeps_filesystem_semantics(
+        tmp_path: Path, parts: tuple[str, ...], symlinked: str | None) -> None:
+    repo = _symlinked_layout(tmp_path, symlinked)
+    # `plain` beside every directory the kernel can land in, including symlink targets.
+    for real in {repo.resolve(), *(p.resolve() for p in repo.rglob("*") if p.is_dir())}:
+        (real / "plain").mkdir(exist_ok=True)
+        (real.parent / "plain").mkdir(exist_ok=True)
+    spelled = repo.joinpath(*parts)
+    assert ".." in spelled.parts, "precondition: the spelling carries a `..`"
+    assert Path(os.path.normpath(spelled)).parts[-3:] != _DETOUR_COMPONENTS, \
+        "precondition: the spelling does not name the receipts directory"
+    anchor, walked = CM._split_receipt_directory(spelled)
+    assert walked == () and anchor == spelled, "an ordinary directory is opened as given"
+    fd = CM.open_receipt_directory(spelled)
+    if not os.path.isdir(spelled):
+        # The kernel resolves this spelling to nowhere (e.g. docs/../docs through a
+        # symlinked docs leaves the checkout): the helper agrees it is absent.
+        assert fd is None, "an absent kernel resolution reads absent, not a lexical neighbour"
+        return
+    assert fd is not None
+    try:
+        opened = os.fstat(fd)
+        expected = os.stat(spelled)  # the kernel's own resolution, symlinks followed
+        assert (opened.st_dev, opened.st_ino) == (expected.st_dev, expected.st_ino)
+    finally:
+        os.close(fd)
+
+
+def _treeless_partial_clone(tmp_path: Path) -> tuple[Path, str, str, dict[str, str]]:
+    """A `--filter=tree:0` clone whose branch carries a partial receipt observing
+    a commit that is present in the clone but whose TREE is not (#2170)."""
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+
+    def git(cwd: Path, *args: str) -> str:
+        return subprocess.run(["git", *args], cwd=cwd, env=env, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    git(origin, "init", "-q", "-b", "main")
+    (origin / "a.txt").write_text("main\n", encoding="utf-8")
+    git(origin, "add", "-A")
+    git(origin, "commit", "-q", "-m", "main")
+    branch = "issue-2170-treeless"
+    git(origin, "checkout", "-q", "-b", branch)
+    (origin / "a.txt").write_text("reviewed\n", encoding="utf-8")
+    git(origin, "commit", "-q", "-am", "reviewed")
+    reviewed = git(origin, "rev-parse", "HEAD")
+    receipts = origin / "docs/measurements/counter-model"
+    receipts.mkdir(parents=True)
+    observation = {"head": reviewed, "tree": git(origin, "rev-parse", f"{reviewed}^{{tree}}")}
+    (receipts / "2026-12-23T000000Z-issue-2170.json").write_text(json.dumps({
+        "schema": 5, "branch": branch, "status": "ran", "scope": "diff-only",
+        "reviewed_artifact": {"tree_observation": {"before": observation, "after": observation}},
+    }), encoding="utf-8")
+    git(origin, "add", "-A")
+    git(origin, "commit", "-q", "-m", "receipt")
+    git(origin, "config", "uploadpack.allowFilter", "true")
+    clone = tmp_path / "clone"
+    git(tmp_path, "-c", "protocol.file.allow=always", "clone", "-q", "--filter=tree:0", "--branch", branch,
+        origin.resolve().as_uri(), str(clone))
+    git(clone, "update-ref", "refs/remotes/origin/main", git(origin, "rev-parse", "main"))
+    assert git(clone, "config", "--get", "remote.origin.promisor") == "true", "precondition: a partial clone"
+    assert not _tree_present_offline(clone, reviewed, env), \
+        "precondition: the reviewed commit's tree is absent from the treeless clone"
+    return clone, reviewed, branch, env
+
+
+def _tree_present_offline(clone: Path, commit: str, env: dict[str, str]) -> bool:
+    # protocol.file.allow is protocol-specific and beats protocol.allow, so the
+    # probe denies file transport by name: it must never fetch (Codex pass 5).
+    probe = ["git", "-c", "protocol.allow=never", "-c", "protocol.file.allow=never",
+             "cat-file", "-e", f"{commit}^{{tree}}"]
+    return subprocess.run(probe, cwd=clone, env={**env, "GIT_NO_LAZY_FETCH": "1"},
+                          capture_output=True, check=False).returncode == 0
+
+
+def _allow_file_transport(monkeypatch: pytest.MonkeyPatch) -> None:
+    """File transport only for the online helper call, never in the clone's config."""
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "protocol.file.allow")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "always")
+
+
+@requires_git
+def test_fetch_helper_materializes_partial_receipt_observation_trees_in_a_treeless_clone(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#2170 CI rework (Woodpecker 4451): CI clones with `--filter=tree:0`, so a
+    partial receipt's observed head is present but its TREE is not, and the
+    offline verifier reads `committed tree None`. The fetch helper materialized
+    trees for full-scope receipts only; it must do so for partial scope too,
+    and only for heads this checkout holds and HEAD contains."""
+    clone, reviewed, branch, env = _treeless_partial_clone(tmp_path)
+    monkeypatch.chdir(clone)
+    _allow_file_transport(monkeypatch)
+    CM._materialize_online_diff_objects("refs/remotes/origin/main", declared_branch=branch)
+    assert _tree_present_offline(clone, reviewed, env), \
+        "the observed head's tree is materialized for the offline verifier"
+
+
+def _fail_the_ancestry_check(monkeypatch: pytest.MonkeyPatch, reviewed: str, outcome: object) -> None:
+    real_run = subprocess.run
+
+    def run(cmd, *args, **kwargs):  # type: ignore[no-untyped-def]
+        if isinstance(cmd, list) and "--is-ancestor" in cmd and reviewed in cmd:
+            if isinstance(outcome, BaseException):
+                raise outcome
+            return subprocess.CompletedProcess(cmd, int(outcome), "", "fatal: simulated git failure")  # type: ignore[call-overload]
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(CM.subprocess, "run", run)
+
+
+@requires_git
+@pytest.mark.parametrize("outcome", [128, subprocess.TimeoutExpired(["git"], 10)], ids=["rc128", "timeout"])
+def test_an_ancestry_error_fails_closed_instead_of_skipping_the_tree(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: object) -> None:
+    """Codex pass 5 (#2170): `merge-base --is-ancestor` exits 1 for "not an
+    ancestor" and 128 on error. Only 1 may skip a head; an error or a timeout
+    must be EvidenceUnknown, never a silent skip that reports success."""
+    clone, reviewed, branch, _env = _treeless_partial_clone(tmp_path)
+    monkeypatch.chdir(clone)
+    _allow_file_transport(monkeypatch)
+    _fail_the_ancestry_check(monkeypatch, reviewed, outcome)
+    with pytest.raises(CM.EvidenceUnknown, match="ancestry check of observed head"):
+        CM._materialize_online_diff_objects("refs/remotes/origin/main", declared_branch=branch)
+
+
+@requires_git
+def test_a_not_an_ancestor_answer_still_skips_the_head(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    clone, reviewed, branch, env = _treeless_partial_clone(tmp_path)
+    monkeypatch.chdir(clone)
+    _allow_file_transport(monkeypatch)
+    _fail_the_ancestry_check(monkeypatch, reviewed, 1)
+    CM._materialize_online_diff_objects("refs/remotes/origin/main", declared_branch=branch)
+    assert not _tree_present_offline(clone, reviewed, env), "a non-ancestor head fetches nothing"
+
+
+@requires_git
+def test_tree_preparation_has_one_cumulative_deadline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Codex pass 5 (#2170): per-command timeouts alone do not bound the work."""
+    clone, _reviewed, branch, _env = _treeless_partial_clone(tmp_path)
+    monkeypatch.chdir(clone)
+    _allow_file_transport(monkeypatch)
+    monkeypatch.setattr(CM, "MATERIALIZE_DEADLINE_SECONDS", 0.0)
+    with pytest.raises(CM.EvidenceUnknown, match="deadline"):
+        CM._materialize_online_diff_objects("refs/remotes/origin/main", declared_branch=branch)
+
+
+def _ci_step_block(step: str) -> str:
+    import yaml  # noqa: PLC0415 - only this test reads the pipeline
+
+    doc = yaml.safe_load((ROOT / ".woodpecker.yml").read_text(encoding="utf-8"))
+    return next(c for c in doc["steps"][step]["commands"] if "cpp-ci-fetch.lock" in c)
+
+
+@pytest.mark.skipif(shutil.which("flock") is None, reason="flock not installed")
+@pytest.mark.parametrize("step", ["counter-model-enrolment", "negative-controls"])
+def test_a_child_left_behind_by_a_fetch_does_not_hold_the_workspace_lock(tmp_path: Path, step: str) -> None:
+    """Codex pass 5 (#2170): a fetch can leave a detached child (auto-maintenance)
+    that inherits the lock fd; it must not hold the lock after the block ends."""
+    bin_dir = tmp_path / ".ci-bin"
+    bin_dir.mkdir()
+    witness = tmp_path / "child.pid"
+    (bin_dir / "git").write_text(
+        "#!/bin/sh\n"
+        'case "$*" in\n'
+        '  *--is-shallow-repository*) echo true ;;\n'
+        f'  *fetch*) sleep 60 </dev/null >/dev/null 2>&1 & echo $! > {str(witness)!r} ;;\n'
+        "esac\nexit 0\n", encoding="utf-8")
+    (bin_dir / "python3").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    for tool in ("git", "python3"):
+        (bin_dir / tool).chmod(0o755)
+    block = _ci_step_block(step)
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "CI_PIPELINE_EVENT": "pull_request",
+           "CI_COMMIT_SOURCE_BRANCH": "issue-2170"}
+    result = subprocess.run(["sh", "-c", block], cwd=tmp_path, env=env, capture_output=True, text=True,
+                            timeout=120, check=False)
+    try:
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert witness.exists(), "precondition: the stub fetch left a child running"
+        os.kill(int(witness.read_text(encoding="utf-8")), 0)  # precondition: still alive
+        free = subprocess.run(["flock", "-n", str(bin_dir / "cpp-ci-fetch.lock"), "true"], check=False)
+        assert free.returncode == 0, "the lock is free once the block ends, child or no child"
+    finally:
+        if witness.exists():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(int(witness.read_text(encoding="utf-8")), 9)
