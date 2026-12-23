@@ -348,7 +348,7 @@ GATE_TMP_DEFAULT_INODES=1000000
 
 _gate_tmp_py() {
     GATE_TMP_DEFAULT_GIB="$GATE_TMP_DEFAULT_GIB" GATE_TMP_DEFAULT_INODES="$GATE_TMP_DEFAULT_INODES" \
-        python3 -c "$_GATE_TMP_PY" "$@"
+        python3 -I -c "$_GATE_TMP_PY" "$@"
 }
 
 # gate_tmp_begin: sweep stale roots, create ours, take the lock, check the floor,

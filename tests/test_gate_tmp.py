@@ -724,7 +724,7 @@ def test_cleanup_inventory(tmp_path: Path, extra_bytes: int | None, limit: int) 
     # Set allocated blocks exactly at the GiB threshold without filling the host.
     other = sum(p.lstat().st_blocks * 512 for p in (root, root / ".cpp-gate", blob.parent, root / "link"))
     blocks = (1024**3 + (extra_bytes or 0) - other) // 512
-    (tmp_path / "sitecustomize.py").write_text(f"""
+    measurement = f"""
 import os, types
 original = os.lstat
 def measured(path, *args, **kwargs):
@@ -735,9 +735,11 @@ def measured(path, *args, **kwargs):
         return types.SimpleNamespace(st_mode=st.st_mode, st_dev=st.st_dev, st_ino=st.st_ino, st_blocks={blocks})
     return st
 os.lstat = measured
-""")
-    got = subprocess.run(["bash", str(LIB), "remove", str(root), "0"], capture_output=True, text=True,
-                         env=dict(os.environ, PYTHONPATH=str(tmp_path)), timeout=30)
+"""
+    # Supply the fake lstat directly to the test process. Isolated Python ignores PYTHONPATH.
+    command = 'source "$1"; _GATE_TMP_PY="$2$_GATE_TMP_PY"; _gate_tmp_py remove "$3" 0'
+    got = subprocess.run(["bash", "-c", command, "bash", str(LIB), measurement, str(root)],
+                         capture_output=True, text=True, timeout=30)
     assert got.returncode == 0 and not root.exists() and (outside / "survivor").exists(), got
     warnings = [line for line in got.stdout.splitlines() if line.startswith("FLOW_FINISH_GATE_TMP_OVERRUN")]
     if extra_bytes is None:
@@ -779,3 +781,32 @@ def test_gate_parent_under_group_writable_umask() -> None:
         env={**os.environ, "PYTEST_ADDOPTS": ""},
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_gate_python_isolates_imports_but_keeps_budget_defaults(tmp_path: Path) -> None:
+    """The embedded interpreter must ignore caller import paths throughout startup."""
+    caller = tmp_path / "caller"
+    caller.mkdir()
+    (caller / "sitecustomize.py").write_text('"""Caller-only startup marker."""\n')
+    env, _ = gate_env(tmp_path, PYTHONPATH=str(caller))
+    # Inspect interpreter state inside the real helper, before its first operation.
+    script = """
+source "$1"
+GATE_TMP_DEFAULT_GIB=7
+GATE_TMP_DEFAULT_INODES=321
+_GATE_TMP_PY='
+import os, sys
+if getattr(sys.modules.get("sitecustomize"), "__doc__", None) == "Caller-only startup marker.":
+    sys.exit("caller startup marker was loaded")
+if os.environ["PYTHONPATH"] in sys.path or not sys.flags.isolated:
+    sys.exit("caller import path was not isolated")
+if (os.environ["GATE_TMP_DEFAULT_GIB"], os.environ["GATE_TMP_DEFAULT_INODES"]) != ("7", "321"):
+    sys.exit("missing gate defaults")
+'"$_GATE_TMP_PY"
+trap gate_tmp_end EXIT
+gate_tmp_begin
+"""
+    got = subprocess.run(["bash", "-c", script, "bash", str(LIB)], cwd=tmp_path,
+                         env=env, capture_output=True, text=True, timeout=30)
+    assert got.returncode == 0, got.stdout + got.stderr
+    assert "FLOW_FINISH_GATE_TMP: removed " in got.stdout

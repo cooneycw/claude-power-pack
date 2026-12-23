@@ -87,10 +87,15 @@ with tempfile.TemporaryDirectory(prefix="gate-tmp-control-") as tmp:
             mixed = case.get("neighbour") == "live-cpp"
             if mixed:
                 # 50 GiB admits two legacy budgets but falls short of 20 + 40.
-                shim = Path(tmp) / "sitecustomize.py"
-                shim.write_text("import os, types\nos.statvfs = lambda path: types.SimpleNamespace("
-                                "f_bavail=50, f_frsize=1073741824, f_favail=10000000)\n")
-                os.environ["PYTHONPATH"] = tmp
+                # Stage the capacity fixture in the test copy. The isolated interpreter
+                # ignores PYTHONPATH. The shell-only blind anchor has no embedded program.
+                program = Path(gate).read_text()
+                start = "_GATE_TMP_PY='"
+                capacity = ("\nimport os, types\nos.statvfs = lambda path: types.SimpleNamespace("
+                            "f_bavail=50, f_frsize=1073741824, f_favail=10000000)\n")
+                fixture = Path(tmp) / "gate-tmp.sh"
+                fixture.write_text(program.replace(start, start + capacity, 1))
+                gate = str(fixture)
                 neighbour = plant(parent, "cgCpp", budget="40", inodes="6000000")
                 first = run("floor", str(mine), case["budget"], case["inodes"])
                 if first.returncode != 0 or "GATE_TMP_FLOOR: ok" not in first.stdout:
