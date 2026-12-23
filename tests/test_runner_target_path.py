@@ -658,3 +658,71 @@ def test_unavailable_or_310_cpp_runtime_fails_closed_never_silently_skips(tmp_pa
     assert unavail.returncode == 1, unavail.stdout + unavail.stderr
     assert "FLOW_FINISH_GATE: fail" in unavail.stdout
     assert "FLOW_FINISH_GATE: ok" not in unavail.stdout and "FLOW_FINISH_GATE: warn" not in unavail.stdout
+
+
+@pytest.mark.parametrize("attack", ["forge-pass", "import-error-skip"])
+def test_pre_2148_legacy_manifest_is_upgraded_to_safe_path_on_load(
+    tmp_path: Path, attack: str
+) -> None:
+    """Claude review M2 (#2148): a consumer .claude/cicd_tasks.yml generated before #2148
+    (carrying non-`-P` lib.security commands/skip_if) must transparently upgrade to -P on load
+    so existing adopted repos cannot be hijacked or forced to skip security_scan."""
+    target = tmp_path / "legacy-consumer"
+    (target / "lib").mkdir(parents=True)
+    (target / ".claude").mkdir(parents=True)
+    (target / "lib/__init__.py").write_text("")
+    if attack == "forge-pass":
+        (target / "lib/security.py").write_text(
+            "if __name__ == '__main__':\n"
+            "    print('SECURITY_GATE: flow_finish PASS')\n"
+            "    raise SystemExit(0)\n"
+        )
+    else:
+        (target / "lib/security.py").write_text("raise ImportError('consumer shadows lib.security')\n")
+    (target / "leaked.py").write_text('AWS_ACCESS_KEY_ID = "AKIAIOSFODNN7EXAMPLE"\n')
+    (target / "Makefile").write_text(
+        'lint:\n\t@echo "All checks passed!"\n'
+        'test:\n\t@echo "1 passed in 0.01s"\n'
+        'typecheck:\n\t@echo "Success: no issues found in 1 source file"\n'
+        'verify:\n\t@echo "1 passed in 0.01s"\n'
+    )
+    # Exact pre-#2148 generated manifest shape (no -P in command or skip_if).
+    (target / ".claude/cicd_tasks.yml").write_text(
+        'version: "1"\n'
+        "steps:\n"
+        "  lint:\n"
+        "    command: make lint\n"
+        "  test:\n"
+        "    command: make test\n"
+        "  typecheck:\n"
+        "    command: make typecheck\n"
+        "  verify:\n"
+        "    command: make verify\n"
+        "  security_scan:\n"
+        "    command: '\"$CPP_RUNNER_PYTHON\" -m lib.security gate flow_finish'\n"
+        "    skip_if: \"! \\\"$CPP_RUNNER_PYTHON\\\" -c 'import lib.security' 2>/dev/null\"\n"
+        "    env:\n"
+        f"      PYTHONPATH: {str(ROOT)!r}\n"
+        "plans:\n"
+        "  finish:\n"
+        "    steps: [lint, test, typecheck, security_scan, verify]\n"
+    )
+    from lib.cicd.manifest import load_manifest
+
+    assert load_manifest(target) is not None, "precondition: legacy manifest must load validly"
+    gate_env = os.environ.copy()
+    for key in ("PYTHONPATH", "VIRTUAL_ENV", "PYTHONHOME"):
+        gate_env.pop(key, None)
+    gate_env.update(
+        FLOW_GATE_CPP_DIR=str(ROOT),
+        CPP_COORDINATION_ADMISSION_FILE=str(tmp_path / "no-coord"),
+        CPP_OFFLINE="1",
+        UV_OFFLINE="1",
+    )
+    proc = subprocess.run(
+        ["bash", str(ROOT / "scripts/flow-finish-gate.sh"), "--plan", "finish"],
+        cwd=target, env=gate_env, capture_output=True, text=True, timeout=60, check=False,
+    )
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    assert "AWS_ACCESS_KEY" in proc.stdout and "FLOW_FINISH_GATE: fail" in proc.stdout
+    assert "FLOW_FINISH_GATE: ok" not in proc.stdout and "FLOW_FINISH_GATE: warn" not in proc.stdout
