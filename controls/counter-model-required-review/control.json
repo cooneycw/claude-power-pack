@@ -10,7 +10,7 @@
   "good_signal": "^CM_GUARD: GOOD$",
   "unknown_signal": "^CM_GUARD: UNKNOWN",
   "unavailable_signal": "^CM_GUARD: unavailable",
-  "limits": "The committed T6 carrier is explicitly constructed: the observed source is an advisory comment, not JSON and not REQUIRED. These explicitly constructed modern measured fixtures preserve its partial scope/network while setting the consumer context REQUIRED. The runner invokes BOTH validate --required and both actual enrolment modes; any disagreement is UNKNOWN, not a credited policy red. Historical standalone shape validation is separately pinned. All branch/head identities are owned/localized. The blind anchor accepts without consulting posture or honest-skip reason. #2015 adds five schema-5 carriers from real fixture-owned producer receipts. Only identities are localized. The five cases also call the real renderer, checking limitation versus honest-skip text on positives. The forged proxy carrier includes an explicit skip reason so ignoring the forged field cannot accidentally earn the new refusal. A limitation records no probe, never a verified network or scope upgrade.",
+  "limits": "The committed T6 carrier is explicitly constructed: the observed source is an advisory comment, not JSON and not REQUIRED. These explicitly constructed modern measured fixtures preserve its partial scope/network while setting the consumer context REQUIRED. The runner invokes BOTH validate --required and both actual enrolment modes; any disagreement is UNKNOWN, not a credited policy red. Historical standalone shape validation is separately pinned. All branch/head identities are owned/localized. The blind anchor accepts without consulting posture or honest-skip reason. #2015 adds five schema-5 carriers from real fixture-owned producer receipts. Only identities are localized. The five cases also call the real renderer, checking limitation versus honest-skip text on positives. The forged proxy carrier includes an explicit skip reason so ignoring the forged field cannot accidentally earn the new refusal. A limitation records no probe, never a verified network or scope upgrade. #2170 adds a schema-1 diff-only carrier whose tree observation names a nonexistent head, an uncommitted tree, an absent default ref and an all-zero merge base; it is left unlocalized on purpose, so only the schema-5 pin on tree_observation can refuse it. #2197/#2198 add two carriers that forge ONE identity after localization, through the runner's forge map, so every other identity is true: a full-scope receipt whose tree_observation.default_ref names a real branch that is not the default (accepted before #2197), and a diff-only receipt whose patch_sha256 is false (accepted before #2198).",
   "cases": [
     {
       "name": "good-full-posture",
@@ -83,6 +83,21 @@
       "expect": "UNKNOWN",
       "anchor_expect": "clean",
       "anchor_expect_reason": "The constructed blind anchor reads JSON without consulting Git history, returning clean while the runner classifies unavailable-base history errors as UNKNOWN rather than crediting posture detection."
+    },
+    {
+      "name": "bad-schema1-forged-tree-observation",
+      "input": "cases/bad-schema1-forged-tree-observation",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-full-forged-observation-default-ref",
+      "input": "cases/bad-full-forged-observation-default-ref",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-diff-forged-patch",
+      "input": "cases/bad-diff-forged-patch",
+      "expect": "BAD"
     }
   ],
   "anchors": [

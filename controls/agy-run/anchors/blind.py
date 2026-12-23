@@ -32,6 +32,7 @@ if args.command == "status":
             "installed": True,
             "version": "1.6.2",
             "pinned_version": "1.6.2",
+            "measured_versions": ["1.6.2"],
             "version_matches_pin": True,
             "error": None,
         },

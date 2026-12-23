@@ -73,8 +73,11 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
+
+from tests.supervise_reap import pid_directory_gone
 
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = ROOT / "scripts" / "flow-wave-registry.sh"
@@ -640,6 +643,14 @@ class TestPid1SignalProbe:
         assert _pid1_is_unsignalable() is False
 
 
+def test_death_confirmation_requires_absence(monkeypatch: pytest.MonkeyPatch) -> None:
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "stat", Mock(side_effect=[ProcessLookupError(), PermissionError()]))
+        gone = pid_directory_gone(123)
+        denied = pid_directory_gone(123)
+    assert gone and not denied
+
+
 @requires_tools
 class TestLeftoverSocketIsNotProofOfLife:
     """A socket file corroborates; it never proves (#869).
@@ -718,9 +729,9 @@ class TestLeftoverSocketIsNotProofOfLife:
             proc.send_signal(signal.SIGKILL)
             proc.wait(timeout=10)
             deadline = time.monotonic() + 10
-            while Path(f"/proc/{pid}").exists() and time.monotonic() < deadline:
+            while not pid_directory_gone(pid) and time.monotonic() < deadline:
                 time.sleep(0.01)
-            assert not Path(f"/proc/{pid}").exists(), "death not confirmed"
+            assert pid_directory_gone(pid), "death not confirmed"
 
             # SIGKILL owner, death confirmed -> file STILL on disk, still a socket.
             assert sock_path.is_socket()

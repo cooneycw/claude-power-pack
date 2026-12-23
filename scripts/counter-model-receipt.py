@@ -54,6 +54,7 @@ not a claim from this gate about review quality.
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import http.client
 import json
@@ -68,6 +69,7 @@ import traceback
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 _REPO_ROOT = str(Path(__file__).resolve().parents[1])
@@ -2632,6 +2634,246 @@ def _git_commit_exists(cwd: Path, sha: str) -> bool:
     return res.returncode == 0 and res.stdout.strip() == sha
 
 
+# --- Receipt directory traversal and decoding bounds (#2170) -----------------
+#
+# ONE way to reach a receipt and ONE way to decode it. The receipts directory is
+# `docs/measurements/counter-model`, and each of its three components used to be
+# trusted as found: a symlinked `docs` read receipts from outside the checkout,
+# and a non-directory or unsearchable component answered `not-enrolled`, which
+# switches the requirement OFF instead of saying the state could not be seen.
+# Each component is now opened relative to its parent with O_NOFOLLOW and
+# O_DIRECTORY (both POSIX, both present on Linux and macOS; no Linux-only O_PATH),
+# and every receipt is read through the leaf's descriptor, so the bytes judged
+# are the bytes that sit inside the checkout.
+
+#: Largest receipt this helper will decode. The largest committed receipt is
+#: ~4 KiB; the bound exists so a hostile file costs a refusal, not memory.
+MAX_RECEIPT_BYTES = 256 * 1024
+#: Longest integer literal a receipt may carry. Explicit, so the refusal does
+#: not depend on the interpreter's configurable int-digit conversion limit.
+MAX_RECEIPT_INT_DIGITS = 64
+_CLOEXEC = getattr(os, "O_CLOEXEC", 0)
+_RECEIPT_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | _CLOEXEC
+# O_NONBLOCK keeps a FIFO planted under a receipt name from hanging the open;
+# it does not change how a regular file reads.
+_RECEIPT_FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | _CLOEXEC | getattr(os, "O_NONBLOCK", 0)
+
+
+class ReceiptPathUnknown(Exception):
+    """A receipt path component cannot be examined: symlink, non-directory or unsearchable.
+
+    Deliberately NOT an OSError: a caller that maps OSError to "absent" must not
+    be able to read this state as absence.
+    """
+
+
+def load_receipt_json(raw: bytes) -> Any:
+    """The only receipt decoder: bounded size, bounded nesting, controlled errors.
+
+    Every failure is a ValueError (JSONDecodeError, UnicodeDecodeError and the
+    int-digit limit already are), so callers keep one except clause.
+    """
+    if len(raw) > MAX_RECEIPT_BYTES:
+        raise ValueError(f"receipt exceeds {MAX_RECEIPT_BYTES} bytes")
+    text = raw.decode("utf-8")
+    try:
+        return json.loads(text, parse_int=_bounded_receipt_int)
+    except RecursionError:
+        raise ValueError("receipt JSON is nested too deeply") from None
+
+
+def _bounded_receipt_int(literal: str) -> int:
+    if len(literal.lstrip("-")) > MAX_RECEIPT_INT_DIGITS:
+        raise ValueError(f"receipt integer exceeds {MAX_RECEIPT_INT_DIGITS} digits")
+    return int(literal)
+
+
+def encode_receipt(receipt: dict) -> bytes:
+    """The writer's serialisation, refused when the readers would refuse it."""
+    body = (json.dumps(receipt, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    if len(body) > MAX_RECEIPT_BYTES:
+        raise ValueError(f"serialised receipt is {len(body)} bytes; readers refuse over {MAX_RECEIPT_BYTES}")
+    # Round-trip through the readers' own decoder, so every bound it enforces
+    # (bytes, integer digits, nesting) binds the writer too (Codex pass 2).
+    try:
+        load_receipt_json(body)
+    except ValueError as exc:
+        raise ValueError(f"readers refuse the serialised receipt: {exc}") from None
+    return body
+
+
+def _split_receipt_directory(directory: Path) -> tuple[Path, tuple[str, ...]]:
+    """Lexically split a directory into an anchor and the components walked strictly.
+
+    A path ending in `docs/measurements/counter-model` walks all three components
+    without following symlinks. Any other directory (a test's scratch folder, an
+    explicit --dir) is opened as given: its components are not the ones this
+    hardening is about, and refusing them would break macOS paths such as /tmp.
+    """
+    # Not os.path.abspath: it collapses `..` lexically, before the kernel would
+    # resolve an intermediate symlink, and so could name a different directory.
+    absolute = directory if directory.is_absolute() else Path.cwd() / directory
+    parts = RECEIPT_DIR.parts
+
+    def names_receipts(candidate: tuple[str, ...]) -> bool:
+        return len(candidate) > len(parts) and candidate[-len(parts):] == parts
+
+    # Any `..` in a path that names the receipts directory - literally
+    # (docs/../docs/measurements/counter-model, where the anchor docs/.. would
+    # follow a symlinked docs) or only after collapsing
+    # (docs/measurements/../measurements/counter-model) - is refused, never
+    # resolved: either resolution can carry the walk outside the checkout
+    # (Codex passes 2 and 3, #2170). Callers pass rev-parse paths, which have none.
+    if ".." in absolute.parts and (
+        names_receipts(absolute.parts) or names_receipts(Path(os.path.normpath(absolute)).parts)
+    ):
+        raise ReceiptPathUnknown(
+            f"{directory} reaches {RECEIPT_DIR} through '..'; spell the receipts directory directly"
+        )
+    if names_receipts(absolute.parts):
+        return absolute.parents[len(parts) - 1], parts
+    return absolute, ()
+
+
+def open_receipt_directory(directory: Path, *, create: bool = False) -> int | None:
+    """A descriptor for the receipts directory, or None when a component is absent.
+
+    Raises ReceiptPathUnknown when a component is a symlink, is not a directory,
+    or cannot be searched and read. With create=True, absent components are made.
+    """
+    anchor, parts = _split_receipt_directory(directory)
+    if create:
+        try:
+            os.makedirs(anchor, exist_ok=True)
+        except OSError as exc:
+            raise ReceiptPathUnknown(f"{anchor} cannot be created ({exc.strerror})") from None
+    try:
+        fd = os.open(anchor, os.O_RDONLY | os.O_DIRECTORY | _CLOEXEC)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise ReceiptPathUnknown(f"{anchor} cannot be opened as a directory ({exc.strerror})") from None
+    try:
+        for index, part in enumerate(parts):
+            shown = "/".join(parts[: index + 1])
+            try:
+                info = os.stat(part, dir_fd=fd, follow_symlinks=False)
+            except FileNotFoundError:
+                if not create:
+                    os.close(fd)
+                    return None
+                try:
+                    os.mkdir(part, dir_fd=fd)
+                except FileExistsError:
+                    pass
+                except OSError as exc:
+                    raise ReceiptPathUnknown(f"{shown} cannot be created ({exc.strerror})") from None
+                info = os.stat(part, dir_fd=fd, follow_symlinks=False)
+            except PermissionError:
+                parent = "/".join(parts[:index]) or "the repository root"
+                raise ReceiptPathUnknown(f"{parent} cannot be searched") from None
+            if stat.S_ISLNK(info.st_mode):
+                raise ReceiptPathUnknown(f"{shown} is a symlink")
+            if not stat.S_ISDIR(info.st_mode):
+                raise ReceiptPathUnknown(f"{shown} is not a directory")
+            if not os.access(part, os.R_OK | os.X_OK, dir_fd=fd):
+                raise ReceiptPathUnknown(f"{shown} cannot be searched or read")
+            try:
+                child = os.open(part, _RECEIPT_DIR_FLAGS, dir_fd=fd)
+            except OSError as exc:
+                # A swap between the lstat and the open lands here (ELOOP/ENOTDIR).
+                raise ReceiptPathUnknown(f"{shown} cannot be opened as a directory ({exc.strerror})") from None
+            os.close(fd)
+            fd = child
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def read_receipt_bytes_at(dirfd: int, name: str) -> bytes:
+    """Read one receipt through its directory's descriptor: regular file, bounded."""
+    try:
+        fd = os.open(name, _RECEIPT_FILE_FLAGS, dir_fd=dirfd)
+    except OSError as exc:
+        if exc.errno in (errno.ELOOP, getattr(errno, "EMLINK", errno.ELOOP)):
+            raise ReceiptPathUnknown(f"{name} is a symlink") from None
+        raise
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError(f"{name} is not a regular file")
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > MAX_RECEIPT_BYTES:
+                raise ValueError(f"receipt exceeds {MAX_RECEIPT_BYTES} bytes")
+            chunks.append(chunk)
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
+def snapshot_receipt_directory(directory: Path) -> list[tuple[str, bytes | Exception]] | None:
+    """Every `*.json` name in the directory with its bytes, or the error reading it.
+
+    None when a component is absent. A per-file failure is returned, never
+    dropped, so a caller cannot filter an unreadable receipt away as if it
+    named another branch.
+    """
+    dirfd = open_receipt_directory(directory)
+    if dirfd is None:
+        return None
+    try:
+        try:
+            names = sorted(name for name in os.listdir(dirfd) if name.endswith(".json"))
+        except OSError as exc:
+            raise ReceiptPathUnknown(f"{directory} cannot be listed ({exc.strerror})") from None
+        entries: list[tuple[str, bytes | Exception]] = []
+        for name in names:
+            try:
+                entries.append((name, read_receipt_bytes_at(dirfd, name)))
+            except (OSError, ValueError, ReceiptPathUnknown) as exc:
+                entries.append((name, exc))
+        return entries
+    finally:
+        os.close(dirfd)
+
+
+def read_receipt_file(path: Path) -> bytes:
+    """Read one named receipt through the same strict walk as the directory scan."""
+    dirfd = open_receipt_directory(path.parent)
+    if dirfd is None:
+        raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), str(path))
+    try:
+        return read_receipt_bytes_at(dirfd, path.name)
+    finally:
+        os.close(dirfd)
+
+
+_RECORDED_AT_RE = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})Z")
+
+
+def recorded_at_problem(value: object) -> str | None:
+    """A recorded_at must be an exact UTC second that exists on the calendar.
+
+    It is compared as TEXT against policy cut-overs, so a string that merely
+    sorts after a cut-over (2026-02-30T25:61:61Z) used to buy the newer policy.
+    """
+    match = _RECORDED_AT_RE.fullmatch(value) if isinstance(value, str) else None
+    if match is None:
+        return "recorded_at must be YYYY-MM-DDTHH:MM:SSZ (UTC)"
+    try:
+        # Built from the fields, not strptime: strptime's %S admits 60 and 61.
+        datetime(*(int(field) for field in match.groups()))
+    except ValueError:
+        return f"recorded_at {value!r} is not a real calendar date and time"
+    return None
+
+
 def _resolve_receipt_repo_root(path: Path) -> Path | None:
     try:
         res = subprocess.run(
@@ -2665,6 +2907,7 @@ def _canonical_git_diff(
     offline: bool = False,
     full_index: bool = True,
     reset_abbrev: bool = True,
+    timeout: float | None = None,
 ) -> bytes:
     """Fixed presentation flags keep the review patch independent of host git config."""
     diff_env = _offline_git_env() if offline else dict(os.environ)
@@ -2708,6 +2951,7 @@ def _canonical_git_diff(
         cwd=cwd,
         env=diff_env,
         stderr=subprocess.PIPE,
+        timeout=timeout,
     )
 
 
@@ -2724,6 +2968,14 @@ def _artifact_identity_problems(receipt: dict) -> list[str]:
             return [
                 f"required review: full-scope merge evidence requires schema {SCHEMA_ADAPTERS} "
                 "with complete reviewed_artifact identities"
+            ]
+        # #2170: the same downgrade for a PARTIAL scope. Every receipt ever
+        # written with a tree observation is schema 5 (the writer only binds one
+        # on the adapter path), so a lower schema carrying one would otherwise
+        # skip every live identity and tree check that schema 5 is held to.
+        if isinstance(artifact, dict) and "tree_observation" in artifact:
+            return [
+                f"required review: reviewed_artifact.tree_observation requires schema {SCHEMA_ADAPTERS}"
             ]
         return []
     if not isinstance(artifact, dict):
@@ -2841,52 +3093,25 @@ def _live_delta_scope_problems(receipt: dict, *, repo_root: Path | None = None) 
             f"required review: recorded merge_base {merge_base} disagrees with "
             f"git merge-base({base_sha}, {target_head}) = {derived_mb}"
         ]
-    try:
-        derived_patch = _canonical_git_diff(derived_mb, target_head, cwd=cwd, offline=True)
-    except (OSError, subprocess.SubprocessError):
-        return [
-            f"required review: cannot compute canonical diff({derived_mb}, {target_head})"
-        ]
-    if hashlib.sha256(derived_patch).hexdigest() != patch_sha256:
-        legacy_match = False
-        if not has_delta_field:
-            for reset_abbrev in (True, False):
-                try:
-                    legacy_patch = _canonical_git_diff(
-                        derived_mb,
-                        target_head,
-                        cwd=cwd,
-                        offline=True,
-                        full_index=False,
-                        reset_abbrev=reset_abbrev,
-                    )
-                except (OSError, subprocess.SubprocessError):
-                    continue
-                if hashlib.sha256(legacy_patch).hexdigest() == patch_sha256:
-                    legacy_match = True
-                    break
-        if not legacy_match:
-            return [
-                f"required review: recorded patch_sha256 disagrees with canonical diff({derived_mb}, {target_head})"
-            ]
-    claimed_default = artifact.get("default_ref") if "default_ref" in artifact else None
+    patch_problems = _recorded_patch_problems(
+        derived_mb, target_head, patch_sha256, legacy_forms=not has_delta_field, cwd=cwd
+    )
+    if patch_problems:
+        return patch_problems
     try:
         authoritative_default, default_mb = _resolve_authoritative_default_merge_base(
             target_head, cwd=cwd, offline=True
         )
+        identity_problems = _observation_identity_problems(
+            artifact, obs, derived_mb, cwd=cwd, authoritative_default=authoritative_default,
+            default_merge_base=default_mb,
+        )
     except EvidenceUnknown as exc:
         return [f"required review: {exc}"]
-    if claimed_default is not None:
-        if not isinstance(claimed_default, str) or not _is_valid_branch_ref_syntax(claimed_default):
-            return [
-                "required review: reviewed_artifact.default_ref must name an exact git branch ref "
-                "(no revision expressions)"
-            ]
-        if claimed_default != authoritative_default:
-            return [
-                f"required review: reviewed_artifact.default_ref {claimed_default!r} disagrees with "
-                f"authoritative default branch {authoritative_default!r}"
-            ]
+    except (OSError, subprocess.SubprocessError) as exc:
+        return [f"required review: cannot verify the full-scope review identities ({exc})"]
+    if identity_problems:
+        return identity_problems
     actual_delta = derived_mb != default_mb
     if has_delta_field and type(artifact["review_delta"]) is bool:
         recorded_flag = artifact["review_delta"]
@@ -2904,29 +3129,238 @@ def _live_delta_scope_problems(receipt: dict, *, repo_root: Path | None = None) 
     return []
 
 
+def _recorded_patch_problems(
+    merge_base: str, target_head: str, patch_sha256: object, *, legacy_forms: bool, cwd: Path
+) -> list[str]:
+    """Recompute the reviewed patch and compare it with the recorded fingerprint (#2137, #2198).
+
+    The canonical diff is the writer's own. A receipt without a review_delta
+    field may predate --full-index, so its two abbreviated forms are accepted
+    as well; a newer receipt matches the canonical form or nothing.
+    """
+    try:
+        derived_patch = _canonical_git_diff(merge_base, target_head, cwd=cwd, offline=True)
+    except (OSError, subprocess.SubprocessError):
+        return [f"required review: cannot compute canonical diff({merge_base}, {target_head})"]
+    if hashlib.sha256(derived_patch).hexdigest() == patch_sha256:
+        return []
+    failed: list[str] = []
+    if legacy_forms:
+        for reset_abbrev in (True, False):
+            try:
+                legacy_patch = _canonical_git_diff(
+                    merge_base, target_head, cwd=cwd, offline=True, full_index=False, reset_abbrev=reset_abbrev
+                )
+            except (OSError, subprocess.SubprocessError) as exc:
+                failed.append(f"abbreviated form (reset_abbrev={reset_abbrev}): {type(exc).__name__}")
+                continue
+            if hashlib.sha256(legacy_patch).hexdigest() == patch_sha256:
+                return []
+    if failed:
+        # A form that could not be computed might have matched: that is not
+        # evidence of a forged fingerprint, only of an unverifiable one.
+        return [
+            f"required review: cannot verify recorded patch_sha256 against diff({merge_base}, {target_head}): "
+            + "; ".join(failed)
+        ]
+    return [f"required review: recorded patch_sha256 disagrees with canonical diff({merge_base}, {target_head})"]
+
+
+def _observation_identity_problems(
+    artifact: dict,
+    obs: dict,
+    derived_merge_base: str,
+    *,
+    cwd: Path,
+    authoritative_default: str | None = None,
+    default_merge_base: str | None = None,
+) -> list[str]:
+    """Check the optional identities a receipt carries, the same way on every scope (#2197, #2198).
+
+    Each scope path used to check only its own half: full scope verified
+    reviewed_artifact.default_ref but never the observation's default_ref or
+    merge_base, and partial scope verified the observation but never
+    reviewed_artifact.default_ref, accepting any ancestor as the observed merge
+    base. An absent field is unchecked, because older writers omit it. A present
+    one must be TRUE here: the default ref must be the authoritative default
+    branch, and the observed merge base must be the merge base recomputed from
+    git, not merely some ancestor of the head. The authoritative default is
+    resolved only when a default ref is claimed, so a receipt claiming none is
+    judged as before. Raises EvidenceUnknown when it cannot be resolved.
+
+    review_delta, wherever the receipt records it (the artifact, the
+    observation or its measurements), is a claim about the reviewed range: it
+    must be a boolean equal to "the merge base is not the default branch's
+    merge base". The agy second review of #2197/#2198 found a partial receipt
+    could claim a full-branch review of a delta or empty range.
+    """
+    measurements = obs.get("measurements")
+    delta_claims = [
+        (label, holder["review_delta"])
+        for label, holder in (
+            ("reviewed_artifact.review_delta", artifact),
+            ("tree_observation.review_delta", obs),
+            ("tree_observation.measurements.review_delta", measurements if isinstance(measurements, dict) else {}),
+        )
+        if "review_delta" in holder
+    ]
+    if delta_claims:
+        if default_merge_base is None:
+            _, default_merge_base = _resolve_authoritative_default_merge_base(
+                str(artifact.get("target_head")), cwd=cwd, offline=True
+            )
+        actual_delta = derived_merge_base != default_merge_base
+        for label, claimed_delta in delta_claims:
+            if type(claimed_delta) is not bool:
+                return [f"required review: {label} must be a boolean"]
+            if claimed_delta is not actual_delta:
+                return [
+                    f"required review: {label}={claimed_delta!r} disagrees with the reviewed range "
+                    f"(merge_base {derived_merge_base} vs default-branch merge-base {default_merge_base})"
+                ]
+    if "merge_base" in obs:
+        observed_mb = obs["merge_base"]
+        if not (isinstance(observed_mb, str) and re.fullmatch(r"[0-9a-f]{40}", observed_mb)
+                and _git_commit_exists(cwd, observed_mb)):
+            return [f"required review: tree_observation.merge_base {observed_mb!r} is unavailable in git history"]
+        if observed_mb != derived_merge_base:
+            return [
+                f"required review: tree_observation.merge_base {observed_mb} disagrees with "
+                f"the recomputed merge base {derived_merge_base}"
+            ]
+    for label, holder in (("tree_observation", obs), ("reviewed_artifact", artifact)):
+        if "default_ref" not in holder:
+            continue
+        claimed = holder["default_ref"]
+        if not _is_valid_branch_ref_syntax(claimed):
+            return [f"required review: {label}.default_ref must name an exact git branch ref (no revision expressions)"]
+        exists = subprocess.run(
+            ["git", "-c", "protocol.allow=never", "show-ref", "--verify", "--quiet", claimed],
+            cwd=cwd, env=_offline_git_env(), capture_output=True, timeout=10, check=False,
+        )
+        if exists.returncode == 1:
+            return [f"required review: {label}.default_ref {claimed} does not exist in this checkout"]
+        if exists.returncode != 0:
+            return [
+                f"required review: cannot verify {label}.default_ref {claimed}: "
+                f"git show-ref exited {exists.returncode}"
+            ]
+        if authoritative_default is None:
+            authoritative_default = _resolve_authoritative_default_ref(cwd=cwd, offline=True)
+        if claimed != authoritative_default:
+            return [
+                f"required review: {label}.default_ref {claimed!r} disagrees with "
+                f"authoritative default branch {authoritative_default!r}"
+            ]
+    return []
+
+
+def _git_tree_of(cwd: Path, sha: str) -> str | None:
+    res = subprocess.run(
+        ["git", "-c", "protocol.allow=never", "rev-parse", "--verify", "--quiet", f"{sha}^{{tree}}"],
+        cwd=cwd,
+        env=_offline_git_env(),
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    tree = res.stdout.strip()
+    return tree if res.returncode == 0 and re.fullmatch(r"[0-9a-f]{40}", tree) else None
+
+
+def _live_tree_observation_problems(receipt: dict, *, repo_root: Path | None = None) -> list[str]:
+    """Verify a partial review's identities and tree observation against git (#2170).
+
+    _live_delta_scope_problems() owns scope=full and returns nothing for any
+    other scope, so a diff-only or unverified receipt was judged on its own word:
+    an observed head that does not exist, a tree OID nobody committed, a default
+    branch that is not there and an all-zero merge base all passed. Here every
+    identity the receipt names must be something this checkout can see.
+    """
+    if receipt.get("scope") == "full":
+        return []
+    artifact = receipt.get("reviewed_artifact")
+    if not isinstance(artifact, dict):
+        return ["required review: schema-5 receipt requires reviewed_artifact object"]
+    obs = artifact.get("tree_observation")
+    if not isinstance(obs, dict):
+        return ["required review is missing before/after tree observation and measured labels"]
+    cwd = repo_root if repo_root is not None else Path.cwd()
+    if not _git_is_repo(cwd):
+        return ["required review: cannot verify the review tree observation outside an available git repository"]
+    try:
+        for label in ("target_head", "base_sha", "merge_base"):
+            sha = artifact.get(label)
+            if not _git_commit_exists(cwd, sha):
+                return [f"required review: reviewed_artifact.{label} {sha} is unavailable in git history"]
+        mb_res = subprocess.run(
+            ["git", "-c", "protocol.allow=never", "merge-base", artifact["base_sha"], artifact["target_head"]],
+            cwd=cwd, env=_offline_git_env(), capture_output=True, text=True, timeout=10, check=False,
+        )
+        if mb_res.returncode != 0 or mb_res.stdout.strip() != artifact["merge_base"]:
+            return [
+                f"required review: recorded merge_base {artifact['merge_base']} disagrees with "
+                f"git merge-base({artifact['base_sha']}, {artifact['target_head']})"
+            ]
+        for when in ("before", "after"):
+            side = obs[when]
+            head = side["head"]
+            if not _git_commit_exists(cwd, head):
+                return [f"required review: tree_observation.{when}.head {head} is unavailable in git history"]
+            actual = _git_tree_of(cwd, head)
+            if actual is None or side["tree"] != actual:
+                return [
+                    f"required review: tree_observation.{when}.tree ({side['tree']}) disagrees with "
+                    f"committed tree {actual} of {head}"
+                ]
+        # The merge base recomputed from git just above, never the receipt's own word.
+        identity_problems = _observation_identity_problems(artifact, obs, mb_res.stdout.strip(), cwd=cwd)
+        if identity_problems:
+            return identity_problems
+        patch_problems = _recorded_patch_problems(
+            artifact["merge_base"], artifact["target_head"], artifact.get("patch_sha256"),
+            legacy_forms="review_delta" not in artifact, cwd=cwd,
+        )
+        if patch_problems:
+            return patch_problems
+    except EvidenceUnknown as exc:
+        return [f"required review: {exc}"]
+    except (OSError, subprocess.SubprocessError) as exc:
+        return [f"required review: cannot verify the review tree observation ({exc})"]
+    return []
+
+
 def _is_archival_default_branch_record(
-    receipt: dict, path: Path | None, repo_root: Path | None
+    receipt: dict, path: Path | None, repo_root: Path | None, decoded_bytes: bytes | None = None
 ) -> bool:
     """True iff `path` is an untouched pre-#2137 receipt already committed on the default branch.
 
     Preserves deterministic offline archival validation of historical merged records regardless
     of whether squashed branch commits remain in local `.git/objects`, while NEVER excusing
     current branch merge-evidence evaluation (`evaluate_enrolment`) or any new/modified file.
+
+    The bytes compared are read through the pinned receipt-directory walk (#2170), so a
+    symlinked `docs`, `docs/measurements` or `docs/measurements/counter-model` cannot
+    present a committed record's bytes from somewhere else. When the caller passes the
+    bytes it decoded, they must be those same bytes: the record judged is the record matched.
     """
-    if path is None or repo_root is None or not path.is_file() or not _git_is_repo(repo_root):
+    if path is None or repo_root is None or not _git_is_repo(repo_root):
         return False
     artifact = receipt.get("reviewed_artifact")
     if isinstance(artifact, dict) and "review_delta" in artifact:
         return False
     try:
-        resolved_file = path.resolve()
+        anchor, parts = _split_receipt_directory(path.parent)
+        if parts != RECEIPT_DIR.parts or not os.path.samefile(anchor, repo_root):
+            return False
         resolved_root = repo_root.resolve()
         expected_rel = Path(RECEIPT_DIR) / path.name
-        if resolved_file.relative_to(resolved_root) != expected_rel:
+        disk_bytes = read_receipt_file(path)
+        if decoded_bytes is not None and decoded_bytes != disk_bytes:
             return False
-        disk_bytes = resolved_file.read_bytes()
         default_ref = _resolve_authoritative_default_ref(cwd=resolved_root, offline=True)
-    except (OSError, ValueError, EvidenceUnknown):
+    except (OSError, ValueError, EvidenceUnknown, ReceiptPathUnknown):
         return False
     git_rel = expected_rel.as_posix()
     res = subprocess.run(
@@ -2976,6 +3410,9 @@ def required_review_problems(
         live_delta_problems = _live_delta_scope_problems(receipt, repo_root=repo_root)
         if live_delta_problems:
             return live_delta_problems
+        live_tree_problems = _live_tree_observation_problems(receipt, repo_root=repo_root)
+        if live_tree_problems:
+            return live_tree_problems
     limits = []
     if receipt.get("scope") != "full":
         limits.append("scope=" + str(receipt.get("scope", "unverified")))
@@ -3104,6 +3541,108 @@ def _clear_verified_default_config(*, cwd: Path | None = None, mark_failed: bool
             pass
 
 
+# One deadline across every observed-head tree a single preparation fetches
+# (Codex pass 5, #2170): the per-command timeouts alone let a branch with many
+# partial receipts spend unbounded time on a slow promisor remote.
+MATERIALIZE_DEADLINE_SECONDS = 300.0
+
+
+def _materialize_observed_trees(
+    heads: list[str], head_oid: str, cwd: Path, diff_pairs: list[tuple[str, str]] | None = None
+) -> None:
+    """Fetch the committed trees of partial-receipt observed heads (#2170), and
+    the diff objects of partial-receipt (merge_base, target_head) pairs (#2198).
+
+    Only a commit this checkout already holds and that HEAD contains is
+    fetched: a receipt naming a foreign or unreachable head fetches nothing, and
+    the verifier refuses it offline exactly as before. `merge-base
+    --is-ancestor` exits 1 for "not an ancestor" and other codes for errors, so
+    only 1 skips; an error, a timeout or a spent deadline is EvidenceUnknown,
+    never a silent skip (Codex pass 5).
+    """
+    deadline = time.monotonic() + MATERIALIZE_DEADLINE_SECONDS
+
+    def remaining(cap: float, what: str) -> float:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise EvidenceUnknown(
+                f"tree preparation exceeded its {MATERIALIZE_DEADLINE_SECONDS:g}s deadline before {what}"
+            )
+        return min(cap, left)
+
+    for observed in heads:
+        if not _git_commit_exists(cwd, observed):
+            continue
+        try:
+            reachable = subprocess.run(
+                ["git", "-c", "protocol.allow=never", "merge-base", "--is-ancestor", observed, head_oid],
+                env=_offline_git_env(),
+                capture_output=True,
+                text=True,
+                timeout=remaining(10, f"the ancestry check of {observed}"),
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise EvidenceUnknown(f"ancestry check of observed head {observed} failed: {exc}") from exc
+        if reachable.returncode == 1:
+            continue
+        if reachable.returncode != 0:
+            raise EvidenceUnknown(
+                f"ancestry check of observed head {observed} exited {reachable.returncode}: "
+                f"{reachable.stderr.strip()[:200]}"
+            )
+        try:
+            observed_tree = subprocess.run(
+                ["git", "cat-file", "-e", f"{observed}^{{tree}}"],
+                capture_output=True,
+                text=True,
+                timeout=remaining(60, f"fetching the tree of {observed}"),
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise EvidenceUnknown(f"could not materialize committed tree for {observed}: {exc}") from exc
+        if observed_tree.returncode != 0:
+            raise EvidenceUnknown(f"could not materialize committed tree for {observed}")
+    # The partial-scope verifier recomputes the reviewed patch offline (#2198),
+    # so a pair whose target HEAD contains needs its diff objects. The same
+    # rules: only rc 1 skips, and the one deadline covers every git call.
+    # The agy second review of #2197/#2198: every call here, the presence
+    # probes included, is under the one deadline and the rc-1-only rule, and a
+    # pair is fetched only when HEAD contains its target AND the target contains
+    # its merge base, so a forged receipt cannot widen the fetch beyond HEAD.
+    def offline_answer(argv: list[str], what: str) -> bool:
+        try:
+            res = subprocess.run(
+                ["git", "-c", "protocol.allow=never", *argv],
+                cwd=cwd, env=_offline_git_env(), capture_output=True, text=True,
+                timeout=remaining(10, what), check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise EvidenceUnknown(f"{what} failed: {exc}") from exc
+        if res.returncode not in (0, 1):
+            raise EvidenceUnknown(f"{what} exited {res.returncode}: {res.stderr.strip()[:200]}")
+        return res.returncode == 0
+
+    for merge_base, target in diff_pairs or []:
+        if not all(
+            offline_answer(["rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}"], f"the presence check of {sha}")
+            for sha in (target, merge_base)
+        ):
+            continue
+        if not offline_answer(["merge-base", "--is-ancestor", target, head_oid],
+                              f"ancestry check of reviewed target {target}"):
+            continue
+        if not offline_answer(["merge-base", "--is-ancestor", merge_base, target],
+                              f"ancestry check of merge base {merge_base}"):
+            continue
+        try:
+            _canonical_git_diff(
+                merge_base, target, cwd=cwd, offline=False, timeout=remaining(120, f"the diff objects of {target}")
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise EvidenceUnknown(f"could not materialize diff objects for {merge_base}..{target}") from exc
+
+
 def _materialize_online_diff_objects(default_ref: str, *, declared_branch: str | None = None) -> None:
     """Materialize trees/blobs required for offline canonical diff verification in partial clones (#2137)."""
     cwd = Path.cwd()
@@ -3133,6 +3672,12 @@ def _materialize_online_diff_objects(default_ref: str, *, declared_branch: str |
         if sym_head.returncode == 0 and sym_head.stdout.strip():
             target_branch = sym_head.stdout.strip()
     pairs: set[tuple[str, str]] = set()
+    # Committed trees a PARTIAL-scope receipt's live tree_observation check
+    # reads (#2170). A treeless partial clone (CI's `--filter=tree:0`) holds the
+    # commits but not their trees, and the offline verifier cannot lazy-fetch,
+    # so without this every partial receipt reads unknown in CI.
+    observed_heads: set[str] = set()
+    partial_pairs: set[tuple[str, str]] = set()
     mb_head = subprocess.run(
         ["git", "-c", "protocol.allow=never", "merge-base", default_ref, head_oid],
         env=_offline_git_env(),
@@ -3143,22 +3688,40 @@ def _materialize_online_diff_objects(default_ref: str, *, declared_branch: str |
     )
     if mb_head.returncode == 0 and re.fullmatch(r"[0-9a-f]{40}", mb_head.stdout.strip()):
         pairs.add((mb_head.stdout.strip(), head_oid))
-    receipt_dir = Path(RECEIPT_DIR)
-    if target_branch is not None and receipt_dir.is_dir():
-        for rec_file in sorted(receipt_dir.glob("*.json")):
+    try:
+        # Best-effort materialization: an unexaminable receipts path is skipped
+        # here, and the verification that needs these objects fails closed (#2170).
+        snapshot = snapshot_receipt_directory(Path(RECEIPT_DIR)) if target_branch is not None else None
+    except ReceiptPathUnknown:
+        snapshot = None
+    if snapshot is not None:
+        for _name, raw in snapshot:
+            if isinstance(raw, Exception):
+                continue
             try:
-                rec = json.loads(rec_file.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
+                rec = load_receipt_json(raw)
+            except ValueError:
                 continue
             if (
                 not isinstance(rec, dict)
                 or rec.get("branch") != target_branch
                 or rec.get("status") != "ran"
-                or rec.get("scope") != "full"
             ):
                 continue
             art = rec.get("reviewed_artifact")
             if not isinstance(art, dict):
+                continue
+            if rec.get("scope") != "full":
+                obs = art.get("tree_observation")
+                for when in ("before", "after"):
+                    side = obs.get(when) if isinstance(obs, dict) else None
+                    head = side.get("head") if isinstance(side, dict) else None
+                    if isinstance(head, str) and re.fullmatch(r"[0-9a-f]{40}", head):
+                        observed_heads.add(head)
+                th = art.get("target_head")
+                mb = art.get("merge_base")
+                if all(isinstance(v, str) and re.fullmatch(r"[0-9a-f]{40}", v) for v in (th, mb)):
+                    partial_pairs.add((mb, th))
                 continue
             th = art.get("target_head")
             mb = art.get("merge_base")
@@ -3182,7 +3745,10 @@ def _materialize_online_diff_objects(default_ref: str, *, declared_branch: str |
             if anc.returncode != 0:
                 continue
             pairs.add((mb, th))
-    for mb_oid, th_oid in sorted(pairs):
+    # A pair a partial receipt names is owned by the bounded path, even when a
+    # full receipt or the default pair names it too (Codex pass 1).
+    _materialize_observed_trees(sorted(observed_heads), head_oid, cwd, sorted(partial_pairs))
+    for mb_oid, th_oid in sorted(pairs - partial_pairs):
         tree_check = subprocess.run(
             ["git", "cat-file", "-e", f"{th_oid}^{{tree}}"],
             capture_output=True,
@@ -4419,7 +4985,10 @@ def validate(
             receipt["implementer_evidence"]["flow_scope"], receipt))
     if receipt.get("schema") == SCHEMA_IMPLEMENTER_SET and not has_implementer_set:
         bad.append(f"{source}: schema 4 is missing its 'implementers' list")
-    need("recorded_at", str)
+    if need("recorded_at", str) is not None:
+        stamp_problem = recorded_at_problem(receipt["recorded_at"])
+        if stamp_problem:
+            bad.append(f"{source}: {stamp_problem}")
     need("branch", str)
     if not isinstance(receipt.get("issue"), (int, str)):
         bad.append(f"{source}: missing or non-scalar 'issue'")
@@ -4885,15 +5454,19 @@ def _same_run_receipt(out_dir: Path, branch: str, head: str) -> Path | None:
     would be two sessions driving one checkout, which the #597 worktree claim
     already refuses upstream of this helper.
     """
-    for existing in sorted(out_dir.glob("*.json")):
+    # ReceiptPathUnknown propagates: a directory that cannot be examined is not
+    # one that holds no earlier run, and the writer refuses it rather than write.
+    for name, raw in snapshot_receipt_directory(out_dir) or []:
+        if isinstance(raw, Exception):
+            continue
         try:
-            data = json.loads(existing.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            data = load_receipt_json(raw)
+        except ValueError:
             continue
         if (isinstance(data, dict) and data.get("status") == "ran"
                 and data.get("branch") == branch
                 and _same_commit(data.get("head"), head)):
-            return existing
+            return out_dir / name
     return None
 
 
@@ -5312,18 +5885,36 @@ def cmd_write(args: argparse.Namespace) -> int:
     out_dir = Path(args.dir)
     # A head that could not be derived cannot be matched, so no duplicate can
     # be established; the warning above already says this receipt is weaker.
-    if receipt["status"] == "ran" and receipt.get("head") and out_dir.is_dir():
-        existing = _same_run_receipt(out_dir, receipt["branch"], receipt["head"])
-        if existing is not None:
-            print(
-                f"counter-model-receipt: {existing} already records a `ran` review "
-                f"of branch {receipt['branch']!r} at {receipt['head']}; one run "
-                "writes ONE receipt with its final totals (use --passes 2 for a "
-                "re-review). Refusing to record the same run twice.",
-                file=sys.stderr,
-            )
+    try:
+        if receipt["status"] == "ran" and receipt.get("head"):
+            existing = _same_run_receipt(out_dir, receipt["branch"], receipt["head"])
+            if existing is not None:
+                print(
+                    f"counter-model-receipt: {existing} already records a `ran` review "
+                    f"of branch {receipt['branch']!r} at {receipt['head']}; one run "
+                    "writes ONE receipt with its final totals (use --passes 2 for a "
+                    "re-review). Refusing to record the same run twice.",
+                    file=sys.stderr,
+                )
+                return EXIT_INVALID
+        # Serialise and bound-check BEFORE creating anything: a refused receipt
+        # must not leave an empty receipts directory, which would flip an
+        # unenrolled repository from not-enrolled to missing (agy review, #2170).
+        try:
+            body = encode_receipt(receipt)
+        except ValueError as exc:
+            print(f"counter-model-receipt: refusing to write - {exc}", file=sys.stderr)
             return EXIT_INVALID
-    out_dir.mkdir(parents=True, exist_ok=True)
+        # The same strict walk as every reader (#2170): a receipt is never
+        # written through a symlinked or non-directory component.
+        dirfd = open_receipt_directory(out_dir, create=True)
+    except ReceiptPathUnknown as exc:
+        print(f"counter-model-receipt: refusing to write - the receipts path {out_dir} "
+              f"cannot be examined: {exc}", file=sys.stderr)
+        return EXIT_INVALID
+    if dirfd is None:
+        print(f"counter-model-receipt: refusing to write - could not create {out_dir}", file=sys.stderr)
+        return EXIT_INVALID
     # EXCLUSIVE CREATE, and a run id in the name. The first cut keyed the file on
     # a second-resolution timestamp plus the issue, and wrote with write_text:
     # two runs for one issue inside the same second - or two runs replaying the
@@ -5331,20 +5922,29 @@ def cmd_write(args: argparse.Namespace) -> int:
     # run is invisible in a measurement whose whole purpose is counting runs.
     stamp = receipt["recorded_at"].replace(":", "")
     base = f"{stamp}-issue-{_slug(str(receipt['issue']))}"
-    body = json.dumps(receipt, indent=2, sort_keys=True) + "\n"
-    for attempt in range(100):
-        suffix = "" if attempt == 0 else f"-{attempt}"
-        path = out_dir / f"{base}{suffix}.json"
-        try:
-            with path.open("x", encoding="utf-8") as fh:
+    try:
+        for attempt in range(100):
+            suffix = "" if attempt == 0 else f"-{attempt}"
+            name = f"{base}{suffix}.json"
+            try:
+                fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | _CLOEXEC,
+                             0o666, dir_fd=dirfd)
+            except FileExistsError:
+                continue
+            except OSError as exc:
+                print(f"counter-model-receipt: refusing to write - cannot create {out_dir / name} "
+                      f"({exc.strerror})", file=sys.stderr)
+                return EXIT_INVALID
+            with os.fdopen(fd, "wb") as fh:
                 fh.write(body)
+            path = out_dir / name
             break
-        except FileExistsError:
-            continue
-    else:
-        print(f"counter-model-receipt: could not find a free name for {base} after "
-              f"100 attempts; refusing to overwrite an existing receipt", file=sys.stderr)
-        return EXIT_INVALID
+        else:
+            print(f"counter-model-receipt: could not find a free name for {base} after "
+                  f"100 attempts; refusing to overwrite an existing receipt", file=sys.stderr)
+            return EXIT_INVALID
+    finally:
+        os.close(dirfd)
     print(f"COUNTER_MODEL_RECEIPT: {path}")
     print(f"COUNTER_MODEL_STATUS: {receipt['status']}")
     tracked, reason = _tracking_state(path)
@@ -5362,7 +5962,7 @@ def cmd_write(args: argparse.Namespace) -> int:
 def cmd_audit_flow(args: argparse.Namespace) -> int:
     """Re-derive the captured source prefix; hashes do not authenticate its author."""
     try:
-        receipt = json.loads(args.receipt.read_bytes())
+        receipt = load_receipt_json(read_receipt_file(args.receipt))
         _flow_need(isinstance(receipt, dict), "receipt is not an object")
         problems = validate(receipt, str(args.receipt))
         _flow_need(not problems, "; ".join(problems))
@@ -5389,7 +5989,7 @@ def cmd_audit_flow(args: argparse.Namespace) -> int:
         _flow_need(derived == proof and receipt["implementer"] == f"codex/{model}",
                    "re-derived flow evidence disagrees with receipt")
     except (FlowScopeRefused, OSError, UnicodeError, ValueError, KeyError, IndexError, TypeError,
-            subprocess.SubprocessError) as exc:
+            subprocess.SubprocessError, ReceiptPathUnknown) as exc:
         print(f"COUNTER_MODEL_FLOW_AUDIT: refused ({exc})", file=sys.stderr)
         return EXIT_INVALID
     print("COUNTER_MODEL_FLOW_AUDIT: verified captured prefix")
@@ -5514,16 +6114,17 @@ def render_receipt(
 
 def cmd_render(args: argparse.Namespace) -> int:
     try:
-        receipt = json.loads(args.receipt.read_text(encoding="utf-8"))
+        raw = read_receipt_file(args.receipt)
+        receipt = load_receipt_json(raw)
         repo_root = _resolve_receipt_repo_root(args.receipt)
         archival = (
-            _is_archival_default_branch_record(receipt, args.receipt, repo_root)
-            if args.required
+            _is_archival_default_branch_record(receipt, args.receipt, repo_root, raw)
+            if args.required and isinstance(receipt, dict)
             else False
         )
         print(render_receipt(receipt, required=args.required, repo_root=repo_root, archival=archival), end="")
         print("Receipt: " + args.receipt.name)
-    except (OSError, UnicodeError, ValueError, TypeError, AttributeError) as exc:
+    except (OSError, UnicodeError, ValueError, TypeError, AttributeError, ReceiptPathUnknown) as exc:
         print(f"counter-model-receipt: {exc}", file=sys.stderr)
         print("COUNTER_MODEL_RENDER: unknown", file=sys.stderr)
         return EXIT_INVALID
@@ -5532,10 +6133,26 @@ def cmd_render(args: argparse.Namespace) -> int:
 
 def cmd_validate(args: argparse.Namespace) -> int:
     single = getattr(args, "file", None)
+    entries: list[tuple[Path, bytes | Exception]] = []
     if single is not None:
-        paths = [Path(single)]
+        try:
+            entries.append((Path(single), read_receipt_file(Path(single))))
+        except (OSError, ValueError, ReceiptPathUnknown) as exc:
+            entries.append((Path(single), exc))
     else:
-        paths = sorted(Path(args.dir).glob("*.json"))
+        try:
+            snapshot = snapshot_receipt_directory(Path(args.dir))
+        except ReceiptPathUnknown as exc:
+            # A component that cannot be examined is not an empty directory and
+            # not an absent one: nothing was examined, and that is said by name.
+            print(f"counter-model-receipt: the receipts path {args.dir} is not examinable: {exc}",
+                  file=sys.stderr)
+            print("COUNTER_MODEL_EXAMINED: 0")
+            print(f"COUNTER_MODEL_PROBLEM: {args.dir}: not examinable ({exc})")
+            print("COUNTER_MODEL_RECEIPTS: unknown")
+            return EXIT_INVALID
+        entries = [(Path(args.dir) / name, data) for name, data in (snapshot or [])]
+    paths = [path for path, _ in entries]
     if not paths:
         # AN EMPTY DIRECTORY IS NOT A CLEAN RESULT. "No receipts" and "no runs
         # with problems" are different facts; conflating them is how the
@@ -5548,15 +6165,17 @@ def cmd_validate(args: argparse.Namespace) -> int:
 
     problems: list[str] = []
     archival_count = 0
-    for path in paths:
+    for path, data in entries:
         try:
-            receipt = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
+            if isinstance(data, Exception):
+                raise data
+            receipt = load_receipt_json(data)
+        except (OSError, ValueError, ReceiptPathUnknown) as exc:
             problems.append(f"{path}: unreadable ({exc})")
             continue
         repo_root = _resolve_receipt_repo_root(path) if args.required else None
         archival = (
-            _is_archival_default_branch_record(receipt, path, repo_root)
+            _is_archival_default_branch_record(receipt, path, repo_root, data)
             if args.required and isinstance(receipt, dict)
             else False
         )
@@ -5644,7 +6263,16 @@ def evaluate_enrolment(root: Path, branch: str | None, mode: str) -> EnrolmentAn
     if resolved.returncode == 0:
         root = Path(resolved.stdout.rstrip("\n"))
     receipts = root / RECEIPT_DIR
-    if not receipts.is_dir():
+    try:
+        snapshot = snapshot_receipt_directory(receipts)
+    except ReceiptPathUnknown as exc:
+        # NEVER not-enrolled: that answer switches the requirement off, and a
+        # symlinked, non-directory or unsearchable component is a state this
+        # helper cannot see, not an absent one (#2170).
+        return EnrolmentAnswer(
+            "unknown", "unknown: the counter-model receipts path cannot be examined: "
+            + _enrolment_display(str(exc)))
+    if snapshot is None:
         return EnrolmentAnswer(
             "not-enrolled", "not-enrolled: this repository carries no counter-model receipts directory")
     if resolved.returncode != 0:
@@ -5666,12 +6294,15 @@ def evaluate_enrolment(root: Path, branch: str | None, mode: str) -> EnrolmentAn
     # Parse EVERY file before narrowing. Otherwise truncating the newest receipt
     # removes its branch/head and quietly selects an older review (finding 7).
     parsed: list[tuple[Path, dict]] = []
-    for path in sorted(p for p in receipts.iterdir() if p.name.endswith(".json")):
+    for name, data in snapshot:
+        path = receipts / name
         try:
-            receipt = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, Exception):
+                raise data
+            receipt = load_receipt_json(data)
             if not isinstance(receipt, dict):
                 raise ValueError("not a JSON object")
-        except (OSError, ValueError, UnicodeError) as exc:
+        except (OSError, ValueError, UnicodeError, ReceiptPathUnknown) as exc:
             return EnrolmentAnswer(
                 "unknown", f"unknown: receipt {_enrolment_display(path.name)} is unreadable or not a JSON object "
                 f"({_enrolment_display(str(exc))})")
