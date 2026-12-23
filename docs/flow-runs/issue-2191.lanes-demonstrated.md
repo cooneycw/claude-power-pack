@@ -19,4 +19,6 @@
 | Reader: gate-tmp.sh | passed | test_a_gate_removes_its_root_whatever_the_verdict admitted private parents and test_a_parent_others_can_write_needs_the_sticky_bit still rejected 0775. |
 | Reader: lane-file.py | passed | python3 scripts/lane-file.py age reported fresh on the updated lane file. The plan includes umask 0002. |
 
-The assigned review route is native Claude review via the #2205 helper at 3654cc57. The counter-model receipt records the actual review outcome.
+Review method was native Claude review via the #2205 helper at 3654cc57 on a private clone at 684f4d97 (#2211 workaround). Claude reviewed the captured diff. The receipt discloses the missing shell HEAD probe and unverified network posture.
+
+The fixture sweep found explicit permissions in tests/gate_fixture_tmp.py and the control scripts. The shared parent in tests/test_gate_tmp.py is deliberately chmodded, and the control directory in tests/test_gate_fixture_tmp.py is a working directory. Neither inherits an unsafe gate parent. The targeted results above exclude the final suite, which runs with umask 0002 set inside the test slot.

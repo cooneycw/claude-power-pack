@@ -1,0 +1,101 @@
+{
+  "branch": "issue-2191-tests-finish-gate-tests-fail-under-umask-0002-ubun",
+  "counts": {
+    "accepted": 1,
+    "deferred": 0,
+    "rejected": 1
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 0,
+      "edge-case": 0,
+      "plan-bookkeeping": 1,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 1,
+      "unstated": 0
+    },
+    "report_record": 140,
+    "scope": "selected_report"
+  },
+  "head": "684f4d97ec0af5a1e10a44dd6e7d7cc5fc09a7b5",
+  "implementer": "codex/gpt-6.3-astra",
+  "implementer_evidence": {
+    "kind": "thread_id",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/22/rollout-2026-12-22T11-33-12-01a29d86-e3a4-7562-9f77-d02797033e40.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 9696244,
+        "path": "2026/12/22/rollout-2026-12-22T11-33-12-01a29d86-e3a4-7562-9f77-d02797033e40.jsonl",
+        "sha256": "e3a8412cd8bed02c703ca8acce37de5d1bcb75dc476c827352122ac77a3ea905"
+      }
+    ],
+    "thread_id": "01a29d86-e3a4-7562-9f77-d02797033e40"
+  },
+  "issue": "2191",
+  "local_credentials": "unknown",
+  "network": "unverified",
+  "passes": 2,
+  "recorded_at": "2026-12-23T12:13:27Z",
+  "red_cases": {
+    "already_covered": 0,
+    "proposed": 0
+  },
+  "required_review_skip_reason": "Wave orchestrator ratified diff-only review for tests and lane documentation in rev 42. Native Claude reviewed the captured patch in a private clone without a shell HEAD probe or a verified network measurement.",
+  "reviewed_artifact": {
+    "base_sha": "545c074c83adfdd417b835bc8f5c5b2eebaba5f8",
+    "merge_base": "545c074c83adfdd417b835bc8f5c5b2eebaba5f8",
+    "method": "captured-patch",
+    "patch_sha256": "2872ee6ca4844ad3fb6bcecd63051fe7fc0d6011db59e87700761c566fefa4f3",
+    "report_record": 140,
+    "review_delta": false,
+    "target_head": "684f4d97ec0af5a1e10a44dd6e7d7cc5fc09a7b5",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "37c57975038f93552fb281b657727ebde8a025e87a872b0d14036295591ad017",
+        "head": "684f4d97ec0af5a1e10a44dd6e7d7cc5fc09a7b5",
+        "paths": 6643,
+        "tree": "e084bd6b7aa8cd03043d27e83b34309c240c23a2"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "37c57975038f93552fb281b657727ebde8a025e87a872b0d14036295591ad017",
+        "head": "684f4d97ec0af5a1e10a44dd6e7d7cc5fc09a7b5",
+        "paths": 6643,
+        "tree": "e084bd6b7aa8cd03043d27e83b34309c240c23a2"
+      },
+      "measurements": {
+        "exec_log_sha256": null,
+        "network": "unverified",
+        "network_source": "unverified",
+        "scope": "diff-only"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "claude/claude-opus-5-5",
+  "reviewer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "09fbcd51-8f05-4f28-b6df-6b9f3c4e5ddf",
+    "sources": [
+      {
+        "bytes": 441406,
+        "path": "-tmp-claude-run-tw0aavjw-workspace/09fbcd51-8f05-4f28-b6df-6b9f3c4e5ddf.jsonl",
+        "sha256": "7957c459e31efae3a78bd3efcbaae8f6508990736229057247ea1150a9c71ee4"
+      }
+    ],
+    "transcript": "-tmp-claude-run-tw0aavjw-workspace/09fbcd51-8f05-4f28-b6df-6b9f3c4e5ddf.jsonl"
+  },
+  "schema": 5,
+  "scope": "diff-only",
+  "status": "ran"
+}
