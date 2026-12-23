@@ -342,33 +342,44 @@ class ClaudeLinks:
                         if kind.name not in roots:
                             continue
                         fd = roots[kind.name]
-                        for name in manifest[kind.name]:
-                            stable_roots()
-                            row = self._entry(fd, name)
-                            if row is None:
-                                # symlink() is exclusive: a concurrent foreign
-                                # replacement is never overwritten by rename.
-                                writing = True
-                                os.symlink(str(self.target(kind, name, request)), name, dir_fd=fd)
-                                os.fsync(fd)
-                                changed = True
-                        for name in list(retired[kind.name]):
-                            stable_roots()
-                            row = self._entry(fd, name)
-                            if row and row[-1] == str(self.target(kind, name, request)):
-                                # Retirement proves former membership, not that
-                                # a still-present target is safe to remove.
-                                if os.path.exists(self.home / ".claude" / kind.name / name):
-                                    continue
-                                # Re-inspect the exact identity immediately before
-                                # unlink; cooperating writers hold this same lock.
-                                if self._entry(fd, name) != row:
-                                    raise AdapterError("retired link identity changed", exit_code=4)
-                                writing = True
-                                os.unlink(name, dir_fd=fd)
-                                os.fsync(fd)
-                                retired[kind.name].remove(name)
-                                changed = True
+                        dir_dirty = False
+                        try:
+                            for name in manifest[kind.name]:
+                                stable_roots()
+                                row = self._entry(fd, name)
+                                if row is None:
+                                    # symlink() is exclusive: a concurrent foreign
+                                    # replacement is never overwritten by rename.
+                                    writing = True
+                                    os.symlink(str(self.target(kind, name, request)), name, dir_fd=fd)
+                                    dir_dirty = True
+                                    changed = True
+                            for name in list(retired[kind.name]):
+                                stable_roots()
+                                row = self._entry(fd, name)
+                                if row and row[-1] == str(self.target(kind, name, request)):
+                                    # Retirement proves former membership, not that
+                                    # a still-present target is safe to remove.
+                                    if os.path.exists(self.home / ".claude" / kind.name / name):
+                                        continue
+                                    # Re-inspect the exact identity immediately before
+                                    # unlink; cooperating writers hold this same lock.
+                                    if self._entry(fd, name) != row:
+                                        raise AdapterError("retired link identity changed", exit_code=4)
+                                    writing = True
+                                    os.unlink(name, dir_fd=fd)
+                                    dir_dirty = True
+                                    retired[kind.name].remove(name)
+                                    changed = True
+                        except BaseException:
+                            if dir_dirty:
+                                try:
+                                    os.fsync(fd)
+                                except OSError:
+                                    pass
+                            raise
+                        if dir_dirty:
+                            os.fsync(fd)
                 self.manifest(request)  # recheck persistent target after writes
                 after = inspect_links()
                 code = 0 if after.state == State.CURRENT else 1

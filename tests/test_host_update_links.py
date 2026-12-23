@@ -1,4 +1,5 @@
 """Actual links and owned source histories; no target reads via installed links."""
+import errno
 import fcntl
 import json
 import os
@@ -752,3 +753,63 @@ def test_script_data_files_matches_flow_helpers_install_nonexec_helpers(source, 
     assert nonexec_helpers == set(links_mod.SCRIPT_DATA_FILES)
     assert all(modes[name] == "100644" for name in links_mod.SCRIPT_DATA_FILES)
     assert links_mod.SCRIPT_DATA_FILES.isdisjoint(links_mod.RETIRED_SCRIPT_DATA_FILES)
+
+
+def test_claude_links_batches_dir_fsync_once_per_modified_kind_and_fails_loudly(source, tmp_path, monkeypatch):
+    """ClaudeLinks flushes each modified kind dir once per refresh and propagates fsync errors."""
+    home = tmp_path / "home"
+    adapter = seed(home, source)
+    commands_dir = home / ".claude/commands"
+    scripts_dir = home / ".claude/scripts"
+    commands_id = (os.lstat(commands_dir).st_dev, os.lstat(commands_dir).st_ino)
+    scripts_id = (os.lstat(scripts_dir).st_dev, os.lstat(scripts_dir).st_ino)
+    before_commands = set(os.listdir(commands_dir))
+    before_scripts = set(os.listdir(scripts_dir))
+
+    fsync_ids: list[tuple[int, int]] = []
+    real_fsync = os.fsync
+
+    def traced_fsync(fd: int) -> None:
+        real_fsync(fd)
+        info = os.fstat(fd)
+        fsync_ids.append((info.st_dev, info.st_ino))
+
+    monkeypatch.setattr(links_mod.os, "fsync", traced_fsync)
+    row = adapter.operate(request(source), verify_only=False)
+    assert row.exit_code == 0 and row.action == "refreshed", row
+    assert len(set(os.listdir(commands_dir)) - before_commands) >= 2, "expected multiple command links created"
+    assert len(set(os.listdir(scripts_dir)) - before_scripts) >= 2, "expected multiple script links created"
+    assert fsync_ids.count(commands_id) == 1, f"expected 1 batched fsync on commands dir, got {fsync_ids}"
+    assert fsync_ids.count(scripts_id) == 1, f"expected 1 batched fsync on scripts dir, got {fsync_ids}"
+
+    # No-op second refresh performs zero fsyncs on either kind directory.
+    fsync_ids.clear()
+    noop = adapter.operate(request(source), verify_only=False)
+    assert noop.exit_code == 0 and noop.action == "unchanged", noop
+    assert commands_id not in fsync_ids and scripts_id not in fsync_ids, (
+        f"expected 0 kind-dir fsyncs on unchanged links refresh, got {fsync_ids}"
+    )
+
+    # Fault injection: EIO specifically on the modified scripts kind directory fails loudly (exit 1, action failed).
+    home_err = tmp_path / "home-err"
+    adapter_err = seed(home_err, source, ("scripts",))
+    scripts_err_dir = home_err / ".claude/scripts"
+    scripts_err_id = (os.lstat(scripts_err_dir).st_dev, os.lstat(scripts_err_dir).st_ino)
+    before_err_scripts = set(os.listdir(scripts_err_dir))
+    injected = {"hit": False}
+
+    def fail_scripts_dir_fsync(fd: int) -> None:
+        info = os.fstat(fd)
+        if (info.st_dev, info.st_ino) == scripts_err_id and not injected["hit"]:
+            injected["hit"] = True
+            raise OSError(errno.EIO, "simulated links dir fsync EIO")
+        real_fsync(fd)
+
+    monkeypatch.setattr(links_mod.os, "fsync", fail_scripts_dir_fsync)
+    failed = adapter_err.operate(request(source), verify_only=False)
+    assert injected["hit"], "expected os.fsync EIO injection on modified scripts dir to fire"
+    assert len(set(os.listdir(scripts_err_dir)) - before_err_scripts) >= 1, (
+        "expected link modifications before the injected directory barrier"
+    )
+    assert failed.exit_code == 1 and failed.action == "failed", failed
+    assert "OSError" in failed.reason, f"expected failure reason to report injected OSError, got {failed.reason!r}"
