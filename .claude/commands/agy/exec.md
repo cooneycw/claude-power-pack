@@ -5,7 +5,8 @@ allowed-tools: Bash(python3 ~/.claude/scripts/agy-run.py:*), Bash(AGY_RUNNER=*:*
 
 # Antigravity Exec: One-Shot Execution
 
-Run the pinned Antigravity CLI (`agy 1.6.2`) one-shot in the current directory
+Run an Antigravity CLI (`agy`) version in the measured version set in
+`lib/agy_run.py` (see `agy-run.py status`) one-shot in the current directory
 through `agy-run.py exec`, with allowlisted environment scrubbing, pre-flight
 version and login checks, bounded stdin prompt transport, process-group cleanup,
 and structured stream monitoring.

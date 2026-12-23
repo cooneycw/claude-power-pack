@@ -1,1 +1,1 @@
-{"case":"good-in-set-older-member","extra_measured_versions":["1.6.3"],"scenario":{"version":"1.6.2","response":"AGY-OLDER-IN-SET-OK"}}
+{"case":"good-in-set-older-member","extra_measured_versions":["@next_patch"],"scenario":{"version":"@oldest","response":"AGY-OLDER-IN-SET-OK"}}

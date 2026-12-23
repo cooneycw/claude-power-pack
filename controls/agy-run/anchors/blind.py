@@ -10,6 +10,16 @@ import argparse
 import json
 import subprocess
 import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+_ROOT = Path(__file__).resolve().parents[3]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+import lib.agy_run as agy_run  # noqa: E402
+
+_MEASURED_VERSIONS = list(agy_run.AGY_MEASURED_VERSIONS)
+_NEWEST_VERSION = agy_run.AGY_MEASURED_VERSIONS[-1]
 
 parser = argparse.ArgumentParser()
 parser.add_argument("command")
@@ -30,9 +40,9 @@ if args.command == "status":
         "status": "ready",
         "cli": {
             "installed": True,
-            "version": "1.6.2",
-            "pinned_version": "1.6.2",
-            "measured_versions": ["1.6.2"],
+            "version": _NEWEST_VERSION,
+            "pinned_version": _NEWEST_VERSION,
+            "measured_versions": _MEASURED_VERSIONS,
             "version_matches_pin": True,
             "error": None,
         },
@@ -81,7 +91,7 @@ if args.command == "exec":
     packet = {
         "schema": "agy-run-exec/1",
         "command": "exec",
-        "agy_version": "1.6.2",
+        "agy_version": _NEWEST_VERSION,
         "conversation_id": "blind-conv",
         "cwd": args.cwd,
         "requested_mode": "auto",

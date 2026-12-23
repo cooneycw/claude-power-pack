@@ -5,7 +5,8 @@ allowed-tools: Bash(python3 ~/.claude/scripts/agy-run.py:*), Bash(gh issue view:
 
 # Review through Antigravity
 
-Have the pinned Antigravity CLI (agy 1.6.2) review the branch's committed diff
+Have an Antigravity CLI (`agy`) version in the measured version set in
+`lib/agy_run.py` (see `agy-run.py status`) review the branch's committed diff
 through `agy-run.py`, and relay its findings attributed to **Antigravity (model
 unattested)**. This is an ADVISORY second opinion. agy reports no served model,
 so it cannot satisfy the `/flow:auto` counter-model review and produces no

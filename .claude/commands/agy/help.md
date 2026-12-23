@@ -4,7 +4,8 @@ description: Antigravity (agy) command family overview
 
 # Antigravity Commands
 
-Drive the pinned Antigravity CLI (`agy 1.6.2`) across the full symmetric
+Drive an Antigravity CLI (`agy`) version in the measured version set in
+`lib/agy_run.py` (see `agy-run.py status`) across the full symmetric
 model-class command set (`#2063`, `#2064`): read-only second opinions, one-shot
 execution, full issue lifecycle, and readiness checks.
 
@@ -16,7 +17,7 @@ execution, full issue lifecycle, and readiness checks.
 | `/agy:code_review [BASE]` | Read-only branch diff review via `agy-run.py code-review` (`## Findings`, advisory only) |
 | `/agy:exec <PROMPT>` | One-shot execution in the current directory via `agy-run.py exec` (greenfield non-git supported, redacted JSONL stream) |
 | `/agy:auto <ISSUE>` | Full issue lifecycle driven by AGY (worktree, plan record, non-skippable Step 3 approval stop, `#1886` receipt, quality gates, PR) |
-| `/agy:status` | Check `agy` install, pinned version (`1.6.2`), login state (refused by name), and `#1886` `AgyAdapter` readiness |
+| `/agy:status` | Check `agy` install, measured version set in `lib/agy_run.py` (see `agy-run.py status`), login state (refused by name), and `#1886` `AgyAdapter` readiness |
 | `/agy:help` | This help overview |
 
 ## Choosing a Command
@@ -47,7 +48,7 @@ measured `agy 1.5.30` capability declaration (`#2057`): `scope=general`,
 
 ## Prerequisites and Setup
 
-1. Install Antigravity CLI (`agy 1.6.2`) on `PATH`.
+1. Install an Antigravity CLI (`agy`) version in the measured version set in `lib/agy_run.py` (see `agy-run.py status`) on `PATH`.
 2. Sign in interactively with `agy` (CPP never reads or copies credentials).
 3. Install helper scripts via `/flow:repair` (`~/.claude/scripts/agy-run.py`).
 4. Verify readiness with `/agy:status`.

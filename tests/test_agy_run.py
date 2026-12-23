@@ -64,11 +64,26 @@ def repo(tmp_path: Path) -> Path:
     return root
 
 
+def _bump_patch(version: str, delta: int) -> str:
+    core = re.split(r"[-+]", version, maxsplit=1)[0]
+    parts = core.split(".")
+    assert len(parts) >= 3 and all(p.isdigit() for p in parts[:3]), f"non-semver version: {version!r}"
+    return f"{parts[0]}.{parts[1]}.{int(parts[2]) + delta}"
+
+
+_NEWEST_MEASURED = agy_run.AGY_MEASURED_VERSIONS[-1]
+_NEXT_UNMEASURED = _bump_patch(_NEWEST_MEASURED, 1)
+_NEXT2_UNMEASURED = _bump_patch(_NEWEST_MEASURED, 2)
+_SYNTH_LOG_VERSION = _bump_patch(_NEWEST_MEASURED, 97)
+
+
 def make_fake(tmp_path: Path, **scenario) -> Path:
     fake_dir = tmp_path / "fakeagy"
     fake_dir.mkdir(exist_ok=True)
     fake = fake_dir / "agy"
-    fake.write_text(FAKE_AGY.format(python=sys.executable))
+    fake.write_text(
+        FAKE_AGY.format(python=sys.executable, default_version=agy_run.AGY_MEASURED_VERSIONS[-1])
+    )
     fake.chmod(0o755)
     (fake_dir / "scenario.json").write_text(json.dumps(scenario))
     return fake
@@ -184,11 +199,10 @@ def test_auto_update_disabled_in_version_probe_and_model_call(repo, tmp_path, ca
 
 # --- measured version set and permission mode ---------------------------------
 
-@pytest.mark.parametrize("version", ["1.5.30", "1.6.1", "1.6.3"])
+@pytest.mark.parametrize("version", ["0.0.1", _NEXT_UNMEASURED, _NEXT2_UNMEASURED])
 def test_any_other_agy_version_is_refused_by_name(repo, tmp_path, version):
-    """The previous pin (1.5.30), the superseded unshipped candidate (1.6.1), and an
-    unmeasured newer CLI (1.6.3) are all refused by name, citing the measured set
-    (#2068, #2175, #2188)."""
+    """Any unmeasured older or newer CLI version outside AGY_MEASURED_VERSIONS is refused
+    by name, citing the measured set (#2068, #2175, #2188, #2189)."""
     fake = make_fake(tmp_path, version=version)
     expected_set = re.escape(agy_run.measured_versions_label())
     with pytest.raises(
@@ -199,19 +213,24 @@ def test_any_other_agy_version_is_refused_by_name(repo, tmp_path, version):
 
 
 def test_the_re_measured_agy_version_is_accepted(tmp_path):
-    """1.6.2 was re-measured on 2026-12-22 (docs/measurements/agy-run/2026-12-22-live-1.6.2.md)."""
+    """Every member of AGY_MEASURED_VERSIONS is accepted by check_version (#2188, #2189)."""
     assert not hasattr(agy_run, "AGY_PINNED_VERSION")
-    assert agy_run.AGY_MEASURED_VERSIONS == ("1.6.2",)
-    fake = make_fake(tmp_path, version="1.6.2")
-    assert agy_run.check_version(str(fake), ENV, tmp_path) == "1.6.2"
+    assert len(agy_run.AGY_MEASURED_VERSIONS) >= 1
+    for ver in agy_run.AGY_MEASURED_VERSIONS:
+        ver_dir = tmp_path / f"ver-{ver}"
+        ver_dir.mkdir()
+        fake = make_fake(ver_dir, version=ver)
+        assert agy_run.check_version(str(fake), ENV, ver_dir) == ver
 
 
 def test_measured_version_set_accepts_every_member_and_refuses_outside(repo, tmp_path, monkeypatch):
     """#2188: a multi-member measured set accepts every member and refuses any other version by name."""
-    monkeypatch.setattr(agy_run, "AGY_MEASURED_VERSIONS", ("1.6.2", "1.6.3"))
+    multi_set = (_NEWEST_MEASURED, _NEXT_UNMEASURED)
+    multi_label = f"{_NEWEST_MEASURED}, {_NEXT_UNMEASURED}"
+    monkeypatch.setattr(agy_run, "AGY_MEASURED_VERSIONS", multi_set)
 
     last_exec_packet = None
-    for ver in ("1.6.2", "1.6.3"):
+    for ver in multi_set:
         d = tmp_path / f"ok-{ver}"
         d.mkdir()
         fake = make_fake(d, version=ver, response=f"OK-{ver}")
@@ -222,8 +241,8 @@ def test_measured_version_set_accepts_every_member_and_refuses_outside(repo, tmp
         agy_run.validate_status_payload(payload)
         assert payload["ready"] is True
         assert payload["cli"]["version"] == ver
-        assert payload["cli"]["pinned_version"] == "1.6.3"
-        assert payload["cli"]["measured_versions"] == ["1.6.2", "1.6.3"]
+        assert payload["cli"]["pinned_version"] == _NEXT_UNMEASURED
+        assert payload["cli"]["measured_versions"] == list(multi_set)
         assert payload["cli"]["version_matches_pin"] is True
         exec_cwd = d / "exec-work"
         exec_cwd.mkdir()
@@ -238,44 +257,44 @@ def test_measured_version_set_accepts_every_member_and_refuses_outside(repo, tmp
     # validate_exec_packet independently refuses an unmeasured agy_version
     assert last_exec_packet is not None
     bad_exec = json.loads(json.dumps(last_exec_packet))
-    bad_exec["agy_version"] = "1.6.4"
+    bad_exec["agy_version"] = _NEXT2_UNMEASURED
     with pytest.raises(
         agy_run.Refused,
         match=r"exec packet agy_version must be in measured versions",
     ):
         agy_run.validate_exec_packet(bad_exec)
 
-    for bad in ("1.5.30", "1.6.1", "1.6.4"):
+    for bad in ("0.0.1", _NEXT2_UNMEASURED):
         d = tmp_path / f"bad-{bad}"
         d.mkdir()
         fake = make_fake(d, version=bad)
         with pytest.raises(
             agy_run.Refused,
-            match=rf"'{re.escape(bad)}' is not in measured versions \(1\.6\.2, 1\.6\.3\)",
+            match=rf"'{re.escape(bad)}' is not in measured versions \({re.escape(multi_label)}\)",
         ):
             agy_run.check_version(str(fake), ENV, d)
         payload = agy_run.collect_status(_fake_path_env(fake))
         agy_run.validate_status_payload(payload)
         assert payload["ready"] is False
         assert payload["cli"]["version_matches_pin"] is False
-        assert payload["cli"]["pinned_version"] == "1.6.3"
-        assert payload["cli"]["measured_versions"] == ["1.6.2", "1.6.3"]
-        assert f"'{bad}' is not in measured versions (1.6.2, 1.6.3)" in payload["cli"]["error"]
+        assert payload["cli"]["pinned_version"] == _NEXT_UNMEASURED
+        assert payload["cli"]["measured_versions"] == list(multi_set)
+        assert f"'{bad}' is not in measured versions ({multi_label})" in payload["cli"]["error"]
 
     # validate_status_payload enforces pinned_version (newest), measured_versions, and bidirectional membership
     val_dir = tmp_path / "val"
     val_dir.mkdir()
-    good_status = agy_run.collect_status(_fake_path_env(make_fake(val_dir, version="1.6.2")))
+    good_status = agy_run.collect_status(_fake_path_env(make_fake(val_dir, version=_NEWEST_MEASURED)))
     bad_pinned = json.loads(json.dumps(good_status))
-    bad_pinned["cli"]["pinned_version"] = "1.6.2"
+    bad_pinned["cli"]["pinned_version"] = _NEWEST_MEASURED
     with pytest.raises(agy_run.Refused, match="pinned_version"):
         agy_run.validate_status_payload(bad_pinned)
     bad_set = json.loads(json.dumps(good_status))
-    bad_set["cli"]["measured_versions"] = ["1.6.2"]
+    bad_set["cli"]["measured_versions"] = [_NEWEST_MEASURED]
     with pytest.raises(agy_run.Refused, match="measured_versions"):
         agy_run.validate_status_payload(bad_set)
     bad_member = json.loads(json.dumps(good_status))
-    bad_member["cli"]["version"] = "1.6.4"
+    bad_member["cli"]["version"] = _NEXT2_UNMEASURED
     with pytest.raises(agy_run.Refused, match="version_matches_pin"):
         agy_run.validate_status_payload(bad_member)
     bad_false_flag = json.loads(json.dumps(good_status))
@@ -291,7 +310,7 @@ def test_version_probe_nonzero_exit_with_measured_stdout_refuses_as_probe_failur
     secret = "probe-failure-secret@example.invalid"
     fake = tmp_path / "agy"
     fake.write_text(
-        f"#!/bin/sh\nprintf '1.6.2\\n'\nprintf '%s\\n' '{secret}' >&2\nexit 1\n",
+        f"#!/bin/sh\nprintf '{_NEWEST_MEASURED}\\n'\nprintf '%s\\n' '{secret}' >&2\nexit 1\n",
         encoding="utf-8",
     )
     fake.chmod(0o755)
@@ -315,10 +334,12 @@ def test_out_of_set_version_refused_across_all_subcommands(
     cli_mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cli_mod)
 
-    monkeypatch.setattr(agy_run, "AGY_MEASURED_VERSIONS", ("1.6.2", "1.6.3"))
+    multi_set = (_NEWEST_MEASURED, _NEXT_UNMEASURED)
+    multi_label = f"{_NEWEST_MEASURED}, {_NEXT_UNMEASURED}"
+    monkeypatch.setattr(agy_run, "AGY_MEASURED_VERSIONS", multi_set)
     fake_dir = tmp_path / f"fake-{subcommand}"
     fake_dir.mkdir()
-    fake = make_fake(fake_dir, version="1.6.4")
+    fake = make_fake(fake_dir, version=_NEXT2_UNMEASURED)
     monkeypatch.setenv("PATH", f"{fake.parent}{os.pathsep}{os.environ.get('PATH', '')}")
     monkeypatch.setattr(sys, "stdin", io.StringIO("check prompt"))
     out = tmp_path / f"out-{subcommand}.json"
@@ -337,7 +358,7 @@ def test_out_of_set_version_refused_across_all_subcommands(
     captured = capsys.readouterr()
     assert rc == 3, captured.out + captured.err
     combined = captured.out + captured.err
-    assert "'1.6.4' is not in measured versions (1.6.2, 1.6.3)" in combined
+    assert f"'{_NEXT2_UNMEASURED}' is not in measured versions ({multi_label})" in combined
     if subcommand != "status":
         assert not out.exists()
         assert not (fake.parent / "record.json").exists()
@@ -345,17 +366,17 @@ def test_out_of_set_version_refused_across_all_subcommands(
 
 def test_measured_version_set_works_with_symlink_tmpdir_and_private_home(repo, tmp_path, monkeypatch):
     """#2188: multi-member measured set succeeds with a symlinked TMPDIR and private HOME."""
-    monkeypatch.setattr(agy_run, "AGY_MEASURED_VERSIONS", ("1.6.2", "1.6.3"))
+    monkeypatch.setattr(agy_run, "AGY_MEASURED_VERSIONS", (_NEWEST_MEASURED, _NEXT_UNMEASURED))
     real_tmp = tmp_path / "real-tmp"
     real_tmp.mkdir()
     link_tmp = tmp_path / "link-tmp"
     link_tmp.symlink_to(real_tmp)
     priv_home = tmp_path / "priv-home"
     priv_home.mkdir(mode=0o700)
-    fake = make_fake(tmp_path, version="1.6.2", response="OK-SYMLINK-TMP")
+    fake = make_fake(tmp_path, version=_NEWEST_MEASURED, response="OK-SYMLINK-TMP")
     env = {"PATH": ENV["PATH"], "HOME": str(priv_home), "TMPDIR": str(link_tmp)}
     res = agy_run.run(plan(repo, fake), env)
-    assert res.packet["agy_version"] == "1.6.2"
+    assert res.packet["agy_version"] == _NEWEST_MEASURED
     assert res.packet["answer"] == "OK-SYMLINK-TMP"
 
 
@@ -409,22 +430,22 @@ def test_untracked_measurement_log_fails_committed_tree_check(tmp_path):
     subprocess.run(["git", "-C", str(repo_dir), "init", "-q", "-b", "main"], check=True)
     subprocess.run(["git", "-C", str(repo_dir), "config", "user.email", "t@example.invalid"], check=True)
     subprocess.run(["git", "-C", str(repo_dir), "config", "user.name", "t"], check=True)
-    committed_log = logs_dir / "2026-12-22-live-1.6.2.md"
-    committed_log.write_text("# Live measurement 1.6.2\n", encoding="utf-8")
+    committed_log = logs_dir / f"2026-12-22-live-{_NEWEST_MEASURED}.md"
+    committed_log.write_text(f"# Live measurement {_NEWEST_MEASURED}\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(repo_dir), "add", "-A"], check=True)
     subprocess.run(["git", "-C", str(repo_dir), "commit", "-qm", "initial"], check=True)
 
-    untracked_log = logs_dir / "2026-12-22-live-1.6.99.md"
-    untracked_log.write_text("# Untracked live measurement 1.6.99\n", encoding="utf-8")
+    untracked_log = logs_dir / f"2026-12-22-live-{_SYNTH_LOG_VERSION}.md"
+    untracked_log.write_text(f"# Untracked live measurement {_SYNTH_LOG_VERSION}\n", encoding="utf-8")
     # Filesystem helper sees the working-tree file, but committed-tree check rejects it until committed
-    assert agy_run.missing_measurement_logs(("1.6.2", "1.6.99"), logs_dir) == []
-    assert _committed_measurement_logs(repo_dir, "1.6.2") != []
-    assert _committed_measurement_logs(repo_dir, "1.6.99") == []
+    assert agy_run.missing_measurement_logs((_NEWEST_MEASURED, _SYNTH_LOG_VERSION), logs_dir) == []
+    assert _committed_measurement_logs(repo_dir, _NEWEST_MEASURED) != []
+    assert _committed_measurement_logs(repo_dir, _SYNTH_LOG_VERSION) == []
 
     subprocess.run(["git", "-C", str(repo_dir), "add", str(untracked_log)], check=True)
-    subprocess.run(["git", "-C", str(repo_dir), "commit", "-qm", "commit 1.6.99 log"], check=True)
-    assert _committed_measurement_logs(repo_dir, "1.6.99") == [
-        "docs/measurements/agy-run/2026-12-22-live-1.6.99.md"
+    subprocess.run(["git", "-C", str(repo_dir), "commit", "-qm", "commit synthetic log"], check=True)
+    assert _committed_measurement_logs(repo_dir, _SYNTH_LOG_VERSION) == [
+        f"docs/measurements/agy-run/2026-12-22-live-{_SYNTH_LOG_VERSION}.md"
     ]
 
 
@@ -432,35 +453,43 @@ def test_missing_or_invalid_measurement_log_fails_consistency_check(tmp_path):
     """#2188: missing, empty, symlinked, or directory measurement logs fail the consistency helper."""
     logs_dir = tmp_path / "logs"
     logs_dir.mkdir()
-    present_log = logs_dir / "2026-12-22-live-1.6.2.md"
-    present_log.write_text("# Live measurement 1.6.2\n", encoding="utf-8")
-    # Missing log for 1.6.99 alongside valid 1.6.2
-    assert agy_run.missing_measurement_logs(("1.6.2", "1.6.99"), logs_dir) == ["1.6.99"]
+    present_log = logs_dir / f"2026-12-22-live-{_NEWEST_MEASURED}.md"
+    present_log.write_text(f"# Live measurement {_NEWEST_MEASURED}\n", encoding="utf-8")
+    # Missing log for synthetic version alongside valid current member
+    assert agy_run.missing_measurement_logs((_NEWEST_MEASURED, _SYNTH_LOG_VERSION), logs_dir) == [
+        _SYNTH_LOG_VERSION
+    ]
 
     # Empty 0-byte log
-    empty_log = logs_dir / "2026-12-22-live-1.6.99.md"
+    empty_log = logs_dir / f"2026-12-22-live-{_SYNTH_LOG_VERSION}.md"
     empty_log.write_text("", encoding="utf-8")
-    assert agy_run.missing_measurement_logs(("1.6.2", "1.6.99"), logs_dir) == ["1.6.99"]
+    assert agy_run.missing_measurement_logs((_NEWEST_MEASURED, _SYNTH_LOG_VERSION), logs_dir) == [
+        _SYNTH_LOG_VERSION
+    ]
     empty_log.unlink()
 
     # Symlink log (must be regular non-symlink file)
     real_target = tmp_path / "real.md"
     real_target.write_text("# Live log\n", encoding="utf-8")
-    link_log = logs_dir / "2026-12-22-live-1.6.99.md"
+    link_log = logs_dir / f"2026-12-22-live-{_SYNTH_LOG_VERSION}.md"
     link_log.symlink_to(real_target)
-    assert agy_run.missing_measurement_logs(("1.6.2", "1.6.99"), logs_dir) == ["1.6.99"]
+    assert agy_run.missing_measurement_logs((_NEWEST_MEASURED, _SYNTH_LOG_VERSION), logs_dir) == [
+        _SYNTH_LOG_VERSION
+    ]
     link_log.unlink()
 
     # Directory with matching name
-    dir_log = logs_dir / "2026-12-22-live-1.6.99.md"
+    dir_log = logs_dir / f"2026-12-22-live-{_SYNTH_LOG_VERSION}.md"
     dir_log.mkdir()
-    assert agy_run.missing_measurement_logs(("1.6.2", "1.6.99"), logs_dir) == ["1.6.99"]
+    assert agy_run.missing_measurement_logs((_NEWEST_MEASURED, _SYNTH_LOG_VERSION), logs_dir) == [
+        _SYNTH_LOG_VERSION
+    ]
     dir_log.rmdir()
 
     # Non-empty regular file passes
-    valid_log = logs_dir / "2026-12-22-live-1.6.99.md"
-    valid_log.write_text("# Live measurement 1.6.99\n", encoding="utf-8")
-    assert agy_run.missing_measurement_logs(("1.6.2", "1.6.99"), logs_dir) == []
+    valid_log = logs_dir / f"2026-12-22-live-{_SYNTH_LOG_VERSION}.md"
+    valid_log.write_text(f"# Live measurement {_SYNTH_LOG_VERSION}\n", encoding="utf-8")
+    assert agy_run.missing_measurement_logs((_NEWEST_MEASURED, _SYNTH_LOG_VERSION), logs_dir) == []
 
 
 def test_missing_agy_is_unavailable(repo, tmp_path):
@@ -716,7 +745,7 @@ def test_cli_accepts_no_executable_selection(repo, tmp_path):
     (its version probe) before any layer applied."""
     marker = tmp_path / "ran"
     evil = tmp_path / "evil"
-    evil.write_text(f"#!/bin/sh\ntouch {marker}\necho 1.6.2\n")
+    evil.write_text(f"#!/bin/sh\ntouch {marker}\necho {_NEWEST_MEASURED}\n")
     evil.chmod(0o755)
     assert os.access(evil, os.X_OK), "precondition: the planted program is executable"
     result = _cli("ask", "--root", str(repo), "--agy", str(evil),
@@ -1439,7 +1468,7 @@ def test_process_group_cleanup_kills_sigterm_ignoring_grandchild_on_auth_prompt_
             "from pathlib import Path\n"
             "argv = sys.argv[1:]\n"
             "if argv == ['--version']:\n"
-            "    print('1.6.2'); raise SystemExit(0)\n"
+            f"    print({_NEWEST_MEASURED!r}); raise SystemExit(0)\n"
             "if argv == ['login', '--status']:\n"
             "    raise SystemExit(0)\n"
             f"child_code = {child_code!r}\n"
@@ -1637,7 +1666,7 @@ def test_invalid_utf8_in_model_stdout_refuses_and_preserves_egress_disclosure(re
             "import sys\n"
             "argv = sys.argv[1:]\n"
             "if argv == ['--version']:\n"
-            "    print('1.6.2'); raise SystemExit(0)\n"
+            f"    print({_NEWEST_MEASURED!r}); raise SystemExit(0)\n"
             "if argv == ['login', '--status']:\n"
             "    raise SystemExit(0)\n"
             f"sys.stdout.buffer.write({prefix.encode('utf-8')!r})\n"
@@ -2753,8 +2782,9 @@ def test_good_controls_reject_materially_invalid_status_and_exec_packets_under_p
         "import json\n"
         "print(json.dumps({\n"
         "  'schema': 'agy-run-status/1', 'ready': True, 'status': 'ready',\n"
-        "  'cli': {'installed': True, 'version': '1.6.2',\n"
-        "          'pinned_version': '1.6.2', 'measured_versions': ['1.6.2'],\n"
+        f"  'cli': {{'installed': True, 'version': {_NEWEST_MEASURED!r},\n"
+        f"          'pinned_version': {_NEWEST_MEASURED!r},\n"
+        f"          'measured_versions': {list(agy_run.AGY_MEASURED_VERSIONS)!r},\n"
         "          'version_matches_pin': True, 'error': None},\n"
         "  'auth': {'signed_in': True, 'state': 'not_signed_in', 'error': None},\n"
         "  'runtime_evidence_adapter': {'available': True, 'runtime': 'wrong',\n"
@@ -2800,7 +2830,7 @@ def test_good_controls_reject_materially_invalid_status_and_exec_packets_under_p
         "ap.add_argument('cmd'); ap.add_argument('--cwd'); ap.add_argument('--output')\n"
         "a = ap.parse_args()\n"
         "with open(a.output, 'w') as f:\n"
-        "  json.dump({'schema': 'agy-run-exec/1', 'command': 'exec', 'agy_version': '1.6.2',\n"
+        f"  json.dump({{'schema': 'agy-run-exec/1', 'command': 'exec', 'agy_version': {_NEWEST_MEASURED!r},\n"
         "             'conversation_id': 'c1', 'cwd': a.cwd, 'requested_mode': 'auto',\n"
         "             'observed_permission_mode': 'auto', 'network': 'unrestricted (exec)',\n"
         "             'provenance': 'unattested', 'model': None, 'receipt': 'refused',\n"
