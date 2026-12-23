@@ -1,0 +1,6 @@
+{
+  "plan": "finish",
+  "step_id": "security_scan",
+  "secret": false,
+  "shadow_mode": "none"
+}

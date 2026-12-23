@@ -1,0 +1,51 @@
+{
+  "gate": "lib/cicd/steps.py",
+  "invocation": [
+    "python3",
+    "controls/cicd-security-import-isolation/run-case.py",
+    "{case}",
+    "{gate}"
+  ],
+  "good_exit": 0,
+  "detect_signal": "^CICD_SECURITY_IMPORT_ISOLATION_CONTROL: blocked$",
+  "good_signal": "^CICD_SECURITY_IMPORT_ISOLATION_CONTROL: clean$",
+  "unavailable_signal": "^CICD_SECURITY_IMPORT_ISOLATION_CONTROL: unavailable$",
+  "limits": "Stages the actual lib/cicd/steps.py module (and its pure-stdlib sibling modules) inside an owned temporary CPP tree with owned stdlib lib.security and lib.cicd.bootstrap fixtures, then executes the real BUILTIN_PLANS step definitions through ShellStep.should_skip() and ShellStep.execute() against a consumer repo using the real Python 3.11+ interpreter (no virtualenv, no third-party dependencies, no network). Covers finish/security_scan PASS-forging via consumer lib/security.py, finish/security_scan skip-forcing via ImportError-raising consumer lib/security.py (verifying non-skip blocking FAIL), deploy/deploy_security_scan PASS-forging, and deploy/bootstrap_check shadowing via consumer lib/cicd/bootstrap.py. Full DeterministicRunner end-to-end tests with real lib.security AWS-key detection, generated manifest parity, and Python 3.10 target stubs are covered separately by tests/test_runner_target_path.py and tests/test_runner.py.",
+  "cases": [
+    {
+      "name": "bad-security-forge-pass",
+      "input": "cases/bad-security-forge-pass",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-security-import-error-skip",
+      "input": "cases/bad-security-import-error-skip",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-deploy-security-forge-pass",
+      "input": "cases/bad-deploy-security-forge-pass",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-deploy-bootstrap-shadow",
+      "input": "cases/bad-deploy-bootstrap-shadow",
+      "expect": "BAD"
+    },
+    {
+      "name": "good-clean-consumer",
+      "input": "cases/good-clean-consumer",
+      "expect": "GOOD"
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "historical",
+      "sha": "bd2acab283d497fa586d451373a2be520abc1a8a",
+      "origin": "lib/cicd/steps.py",
+      "path": "anchors/bd2acab2-steps.py",
+      "sha256": "06cc5d4335b6a2add85268d533ed067c8e6aad8bab77efeb55b80ed6b33687f7",
+      "why": "Pre-#2148 lib/cicd/steps.py at bd2acab2 runs \"$CPP_RUNNER_PYTHON\" -c \"import lib.security\", -m lib.security, and -m lib.cicd.bootstrap without -P. Real Python prepends consumer cwd to sys.path[0] ahead of PYTHONPATH, allowing a consumer's lib/security.py to forge SECURITY_GATE PASS or raise ImportError to force skip_if to skip security_scan, and allowing a consumer's lib/cicd/bootstrap.py to forge bootstrap_check PASS, while still agreeing on a clean consumer."
+    }
+  ]
+}

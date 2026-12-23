@@ -455,13 +455,13 @@ def generate_manifest(
     # the step env (derived from the CPP checkout location, not a hardcoded
     # "${HOME}/Projects/..." that breaks under a sandbox / alternate checkout) so
     # ``"$CPP_RUNNER_PYTHON" -m lib.security`` resolves wherever CPP lives (issue #534).
-    from .steps import _CPP_ROOT
+    from .steps import _CPP_ROOT, _SECURITY_FINISH_COMMAND, _SECURITY_SKIP_IF
 
     steps["security_scan"] = StepModel(
-        command="\"$CPP_RUNNER_PYTHON\" -m lib.security gate flow_finish",
+        command=_SECURITY_FINISH_COMMAND,
         description="Run security quick scan",
         timeout=120,
-        skip_if="! \"$CPP_RUNNER_PYTHON\" -c 'import lib.security' 2>/dev/null",
+        skip_if=_SECURITY_SKIP_IF,
         env={"PYTHONPATH": _CPP_ROOT},
     )
 
