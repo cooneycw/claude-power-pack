@@ -29,24 +29,60 @@ def _fits_af_unix(path: str) -> bool:
     return len(os.fsencode(normalized)) <= _MAX_SOCKET_TMPDIR_BYTES
 
 
+def _is_writable_dir(path: str) -> bool:
+    if not path or not os.path.isdir(path):
+        return False
+    try:
+        probe = tempfile.mkdtemp(prefix="cmc-probe-", dir=path)
+    except OSError:
+        return False
+    try:
+        os.rmdir(probe)
+    except OSError:
+        shutil.rmtree(probe, ignore_errors=True)
+    return True
+
+
+def _effective_temp_root() -> tuple[str | None, str]:
+    """Return ``(effective_dir, source)`` matching tempfile's search order."""
+    raw_tmpdir = os.environ.get("TMPDIR")
+    if raw_tmpdir and _is_writable_dir(raw_tmpdir):
+        return raw_tmpdir, "tmpdir"
+    for var in ("TEMP", "TMP"):
+        candidate = os.environ.get(var)
+        if candidate and _is_writable_dir(candidate):
+            return candidate, "env_or_system"
+    for candidate in ("/tmp", "/var/tmp", "/usr/tmp"):
+        if _is_writable_dir(candidate):
+            return candidate, "env_or_system"
+    cwd = os.getcwd()
+    if _is_writable_dir(cwd):
+        return cwd, "cwd"
+    return None, "none"
+
+
 def _resolve_socket_tmpdir(stack: contextlib.ExitStack) -> tuple[str | None, bool]:
     """Return ``(tmpdir_override_or_none, ok)`` for the coordinator's AF_UNIX socket.
 
-    Keeps an absolute short caller TMPDIR unchanged (returning ``(None, True)``)
+    Keeps a usable absolute short caller TMPDIR unchanged (returning ``(None, True)``)
     so outer gate-tmp roots and absolute symlink spellings remain authoritative.
-    Resolves a relative short caller TMPDIR against the launch directory so the
-    deeper linked-worktree child cannot turn it into an overlong socket path.
-    When the inherited temp root exceeds the AF_UNIX budget, allocates a private
-    0700 short directory cleaned up on *stack* exit; returns ``(None, False)``
-    if no writable short parent exists.
+    Resolves a usable relative short caller TMPDIR against the launch directory so
+    the deeper linked-worktree child cannot turn it into an overlong socket path.
+    When TMPDIR is unset or unusable, budgets the effective temp root (TEMP/TMP/system
+    fallback) and pins it if short, or allocates a private 0700 short directory cleaned
+    up on *stack* exit when the effective root exceeds the AF_UNIX budget. Returns
+    ``(None, False)`` if no writable AF_UNIX-safe temp directory exists.
     """
-    raw = os.environ.get("TMPDIR")
-    current = raw or tempfile.gettempdir()
-    resolved = os.path.abspath(current)
-    if _fits_af_unix(resolved):
-        if raw and not os.path.isabs(raw):
+    raw_tmpdir = os.environ.get("TMPDIR")
+    effective, source = _effective_temp_root()
+    if effective is not None:
+        resolved = os.path.abspath(effective)
+        if _fits_af_unix(resolved):
+            if source == "tmpdir" and os.path.isabs(effective):
+                return None, True
+            if source == "env_or_system" and not raw_tmpdir and os.path.isabs(effective):
+                return None, True
             return resolved, True
-        return None, True
     for base in _SHORT_TMP_CANDIDATES:
         if not base or not os.path.isdir(base):
             continue
@@ -65,6 +101,41 @@ def _resolve_socket_tmpdir(stack: contextlib.ExitStack) -> tuple[str | None, boo
         stack.callback(shutil.rmtree, short_dir, True)
         return short_dir, True
     return None, False
+
+
+def _stage_py_bin(work: Path, stack: contextlib.ExitStack) -> Path | None:
+    """Create a private 0700 directory containing only a ``python3`` symlink.
+
+    Uses ``work / "pybin"`` when *work* contains no ``os.pathsep``; otherwise
+    stages a private 0700 fallback directory cleaned up on *stack* exit so a
+    colon-containing TMPDIR never splits into unintended PATH entries.
+    """
+    if os.pathsep not in str(work):
+        py_bin = work / "pybin"
+        py_bin.mkdir(mode=0o700)
+        os.chmod(py_bin, 0o700)
+        os.symlink(os.path.abspath(sys.executable), py_bin / "python3")
+        return py_bin
+    for base in _SHORT_TMP_CANDIDATES:
+        if not base or os.pathsep in base or not os.path.isdir(base):
+            continue
+        try:
+            py_dir = tempfile.mkdtemp(prefix="cmc-py-", dir=base)
+        except OSError:
+            continue
+        try:
+            if os.pathsep in py_dir:
+                shutil.rmtree(py_dir, ignore_errors=True)
+                continue
+            os.chmod(py_dir, 0o700)
+            py_bin = Path(py_dir)
+            os.symlink(os.path.abspath(sys.executable), py_bin / "python3")
+        except OSError:
+            shutil.rmtree(py_dir, ignore_errors=True)
+            continue
+        stack.callback(shutil.rmtree, py_dir, True)
+        return py_bin
+    return None
 
 
 def main(argv=None):
@@ -86,9 +157,19 @@ def main(argv=None):
         if not tmp_ok:
             print("MERGE_COORDINATION_CONTROL: unavailable (no writable AF_UNIX-safe TMPDIR)")
             return 3
-        work = Path(
-            os.path.abspath(stack.enter_context(tempfile.TemporaryDirectory(prefix="merge-coordination-control-")))
-        )
+        work_parent = short_tmpdir
+        if work_parent is None:
+            raw_tmpdir = os.environ.get("TMPDIR")
+            if raw_tmpdir and os.path.isdir(raw_tmpdir):
+                work_parent = raw_tmpdir
+        try:
+            work_raw = stack.enter_context(
+                tempfile.TemporaryDirectory(prefix="merge-coordination-control-", dir=work_parent)
+            )
+        except OSError:
+            print("MERGE_COORDINATION_CONTROL: unavailable (cannot create control workspace)")
+            return 3
+        work = Path(os.path.abspath(work_raw))
         scripts = work / "driver/scripts"
         scripts.mkdir(parents=True)
         for name in ("gh-pr-merge.sh", "coordination-admission.sh"):
@@ -96,11 +177,13 @@ def main(argv=None):
         shutil.copyfile(gate, scripts / "gh-pr-merge-coordination.py")
         home = work / "home"
         xdg = work / "xdg"
-        py_bin = work / "pybin"
-        for directory in (home, xdg, py_bin):
+        for directory in (home, xdg):
             directory.mkdir(mode=0o700)
             os.chmod(directory, 0o700)
-        os.symlink(os.path.abspath(sys.executable), py_bin / "python3")
+        py_bin = _stage_py_bin(work, stack)
+        if py_bin is None:
+            print("MERGE_COORDINATION_CONTROL: unavailable (no PATH-safe directory for python3 pin)")
+            return 3
         host_path = os.environ.get("PATH", "")
         pinned_path = f"{py_bin}{os.pathsep}{host_path}" if host_path else str(py_bin)
 

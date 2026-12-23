@@ -6,9 +6,11 @@ import contextlib
 import importlib.util
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -502,6 +504,10 @@ def _load_control_runner():
     return module
 
 
+def _load_control_spec() -> dict:
+    return json.loads((merge.ROOT / "controls/gh-pr-merge-coordination/control.json").read_text(encoding="utf-8"))
+
+
 def _run_control_case(
     case: str,
     *,
@@ -509,11 +515,21 @@ def _run_control_case(
     env: dict[str, str],
     cwd: Path = merge.ROOT,
     python_bin: str = sys.executable,
-    python_flags: tuple[str, ...] = (),
+    use_registered_invocation: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     family = merge.ROOT / "controls/gh-pr-merge-coordination"
+    if use_registered_invocation:
+        spec = _load_control_spec()
+        cmd = [
+            python_bin if part == "python3" else (
+                str(gate) if part == "{gate}" else (str(family / "cases" / case) if part == "{case}" else part)
+            )
+            for part in spec["invocation"]
+        ]
+    else:
+        cmd = [python_bin, str(family / "run_case.py"), str(gate), str(family / "cases" / case)]
     return subprocess.run(
-        [python_bin, *python_flags, str(family / "run_case.py"), str(gate), str(family / "cases" / case)],
+        cmd,
         cwd=cwd,
         env=env,
         capture_output=True,
@@ -522,16 +538,31 @@ def _run_control_case(
     )
 
 
+def _writable_short_temp_parent() -> Path | None:
+    return next(
+        (Path(p) for p in ("/tmp", "/var/tmp") if os.path.isdir(p) and os.access(p, os.W_OK)),
+        None,
+    )
+
+
 def test_control_survives_long_tmpdir_above_af_unix_limit(tmp_path):
     """Red-first anchor (a) for #2133: TMPDIR >= 85 bytes failed AF_UNIX bind on 545c074c."""
-    runner = _load_control_runner()
-    pad = max(1, (runner._MAX_SOCKET_TMPDIR_BYTES + 6) - len(str(tmp_path)) - 1)
+    # Independent 90-byte target (above both 80-byte macOS and 84-byte Linux limits)
+    # so the test does not depend on newly added runner symbols.
+    pad = max(1, 90 - len(os.fsencode(str(tmp_path))) - 1)
     long_tmp = tmp_path / ("t" * pad)
     long_tmp.mkdir()
-    assert len(os.fsencode(str(long_tmp))) >= runner._MAX_SOCKET_TMPDIR_BYTES + 1
+    assert len(os.fsencode(str(long_tmp))) >= 90
     home = tmp_path / "home"
     home.mkdir()
     env = {"HOME": str(home), "PATH": os.environ["PATH"], "TMPDIR": str(long_tmp)}
+
+    if _writable_short_temp_parent() is None:
+        # When neither /tmp nor /var/tmp is writable, unavailable (exit 3) is the supported verdict.
+        good = _run_control_case("good-held", env=env)
+        assert good.returncode == 3, good.stdout + good.stderr
+        assert "MERGE_COORDINATION_CONTROL: unavailable" in good.stdout
+        return
 
     for cwd in (merge.ROOT, tmp_path):
         good = _run_control_case("good-held", env=env, cwd=cwd)
@@ -590,7 +621,11 @@ def test_control_survives_noisy_home_usercustomize(tmp_path):
         if not str(user_site).startswith(str(hostile_home)):
             continue
         user_site.mkdir(parents=True, exist_ok=True)
-        (user_site / "usercustomize.py").write_text("print('noise-from-home-usersite')\n", encoding="utf-8")
+        # Unterminated prefix banner would defeat ^-anchored control.json signals
+        # if the registered invocation failed to suppress outer user-site startup.
+        (user_site / "usercustomize.py").write_text(
+            "print('banner-from-home-usersite ', end='')\n", encoding="utf-8"
+        )
         probe = subprocess.run(
             [candidate, "-c", "print('ok')"],
             env={"HOME": str(hostile_home), "PATH": os.environ["PATH"]},
@@ -598,7 +633,7 @@ def test_control_survives_noisy_home_usercustomize(tmp_path):
             text=True,
             check=False,
         )
-        if "noise-from-home-usersite" in probe.stdout:
+        if "banner-from-home-usersite ok" in probe.stdout:
             selected_python = candidate
             break
     assert selected_python is not None, (
@@ -615,19 +650,26 @@ def test_control_survives_noisy_home_usercustomize(tmp_path):
         "PATH": f"{selected_dir}{os.pathsep}{os.environ['PATH']}",
         "TMPDIR": str(short_tmp),
     }
-    # Pass -s only to the outer runner so child python3 invocations inside
-    # gh-pr-merge.sh and fake-lock.py rely solely on run_case.py's HOME and
-    # PYTHONNOUSERSITE=1 isolation.
-    good = _run_control_case("good-held", env=env, python_bin=selected_python, python_flags=("-s",))
+    spec = _load_control_spec()
+    good_sig = re.compile(spec["good_signal"], re.MULTILINE)
+    detect_sig = re.compile(spec["detect_signal"], re.MULTILINE)
+
+    # Exercise the actual registered control.json invocation (without test-added flags)
+    # so outer startup isolation and child isolation are both verified against anchored signals.
+    good = _run_control_case(
+        "good-held", env=env, python_bin=selected_python, use_registered_invocation=True
+    )
     assert good.returncode == 0, good.stdout + good.stderr
-    assert "MERGE_COORDINATION_CONTROL: merged" in good.stdout
-    assert "noise-from-home-usersite" not in good.stdout
+    assert good_sig.search(good.stdout), good.stdout
+    assert "banner-from-home-usersite" not in good.stdout
 
     for bad_case in ("bad-unavailable", "bad-begin-unavailable"):
-        bad = _run_control_case(bad_case, env=env, python_bin=selected_python, python_flags=("-s",))
+        bad = _run_control_case(
+            bad_case, env=env, python_bin=selected_python, use_registered_invocation=True
+        )
         assert bad.returncode == 1, bad.stdout + bad.stderr
-        assert "MERGE_COORDINATION_CONTROL: refused before merge" in bad.stdout
-        assert "noise-from-home-usersite" not in bad.stdout
+        assert detect_sig.search(bad.stdout), bad.stdout
+        assert "banner-from-home-usersite" not in bad.stdout
 
 
 def test_control_pins_python3_to_sys_executable_over_decoy_on_path(tmp_path):
@@ -658,8 +700,8 @@ def test_control_pins_python3_to_sys_executable_over_decoy_on_path(tmp_path):
     assert not sentinel.exists(), "decoy python3 ahead of PATH must not be invoked when run_case pins sys.executable"
 
 
-def test_control_defensive_guard_decoy_kyle_lock_and_home_config(tmp_path):
-    """Defensive guard (passes on 545c074c): decoy kyle-lock on PATH and HOME config never reach the control."""
+def test_control_isolates_home_xdg_and_decoy_kyle_lock(tmp_path):
+    """Verify HOME and XDG_CONFIG_HOME are private fixture dirs and decoy kyle-lock never runs."""
     decoy_bin = tmp_path / "decoy_bin"
     decoy_bin.mkdir()
     sentinel = tmp_path / "decoy-invoked.marker"
@@ -674,20 +716,52 @@ def test_control_defensive_guard_decoy_kyle_lock_and_home_config(tmp_path):
     decoy.chmod(0o755)
 
     decoy_home = tmp_path / "decoy_home"
+    decoy_xdg = tmp_path / "decoy_xdg"
     (decoy_home / ".config/kyle").mkdir(parents=True)
     (decoy_home / ".config/kyle/lock.json").write_text('{"url":"http://127.0.0.1:1"}\n', encoding="utf-8")
-    (decoy_home / ".config/claude-power-pack/coordination").mkdir(parents=True)
-    (decoy_home / ".config/claude-power-pack/coordination/admission").write_text("on\n", encoding="utf-8")
+    (decoy_xdg / "claude-power-pack/coordination").mkdir(parents=True)
+    (decoy_xdg / "claude-power-pack/coordination/admission").write_text("on\n", encoding="utf-8")
+
+    # Instrumented coordinator wrapper records the live HOME / XDG_CONFIG_HOME /
+    # PYTHONNOUSERSITE seen by the candidate before delegating to the real coordinator.
+    observed_file = tmp_path / "observed-env.json"
+    wrapped_gate = tmp_path / "wrapped_coordinator.py"
+    wrapped_gate.write_text(
+        "import json, os, runpy, stat, sys\n"
+        f"out = {str(observed_file)!r}\n"
+        "home = os.environ.get('HOME', '')\n"
+        "xdg = os.environ.get('XDG_CONFIG_HOME', '')\n"
+        "payload = {\n"
+        "    'HOME': home,\n"
+        "    'XDG_CONFIG_HOME': xdg,\n"
+        "    'PYTHONNOUSERSITE': os.environ.get('PYTHONNOUSERSITE', ''),\n"
+        "    'home_mode': stat.S_IMODE(os.stat(home).st_mode) if os.path.isdir(home) else None,\n"
+        "    'xdg_mode': stat.S_IMODE(os.stat(xdg).st_mode) if os.path.isdir(xdg) else None,\n"
+        "}\n"
+        "with open(out, 'w', encoding='utf-8') as fh:\n"
+        "    json.dump(payload, fh)\n"
+        f"runpy.run_path({str(COORDINATOR)!r}, run_name='__main__')\n",
+        encoding="utf-8",
+    )
 
     env = {
         "HOME": str(decoy_home),
+        "XDG_CONFIG_HOME": str(decoy_xdg),
         "PATH": f"{decoy_bin}{os.pathsep}{os.environ['PATH']}",
         "TMPDIR": str(tmp_path),
         "CPP_KYLE_LOCK_BIN": str(decoy),
     }
-    good = _run_control_case("good-held", env=env)
+    good = _run_control_case("good-held", gate=wrapped_gate, env=env)
     assert good.returncode == 0, good.stdout + good.stderr
     assert "MERGE_COORDINATION_CONTROL: merged" in good.stdout
+    observed = json.loads(observed_file.read_text(encoding="utf-8"))
+    assert observed["HOME"] != str(decoy_home)
+    assert observed["XDG_CONFIG_HOME"] != str(decoy_xdg)
+    assert observed["HOME"] != observed["XDG_CONFIG_HOME"]
+    assert observed["home_mode"] == 0o700
+    assert observed["xdg_mode"] == 0o700
+    assert observed["PYTHONNOUSERSITE"] == "1"
+
     for bad_case in ("bad-unavailable", "bad-begin-unavailable"):
         bad = _run_control_case(bad_case, env=env)
         assert bad.returncode == 1, bad.stdout + bad.stderr
@@ -736,31 +810,163 @@ def test_control_bad_case_refuses_pre_authority_exit_75_as_unavailable(tmp_path)
     assert "MERGE_COORDINATION_CONTROL: unavailable" in begin_res.stdout
 
 
-def test_control_preserves_short_tmpdir_and_reports_unavailable_when_fallback_unwritable(
-    tmp_path, monkeypatch, capsys
-):
-    """Exercise AF_UNIX boundary, relative TMPDIR, fallback recovery, and PermissionError exhaustion."""
+def test_control_af_unix_budget_independent_of_implementation():
+    """Verify exact Linux (84/85) or macOS (80/81) byte budgets, multibyte UTF-8, and real socket bind."""
     runner = _load_control_runner()
-    usable_parent = next(
-        (Path(p) for p in ("/tmp", "/var/tmp") if os.path.isdir(p) and os.access(p, os.W_OK)),
-        None,
-    )
-    assert usable_parent is not None, "no writable short temp parent (/tmp or /var/tmp) on host"
+    expected_max = 80 if sys.platform == "darwin" else 84
 
+    # Independent literal byte counts (not derived from runner._MAX_SOCKET_TMPDIR_BYTES).
+    fits_ascii = "/" + "a" * (expected_max - 1)
+    over_ascii = "/" + "a" * expected_max
+    assert len(os.fsencode(fits_ascii)) == expected_max
+    assert len(os.fsencode(over_ascii)) == expected_max + 1
+    assert runner._fits_af_unix(fits_ascii) is True
+    assert runner._fits_af_unix(over_ascii) is False
+
+    # Multibyte UTF-8 path: fewer characters than expected_max, but expected_max + 1 UTF-8 bytes.
+    multibyte_over = "/" + "a" * (expected_max - 4) + "éé"
+    assert len(multibyte_over) == expected_max - 1
+    assert len(os.fsencode(multibyte_over)) == expected_max + 1
+    assert runner._fits_af_unix(multibyte_over) is False
+
+    # Confirm the kernel's actual AF_UNIX sun_path limit matches expected_max + 23 bytes
+    # when a short writable parent is available on this host.
+    usable_parent = _writable_short_temp_parent()
+    if usable_parent is not None:
+        base = Path(tempfile.mkdtemp(prefix="sb-", dir=str(usable_parent)))
+        try:
+            pad_max = expected_max - len(os.fsencode(str(base))) - 1
+            if pad_max >= 1:
+                at_limit_dir = base / ("x" * pad_max)
+                sock_parent = at_limit_dir / "cpp-merge-12345678"
+                sock_parent.mkdir(parents=True)
+                ok_sock_path = str(sock_parent / "rpc")
+                assert len(os.fsencode(str(at_limit_dir))) == expected_max
+                assert len(os.fsencode(ok_sock_path)) == expected_max + 23
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s_ok:
+                    s_ok.bind(ok_sock_path)
+
+                over_dir = base / ("y" * (pad_max + 1))
+                over_parent = over_dir / "cpp-merge-12345678"
+                over_parent.mkdir(parents=True)
+                over_sock_path = str(over_parent / "rpc")
+                assert len(os.fsencode(str(over_dir))) == expected_max + 1
+                assert len(os.fsencode(over_sock_path)) == expected_max + 24
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s_bad:
+                    with pytest.raises(OSError):
+                        s_bad.bind(over_sock_path)
+        finally:
+            shutil.rmtree(base, ignore_errors=True)
+
+
+def test_control_reports_unavailable_when_all_fallback_candidates_unwritable(tmp_path, monkeypatch, capsys):
+    """Exhausting fallback candidates with PermissionError reports unavailable (exit 3) without needing /tmp."""
+    runner = _load_control_runner()
+    pad = max(1, 90 - len(os.fsencode(str(tmp_path))) - 1)
+    long_tmp = tmp_path / ("l" * pad)
+    long_tmp.mkdir()
+    monkeypatch.setenv("TMPDIR", str(long_tmp))
+    monkeypatch.delenv("TEMP", raising=False)
+    monkeypatch.delenv("TMP", raising=False)
+
+    def _deny_all(suffix=None, prefix=None, dir=None):
+        raise PermissionError("injected unwritable candidate")
+
+    monkeypatch.setattr(runner, "_SHORT_TMP_CANDIDATES", (str(tmp_path),))
+    monkeypatch.setattr(runner.tempfile, "mkdtemp", _deny_all)
+    family = merge.ROOT / "controls/gh-pr-merge-coordination"
+    rc = runner.main([str(COORDINATOR), str(family / "cases/good-held")])
+    out = capsys.readouterr().out
+    assert rc == 3, out
+    assert "MERGE_COORDINATION_CONTROL: unavailable" in out
+
+
+def test_control_handles_missing_short_tmpdir_with_long_temp(tmp_path):
+    """Unusable short TMPDIR (/missing) with a 90-byte TEMP must not bypass the socket budget."""
+    pad = max(1, 90 - len(os.fsencode(str(tmp_path))) - 1)
+    long_temp = tmp_path / ("t" * pad)
+    long_temp.mkdir()
+    missing_short = "/nonexistent-short-tmpdir-2133"
+    assert not os.path.exists(missing_short)
+    env = {
+        "HOME": str(tmp_path),
+        "PATH": os.environ["PATH"],
+        "TMPDIR": missing_short,
+        "TEMP": str(long_temp),
+    }
+    res = _run_control_case("good-held", env=env)
+    if _writable_short_temp_parent() is None:
+        assert res.returncode == 3, res.stdout + res.stderr
+        assert "MERGE_COORDINATION_CONTROL: unavailable" in res.stdout
+    else:
+        assert res.returncode == 0, res.stdout + res.stderr
+        assert "MERGE_COORDINATION_CONTROL: merged" in res.stdout
+
+
+def test_control_handles_colon_in_tmpdir_without_splitting_path(tmp_path, monkeypatch, capsys):
+    """A colon-containing TMPDIR must never inject split PATH entries or lose the python3 pin."""
+    usable_parent = _writable_short_temp_parent()
+    if usable_parent is not None:
+        colon_tmp = Path(tempfile.mkdtemp(prefix="cmc:42-", dir=str(usable_parent)))
+        observed_file = tmp_path / "colon-path.json"
+        wrapped_gate = tmp_path / "inspect_path_gate.py"
+        wrapped_gate.write_text(
+            "import json, os, runpy\n"
+            f"out = {str(observed_file)!r}\n"
+            "with open(out, 'w', encoding='utf-8') as fh:\n"
+            "    json.dump({'PATH': os.environ.get('PATH', '')}, fh)\n"
+            f"runpy.run_path({str(COORDINATOR)!r}, run_name='__main__')\n",
+            encoding="utf-8",
+        )
+        try:
+            env = {"HOME": str(tmp_path), "PATH": os.environ["PATH"], "TMPDIR": str(colon_tmp)}
+            good = _run_control_case("good-held", gate=wrapped_gate, env=env)
+            assert good.returncode == 0, good.stdout + good.stderr
+            assert "MERGE_COORDINATION_CONTROL: merged" in good.stdout
+            observed_path = json.loads(observed_file.read_text(encoding="utf-8"))["PATH"]
+            first_entry = observed_path.split(os.pathsep)[0]
+            assert "cmc:42-" not in first_entry
+            assert not any("cmc" in part and "42-" in part for part in observed_path.split(os.pathsep))
+        finally:
+            shutil.rmtree(colon_tmp, ignore_errors=True)
+
+    # Even without host /tmp, when no pathsep-free fallback is writable, staging fails closed (exit 3).
+    runner = _load_control_runner()
+    colon_work = tmp_path / "build:42"
+    colon_work.mkdir()
+    monkeypatch.setenv("TMPDIR", str(colon_work))
+    real_mkdtemp = tempfile.mkdtemp
+
+    def _deny_py_fallback(suffix=None, prefix=None, dir=None):
+        if prefix == "cmc-py-":
+            raise PermissionError("no pathsep-free fallback")
+        return real_mkdtemp(suffix=suffix, prefix=prefix, dir=dir)
+
+    monkeypatch.setattr(runner.tempfile, "mkdtemp", _deny_py_fallback)
+    with contextlib.ExitStack() as stack:
+        assert runner._stage_py_bin(colon_work, stack) is None
+    if len(os.fsencode(str(colon_work))) <= (80 if sys.platform == "darwin" else 84):
+        family = merge.ROOT / "controls/gh-pr-merge-coordination"
+        rc = runner.main([str(COORDINATOR), str(family / "cases/good-held")])
+        out = capsys.readouterr().out
+        assert rc == 3, out
+        assert "MERGE_COORDINATION_CONTROL: unavailable" in out
+
+
+def test_control_preserves_short_tmpdir_and_recovers_on_second_fallback(tmp_path, monkeypatch):
+    """Short direct/symlink TMPDIRs stay unchanged; relative TMPDIR resolves; 2nd fallback recovers."""
+    usable_parent = _writable_short_temp_parent()
+    if usable_parent is None:
+        pytest.skip("host has no writable /tmp or /var/tmp for short-path and fallback-recovery checks")
+
+    runner = _load_control_runner()
     real_short = Path(tempfile.mkdtemp(prefix="cs-", dir=str(usable_parent)))
     link_short = Path(f"{real_short}-l")
     second_short = Path(tempfile.mkdtemp(prefix="c2-", dir=str(usable_parent)))
     try:
         link_short.symlink_to(real_short, target_is_directory=True)
 
-        # 1. Exact AF_UNIX boundary: max length fits; max+1 triggers fallback.
-        exact_len = runner._MAX_SOCKET_TMPDIR_BYTES
-        exact_path = "/" + "a" * (exact_len - 1)
-        over_path = "/" + "a" * exact_len
-        assert runner._fits_af_unix(exact_path) is True
-        assert runner._fits_af_unix(over_path) is False
-
-        # 2. Absolute short direct and short symlink TMPDIRs stay unchanged.
+        # 1. Absolute short direct and short symlink TMPDIRs stay unchanged.
         for short_path in (real_short, link_short):
             monkeypatch.setenv("TMPDIR", str(short_path))
             with contextlib.ExitStack() as stack:
@@ -768,24 +974,24 @@ def test_control_preserves_short_tmpdir_and_reports_unavailable_when_fallback_un
                 assert ok is True
                 assert override is None
 
-        # 3. Relative short TMPDIR (TMPDIR=.) resolves against launch cwd so
-        #    a deeper linked-worktree child cannot re-resolve it over limit.
+        # 2. Relative short TMPDIR (TMPDIR=.) resolves against physical launch cwd
+        #    (comparing against Path.cwd() handles macOS /tmp -> /private/tmp).
         monkeypatch.chdir(real_short)
         monkeypatch.setenv("TMPDIR", ".")
         with contextlib.ExitStack() as stack:
             override, ok = runner._resolve_socket_tmpdir(stack)
             assert ok is True
-            assert override == str(real_short)
-        # End-to-end relative TMPDIR=. from a short cwd whose nested child would be deeper.
+            assert override == str(Path.cwd())
         rel_env = {"HOME": str(tmp_path), "PATH": os.environ["PATH"], "TMPDIR": "."}
         rel_good = _run_control_case("good-held", env=rel_env, cwd=real_short)
         assert rel_good.returncode == 0, rel_good.stdout + rel_good.stderr
         assert "MERGE_COORDINATION_CONTROL: merged" in rel_good.stdout
 
-        # 4. Long TMPDIR allocates a private 0700 dir under the second candidate
+        # 3. Long TMPDIR allocates a private 0700 dir under the second candidate
         #    when the first existing candidate fails mkdtemp with PermissionError,
         #    and cleans it up when ExitStack exits.
-        long_tmp = tmp_path / ("l" * max(1, (runner._MAX_SOCKET_TMPDIR_BYTES + 6) - len(str(tmp_path)) - 1))
+        pad = max(1, 90 - len(os.fsencode(str(tmp_path))) - 1)
+        long_tmp = tmp_path / ("l" * pad)
         long_tmp.mkdir()
         monkeypatch.setenv("TMPDIR", str(long_tmp))
         real_mkdtemp = tempfile.mkdtemp
@@ -806,18 +1012,6 @@ def test_control_preserves_short_tmpdir_and_reports_unavailable_when_fallback_un
             assert created.stat().st_mode & 0o777 == 0o700
             assert runner._fits_af_unix(override)
         assert not created.exists(), "fallback short TMPDIR must be cleaned up on exit"
-
-        # 5. Long TMPDIR where every existing candidate raises PermissionError
-        #    from mkdtemp reports unavailable (exit 3), never BAD.
-        def _deny_all(suffix=None, prefix=None, dir=None):
-            raise PermissionError("injected unwritable candidate")
-
-        monkeypatch.setattr(runner.tempfile, "mkdtemp", _deny_all)
-        family = merge.ROOT / "controls/gh-pr-merge-coordination"
-        rc = runner.main([str(COORDINATOR), str(family / "cases/good-held")])
-        out = capsys.readouterr().out
-        assert rc == 3, out
-        assert "MERGE_COORDINATION_CONTROL: unavailable" in out
     finally:
         if link_short.is_symlink() or link_short.exists():
             link_short.unlink()
