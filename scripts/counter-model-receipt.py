@@ -3460,6 +3460,67 @@ def _clear_verified_default_config(*, cwd: Path | None = None, mark_failed: bool
             pass
 
 
+# One deadline across every observed-head tree a single preparation fetches
+# (Codex pass 5, #2170): the per-command timeouts alone let a branch with many
+# partial receipts spend unbounded time on a slow promisor remote.
+MATERIALIZE_DEADLINE_SECONDS = 300.0
+
+
+def _materialize_observed_trees(heads: list[str], head_oid: str, cwd: Path) -> None:
+    """Fetch the committed trees of partial-receipt observed heads (#2170).
+
+    Only a commit this checkout already holds and that HEAD contains is
+    fetched: a receipt naming a foreign or unreachable head fetches nothing, and
+    the verifier refuses it offline exactly as before. `merge-base
+    --is-ancestor` exits 1 for "not an ancestor" and other codes for errors, so
+    only 1 skips; an error, a timeout or a spent deadline is EvidenceUnknown,
+    never a silent skip (Codex pass 5).
+    """
+    deadline = time.monotonic() + MATERIALIZE_DEADLINE_SECONDS
+
+    def remaining(cap: float, what: str) -> float:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise EvidenceUnknown(
+                f"tree preparation exceeded its {MATERIALIZE_DEADLINE_SECONDS:g}s deadline before {what}"
+            )
+        return min(cap, left)
+
+    for observed in heads:
+        if not _git_commit_exists(cwd, observed):
+            continue
+        try:
+            reachable = subprocess.run(
+                ["git", "-c", "protocol.allow=never", "merge-base", "--is-ancestor", observed, head_oid],
+                env=_offline_git_env(),
+                capture_output=True,
+                text=True,
+                timeout=remaining(10, f"the ancestry check of {observed}"),
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise EvidenceUnknown(f"ancestry check of observed head {observed} failed: {exc}") from exc
+        if reachable.returncode == 1:
+            continue
+        if reachable.returncode != 0:
+            raise EvidenceUnknown(
+                f"ancestry check of observed head {observed} exited {reachable.returncode}: "
+                f"{reachable.stderr.strip()[:200]}"
+            )
+        try:
+            observed_tree = subprocess.run(
+                ["git", "cat-file", "-e", f"{observed}^{{tree}}"],
+                capture_output=True,
+                text=True,
+                timeout=remaining(60, f"fetching the tree of {observed}"),
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise EvidenceUnknown(f"could not materialize committed tree for {observed}: {exc}") from exc
+        if observed_tree.returncode != 0:
+            raise EvidenceUnknown(f"could not materialize committed tree for {observed}")
+
+
 def _materialize_online_diff_objects(default_ref: str, *, declared_branch: str | None = None) -> None:
     """Materialize trees/blobs required for offline canonical diff verification in partial clones (#2137)."""
     cwd = Path.cwd()
@@ -3557,31 +3618,7 @@ def _materialize_online_diff_objects(default_ref: str, *, declared_branch: str |
             if anc.returncode != 0:
                 continue
             pairs.add((mb, th))
-    for observed in sorted(observed_heads):
-        # Only a commit this checkout already holds and that HEAD contains:
-        # a receipt naming a foreign or unreachable head fetches nothing, and
-        # the verifier refuses it offline exactly as before.
-        if not _git_commit_exists(cwd, observed):
-            continue
-        reachable = subprocess.run(
-            ["git", "-c", "protocol.allow=never", "merge-base", "--is-ancestor", observed, head_oid],
-            env=_offline_git_env(),
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
-        )
-        if reachable.returncode != 0:
-            continue
-        observed_tree = subprocess.run(
-            ["git", "cat-file", "-e", f"{observed}^{{tree}}"],
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=False,
-        )
-        if observed_tree.returncode != 0:
-            raise EvidenceUnknown(f"could not materialize committed tree for {observed}")
+    _materialize_observed_trees(sorted(observed_heads), head_oid, cwd)
     for mb_oid, th_oid in sorted(pairs):
         tree_check = subprocess.run(
             ["git", "cat-file", "-e", f"{th_oid}^{{tree}}"],

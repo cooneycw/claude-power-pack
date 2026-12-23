@@ -22,6 +22,7 @@ infer from the absence of a network call.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import itertools
 import json
@@ -5036,19 +5037,14 @@ def test_an_ordinary_directory_reached_through_dotdot_keeps_filesystem_semantics
         os.close(fd)
 
 
-@requires_git
-def test_fetch_helper_materializes_partial_receipt_observation_trees_in_a_treeless_clone(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """#2170 CI rework (Woodpecker 4451): CI clones with `--filter=tree:0`, so a
-    partial receipt's observed head is present but its TREE is not, and the
-    offline verifier reads `committed tree None`. The fetch helper materialized
-    trees for full-scope receipts only; it must do so for partial scope too,
-    and only for heads this checkout holds and HEAD contains."""
+def _treeless_partial_clone(tmp_path: Path) -> tuple[Path, str, str, dict[str, str]]:
+    """A `--filter=tree:0` clone whose branch carries a partial receipt observing
+    a commit that is present in the clone but whose TREE is not (#2170)."""
     env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
 
-    def git(cwd: Path, *args: str, extra: dict[str, str] | None = None) -> str:
-        return subprocess.run(["git", *args], cwd=cwd, env={**env, **(extra or {})}, check=True,
+    def git(cwd: Path, *args: str) -> str:
+        return subprocess.run(["git", *args], cwd=cwd, env=env, check=True,
                               capture_output=True, text=True).stdout.strip()
 
     origin = tmp_path / "origin"
@@ -5072,22 +5068,133 @@ def test_fetch_helper_materializes_partial_receipt_observation_trees_in_a_treele
     git(origin, "add", "-A")
     git(origin, "commit", "-q", "-m", "receipt")
     git(origin, "config", "uploadpack.allowFilter", "true")
-
     clone = tmp_path / "clone"
     git(tmp_path, "-c", "protocol.file.allow=always", "clone", "-q", "--filter=tree:0", "--branch", branch,
         origin.resolve().as_uri(), str(clone))
-    git(clone, "config", "protocol.file.allow", "always")
     git(clone, "update-ref", "refs/remotes/origin/main", git(origin, "rev-parse", "main"))
-    offline = {"GIT_NO_LAZY_FETCH": "1"}
-    probe = ["git", "-c", "protocol.allow=never", "cat-file", "-e", f"{reviewed}^{{tree}}"]
-    missing = subprocess.run(probe, cwd=clone, env={**env, **offline}, capture_output=True, check=False)
     assert git(clone, "config", "--get", "remote.origin.promisor") == "true", "precondition: a partial clone"
-    assert missing.returncode != 0, "precondition: the reviewed commit's tree is absent from the treeless clone"
+    assert not _tree_present_offline(clone, reviewed, env), \
+        "precondition: the reviewed commit's tree is absent from the treeless clone"
+    return clone, reviewed, branch, env
 
-    monkeypatch.chdir(clone)
+
+def _tree_present_offline(clone: Path, commit: str, env: dict[str, str]) -> bool:
+    # protocol.file.allow is protocol-specific and beats protocol.allow, so the
+    # probe denies file transport by name: it must never fetch (Codex pass 5).
+    probe = ["git", "-c", "protocol.allow=never", "-c", "protocol.file.allow=never",
+             "cat-file", "-e", f"{commit}^{{tree}}"]
+    return subprocess.run(probe, cwd=clone, env={**env, "GIT_NO_LAZY_FETCH": "1"},
+                          capture_output=True, check=False).returncode == 0
+
+
+def _allow_file_transport(monkeypatch: pytest.MonkeyPatch) -> None:
+    """File transport only for the online helper call, never in the clone's config."""
     monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
     monkeypatch.setenv("GIT_CONFIG_KEY_0", "protocol.file.allow")
     monkeypatch.setenv("GIT_CONFIG_VALUE_0", "always")
+
+
+@requires_git
+def test_fetch_helper_materializes_partial_receipt_observation_trees_in_a_treeless_clone(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#2170 CI rework (Woodpecker 4451): CI clones with `--filter=tree:0`, so a
+    partial receipt's observed head is present but its TREE is not, and the
+    offline verifier reads `committed tree None`. The fetch helper materialized
+    trees for full-scope receipts only; it must do so for partial scope too,
+    and only for heads this checkout holds and HEAD contains."""
+    clone, reviewed, branch, env = _treeless_partial_clone(tmp_path)
+    monkeypatch.chdir(clone)
+    _allow_file_transport(monkeypatch)
     CM._materialize_online_diff_objects("refs/remotes/origin/main", declared_branch=branch)
-    present = subprocess.run(probe, cwd=clone, env={**env, **offline}, capture_output=True, check=False)
-    assert present.returncode == 0, "the observed head's tree is materialized for the offline verifier"
+    assert _tree_present_offline(clone, reviewed, env), \
+        "the observed head's tree is materialized for the offline verifier"
+
+
+def _fail_the_ancestry_check(monkeypatch: pytest.MonkeyPatch, reviewed: str, outcome: object) -> None:
+    real_run = subprocess.run
+
+    def run(cmd, *args, **kwargs):  # type: ignore[no-untyped-def]
+        if isinstance(cmd, list) and "--is-ancestor" in cmd and reviewed in cmd:
+            if isinstance(outcome, BaseException):
+                raise outcome
+            return subprocess.CompletedProcess(cmd, int(outcome), "", "fatal: simulated git failure")  # type: ignore[call-overload]
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(CM.subprocess, "run", run)
+
+
+@requires_git
+@pytest.mark.parametrize("outcome", [128, subprocess.TimeoutExpired(["git"], 10)], ids=["rc128", "timeout"])
+def test_an_ancestry_error_fails_closed_instead_of_skipping_the_tree(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: object) -> None:
+    """Codex pass 5 (#2170): `merge-base --is-ancestor` exits 1 for "not an
+    ancestor" and 128 on error. Only 1 may skip a head; an error or a timeout
+    must be EvidenceUnknown, never a silent skip that reports success."""
+    clone, reviewed, branch, _env = _treeless_partial_clone(tmp_path)
+    monkeypatch.chdir(clone)
+    _allow_file_transport(monkeypatch)
+    _fail_the_ancestry_check(monkeypatch, reviewed, outcome)
+    with pytest.raises(CM.EvidenceUnknown, match="ancestry check of observed head"):
+        CM._materialize_online_diff_objects("refs/remotes/origin/main", declared_branch=branch)
+
+
+@requires_git
+def test_a_not_an_ancestor_answer_still_skips_the_head(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    clone, reviewed, branch, env = _treeless_partial_clone(tmp_path)
+    monkeypatch.chdir(clone)
+    _allow_file_transport(monkeypatch)
+    _fail_the_ancestry_check(monkeypatch, reviewed, 1)
+    CM._materialize_online_diff_objects("refs/remotes/origin/main", declared_branch=branch)
+    assert not _tree_present_offline(clone, reviewed, env), "a non-ancestor head fetches nothing"
+
+
+@requires_git
+def test_tree_preparation_has_one_cumulative_deadline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Codex pass 5 (#2170): per-command timeouts alone do not bound the work."""
+    clone, _reviewed, branch, _env = _treeless_partial_clone(tmp_path)
+    monkeypatch.chdir(clone)
+    _allow_file_transport(monkeypatch)
+    monkeypatch.setattr(CM, "MATERIALIZE_DEADLINE_SECONDS", 0.0)
+    with pytest.raises(CM.EvidenceUnknown, match="deadline"):
+        CM._materialize_online_diff_objects("refs/remotes/origin/main", declared_branch=branch)
+
+
+def _ci_step_block(step: str) -> str:
+    import yaml  # noqa: PLC0415 - only this test reads the pipeline
+
+    doc = yaml.safe_load((ROOT / ".woodpecker.yml").read_text(encoding="utf-8"))
+    return next(c for c in doc["steps"][step]["commands"] if "cpp-ci-fetch.lock" in c)
+
+
+@pytest.mark.skipif(shutil.which("flock") is None, reason="flock not installed")
+@pytest.mark.parametrize("step", ["counter-model-enrolment", "negative-controls"])
+def test_a_child_left_behind_by_a_fetch_does_not_hold_the_workspace_lock(tmp_path: Path, step: str) -> None:
+    """Codex pass 5 (#2170): a fetch can leave a detached child (auto-maintenance)
+    that inherits the lock fd; it must not hold the lock after the block ends."""
+    bin_dir = tmp_path / ".ci-bin"
+    bin_dir.mkdir()
+    witness = tmp_path / "child.pid"
+    (bin_dir / "git").write_text(
+        "#!/bin/sh\n"
+        'case "$*" in\n'
+        '  *--is-shallow-repository*) echo true ;;\n'
+        f'  *fetch*) sleep 60 </dev/null >/dev/null 2>&1 & echo $! > {str(witness)!r} ;;\n'
+        "esac\nexit 0\n", encoding="utf-8")
+    (bin_dir / "python3").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    for tool in ("git", "python3"):
+        (bin_dir / tool).chmod(0o755)
+    block = _ci_step_block(step)
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "CI_PIPELINE_EVENT": "pull_request",
+           "CI_COMMIT_SOURCE_BRANCH": "issue-2170"}
+    result = subprocess.run(["sh", "-c", block], cwd=tmp_path, env=env, capture_output=True, text=True,
+                            timeout=120, check=False)
+    try:
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert witness.exists(), "precondition: the stub fetch left a child running"
+        os.kill(int(witness.read_text(encoding="utf-8")), 0)  # precondition: still alive
+        free = subprocess.run(["flock", "-n", str(bin_dir / "cpp-ci-fetch.lock"), "true"], check=False)
+        assert free.returncode == 0, "the lock is free once the block ends, child or no child"
+    finally:
+        if witness.exists():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(int(witness.read_text(encoding="utf-8")), 9)
