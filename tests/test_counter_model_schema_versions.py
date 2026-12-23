@@ -453,3 +453,39 @@ def test_one_forged_identity_is_refused_on_either_scope(tmp_path: Path, scope: s
     _assert_identity_forgery_precondition(fx, receipt, name)
     problems = CM.required_review_problems(receipt, repo_root=fx["repo"])
     assert len(problems) == 1 and expected in problems[0], problems
+
+
+_DELTA_FORGERIES = {
+    # name: (delta receipt?, [(holder, value)]) - the claim that is FALSE in this repo
+    "artifact-says-default-on-a-delta": (True, [("artifact", False)]),
+    "artifact-says-delta-on-a-default-base": (False, [("artifact", True)]),
+    "observation-says-default-on-a-delta": (True, [("obs", False)]),
+    "measurement-says-delta-on-a-default-base": (False, [("measurements", True)]),
+    "artifact-and-observation-disagree": (True, [("artifact", True), ("obs", False)]),
+}
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="the live checks read a real Git history")
+@pytest.mark.parametrize("name", sorted(_DELTA_FORGERIES))
+def test_a_false_review_delta_on_a_partial_receipt_is_refused(tmp_path: Path, name: str) -> None:
+    """agy second review of #2197/#2198 (HIGH): a partial receipt's review_delta
+    is a claim about the reviewed range and is now checked like the others."""
+    fx = _identity_repo(tmp_path)
+    delta, claims = _DELTA_FORGERIES[name]
+    receipt = _true_receipt(fx, "diff-only", delta=delta)
+    artifact = receipt["reviewed_artifact"]
+    obs = artifact["tree_observation"]
+    if not delta:
+        artifact["review_delta"] = False
+    assert CM.required_review_problems(receipt, repo_root=fx["repo"]) == [], "precondition: the true receipt passes"
+    default_mb = subprocess.check_output(["git", "merge-base", "refs/remotes/origin/main", fx["head"]],
+                                         cwd=fx["repo"], env=fx["env"], text=True).strip()
+    actual_delta = artifact["merge_base"] != default_mb
+    assert actual_delta is delta, "precondition: the fixture's delta-ness is what the row assumes"
+    for holder, value in claims:
+        target = {"artifact": artifact, "obs": obs, "measurements": obs.setdefault("measurements", {})}[holder]
+        target["review_delta"] = value
+    assert any(v is not actual_delta for v in (artifact.get("review_delta"), obs.get("review_delta"),
+                                                obs.get("measurements", {}).get("review_delta")) if v is not None)
+    problems = CM.required_review_problems(receipt, repo_root=fx["repo"])
+    assert len(problems) == 1 and "review_delta" in problems[0], problems

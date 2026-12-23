@@ -5200,7 +5200,9 @@ def test_a_child_left_behind_by_a_fetch_does_not_hold_the_workspace_lock(tmp_pat
                 os.kill(int(witness.read_text(encoding="utf-8")), 9)
 
 
-def _treeless_delta_clone(tmp_path: Path, *, observe: bool = True) -> tuple[Path, str, str, str, dict[str, str]]:
+def _treeless_delta_clone(
+    tmp_path: Path, *, observe: bool = True, foreign_merge_base: bool = False
+) -> tuple[Path, str, str, str, dict[str, str]]:
     """A `--filter=tree:0` clone whose branch carries a delta (--since) PARTIAL
     receipt reviewing c1..reviewed, where c1 is on the branch (#2198).
 
@@ -5230,6 +5232,14 @@ def _treeless_delta_clone(tmp_path: Path, *, observe: bool = True) -> tuple[Path
     (origin / "a.txt").write_text("reviewed\n", encoding="utf-8")
     git(origin, "commit", "-q", "-am", "reviewed")
     reviewed = git(origin, "rev-parse", "HEAD")
+    if foreign_merge_base:
+        # A commit on main AFTER the fork: present in the clone, not in HEAD's history.
+        git(origin, "checkout", "-q", "main")
+        (origin / "foreign.txt").write_text("not on the branch\n", encoding="utf-8")
+        git(origin, "add", "-A")
+        git(origin, "commit", "-q", "-m", "main moves on")
+        c1 = git(origin, "rev-parse", "HEAD")
+        git(origin, "checkout", "-q", branch)
     receipts = origin / "docs/measurements/counter-model"
     receipts.mkdir(parents=True)
     observation = {"head": reviewed, "tree": git(origin, "rev-parse", f"{reviewed}^{{tree}}")}
@@ -5304,4 +5314,40 @@ def test_partial_pair_preparation_shares_the_cumulative_deadline(
     _allow_file_transport(monkeypatch)
     monkeypatch.setattr(CM, "MATERIALIZE_DEADLINE_SECONDS", 0.0)
     with pytest.raises(CM.EvidenceUnknown, match="deadline"):
+        CM._materialize_online_diff_objects("refs/remotes/origin/main", declared_branch=branch)
+
+
+@requires_git
+def test_a_partial_pair_whose_merge_base_is_not_in_the_target_fetches_nothing(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """agy second review of #2197/#2198 (MEDIUM): a forged receipt naming a
+    merge base the target does not contain (here a later main commit) must not
+    make the online helper fetch objects from outside HEAD's history."""
+    clone, foreign, reviewed, branch, env = _treeless_delta_clone(tmp_path, observe=False, foreign_merge_base=True)
+    assert subprocess.run(["git", "merge-base", "--is-ancestor", foreign, reviewed], cwd=clone, env=env,
+                          capture_output=True, check=False).returncode == 1, \
+        "precondition: the claimed merge base is not an ancestor of the target"
+    monkeypatch.chdir(clone)
+    _allow_file_transport(monkeypatch)
+    CM._materialize_online_diff_objects("refs/remotes/origin/main", declared_branch=branch)
+    assert not _tree_present_offline(clone, foreign, env), "nothing outside HEAD's history was fetched"
+
+
+@requires_git
+def test_a_partial_pair_presence_probe_error_fails_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """agy second review of #2197/#2198 (MEDIUM): a git error while probing a
+    pair's commits is EvidenceUnknown, not a silent skip that reports success."""
+    clone, _c1, reviewed, branch, _env = _treeless_delta_clone(tmp_path, observe=False)
+    monkeypatch.chdir(clone)
+    _allow_file_transport(monkeypatch)
+    real_run = subprocess.run
+
+    def run(cmd, *args, **kwargs):  # type: ignore[no-untyped-def]
+        if isinstance(cmd, list) and f"{reviewed}^{{commit}}" in cmd and "--quiet" in cmd and "rev-parse" in cmd:
+            if kwargs.get("timeout") is not None and kwargs["timeout"] <= 10 and "cwd" in kwargs:
+                return subprocess.CompletedProcess(cmd, 128, "", "fatal: simulated git failure")
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(CM.subprocess, "run", run)
+    with pytest.raises(CM.EvidenceUnknown, match="presence check"):
         CM._materialize_online_diff_objects("refs/remotes/origin/main", declared_branch=branch)

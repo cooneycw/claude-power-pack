@@ -3103,7 +3103,8 @@ def _live_delta_scope_problems(receipt: dict, *, repo_root: Path | None = None) 
             target_head, cwd=cwd, offline=True
         )
         identity_problems = _observation_identity_problems(
-            artifact, obs, derived_mb, cwd=cwd, authoritative_default=authoritative_default
+            artifact, obs, derived_mb, cwd=cwd, authoritative_default=authoritative_default,
+            default_merge_base=default_mb,
         )
     except EvidenceUnknown as exc:
         return [f"required review: {exc}"]
@@ -3157,7 +3158,13 @@ def _recorded_patch_problems(
 
 
 def _observation_identity_problems(
-    artifact: dict, obs: dict, derived_merge_base: str, *, cwd: Path, authoritative_default: str | None = None
+    artifact: dict,
+    obs: dict,
+    derived_merge_base: str,
+    *,
+    cwd: Path,
+    authoritative_default: str | None = None,
+    default_merge_base: str | None = None,
 ) -> list[str]:
     """Check the optional identities a receipt carries, the same way on every scope (#2197, #2198).
 
@@ -3171,7 +3178,37 @@ def _observation_identity_problems(
     git, not merely some ancestor of the head. The authoritative default is
     resolved only when a default ref is claimed, so a receipt claiming none is
     judged as before. Raises EvidenceUnknown when it cannot be resolved.
+
+    review_delta, wherever the receipt records it (the artifact, the
+    observation or its measurements), is a claim about the reviewed range: it
+    must be a boolean equal to "the merge base is not the default branch's
+    merge base". The agy second review of #2197/#2198 found a partial receipt
+    could claim a full-branch review of a delta or empty range.
     """
+    measurements = obs.get("measurements")
+    delta_claims = [
+        (label, holder["review_delta"])
+        for label, holder in (
+            ("reviewed_artifact.review_delta", artifact),
+            ("tree_observation.review_delta", obs),
+            ("tree_observation.measurements.review_delta", measurements if isinstance(measurements, dict) else {}),
+        )
+        if "review_delta" in holder
+    ]
+    if delta_claims:
+        if default_merge_base is None:
+            _, default_merge_base = _resolve_authoritative_default_merge_base(
+                str(artifact.get("target_head")), cwd=cwd, offline=True
+            )
+        actual_delta = derived_merge_base != default_merge_base
+        for label, claimed_delta in delta_claims:
+            if type(claimed_delta) is not bool:
+                return [f"required review: {label} must be a boolean"]
+            if claimed_delta is not actual_delta:
+                return [
+                    f"required review: {label}={claimed_delta!r} disagrees with the reviewed range "
+                    f"(merge_base {derived_merge_base} vs default-branch merge-base {default_merge_base})"
+                ]
     if "merge_base" in obs:
         observed_mb = obs["merge_base"]
         if not (isinstance(observed_mb, str) and re.fullmatch(r"[0-9a-f]{40}", observed_mb)
@@ -3554,30 +3591,38 @@ def _materialize_observed_trees(
     # The partial-scope verifier recomputes the reviewed patch offline (#2198),
     # so a pair whose target HEAD contains needs its diff objects. The same
     # rules: only rc 1 skips, and the one deadline covers every git call.
-    for merge_base, target in diff_pairs or []:
-        if not (_git_commit_exists(cwd, target) and _git_commit_exists(cwd, merge_base)):
-            continue
+    # The agy second review of #2197/#2198: every call here, the presence
+    # probes included, is under the one deadline and the rc-1-only rule, and a
+    # pair is fetched only when HEAD contains its target AND the target contains
+    # its merge base, so a forged receipt cannot widen the fetch beyond HEAD.
+    def offline_answer(argv: list[str], what: str) -> bool:
         try:
-            reachable = subprocess.run(
-                ["git", "-c", "protocol.allow=never", "merge-base", "--is-ancestor", target, head_oid],
-                env=_offline_git_env(),
-                capture_output=True,
-                text=True,
-                timeout=remaining(10, f"the ancestry check of {target}"),
-                check=False,
+            res = subprocess.run(
+                ["git", "-c", "protocol.allow=never", *argv],
+                cwd=cwd, env=_offline_git_env(), capture_output=True, text=True,
+                timeout=remaining(10, what), check=False,
             )
         except (OSError, subprocess.SubprocessError) as exc:
-            raise EvidenceUnknown(f"ancestry check of reviewed target {target} failed: {exc}") from exc
-        if reachable.returncode == 1:
+            raise EvidenceUnknown(f"{what} failed: {exc}") from exc
+        if res.returncode not in (0, 1):
+            raise EvidenceUnknown(f"{what} exited {res.returncode}: {res.stderr.strip()[:200]}")
+        return res.returncode == 0
+
+    for merge_base, target in diff_pairs or []:
+        if not all(
+            offline_answer(["rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}"], f"the presence check of {sha}")
+            for sha in (target, merge_base)
+        ):
             continue
-        if reachable.returncode != 0:
-            raise EvidenceUnknown(
-                f"ancestry check of reviewed target {target} exited {reachable.returncode}: "
-                f"{reachable.stderr.strip()[:200]}"
-            )
+        if not offline_answer(["merge-base", "--is-ancestor", target, head_oid],
+                              f"ancestry check of reviewed target {target}"):
+            continue
+        if not offline_answer(["merge-base", "--is-ancestor", merge_base, target],
+                              f"ancestry check of merge base {merge_base}"):
+            continue
         try:
             _canonical_git_diff(
-                merge_base, target, offline=False, timeout=remaining(120, f"the diff objects of {target}")
+                merge_base, target, cwd=cwd, offline=False, timeout=remaining(120, f"the diff objects of {target}")
             )
         except (OSError, subprocess.SubprocessError) as exc:
             raise EvidenceUnknown(f"could not materialize diff objects for {merge_base}..{target}") from exc
