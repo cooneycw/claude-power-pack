@@ -3090,7 +3090,7 @@ def test_an_interrupted_gate_leaves_no_runner_json_behind(tmp_path: Path) -> Non
     The runner stub here SIGTERMs the gate itself mid-run."""
     cpp = _fake_cpp(tmp_path)
     tmpdir = tmp_path / "tmp"
-    tmpdir.mkdir()
+    tmpdir.mkdir(mode=0o700)
     bindir = tmp_path / "bin"
     bindir.mkdir()
     stub = bindir / "uv"
@@ -3143,7 +3143,7 @@ def test_a_late_tee_cannot_recreate_the_runner_json_after_the_trap(tmp_path: Pat
     """
     cpp = _fake_cpp(tmp_path)
     tmpdir = tmp_path / "tmp"
-    tmpdir.mkdir()
+    tmpdir.mkdir(mode=0o700)
     bindir = tmp_path / "bin"
     bindir.mkdir()
     stub = bindir / "uv"
@@ -3216,7 +3216,7 @@ def test_an_uninterrupted_run_reads_the_complete_runner_json(
     tee'd to stdout verbatim, and the file is still removed at the end.
     """
     tmpdir = tmp_path / "tmp"
-    tmpdir.mkdir()
+    tmpdir.mkdir(mode=0o700)
     cpp = _fake_cpp(tmp_path)
     payload = _runner_json(_NO_TESTS_WARNING)
     # Named, not inherited: the base environment no longer carries TMPDIR.
@@ -3789,7 +3789,7 @@ def test_coordination_interrupted_parent_removes_its_temp_files(tmp_path: Path):
     supervisor.chmod(0o755)
     (tmp_path / "Makefile").write_text("lint:\ntest:\ntypecheck:\nverify:\n")
     scratch = tmp_path / "tmp"
-    scratch.mkdir()
+    scratch.mkdir(mode=0o700)
     flag = tmp_path / "coordination-flag"
     flag.write_text("on\n")
     env = _gate_env()
@@ -3840,7 +3840,7 @@ def test_coordination_writers_outliving_the_parent_cannot_recreate_its_files(tmp
     supervisor.chmod(0o755)
     (tmp_path / "Makefile").write_text("lint:\ntest:\ntypecheck:\nverify:\n")
     scratch = tmp_path / "tmp"
-    scratch.mkdir()
+    scratch.mkdir(mode=0o700)
     flag = tmp_path / "coordination-flag"
     flag.write_text("on\n")
     env = _gate_env()
@@ -4068,7 +4068,7 @@ def test_coordination_off_is_byte_exact_prechange_behavior(tmp_path: Path, conte
         flag.write_bytes(content)
     # Its own TMPDIR, so the sweep sees no other test's gate root (#2048).
     private_tmp = tmp_path / "tmp"
-    private_tmp.mkdir()
+    private_tmp.mkdir(mode=0o700)
     env = _gate_env(PATH=f"{bindir}:{os.environ['PATH']}", FLOW_GATE_CPP_DIR="",
                CLAUDE_PLUGIN_ROOT=str(ROOT), CPP_COORDINATION_ADMISSION_FILE=str(flag),
                TMPDIR=str(private_tmp))
@@ -5743,3 +5743,23 @@ def test_enrolment_only_relays_the_real_helpers_unknown_through_ordinary_directo
     assert "deep.json" in line and "nested too deeply" in line, line
     assert "FLOW_FINISH_GATE: fail (counter-model line unknown)" in got.stdout, got.stdout
     assert got.returncode == 1, got.stdout + got.stderr
+
+
+@requires_bash
+@requires_git
+def test_finish_gate_parents_under_group_writable_umask() -> None:
+    """Set the mask before fixture setup, without changing the pytest worker (#2191)."""
+    cases = (
+        "test_an_interrupted_gate_leaves_no_runner_json_behind",
+        "test_a_late_tee_cannot_recreate_the_runner_json_after_the_trap",
+        "test_an_uninterrupted_run_reads_the_complete_runner_json",
+        "test_coordination_interrupted_parent_removes_its_temp_files",
+        "test_coordination_writers_outliving_the_parent_cannot_recreate_its_files",
+        "test_coordination_off_is_byte_exact_prechange_behavior",
+    )
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", *(f"{__file__}::{case}" for case in cases)],
+        cwd=ROOT, umask=0o002, capture_output=True, text=True,
+        env={**os.environ, "PYTEST_ADDOPTS": ""},
+    )
+    assert result.returncode == 0, result.stdout + result.stderr

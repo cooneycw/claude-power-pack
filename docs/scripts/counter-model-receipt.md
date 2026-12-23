@@ -93,6 +93,19 @@ Those trees are read offline, so in a treeless partial clone (CI's `--filter=tre
 target branch, the committed trees of observed heads this checkout holds and HEAD
 contains, failing `unknown` when one cannot be fetched (full scope already had this,
 #2137).
+Both scopes now verify every identity a receipt carries, through one shared check
+(#2197, #2198). Before, each path checked only its own half. Full scope verified
+`reviewed_artifact` but never the observation's `default_ref` or `merge_base`.
+Partial scope verified the observation but never recomputed
+`reviewed_artifact.patch_sha256` or checked `reviewed_artifact.default_ref`, and it
+accepted any ancestor as the observed merge base. On either scope, a `default_ref` the receipt claims, in the
+observation or the artifact, must be the authoritative default branch. An observed
+`merge_base` must equal the merge base recomputed from git, not merely some ancestor.
+A partial review's patch fingerprint is recomputed with the same canonical diff and
+legacy forms as a full one. An absent optional field stays unchecked, because older
+writers omit it. For CI's treeless clone, `prepare-default-ref --fetch` also
+materializes each partial receipt's (merge base, target) diff objects, under the same
+rules: only "not an ancestor" skips, and one deadline bounds every git call.
 Every reader reaches receipts through one walk of `docs`, `docs/measurements` and
 `docs/measurements/counter-model` that refuses symlinked, non-directory and unsearchable
 components (`unknown`, never `not-enrolled`) and reads files through the pinned
