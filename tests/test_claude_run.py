@@ -2236,6 +2236,9 @@ if argv != ["--version"] and argv[:2] != ["auth", "status"]:
         if "write" in step:
             with open(step["write"], "w") as handle:
                 handle.write(step["text"])
+        elif "retarget" in step:
+            os.unlink(step["retarget"])
+            os.symlink(step["to"], step["retarget"])
         else:
             subprocess.run(
                 [{git!r}, "-C", step["cwd"], *step["git"]],
@@ -2342,6 +2345,10 @@ def test_sibling_worktree_activity_during_a_review_is_accepted(repo, tmp_path):
         "replace-ref",
         "replace-ref-then-packed",
         "shared-description",
+        "sibling-commondir-redirect",
+        "sibling-config-worktree",
+        "main-checkout-config-worktree",
+        "shallow-created-in-full-clone",
     ],
 )
 def test_owned_or_shared_security_changes_during_a_review_still_refuse(repo, tmp_path, case):
@@ -2361,6 +2368,24 @@ def test_owned_or_shared_security_changes_during_a_review_still_refuse(repo, tmp
             _git_step(sibling, "pack-refs", "--all"),
         ],
         "shared-description": [{"write": str(common / "description"), "text": "MUTATED\n"}],
+        "sibling-commondir-redirect": [
+            {
+                "write": str(common / "worktrees" / sibling.name / "commondir"),
+                "text": str(tmp_path / "fake-common") + "\n",
+            }
+        ],
+        "sibling-config-worktree": [
+            {
+                "write": str(common / "worktrees" / sibling.name / "config.worktree"),
+                "text": "[core]\n\thooksPath = /x\n",
+            }
+        ],
+        "main-checkout-config-worktree": [
+            {"write": str(common / "config.worktree"), "text": "[core]\n\thooksPath = /x\n"}
+        ],
+        "shallow-created-in-full-clone": [
+            {"write": str(common / "shallow"), "text": _git(own, "rev-parse", "HEAD") + "\n"}
+        ],
     }[case]
     launcher, ran = _mid_run_claude(tmp_path, steps)
     with pytest.raises(claude_run.Refused, match="source checkout changed"):
@@ -2447,3 +2472,43 @@ def test_released_git_paths_are_pinned_and_documented():
     doc = (ROOT / "docs" / "scripts" / "claude-run.md").read_text()
     for name in claude_run.RELEASED_GIT_PATHS:
         assert f"`{name}`" in doc, f"docs/scripts/claude-run.md must name released entry {name}"
+
+
+def test_a_retargeted_config_symlink_refuses_even_with_identical_content(repo, tmp_path):
+    """#2211: a symlinked common config is bound by its link target, not only its mode."""
+    own, sibling = _linked_pair(repo, tmp_path)
+    common = _common_dir(own)
+    first = tmp_path / "config-a"
+    second = tmp_path / "config-b"
+    first.write_bytes((common / "config").read_bytes())
+    second.write_bytes(first.read_bytes())
+    (common / "config").unlink()
+    (common / "config").symlink_to(first)
+    assert _git(own, "rev-parse", "--is-inside-work-tree") == "true", "precondition: the symlinked config works"
+
+    launcher, ran = _mid_run_claude(tmp_path, [_git_step(sibling, "status", "--short")])
+    hook = tmp_path / "midrun" / "steps.json"
+    steps = json.loads(hook.read_text())
+    steps.append({"retarget": str(common / "config"), "to": str(second)})
+    hook.write_text(json.dumps(steps))
+    with pytest.raises(claude_run.Refused, match="source checkout changed"):
+        claude_run.run(plan(own, launcher), ENV)
+    assert ran.exists() and os.readlink(common / "config") == str(second), "precondition: retargeted mid-review"
+
+
+def test_a_sibling_adding_and_removing_a_worktree_is_accepted(repo, tmp_path):
+    """#2211: an ordinary worktree add/remove writes a commondir that resolves to the common dir."""
+    own, sibling = _linked_pair(repo, tmp_path)
+    extra = tmp_path / "extra-wt"
+    steps = [
+        _git_step(sibling, "worktree", "add", "-q", "-b", "extra", str(extra)),
+        {"write": str(tmp_path / "added-marker"), "text": "added\n"},
+        _git_step(sibling, "worktree", "remove", str(extra)),
+    ]
+    common = _common_dir(own)
+    launcher, ran = _mid_run_claude(tmp_path, steps)
+    assert claude_run.run(plan(own, launcher), ENV).packet["answer"] == "CLAUDE-ANSWER"
+    assert ran.exists() and (tmp_path / "added-marker").exists(), "precondition: a worktree was added mid-review"
+    assert not extra.exists() and not (common / "worktrees" / "extra-wt").exists(), (
+        "precondition: and removed again mid-review"
+    )

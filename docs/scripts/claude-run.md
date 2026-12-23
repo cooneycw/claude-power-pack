@@ -47,7 +47,12 @@ claude-run.py validate    --input PACKET
      ref makes git substitute one object for another wherever it reads it; and,
      from the shared common dir, the files that change how git behaves: `config` (every key, including this worktree's own
      `branch.<name>.*`), `hooks/`, `info/`, `objects/info/alternates` and
-     `http-alternates`, `description`, `branches/` and `remotes/`.
+     `http-alternates`, `description`, `branches/` and `remotes/`; for every
+     worktree entry, its `commondir` (accepted while it resolves to this common
+     dir, so an ordinary `git worktree add` passes) and its `config.worktree`, plus
+     the main checkout's `config.worktree`; a symlinked `config`'s link target;
+     and whether a `shallow` file exists, because creating one strips commit
+     parents.
    - **Released**, because sibling worktrees change them during ordinary work
      and the review never reads them after launch (`RELEASED_GIT_PATHS` in
      `lib/claude_run.py`, pinned by a test): `refs`, `packed-refs`, `logs`,
