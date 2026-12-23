@@ -4,5 +4,6 @@
   "forge": {
     "reviewed_artifact.tree_observation.default_ref": "refs/heads/case-review"
   },
-  "detect_contains": "tree_observation.default_ref 'refs/heads/case-review' disagrees with authoritative default branch"
+  "detect_contains": "tree_observation.default_ref 'refs/heads/case-review' disagrees with authoritative default branch",
+  "forge_real_nondefault_ref": "reviewed_artifact.tree_observation.default_ref"
 }

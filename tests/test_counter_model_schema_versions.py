@@ -501,7 +501,10 @@ def test_a_false_review_delta_is_refused(tmp_path: Path, name: str) -> None:
              "measurements": obs.get("measurements", {}).get("review_delta")}
     assert json.dumps(after) != json.dumps(before), "precondition: the row changes the receipt (type-aware)"
     problems = CM.required_review_problems(receipt, repo_root=fx["repo"])
-    assert len(problems) == 1 and any(r in problems[0] for r in _DELTA_REFUSALS), problems
+    # Only a FULL row may be refused by the older full-scope delta rule; a
+    # partial row must be refused by the identity check itself (Codex pass 2).
+    allowed = _DELTA_REFUSALS if scope == "full" else ("review_delta",)
+    assert len(problems) == 1 and any(r in problems[0] for r in allowed), problems
 
 
 
