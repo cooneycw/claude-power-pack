@@ -2167,20 +2167,20 @@
     "flow-doctor/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "bcf7e3ca666a823b64779564b7dfb0ff91debeb27f2fc9db0ed2db5bc20e1b04",
+        "897ff0b51205c26176cae315e82665a62fc8234f00d1cf3d099db42c96d16331",
         420
       ],
-      "source_commit": "680bd059c0a75d6ba80aa5963f85b84a2f9c5fef",
-      "reason": "Issue #2188: replace AGY_PINNED_VERSION with AGY_MEASURED_VERSIONS in lib/agy_run.py and refresh lib/agy_run.MANIFEST.sha256"
+      "source_commit": "87f6b35481ba2233280a1ea23e44ad10d7029a75",
+      "reason": "Issue #2188 pass 1 fix: refresh lib/agy_run.py and lib/agy_run.MANIFEST.sha256 mirrors"
     },
     "flow-doctor/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "9f720a3772a856cf0d43c3452627684c589e9b5b01ccac077f4eb9b44f11fd6a",
+        "116865f6b8cc95fbbc55f660b8e9f3b5e3a835b33d113023f94d3f225ad8f990",
         420
       ],
-      "source_commit": "680bd059c0a75d6ba80aa5963f85b84a2f9c5fef",
-      "reason": "Issue #2188: replace AGY_PINNED_VERSION with AGY_MEASURED_VERSIONS in lib/agy_run.py and refresh lib/agy_run.MANIFEST.sha256"
+      "source_commit": "87f6b35481ba2233280a1ea23e44ad10d7029a75",
+      "reason": "Issue #2188 pass 1 fix: refresh lib/agy_run.py and lib/agy_run.MANIFEST.sha256 mirrors"
     },
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
@@ -2872,20 +2872,20 @@
     "flow-repair/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "bcf7e3ca666a823b64779564b7dfb0ff91debeb27f2fc9db0ed2db5bc20e1b04",
+        "897ff0b51205c26176cae315e82665a62fc8234f00d1cf3d099db42c96d16331",
         420
       ],
-      "source_commit": "680bd059c0a75d6ba80aa5963f85b84a2f9c5fef",
-      "reason": "Issue #2188: replace AGY_PINNED_VERSION with AGY_MEASURED_VERSIONS in lib/agy_run.py and refresh lib/agy_run.MANIFEST.sha256"
+      "source_commit": "87f6b35481ba2233280a1ea23e44ad10d7029a75",
+      "reason": "Issue #2188 pass 1 fix: refresh lib/agy_run.py and lib/agy_run.MANIFEST.sha256 mirrors"
     },
     "flow-repair/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "9f720a3772a856cf0d43c3452627684c589e9b5b01ccac077f4eb9b44f11fd6a",
+        "116865f6b8cc95fbbc55f660b8e9f3b5e3a835b33d113023f94d3f225ad8f990",
         420
       ],
-      "source_commit": "680bd059c0a75d6ba80aa5963f85b84a2f9c5fef",
-      "reason": "Issue #2188: replace AGY_PINNED_VERSION with AGY_MEASURED_VERSIONS in lib/agy_run.py and refresh lib/agy_run.MANIFEST.sha256"
+      "source_commit": "87f6b35481ba2233280a1ea23e44ad10d7029a75",
+      "reason": "Issue #2188 pass 1 fix: refresh lib/agy_run.py and lib/agy_run.MANIFEST.sha256 mirrors"
     },
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
