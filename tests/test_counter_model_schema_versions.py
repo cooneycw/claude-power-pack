@@ -457,23 +457,31 @@ def test_one_forged_identity_is_refused_on_either_scope(tmp_path: Path, scope: s
 
 
 _DELTA_FORGERIES = {
-    # name: (delta receipt?, [(holder, value)]) - the claim that is FALSE in this repo
-    "artifact-says-default-on-a-delta": (True, [("artifact", False)]),
-    "artifact-says-delta-on-a-default-base": (False, [("artifact", True)]),
-    "observation-says-default-on-a-delta": (True, [("obs", False)]),
-    "measurement-says-delta-on-a-default-base": (False, [("measurements", True)]),
-    "artifact-and-observation-disagree": (True, [("artifact", True), ("obs", False)]),
+    # name: (scope, delta receipt?, [(holder, value)]) - a claim that is FALSE in this repo
+    "partial-artifact-says-default-on-a-delta": ("diff-only", True, [("artifact", False)]),
+    "partial-artifact-says-delta-on-a-default-base": ("diff-only", False, [("artifact", True)]),
+    "partial-observation-says-default-on-a-delta": ("diff-only", True, [("obs", False)]),
+    "partial-measurement-says-delta-on-a-default-base": ("diff-only", False, [("measurements", True)]),
+    "partial-artifact-and-observation-agree-on-a-false-default": (
+        "diff-only", True, [("artifact", False), ("obs", False)]),
+    "partial-artifact-claims-integer-zero": ("diff-only", True, [("artifact", 0)]),
+    "partial-observation-claims-integer-one": ("diff-only", True, [("obs", 1)]),
+    "full-observation-says-delta-on-a-default-base": ("full", False, [("obs", True)]),
+    "full-measurement-says-delta-on-a-default-base": ("full", False, [("measurements", True)]),
 }
+# A full receipt claiming a delta is refused by the older full-scope rule
+# before the identity check runs; either refusal names the delta claim.
+_DELTA_REFUSALS = ("review_delta", "delta review observation cannot satisfy full review scope")
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="the live checks read a real Git history")
 @pytest.mark.parametrize("name", sorted(_DELTA_FORGERIES))
-def test_a_false_review_delta_on_a_partial_receipt_is_refused(tmp_path: Path, name: str) -> None:
-    """agy second review of #2197/#2198 (HIGH): a partial receipt's review_delta
-    is a claim about the reviewed range and is now checked like the others."""
+def test_a_false_review_delta_is_refused(tmp_path: Path, name: str) -> None:
+    """agy second review of #2197/#2198 (HIGH): every recorded review_delta is a
+    claim about the reviewed range and is checked like the other identities."""
     fx = _identity_repo(tmp_path)
-    delta, claims = _DELTA_FORGERIES[name]
-    receipt = _true_receipt(fx, "diff-only", delta=delta)
+    scope, delta, claims = _DELTA_FORGERIES[name]
+    receipt = _true_receipt(fx, scope, delta=delta)
     artifact = receipt["reviewed_artifact"]
     obs = artifact["tree_observation"]
     if not delta:
@@ -483,10 +491,108 @@ def test_a_false_review_delta_on_a_partial_receipt_is_refused(tmp_path: Path, na
                                          cwd=fx["repo"], env=fx["env"], text=True).strip()
     actual_delta = artifact["merge_base"] != default_mb
     assert actual_delta is delta, "precondition: the fixture's delta-ness is what the row assumes"
+    before = {"artifact": artifact.get("review_delta"), "obs": obs.get("review_delta"),
+              "measurements": obs.get("measurements", {}).get("review_delta")}
     for holder, value in claims:
         target = {"artifact": artifact, "obs": obs, "measurements": obs.setdefault("measurements", {})}[holder]
         target["review_delta"] = value
-    assert any(v is not actual_delta for v in (artifact.get("review_delta"), obs.get("review_delta"),
-                                                obs.get("measurements", {}).get("review_delta")) if v is not None)
+        assert value is not actual_delta, "precondition: the forged claim is not the true boolean"
+    after = {"artifact": artifact.get("review_delta"), "obs": obs.get("review_delta"),
+             "measurements": obs.get("measurements", {}).get("review_delta")}
+    assert json.dumps(after) != json.dumps(before), "precondition: the row changes the receipt (type-aware)"
     problems = CM.required_review_problems(receipt, repo_root=fx["repo"])
-    assert len(problems) == 1 and "review_delta" in problems[0], problems
+    assert len(problems) == 1 and any(r in problems[0] for r in _DELTA_REFUSALS), problems
+
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="the live checks read a real Git history")
+def test_a_partial_artifact_merge_base_is_recomputed_before_the_observation_is_compared(tmp_path: Path) -> None:
+    """Codex pass 1: the observation is compared with a merge base recomputed
+    from git, so an artifact and observation that agree on a false merge base
+    are refused for the artifact's own disagreement."""
+    fx = _identity_repo(tmp_path)
+    receipt = _true_receipt(fx, "diff-only")
+    artifact = receipt["reviewed_artifact"]
+    real_mb = artifact["merge_base"]
+    assert real_mb == fx["base"] and fx["c1"] != real_mb, "precondition: c1 is an ancestor that is not the merge base"
+    artifact["merge_base"] = fx["c1"]
+    artifact["tree_observation"]["merge_base"] = fx["c1"]
+    problems = CM.required_review_problems(receipt, repo_root=fx["repo"])
+    assert len(problems) == 1 and "recorded merge_base" in problems[0] and "git merge-base" in problems[0], problems
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="the live checks read a real Git history")
+def test_a_legacy_patch_form_that_cannot_be_computed_is_unverifiable_not_forged(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Codex pass 1: a legacy-eligible receipt whose abbreviated diff forms
+    cannot be computed is "cannot verify", never "disagrees"."""
+    fx = _identity_repo(tmp_path)
+    receipt = _true_receipt(fx, "diff-only")
+    assert "review_delta" not in receipt["reviewed_artifact"], "precondition: legacy forms are eligible"
+    receipt["reviewed_artifact"]["patch_sha256"] = "f" * 64
+    real_diff = CM._canonical_git_diff
+
+    def diff(*args, **kwargs):  # type: ignore[no-untyped-def]
+        if kwargs.get("full_index") is False:
+            raise subprocess.CalledProcessError(128, ["git", "diff"])
+        return real_diff(*args, **kwargs)
+
+    monkeypatch.setattr(CM, "_canonical_git_diff", diff)
+    problems = CM.required_review_problems(receipt, repo_root=fx["repo"])
+    assert len(problems) == 1 and "cannot verify recorded patch_sha256" in problems[0], problems
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="the live checks read a real Git history")
+def test_a_show_ref_error_is_unverifiable_not_a_missing_branch(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Codex pass 1: only show-ref exit 1 means the ref does not exist."""
+    fx = _identity_repo(tmp_path)
+    receipt = _true_receipt(fx, "diff-only")
+    real_run = subprocess.run
+
+    def run(cmd, *args, **kwargs):  # type: ignore[no-untyped-def]
+        if isinstance(cmd, list) and "show-ref" in cmd and "refs/remotes/origin/main" in cmd and "--quiet" in cmd:
+            return subprocess.CompletedProcess(cmd, 128, b"", b"fatal: simulated")
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(CM.subprocess, "run", run)
+    problems = CM.required_review_problems(receipt, repo_root=fx["repo"])
+    assert len(problems) == 1 and "cannot verify" in problems[0] and "default_ref" in problems[0], problems
+    assert "does not exist" not in problems[0]
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="the CI preparation reads a real Git history")
+def test_a_delta_partial_receipt_verifies_offline_after_the_real_ci_preparation(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Codex pass 1 (Clone shape lane): CI clones depth-1 with filter=tree:0,
+    deepens with --unshallow, and runs `prepare-default-ref --fetch`. A complete
+    delta partial receipt must verify offline only after that real preparation."""
+    fx = _identity_repo(tmp_path)
+    origin, env = fx["repo"], fx["env"]
+    receipt = _true_receipt(fx, "diff-only", delta=True)
+    receipts = origin / "docs/measurements/counter-model"
+    receipts.mkdir(parents=True)
+    (receipts / "2026-12-23T000000Z-issue-2197.json").write_text(json.dumps(receipt, indent=2))
+    subprocess.run(["git", "add", "-A"], cwd=origin, env=env, check=True)
+    subprocess.run(["git", "commit", "-qm", "receipt"], cwd=origin, env=env, check=True)
+    subprocess.run(["git", "config", "uploadpack.allowFilter", "true"], cwd=origin, env=env, check=True)
+    # origin advertises main as its default branch, as GitHub does
+    subprocess.run(["git", "symbolic-ref", "HEAD", "refs/heads/main"], cwd=origin, env=env, check=True)
+    file_env = {**env, "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "protocol.file.allow",
+                "GIT_CONFIG_VALUE_0": "always"}
+    clone = tmp_path / "clone"
+    subprocess.run(["git", "clone", "-q", "--depth=1", "--filter=tree:0", "--branch", "issue-2197-fixture",
+                    origin.resolve().as_uri(), str(clone)], env=file_env, check=True, capture_output=True)
+    shallow = subprocess.check_output(["git", "rev-parse", "--is-shallow-repository"], cwd=clone, env=env,
+                                      text=True).strip()
+    assert shallow == "true", "precondition: a depth-1 clone"
+    subprocess.run(["git", "fetch", "-q", "--unshallow", "origin"], cwd=clone, env=file_env, check=True,
+                   capture_output=True)
+    assert CM.required_review_problems(receipt, repo_root=clone), \
+        "precondition: before preparation the treeless clone cannot verify the receipt offline"
+    prepared = subprocess.run([sys.executable, str(ROOT / "scripts/counter-model-receipt.py"), "prepare-default-ref",
+                               "--fetch", "--branch", "issue-2197-fixture"],
+                              cwd=clone, env=file_env, capture_output=True, text=True, check=False)
+    assert prepared.returncode == 0, prepared.stdout + prepared.stderr
+    monkeypatch.delenv("GIT_DIR", raising=False)
+    assert CM.required_review_problems(receipt, repo_root=clone) == []

@@ -3144,16 +3144,25 @@ def _recorded_patch_problems(
         return [f"required review: cannot compute canonical diff({merge_base}, {target_head})"]
     if hashlib.sha256(derived_patch).hexdigest() == patch_sha256:
         return []
+    failed: list[str] = []
     if legacy_forms:
         for reset_abbrev in (True, False):
             try:
                 legacy_patch = _canonical_git_diff(
                     merge_base, target_head, cwd=cwd, offline=True, full_index=False, reset_abbrev=reset_abbrev
                 )
-            except (OSError, subprocess.SubprocessError):
+            except (OSError, subprocess.SubprocessError) as exc:
+                failed.append(f"abbreviated form (reset_abbrev={reset_abbrev}): {type(exc).__name__}")
                 continue
             if hashlib.sha256(legacy_patch).hexdigest() == patch_sha256:
                 return []
+    if failed:
+        # A form that could not be computed might have matched: that is not
+        # evidence of a forged fingerprint, only of an unverifiable one.
+        return [
+            f"required review: cannot verify recorded patch_sha256 against diff({merge_base}, {target_head}): "
+            + "; ".join(failed)
+        ]
     return [f"required review: recorded patch_sha256 disagrees with canonical diff({merge_base}, {target_head})"]
 
 
@@ -3229,8 +3238,13 @@ def _observation_identity_problems(
             ["git", "-c", "protocol.allow=never", "show-ref", "--verify", "--quiet", claimed],
             cwd=cwd, env=_offline_git_env(), capture_output=True, timeout=10, check=False,
         )
-        if exists.returncode != 0:
+        if exists.returncode == 1:
             return [f"required review: {label}.default_ref {claimed} does not exist in this checkout"]
+        if exists.returncode != 0:
+            return [
+                f"required review: cannot verify {label}.default_ref {claimed}: "
+                f"git show-ref exited {exists.returncode}"
+            ]
         if authoritative_default is None:
             authoritative_default = _resolve_authoritative_default_ref(cwd=cwd, offline=True)
         if claimed != authoritative_default:
@@ -3300,7 +3314,8 @@ def _live_tree_observation_problems(receipt: dict, *, repo_root: Path | None = N
                     f"required review: tree_observation.{when}.tree ({side['tree']}) disagrees with "
                     f"committed tree {actual} of {head}"
                 ]
-        identity_problems = _observation_identity_problems(artifact, obs, artifact["merge_base"], cwd=cwd)
+        # The merge base recomputed from git just above, never the receipt's own word.
+        identity_problems = _observation_identity_problems(artifact, obs, mb_res.stdout.strip(), cwd=cwd)
         if identity_problems:
             return identity_problems
         patch_problems = _recorded_patch_problems(
@@ -3730,8 +3745,10 @@ def _materialize_online_diff_objects(default_ref: str, *, declared_branch: str |
             if anc.returncode != 0:
                 continue
             pairs.add((mb, th))
-    _materialize_observed_trees(sorted(observed_heads), head_oid, cwd, sorted(partial_pairs - pairs))
-    for mb_oid, th_oid in sorted(pairs):
+    # A pair a partial receipt names is owned by the bounded path, even when a
+    # full receipt or the default pair names it too (Codex pass 1).
+    _materialize_observed_trees(sorted(observed_heads), head_oid, cwd, sorted(partial_pairs))
+    for mb_oid, th_oid in sorted(pairs - partial_pairs):
         tree_check = subprocess.run(
             ["git", "cat-file", "-e", f"{th_oid}^{{tree}}"],
             capture_output=True,

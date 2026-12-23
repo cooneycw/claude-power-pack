@@ -1,6 +1,8 @@
 {
   "receipt_fixture": true,
   "expected": "BAD",
-  "forge": {"reviewed_artifact.tree_observation.default_ref": "refs/heads/case-review"},
-  "detect_contains": "tree_observation.default_ref"
+  "forge": {
+    "reviewed_artifact.tree_observation.default_ref": "refs/heads/case-review"
+  },
+  "detect_contains": "tree_observation.default_ref 'refs/heads/case-review' disagrees with authoritative default branch"
 }

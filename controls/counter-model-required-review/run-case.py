@@ -73,6 +73,13 @@ with tempfile.TemporaryDirectory(prefix="cm-required-case-") as tmp:
                 artifact["tree_observation"][when]["tree"] = base_tree
             # #2197/#2198: forge ONE identity AFTER localization, so every other
             # identity is true and only the forged one can earn the refusal.
+            if case.get("forge"):
+                # The forged ref must be real and non-default here, or the refusal
+                # credited would be "does not exist", not the equality (Codex pass 1).
+                for value in case["forge"].values():
+                    if isinstance(value, str) and value.startswith("refs/"):
+                        git("show-ref", "--verify", "--quiet", value)
+                        assert value != "refs/remotes/origin/main", "a forged ref must not be the default"
             for dotted, value in case.get("forge", {}).items():
                 holder = receipt
                 *parents, leaf = dotted.split(".")

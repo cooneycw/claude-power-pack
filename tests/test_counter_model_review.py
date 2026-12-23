@@ -5351,3 +5351,32 @@ def test_a_partial_pair_presence_probe_error_fails_closed(tmp_path: Path, monkey
     monkeypatch.setattr(CM.subprocess, "run", run)
     with pytest.raises(CM.EvidenceUnknown, match="presence check"):
         CM._materialize_online_diff_objects("refs/remotes/origin/main", declared_branch=branch)
+
+
+@requires_git
+def test_tree_and_pair_preparation_spend_one_shrinking_budget(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Codex pass 1 (#2197/#2198): a zero deadline cannot tell one cumulative
+    budget from a fresh budget per call. With a controlled clock that advances
+    on every git call, the timeouts handed to later calls must shrink below
+    their cap, and the run must stop once the shared budget is spent."""
+    clone, _c1, _reviewed, branch, _env = _treeless_delta_clone(tmp_path)
+    monkeypatch.chdir(clone)
+    _allow_file_transport(monkeypatch)
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(CM.time, "monotonic", lambda: clock["t"])
+    monkeypatch.setattr(CM, "MATERIALIZE_DEADLINE_SECONDS", 25.0)
+    budgeted: list[float] = []
+    real_run = subprocess.run
+
+    def run(cmd, *args, **kwargs):  # type: ignore[no-untyped-def]
+        if kwargs.get("timeout") is not None and isinstance(cmd, list) and cmd[:1] == ["git"]:
+            budgeted.append(float(kwargs["timeout"]))
+        result = real_run(cmd, *args, **kwargs)
+        clock["t"] += 9.0
+        return result
+
+    monkeypatch.setattr(CM.subprocess, "run", run)
+    with pytest.raises(CM.EvidenceUnknown, match="deadline"):
+        CM._materialize_online_diff_objects("refs/remotes/origin/main", declared_branch=branch)
+    assert any(t < 10 for t in budgeted), f"a later call saw the shrunken budget: {budgeted}"
