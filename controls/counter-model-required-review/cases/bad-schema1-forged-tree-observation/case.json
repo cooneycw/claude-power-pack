@@ -1,0 +1,5 @@
+{
+  "scope": "diff-only",
+  "network": "unverified",
+  "detect_contains": "reviewed_artifact.tree_observation requires schema 5"
+}
