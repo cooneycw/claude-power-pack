@@ -14,15 +14,13 @@
 | Home and temporary paths | passed | `flow-finish-gate.sh` private `0700` scratch root (`gate-tmp.sh`) verified in `tests/test_gate_fixture_tmp.py` and both new negative controls (`owned/t` `0o700`), plus pytest `tmp_path` fixtures |
 | Tool discovery | passed | Host `PATH`, restored target venv `PATH`, unset/empty `PATH` (`tests/test_runner_target_path.py`), and minimal control `PATH` with fixture-owned `bin/uv`/`bin/git` and no host `make` (`scripts/check-control-ci-deps.py`) |
 
-### Binding Codex counter-model review (on `25b6c788`)
+### Binding Codex counter-model review (Pass 1 on `25b6c788`, Pass 2 delta on `fd7b38cc`)
 
 - **Model / CLI**: `codex/gpt-6.3-astra`, `codex-cli 0.179.0` (implementer: Antigravity / `agy`, cross-model binding review)
-- **Measured scope / network / credentials**: `scope=diff-only`, `network=unverified`, `local_credentials=absent`
-- **CI shape qualification**: `CI_SHAPE_REVIEW: GOOD head=25b6c7888a0290018f80a2ddff5bccdce525afbb seconds=789` (`depth-1` and `depth-1-tree-0` both `GOOD`)
-- **Receipt**: `docs/measurements/counter-model/2026-12-23T191550Z-issue-2148.json`
-- **Findings (0 CRITICAL, 0 HIGH, 8 MEDIUM, 3 LOW)**:
+- **Pass 1 (`25b6c788`, base `origin/main` `bd446942`)**: `scope=diff-only`, `network=unverified`, `local_credentials=absent`; `CI_SHAPE_REVIEW: GOOD head=25b6c788 seconds=789`; receipt `docs/measurements/counter-model/2026-12-23T191550Z-issue-2148.json`; **0 CRITICAL, 0 HIGH, 8 MEDIUM, 3 LOW**:
   - **Rejected (1 MEDIUM)**: `tests/test_cpp_runner_runtime.py:186` dual-runtime CI skip concern — `tests/conftest.py::find_python()` calls `pytest.skip(...)` when Python 3.12 is unavailable, matching `test_actual_finish_preserves_dual_native_runtime_policy`.
   - **Deferred (7 MEDIUM, 3 LOW)**: 7 valid MEDIUMs (`lib/cicd/manifest.py:333` checkout-path portability on legacy upgrade, `tests/test_cicd_launch_handoff.py:112` exact-contract allowlist hardening, `controls/flow-finish-gate-import-isolation/run-case.py:106` & `:139` integrated security-plan + `indent=2` JSON fixture hardening, `controls/cicd-security-import-isolation/run-case.py:36` & `:120` positional gate parsing & skip-vs-clean separation, `tests/test_runner_target_path.py:497` on-disk serialization round-trip) routed one-per-comment to Nit Store `#1957`; 3 LOWs deferred (LOW #3 already tracked as Claude M1 `#1957#issuecomment-7989634805`).
+- **Pass 2 (`fd7b38cc`, delta `--since 25b6c788` after splitting 5 literal synthetic AWS key fixture strings so `security_scan` passes)**: `scope=unverified` (delta), `network=unverified`, `local_credentials=absent`; `CI_SHAPE_REVIEW: GOOD head=fd7b38cc seconds=603`; receipt `docs/measurements/counter-model/2026-12-23T194220Z-issue-2148.json`; **0 findings** (`None - no defects found.`).
 
 ### Native Claude second review (on `d059cba8`)
 
