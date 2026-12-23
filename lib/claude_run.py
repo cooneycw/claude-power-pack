@@ -244,7 +244,8 @@ less-trusted principal), not only its functional symptom.
 
 REVIEW_SCHEMA = REVIEW_POLICY + """\
 
-Write your review in this exact shape:
+Write your review in this exact shape (keep the literal square brackets around
+the severity label, e.g. `### [MEDIUM] short summary`, never `### MEDIUM`):
 
 ## Findings
 
@@ -332,6 +333,8 @@ def _rate_limit_info_error(value: object) -> str | None:
         return ""
     for key, item in value.items():
         if key in RATE_LIMIT_INFO_WINDOW_CONTAINERS:
+            if item is None:
+                continue
             if not isinstance(item, dict):
                 return f"non-dict container: {_safe_display_token(key)}"
             for name, window in item.items():
@@ -340,6 +343,8 @@ def _rate_limit_info_error(value: object) -> str | None:
                 if not _rate_limit_window_ok(window):
                     return ""
         elif key in RATE_LIMIT_INFO_SCOPE_CONTAINERS:
+            if item is None:
+                continue
             if not isinstance(item, dict):
                 return f"non-dict container: {_safe_display_token(key)}"
             for group, scopes in item.items():

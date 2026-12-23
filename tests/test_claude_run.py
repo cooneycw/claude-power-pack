@@ -1830,6 +1830,14 @@ def test_rate_limit_event_accepts_the_live_2_1_356_shape():
     assert facts["session_id"] == "11111111-2222-3333-4444-555555555555"
 
 
+def test_rate_limit_info_accepts_null_containers():
+    """Null unifiedWindows / usageScopes stay accepted (availability: no windows/scopes reported)."""
+    facts = claude_run.parse_stream(
+        _rate_limit_stream({"status": "allowed", "unifiedWindows": None, "usageScopes": None})
+    )
+    assert facts["session_id"] == "11111111-2222-3333-4444-555555555555"
+
+
 @pytest.mark.parametrize(
     ("extra_fields", "expected_names", "forbidden"),
     [
@@ -1887,11 +1895,12 @@ def test_rate_limit_event_refuses_malformed_written_at(bad_written_at):
         ({"otherContainer": {"w": {"status": "allowed"}}}, "otherContainer"),
         ({"usageScopes": {"primary": {"264d05e766ec": {"at_limit": False}}}}, "primary"),
         ({"usageScopes": {"RL-SECRET bad group": {"264d05e766ec": {"at_limit": False}}}}, "<unrecognised>"),
+        ({"unifiedWindows": 123}, "unifiedWindows"),
+        ({"unifiedWindows": True}, "unifiedWindows"),
         ({"usageScopes": "RL-SECRET"}, None),
         ({"usageScopes": ["RL-SECRET"]}, None),
         ({"usageScopes": 123}, "usageScopes"),
         ({"usageScopes": True}, "usageScopes"),
-        ({"usageScopes": None}, "usageScopes"),
         ({"usageScopes": {"others": "RL-SECRET"}}, None),
         ({"usageScopes": {"others": ["RL-SECRET"]}}, None),
         ({"usageScopes": {"others": {"": {"at_limit": False}}}}, None),
@@ -1908,11 +1917,12 @@ def test_rate_limit_event_refuses_malformed_written_at(bad_written_at):
         "unknown-top-container",
         "unknown-scope-group",
         "unsafe-scope-group-name",
+        "unifiedWindows-int",
+        "unifiedWindows-bool",
         "usageScopes-str",
         "usageScopes-list",
         "usageScopes-int",
         "usageScopes-bool",
-        "usageScopes-null",
         "others-str",
         "others-list",
         "empty-scope-id",
