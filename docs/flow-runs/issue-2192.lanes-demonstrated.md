@@ -29,3 +29,15 @@ The default-budget probe on the CPP target observed 40 GiB and 6,000,000 inodes.
 Three private-clone Claude Opus 5.5 reviews used the #2205 helper at 3654cc57. The final pass at fa8c66c1 covered the exact diff after all eight Codex baseline rows were generated. The receipt records the diff-only scope and unverified network.
 
 Both non-root CI-shape qualification lanes passed at fa8c66c1 in 600 seconds after regeneration. The two parity checks failed before regeneration and passed afterward.
+
+## Final gate and isolated reruns
+
+Both local CI-shape clone lanes passed at fa8c66c1 in 600 seconds. Root CI was unexamined locally.
+
+The final gate at d0159228 exited 1 at the test prerequisite with 17,758 passed, 47 skipped and three 120-second timeouts. Cleanup removed 34,396,717,056 bytes. The orchestrator attributed the timeouts to load contention, 3 concurrent suites (this gate and Woodpecker 4487 and 4488). Each timed-out test passed separately under CI=true on the same commit.
+
+- `tests/test_host_update_adapters.py::test_codex_flow_auto_recovers_after_runtime_pycache_and_preserves_unmanaged` passed in 32.80 seconds.
+- `tests/test_install_drift.py::test_agy_option_b_tmpdir_inside_managed_package_causes_no_false_drift[0555-tmpdir-managed]` passed in 24.96 seconds.
+- `tests/test_install_drift.py::test_agy_option_b_tmpdir_inside_managed_package_causes_no_false_drift[0755-cwd-and-tmpdir-managed]` passed in 22.12 seconds.
+
+Wave revision 65 accepted these single-test passes in lieu of another full gate. Checks after the failing prerequisite did not run in that invocation.
