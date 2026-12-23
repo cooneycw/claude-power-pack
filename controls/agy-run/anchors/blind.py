@@ -7,19 +7,34 @@ BAD case is therefore answered or reported ready, proving the real gate refuses
 what an unguarded runner would accept.
 """
 import argparse
+import ast
 import json
 import subprocess
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True
-_ROOT = Path(__file__).resolve().parents[3]
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
-import lib.agy_run as agy_run  # noqa: E402
 
-_MEASURED_VERSIONS = list(agy_run.AGY_MEASURED_VERSIONS)
-_NEWEST_VERSION = agy_run.AGY_MEASURED_VERSIONS[-1]
+def _read_measured_versions() -> list[str]:
+    """Read AGY_MEASURED_VERSIONS from lib/agy_run.py as AST text without importing the gate module."""
+    source_path = Path(__file__).resolve().parents[3] / "lib" / "agy_run.py"
+    tree = ast.parse(source_path.read_text(encoding="utf-8"), filename=str(source_path))
+    for node in tree.body:
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            if node.target.id == "AGY_MEASURED_VERSIONS" and node.value is not None:
+                value = ast.literal_eval(node.value)
+                if isinstance(value, tuple) and value and all(isinstance(x, str) for x in value):
+                    return list(value)
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id == "AGY_MEASURED_VERSIONS":
+                    value = ast.literal_eval(node.value)
+                    if isinstance(value, tuple) and value and all(isinstance(x, str) for x in value):
+                        return list(value)
+    raise RuntimeError(f"AGY_MEASURED_VERSIONS literal tuple not found in {source_path}")
+
+
+_MEASURED_VERSIONS = _read_measured_versions()
+_NEWEST_VERSION = _MEASURED_VERSIONS[-1]
 
 parser = argparse.ArgumentParser()
 parser.add_argument("command")

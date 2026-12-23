@@ -159,8 +159,12 @@ is live-measured:
    after.
 3. **If L1 or L2 differs, stop.** A new tool name or a changed shape means a
    parser or guard change with its own red cases, never a bare pin move.
-4. **If both match, move the pin**, with red cases: the previous version
-   refused, the new one accepted, and an unmeasured newer one refused by name.
+4. **If both match, add the version to `AGY_MEASURED_VERSIONS` in
+   `lib/agy_run.py`**, regenerate `lib/agy_run.MANIFEST.sha256` and mirrors,
+   and commit the live measurement log (`docs/measurements/agy-run/*-live-<version>.md`).
+   The derived tests and `controls/agy-run` symbolic fixtures (`@oldest`,
+   `@newest`, `@next_patch`, `@next_patch_2`, `@measured_set`) automatically
+   cover accepted members and unmeasured versions without editing docs or tests.
    Then prove the commands end to end through the runner:
    - **L3**, a real `ask`;
    - **L4**, the planted-write prompt (the repository stays unchanged);
@@ -187,11 +191,11 @@ values are ignored). An Anthropic key, a
 Google access token, a GitHub token or a proxy in the parent environment never
 reaches agy (red cases in `tests/test_agy_run.py`). agy signs in with its own
 login under the real `HOME`; CPP never reads, copies or moves that credential,
-and pools no entitlement. `AGY_CLI_DISABLE_AUTO_UPDATE` was verified in the
-1.5.30 updater code path (static measurement in
+and pools no entitlement. `AGY_CLI_DISABLE_AUTO_UPDATE` was verified in the 1.5.30 updater code path
+(static measurement in
 `docs/measurements/agy-run/2026-12-12-auto-update-flag-static.md`) and remains
-present as a string in the 1.6.2 binary (1 match in
-`docs/measurements/agy-run/2026-12-22-live-1.6.2.md`; updater call-site and
+present as a string in the static measurement of 1.6.2
+(`docs/measurements/agy-run/2026-12-22-live-1.6.2.md`; updater call-site and
 runtime effect not re-verified live on 1.6.2).
 
 **This is not an OS read sandbox.** agy runs as the same user and can read any

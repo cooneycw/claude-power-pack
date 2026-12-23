@@ -54,6 +54,7 @@ HISTORICAL_ANCHOR_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
             r"|modelling\s+measured"
             r"|argv\s+measured"
             r"|verified\s+write/command\s+denials\s+live"
+            r"|not\s+re-?verified\s+live\s+on"
             r"|unmeasured\s+on"
             r"|static\s+measurement"
             r"|previously\s+pinned"
@@ -120,15 +121,15 @@ AGY_DEDICATED_DOC_PREFIXES: tuple[str, ...] = (
 
 # Rule B: control files and agy test modules that must derive accepted/refused
 # versions from lib.agy_run.AGY_MEASURED_VERSIONS rather than hard-coding them.
+# In addition to these exact modules, scan_repository() automatically scans
+# every tracked file under controls/agy-run/ and every tests/test_agy*.py
+# (except this guard module, whose self-tests contain intentional synthetic pins).
 CONTROL_AND_TEST_EXACT_FILES: tuple[str, ...] = (
-    "controls/agy-run/fake-agy.py.tmpl",
-    "controls/agy-run/anchors/blind.py",
-    "tests/test_agy_run.py",
-    "tests/test_agy_native_probe_callbacks.py",
-    "tests/test_agy_native_probe_gate.py",
     "tests/test_antigravity_capability_integration.py",
     "tests/test_cpp_harness_probe.py",
 )
+
+SELF_GUARD_FILE = "tests/test_agy_version_single_source.py"
 
 _AGY_LINE_CONTEXT_RE = re.compile(r"(?i)(?:(?<![a-z0-9])agy(?![a-z0-9])|\bantigravity\b)")
 
@@ -159,6 +160,13 @@ def _paragraph_slice(lines: list[str], idx: int) -> str:
     return "\n".join(lines[start:end])
 
 
+def _has_past_measurement_phrase(line: str) -> bool:
+    for name, pattern, _reason in HISTORICAL_ANCHOR_PATTERNS:
+        if name == "past_measurement_phrase" and pattern.search(line):
+            return True
+    return False
+
+
 def scan_doc_lines(
     rel_path: str,
     lines: list[str],
@@ -175,21 +183,24 @@ def scan_doc_lines(
     for idx, line in enumerate(lines):
         lineno = idx + 1
         window = _paragraph_slice(lines, idx)
-        anchored = has_historical_anchor(line) or has_historical_anchor(window)
+        # Historical anchors must sit on the line itself (never inherited from a
+        # neighbouring line) so a nearby date or log reference cannot hide a pin claim.
+        anchored_on_line = has_historical_anchor(line)
         agy_context = is_dedicated or bool(_AGY_LINE_CONTEXT_RE.search(window))
         a1_hit = False
         if agy_context:
             for rule_name, pattern, _reason in PIN_CLAIM_PATTERNS:
                 if pattern.search(line):
-                    # Allow explicit historical citations like "Measured with the pinned agy 1.5.30 (#2112)".
-                    if rule_name == "pinned_agy_literal" and has_historical_anchor(line):
+                    # Only an explicit past-measurement phrase (never a bare ISO date)
+                    # can qualify "Measured with the pinned agy 1.5.30 (#2112)".
+                    if rule_name == "pinned_agy_literal" and _has_past_measurement_phrase(line):
                         continue
                     findings.append(f"{rel_path}:{lineno}: [A1:{rule_name}] {line.strip()}")
                     a1_hit = True
                     break
         if a1_hit:
             continue
-        if agy_context and version_re.search(line) and not anchored:
+        if agy_context and version_re.search(line) and not anchored_on_line:
             findings.append(f"{rel_path}:{lineno}: [A2:measured_version_literal] {line.strip()}")
     return findings
 
@@ -207,9 +218,12 @@ def scan_code_or_fixture_lines(
         if not version_re.search(line):
             continue
         stripped = line.lstrip()
-        # Allow pure comments/docstrings citing dated measurement logs or past observations.
+        # Allow pure comments/docstrings/metadata prose citing dated measurement logs or past observations.
         if not is_fixture and has_historical_anchor(line) and (
-            stripped.startswith("#") or stripped.startswith('"""') or not any(ch in line for ch in ("=", "(", "["))
+            rel_path.endswith("control.json")
+            or stripped.startswith("#")
+            or stripped.startswith('"""')
+            or not any(ch in line for ch in ("=", "(", "["))
         ):
             continue
         findings.append(f"{rel_path}:{lineno}: [B:control_or_test_literal] {line.strip()}")
@@ -230,11 +244,21 @@ def tracked_files(repo_root: Path = ROOT) -> list[str]:
     return files
 
 
+def _is_rule_b_target(rel_path: str) -> bool:
+    if rel_path == SELF_GUARD_FILE:
+        return False
+    if rel_path in CONTROL_AND_TEST_EXACT_FILES:
+        return True
+    if rel_path.startswith("controls/agy-run/"):
+        return True
+    return rel_path.startswith("tests/test_agy") and rel_path.endswith(".py")
+
+
 def scan_repository(
     repo_root: Path = ROOT,
     measured_versions: tuple[str, ...] | None = None,
 ) -> list[str]:
-    """Run Rule A1/A2 across tracked .md files and Rule B across named agy controls/tests."""
+    """Run Rule A1/A2 across tracked .md files and Rule B across agy controls/tests."""
     versions = agy_run.AGY_MEASURED_VERSIONS if measured_versions is None else measured_versions
     assert versions, "AGY_MEASURED_VERSIONS must be non-empty"
     files = tracked_files(repo_root)
@@ -243,9 +267,7 @@ def scan_repository(
         if rel_path.endswith(".md"):
             text = (repo_root / rel_path).read_text(encoding="utf-8")
             findings.extend(scan_doc_lines(rel_path, text.splitlines(), versions))
-        elif rel_path in CONTROL_AND_TEST_EXACT_FILES or (
-            rel_path.startswith("controls/agy-run/cases/") and rel_path.endswith("/case.fixture")
-        ):
+        elif _is_rule_b_target(rel_path):
             text = (repo_root / rel_path).read_text(encoding="utf-8")
             findings.extend(scan_code_or_fixture_lines(rel_path, text.splitlines(), versions))
     return findings
@@ -344,6 +366,20 @@ def test_detector_catches_wrapped_paragraph_pin_claim():
     ]
     findings = scan_doc_lines("docs/commands-reference.md", lines, ("1.6.2",))
     assert len(findings) == 1 and "[A1:pinned_version_paren]" in findings[0]
+
+
+def test_detector_does_not_let_nearby_or_incidental_date_hide_pin_claim():
+    """A date on a neighbouring line or an incidental date on a pin line must never exempt a pin claim."""
+    incidental_date = ["Pinned to `agy 1.6.2` (updated 2026-12-22)."]
+    hit_incidental = scan_doc_lines(".claude/commands/agy/help.md", incidental_date, ("1.6.2",))
+    assert len(hit_incidental) == 1 and "[A1:pinned_agy_literal]" in hit_incidental[0]
+
+    nearby_date = [
+        "Measured on 2026-12-22 (`docs/measurements/agy-run/2026-12-22-live-1.6.2.md`).",
+        "Requires `agy 1.6.2` on PATH.",
+    ]
+    hit_nearby = scan_doc_lines(".claude/commands/agy/help.md", nearby_date, ("1.6.2",))
+    assert len(hit_nearby) == 1 and "[A2:measured_version_literal]" in hit_nearby[0]
 
 
 def test_detector_rule_b_catches_control_and_test_literals_and_allows_measurement_comments():
