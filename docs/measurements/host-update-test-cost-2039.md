@@ -231,3 +231,113 @@ because the case prints nothing.
 the control HOME's `fsync`, on both the tmpfs and disk routes, for a GOOD and
 a BAD case. Each fails with a traceback and the harness observes
 UNSIGNALLED: never a changed GOOD or BAD verdict.
+
+## Production fsync batching and env-isolation scratch HOME (issue #2052, option 4)
+
+**Measured 2026-12-23** on Linux ext4 (`/tmp`) vs tmpfs (`/dev/shm`), umask 022,
+back-to-back inside the host test slot (`test-slot.sh`), comparing base
+`545c074c` against candidate `801d1b23`.
+
+### Why pipeline 4452 still timed out after options 1, 2, and 5
+
+Options 1 (4.0 GiB `/dev/shm` on both CPP-pool Woodpecker CI agents), 2 (PR
+`#2059`, `f34a7b02`), and 5 (moving the CI VM off the shared consumer NVMe) all
+landed on 2026-12-12, and CI's 4.0 GiB `/dev/shm` qualifies under both `#2039`'s
+2 GiB pytest floor and `#2059`'s 32 MiB control floor. Yet Woodpecker pipeline
+4452 (PR `#2201`, agent 93, concurrent with pipeline 4453) timed out (`>300 s`)
+on `tests/test_host_update_env_isolation.py::test_host_update_fixtures_and_runners_leave_decoy_repo_byte_identical[index-only]`
+because:
+
+1. Production `store.publish()` still called `Scope.write()` per staged file
+   and `Scope.rename()` per package: 1,149 `os.fsync` calls (`codex`) up to
+   1,596 `os.fsync` calls (`INCLUDED`, all 4 copy adapters) per refresh.
+2. `tests/test_host_update_env_isolation.py` (added in PR `#2186`, after
+   `#2054`/`#2059`) allocated its scratch HOMEs (`home_cli`, `home_maint`,
+   `home_sse_cli`) on on-disk `tmp_path` and invoked a nested `pytest` running
+   `tests/test_host_update_permissions.py::test_unwritable_destination_other_real_adapters_refresh`
+   (two `INCLUDED` disk refreshes under a `0o755` temporary directory required
+   for CI `uid=0` demotion to `uid=65534`), totaling roughly 5,300+ serial disk
+   `os.fsync` barriers in a single parametrized test (`71.91 s` on an idle local
+   disk).
+
+### What changed
+
+- **`lib/host_update/scope.py`**: added `Scope.stage_write()` (confined strictly
+  inside `policy.work_root`, direct `O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW` +
+  `fchmod` + advisory-only Linux `sync_file_range(SYNC_FILE_RANGE_WRITE)` kick
+  with explicit `ctypes` signature and swallowed load/call failures),
+  `Scope.sync_tree()` (`O_NOFOLLOW`/`dir_fd` walk calling unconditional
+  `os.fsync()` on every staged regular file and then every staged directory),
+  and `Scope.deferred_dir_sync()` (preserves the 2-arg `Scope.rename(source, target)`
+  signature while flushing deduplicated rename parent directories once at exit).
+- **`lib/host_update/store.py`**: `publish()` stages members via
+  `scope.stage_write()`, calls `scope.sync_tree(transaction / "staged")` before
+  any package rename, wraps package swaps in `scope.deferred_dir_sync()`, and
+  keeps `scope.write(pending)`, `scope.write(ledger_path)`, and
+  `scope.unlink(pending)` unchanged.
+- **`lib/host_update/links.py`**: `ClaudeLinks` flushes each modified kind
+  directory once per refresh after its symlink/unlink loop (and best-effort on
+  error) instead of once per link entry.
+- **`tests/test_host_update_env_isolation.py`**: allocates `home_cli`,
+  `home_maint`, and `home_sse_cli` through `tests/install_home.py::scratch_home`.
+
+### Matched slotted before/after measurements
+
+Slot acquisition waited 1,410 s behind a sibling finish gate; starting 1-minute
+load was `2.91` for base `545c074c` and `2.48` at candidate `801d1b23` start,
+rising to `9.75` during the candidate's second half because the sibling gate's
+unslotted negative-controls tail ran concurrently after `test-slot.sh` early
+release. Because of that concurrent load rise, the wall-time totals on the
+long-running `scoped --strict` and `test_second_opinion_sse_env` rows are
+load-skewed and reported honestly below; the clean disk-vs-tmpfs delta (`disk -
+tmpfs`) isolates disk-fsync latency directly.
+
+**1. Real `run_host()` refresh (`disk` = `/tmp` ext4, `tmpfs` = `/dev/shm`):**
+
+| target | base `545c074c` disk / tmpfs (fsync, rename) | candidate `801d1b23` kick-off disk / tmpfs (fsync, rename) | candidate `801d1b23` kick-on disk / tmpfs (fsync, rename) | disk-fsync penalty (`disk - tmpfs`), base -> kick-on |
+|---|---|---|---|---|
+| `codex` | 5.726 s / 1.932 s (1149, 574) | 4.016 s / 1.918 s (667, 82) | 2.217 s / 1.993 s (667, 82) | +3.794 s -> +0.224 s (16.9x less) |
+| `antigravity` | 1.437 s / 0.773 s (205, 102) | 1.243 s / 0.880 s (143, 45) | 0.984 s / 0.957 s (143, 45) | +0.664 s -> +0.027 s (24.6x less) |
+| `qwen` | 1.009 s / 0.511 s (165, 82) | 0.852 s / 0.528 s (123, 35) | 0.603 s / 0.622 s (123, 35) | +0.498 s -> ~0 s |
+| `INCLUDED` (all 4 copy) | 8.328 s / 3.509 s (1596, 796) | 6.371 s / 3.604 s (977, 182) | 3.987 s / 3.881 s (977, 182) | +4.819 s -> +0.106 s (45.5x less) |
+
+Even with the advisory Linux `sync_file_range` kick disabled (`kick-off`,
+non-Linux fallback), batched staging and deduplicated directory syncs cut
+`INCLUDED` fsyncs from 1,596 to 977, renames from 796 to 182, and disk-fsync
+overhead from +4.819 s to +2.767 s. With the advisory kick enabled (`kick-on`),
+disk refresh wall time is within 3-11% of tmpfs while preserving unconditional
+`os.fsync()` on every staged file and directory before package rename.
+
+**2. `controls/antigravity-skill-install-fidelity` (verdicts unchanged: PASS, exit 0):**
+
+| measurement | base `545c074c` | candidate `801d1b23` | notes |
+|---|---|---|---|
+| `good-refresh` (forced disk) | 22.289 s | 16.342 s | disk penalty (`disk - tmpfs`) dropped from +8.422 s to +0.511 s (16.5x less) |
+| `good-refresh` (tmpfs `/dev/shm`) | 13.867 s | 15.831 s | host load rose concurrently during candidate run |
+| `scoped --strict` (all 9 cases + 4 anchors) | 129.467 s | 293.869 s | load-skewed (host 1m load hit 9.75 from unslotted sibling negative-controls tail) |
+
+**3. `tests/test_host_update_env_isolation.py` (4/4 passed on both):**
+
+| node | base `545c074c` | candidate `801d1b23` | notes |
+|---|---|---|---|
+| `...leave_decoy_repo_byte_identical[index-only]` | 64.40 s | 52.62 s | pipeline 4452 timeout node; faster despite rising concurrent host load |
+| `...leave_decoy_repo_byte_identical[dir-and-worktree]` | 63.22 s | 54.23 s | faster despite rising concurrent host load |
+| `test_second_opinion_sse_env_does_not_alter_host_update_verdicts` | 23.91 s | 59.95 s | load-skewed (ran during peak 9.75 concurrent host load) |
+| module total | 155.003 s | 172.974 s | sum reflects concurrent load spike on the final test |
+
+### Durability and confinement checks added
+
+- `tests/test_host_update_transactions.py`: strict barrier-ordering test
+  (parametrized kick-on/kick-off) asserting every staged file and staged
+  directory is `os.fsync`'d before the first package rename and rename parent
+  directories are flushed once each before `ownership.json` write and
+  `pending.json` unlink; committed negative mutation proving a reordered
+  `sync_tree` after rename fails the ordering check; mid-publish `os.fsync`
+  fault injection (`sync_tree` file and `deferred_dir_sync` parent) proving
+  `pending.json` stays, no ledger is written, subsequent refresh refuses until
+  recovery clears `pending.json`, and recovery refresh converges; advisory kick
+  error-swallowing test; and confinement refusal tests (`stage_write` outside
+  `work_root`, `O_EXCL` overwrite, `O_NOFOLLOW` symlink, `sync_tree` symlink).
+- `tests/test_host_update_links.py`: verifies `ClaudeLinks` calls `os.fsync`
+  once per modified kind directory (0 on unchanged) and fails loudly on `os.fsync`
+  errors.
