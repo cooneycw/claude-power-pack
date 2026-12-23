@@ -1,0 +1,112 @@
+{
+  "branch": "issue-2197-security-counter-model-full-scope-live-receipts-ne",
+  "counts": {
+    "accepted": 10,
+    "deferred": 0,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 0,
+      "edge-case": 0,
+      "plan-bookkeeping": 0,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 0,
+      "unstated": 0
+    },
+    "report_record": 21,
+    "scope": "selected_report"
+  },
+  "extra_passes_reason": "pass-2 MEDIUMs (partial delta rows credited a full-scope refusal; control ref precondition applied to every forged field) fixed in reviewed scope; pass 3 clean",
+  "head": "9b1040de40aa7e9ad38d9c280feee800b6bbaaf5",
+  "implementer": "claude/claude-opus-5-5",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "a0b45cae-7968-4734-8b07-056febf26b9c",
+    "sources": [
+      {
+        "bytes": 16588686,
+        "path": "-home-user-Projects/a0b45cae-7968-4734-8b07-056febf26b9c.jsonl",
+        "sha256": "57a0057129c771abd47dbfb064e343251534ac5109b963fa08263c2704aeed19"
+      }
+    ],
+    "transcript": "-home-user-Projects/a0b45cae-7968-4734-8b07-056febf26b9c.jsonl"
+  },
+  "issue": "2197",
+  "local_credentials": "absent",
+  "network": "unverified",
+  "passes": 3,
+  "recorded_at": "2026-12-23T11:09:55Z",
+  "red_cases": {
+    "already_covered": 4,
+    "proposed": 8
+  },
+  "required_review_skip_reason": "Final pass 3 was a --since delta review (scope unverified, network unverified) of the test/control-only pass-2 fixes; pass 1 reviewed the full branch diff against origin/main (scope diff-only), and agy reviewed the full branch from a private clone (advisory, 1 HIGH + 2 MEDIUM, all fixed). Zero CRITICAL/HIGH remain; nothing deferred.",
+  "reviewed_artifact": {
+    "base_sha": "69658dcde8a930431fce45676d4e291f4ad6ada0",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "69658dcde8a930431fce45676d4e291f4ad6ada0",
+    "method": "captured-patch",
+    "patch_sha256": "96713b7661fb3265b46881168f89512e0353724a7000dc27fc19edcd6454475e",
+    "report_record": 21,
+    "review_delta": true,
+    "target_head": "9b1040de40aa7e9ad38d9c280feee800b6bbaaf5",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "0cbdb9e401fb06a2ca72f1f6640d2d5bfe64b102e67beb0b331d9a17d32908ae",
+        "head": "9b1040de40aa7e9ad38d9c280feee800b6bbaaf5",
+        "paths": 6642,
+        "tree": "88978dc6a7bb31b4f318a94b2870dee71166fec0"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "0cbdb9e401fb06a2ca72f1f6640d2d5bfe64b102e67beb0b331d9a17d32908ae",
+        "head": "9b1040de40aa7e9ad38d9c280feee800b6bbaaf5",
+        "paths": 6642,
+        "tree": "88978dc6a7bb31b4f318a94b2870dee71166fec0"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "b3f67f195787ded51fa9c1bf5f64a740d4c08b2ab89c18ccad7579da8b4f4c54",
+        "network": "unverified",
+        "network_source": "sandbox-probe-proxy",
+        "review_delta": true,
+        "scope": "unverified"
+      },
+      "review_delta": true,
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.qmt6MZ",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/23/rollout-2026-12-23T06-09-04-01a2a297-2689-7c61-b2e4-f7942ff88bf3.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 1456,
+        "path": "codex-review-stream.qmt6MZ",
+        "sha256": "b3f67f195787ded51fa9c1bf5f64a740d4c08b2ab89c18ccad7579da8b4f4c54"
+      },
+      {
+        "bytes": 151352,
+        "path": "2026/12/23/rollout-2026-12-23T06-09-04-01a2a297-2689-7c61-b2e4-f7942ff88bf3.jsonl",
+        "sha256": "a6c6573aa29b198f3a81e6885431d5ceb4359711a7e29eafc38efa419f00fa75"
+      }
+    ],
+    "thread_id": "01a2a297-2689-7c61-b2e4-f7942ff88bf3"
+  },
+  "schema": 5,
+  "scope": "unverified",
+  "status": "ran"
+}
