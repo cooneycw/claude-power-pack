@@ -8,3 +8,22 @@
 | Home and temporary paths | passed | The tmpfs route on this host: the host-route ENOSPC cases observe an injection inside a `cpp-control-home-*` holder directly under `/dev/shm`, and check that exact holder is gone afterwards. The disk route: forced through the real `run-case.py`, including a HOME under a lookalike-named parent. Both routes keep the case's verdicts (scoped strict comparison: 13 identical detail lines) |
 | CI environment | not run | `CI=true` only through the PR pipeline, not run when this file was written |
 | Reader: check-negative-controls.py (the control's case verdicts and anchor lines) | passed | `check-negative-controls.py --control controls/antigravity-skill-install-fidelity --strict` on base `b3a4c184` and on the candidate: both `PASS`, exit 0, and all 13 `NEGATIVE_CONTROL_DETAIL` lines identical, exit codes included |
+
+<!-- lanes-demonstrated run=a910a89485db4a4ebb9ecd27f7e3ca53 plan=146c27c7c008ccbea2c2a575794e315c1d0237a0b076dcdbd8b8e55ce646a56c -->
+
+## Run 2 (Option 4 production fsync batching + env-isolation scratch HOME)
+
+| Lane | Result | Test or observation |
+|---|---|---|
+| Checkout | passed | Linked worktree at `b5710abf` (after merging `origin/main` `083b2212`), `umask 022`: `tests/test_host_update_transactions.py`, `tests/test_host_update_links.py`, `tests/test_install_home_and_shared_source.py`, `tests/test_host_update_env_isolation.py`, all 5 host-update negative controls `--strict`, `ruff`, `mypy`, `check-cpp-host-writes.py`, `flow-worktree-guard.sh --strict`; full slotted `flow-finish-gate.sh` runs prior to PR push |
+| CI provider | not run | Woodpecker runs on the PR after push (`validate`, `ci-shape`, `runner-replay`, `negative-controls`) |
+| Clone shape | passed | Full clone with all refs and `depth-1` exercised by `tests/test_host_update_env_isolation.py` (nested `test_source_binding_supports_linked_worktree_and_shallow_clone[shallow]` plus full-clone fixtures); `depth-1` with `filter=tree:0` covered by Woodpecker `ci-shape` and local `make ci-shape-check` inside `codex-review-run.sh` |
+| Source permissions | passed | `umask 022` locally across all tests, controls, and slotted before/after measurements; mode preservation (`os.fchmod`) verified in `Scope.stage_write()` and `tests/test_host_update_transactions.py`; `umask 000` covered by Woodpecker `ci-shape` |
+| Home and temporary paths | passed | Private HOME on both disk (`/tmp` ext4) and tmpfs (`/dev/shm`) exercised in `tests/test_install_home_and_shared_source.py` (41 passed, including ENOSPC-on-fsync on both disk and tmpfs routes), `tests/test_host_update_env_isolation.py` (`scratch_home`), and matched slotted benchmarks in `docs/measurements/host-update-test-cost-2039.md` |
+| CI environment | not run | `CI` unset locally; `CI=true` runs on the Woodpecker PR pipeline |
+| Reader: scripts/cpp-host-update.py and lib/host_update/driver.py (JSON report, exit codes, installed tree fidelity) | passed | `tests/test_host_update_transactions.py` (strict fsync-before-rename barrier ordering parametrized kick-on/kick-off, reordering mutation red case, mid-publish fsync fault injection and recovery, confinement refusals), `tests/test_host_update_links.py` (batched dir fsync + fault injection), `tests/test_host_update_env_isolation.py` (4/4 passed) |
+| Reader: scripts/check-negative-controls.py (controls/antigravity-skill-install-fidelity, controls/qwen-skill-install-fidelity, controls/claude-host-links, controls/cpp-update-host-refresh, controls/host-update-core) | passed | All 5 host-update negative controls passed `scripts/check-negative-controls.py --strict` at `801d1b23`, plus ENOSPC-on-fsync tests in `tests/test_install_home_and_shared_source.py` |
+
+### Counter-model second review (crash-safety)
+
+- Native Claude Opus 5.5 (`claude/claude-opus-5-5`, CLI `2.1.356`, `session_id=2a0a019b-4736-4763-9094-aea0b98750d0`): ran via `#2205` helper (`3654cc57`) on a private clone (`#2211` workaround) at head `b5710abf` vs `origin/main` `083b2212`, `CLAUDE_RUN: valid` (session-persisted, `network=false`, read-only snapshot). Result: `None - no defects found.` (verified write order, directory entry durability including `transaction/backup` parent, `stage_write`/`sync_tree` confinement, advisory-only `sync_file_range`, `links.py` batching, and `scratch_home` usage).
