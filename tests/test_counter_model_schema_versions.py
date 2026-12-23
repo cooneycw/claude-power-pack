@@ -297,3 +297,159 @@ def test_genuine_partial_scope_records_on_the_default_branch_still_validate(tmp_
     assert result.returncode == 0, result.stdout + result.stderr
     assert f"COUNTER_MODEL_ARCHIVAL_EXAMINED: {len(_ARCHIVAL_PARTIAL_RECEIPTS)}" in result.stdout
     assert "COUNTER_MODEL_RECEIPTS: archival-ok" in result.stdout
+
+
+# --- #2197 / #2198: every identity a receipt carries is verified on BOTH scopes ---
+#
+# The full-scope live check verified reviewed_artifact but never the
+# tree_observation's default_ref or merge_base (#2197); the partial-scope check
+# verified the observation but never recomputed reviewed_artifact.patch_sha256
+# or checked reviewed_artifact.default_ref (#2198), and accepted an observed
+# merge_base that was a real ancestor but not the merge base (extra finding).
+# Each row forges ONE field on an otherwise true receipt.
+
+
+def _identity_repo(tmp_path: Path) -> dict[str, object]:
+    """main -> c1 -> head on the branch, plus a commit off to the side."""
+    from lib.disposable_git import init_disposable_repository
+
+    repo = tmp_path / "repo"
+    env = init_disposable_repository(repo, initial_branch="main")
+
+    def git(*argv: str) -> str:
+        return subprocess.check_output(["git", *argv], cwd=repo, env=env, text=True).strip()
+
+    (repo / "f.txt").write_text("base\n")
+    git("add", "-A")
+    git("commit", "-qm", "base")
+    base = git("rev-parse", "HEAD")
+    git("update-ref", "refs/remotes/origin/main", base)
+    git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    git("checkout", "-qb", "issue-2197-fixture")
+    (repo / "f.txt").write_text("one\n")
+    git("commit", "-qam", "first fix")
+    c1 = git("rev-parse", "HEAD")
+    (repo / "f.txt").write_text("two\n")
+    git("commit", "-qam", "second fix")
+    head = git("rev-parse", "HEAD")
+    git("checkout", "-q", "--detach", base)
+    (repo / "side.txt").write_text("side\n")
+    git("add", "-A")
+    git("commit", "-qm", "off to the side")
+    offside = git("rev-parse", "HEAD")
+    git("checkout", "-q", "issue-2197-fixture")
+    return {"repo": repo, "env": env, "base": base, "c1": c1, "head": head, "offside": offside}
+
+
+def _true_receipt(fx: dict, scope: str, *, delta: bool = False) -> dict:
+    """A receipt whose every identity, including the optional ones, is true."""
+    from tests.counter_model_fixtures import _canonical_patch_sha256, modern_receipt
+
+    repo, head = fx["repo"], fx["head"]
+    receipt = dict(copy.deepcopy(_RAN_BASE), head=head, branch="issue-2197-fixture", scope=scope)
+    receipt.pop("reviewed_artifact", None)
+    if delta:
+        merge_base = fx["c1"]
+        receipt["reviewed_artifact"] = {
+            "base_sha": fx["c1"], "merge_base": merge_base, "review_delta": True,
+            "patch_sha256": _canonical_patch_sha256(repo, merge_base, head),
+        }
+    receipt = modern_receipt(receipt, repo=repo)
+    artifact = receipt["reviewed_artifact"]
+    artifact["default_ref"] = "refs/remotes/origin/main"
+    obs = artifact["tree_observation"]
+    obs["default_ref"] = "refs/remotes/origin/main"
+    obs["merge_base"] = artifact["merge_base"]
+    if delta:
+        obs["review_delta"] = True
+    return receipt
+
+
+_IDENTITY_FORGERIES = {
+    # name: (where, field, value-key or literal, substring the refusal names)
+    "obs-default-ref-missing": ("obs", "default_ref", "refs/remotes/origin/bogus", "tree_observation.default_ref"),
+    "obs-default-ref-not-default": ("obs", "default_ref", "refs/heads/issue-2197-fixture",
+                                    "tree_observation.default_ref"),
+    "obs-merge-base-zeros": ("obs", "merge_base", "0" * 40, "tree_observation.merge_base"),
+    "obs-merge-base-not-ancestor": ("obs", "merge_base", "@offside", "tree_observation.merge_base"),
+    "obs-merge-base-ancestor-not-merge-base": ("obs", "merge_base", "@head", "tree_observation.merge_base"),
+    "artifact-patch": ("artifact", "patch_sha256", "f" * 64, "patch_sha256"),
+    "artifact-default-ref-missing": ("artifact", "default_ref", "refs/remotes/origin/bogus",
+                                     "reviewed_artifact.default_ref"),
+    "artifact-default-ref-not-default": ("artifact", "default_ref", "refs/heads/issue-2197-fixture",
+                                         "reviewed_artifact.default_ref"),
+}
+
+
+def _assert_identity_forgery_precondition(fx: dict, receipt: dict, name: str) -> None:
+    """The forged field is false in THIS repository, and nothing else is."""
+    repo, env = fx["repo"], fx["env"]
+    artifact = receipt["reviewed_artifact"]
+    obs = artifact["tree_observation"]
+    real_mb = subprocess.check_output(["git", "merge-base", artifact["base_sha"], fx["head"]], cwd=repo, env=env,
+                                      text=True).strip()
+    if name.startswith("obs-default-ref") or name.startswith("artifact-default-ref"):
+        claimed = (obs if name.startswith("obs") else artifact)["default_ref"]
+        assert claimed != "refs/remotes/origin/main", "precondition: the claimed ref is not the default branch"
+        exists = subprocess.run(["git", "show-ref", "--verify", "--quiet", claimed], cwd=repo, env=env,
+                                check=False).returncode == 0
+        assert exists == name.endswith("not-default"), "precondition: the ref exists only for the not-default row"
+    if name.startswith("obs-merge-base"):
+        assert obs["merge_base"] != real_mb, "precondition: the observed merge base is not the merge base"
+        if name.endswith("ancestor-not-merge-base"):
+            assert subprocess.run(["git", "merge-base", "--is-ancestor", obs["merge_base"], fx["head"]],
+                                  cwd=repo, env=env, check=False).returncode == 0
+        if name.endswith("not-ancestor"):
+            assert subprocess.run(["git", "merge-base", "--is-ancestor", obs["merge_base"], fx["head"]],
+                                  cwd=repo, env=env, check=False).returncode == 1
+    if name == "artifact-patch":
+        from tests.counter_model_fixtures import _canonical_patch_sha256
+
+        assert artifact["patch_sha256"] != _canonical_patch_sha256(repo, real_mb, fx["head"])
+    assert artifact["merge_base"] == real_mb, "precondition: the artifact merge base itself is true"
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="the live checks read a real Git history")
+@pytest.mark.parametrize("delta", [False, True], ids=["default-base", "delta-since"])
+@pytest.mark.parametrize("scope", ["full", "diff-only"])
+def test_a_receipt_with_every_identity_true_is_accepted(tmp_path: Path, scope: str, delta: bool) -> None:
+    fx = _identity_repo(tmp_path)
+    if delta and scope == "full":
+        pytest.skip("a delta (--since) review cannot claim scope=full; that refusal is pinned elsewhere")
+    receipt = _true_receipt(fx, scope, delta=delta)
+    assert CM.required_review_problems(receipt, repo_root=fx["repo"]) == []
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="the live checks read a real Git history")
+@pytest.mark.parametrize("scope", ["full", "diff-only"])
+def test_a_receipt_without_the_optional_identities_is_still_accepted(tmp_path: Path, scope: str) -> None:
+    """Absent optional fields are unchecked, not refused: older writers omit them."""
+    fx = _identity_repo(tmp_path)
+    receipt = _true_receipt(fx, scope)
+    artifact = receipt["reviewed_artifact"]
+    for holder, key in ((artifact, "default_ref"), (artifact["tree_observation"], "default_ref"),
+                        (artifact["tree_observation"], "merge_base")):
+        holder.pop(key)
+    assert CM.required_review_problems(receipt, repo_root=fx["repo"]) == []
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="the live checks read a real Git history")
+@pytest.mark.parametrize("delta", [False, True], ids=["default-base", "delta-since"])
+@pytest.mark.parametrize("name", sorted(_IDENTITY_FORGERIES))
+@pytest.mark.parametrize("scope", ["full", "diff-only"])
+def test_one_forged_identity_is_refused_on_either_scope(tmp_path: Path, scope: str, name: str, delta: bool) -> None:
+    if delta and scope == "full":
+        pytest.skip("a delta (--since) review cannot claim scope=full; that refusal is pinned elsewhere")
+    fx = _identity_repo(tmp_path)
+    receipt = _true_receipt(fx, scope, delta=delta)
+    assert CM.required_review_problems(receipt, repo_root=fx["repo"]) == [], "precondition: the true receipt passes"
+    where, field, value, expected = _IDENTITY_FORGERIES[name]
+    if value.startswith("@"):
+        value = fx[value[1:]]
+    if delta and name == "obs-merge-base-ancestor-not-merge-base":
+        value = fx["base"]  # an ancestor of head that is not the delta merge base c1
+    artifact = receipt["reviewed_artifact"]
+    (artifact["tree_observation"] if where == "obs" else artifact)[field] = value
+    _assert_identity_forgery_precondition(fx, receipt, name)
+    problems = CM.required_review_problems(receipt, repo_root=fx["repo"])
+    assert len(problems) == 1 and expected in problems[0], problems

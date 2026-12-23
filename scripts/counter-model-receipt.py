@@ -2907,6 +2907,7 @@ def _canonical_git_diff(
     offline: bool = False,
     full_index: bool = True,
     reset_abbrev: bool = True,
+    timeout: float | None = None,
 ) -> bytes:
     """Fixed presentation flags keep the review patch independent of host git config."""
     diff_env = _offline_git_env() if offline else dict(os.environ)
@@ -2950,6 +2951,7 @@ def _canonical_git_diff(
         cwd=cwd,
         env=diff_env,
         stderr=subprocess.PIPE,
+        timeout=timeout,
     )
 
 
@@ -3091,52 +3093,24 @@ def _live_delta_scope_problems(receipt: dict, *, repo_root: Path | None = None) 
             f"required review: recorded merge_base {merge_base} disagrees with "
             f"git merge-base({base_sha}, {target_head}) = {derived_mb}"
         ]
-    try:
-        derived_patch = _canonical_git_diff(derived_mb, target_head, cwd=cwd, offline=True)
-    except (OSError, subprocess.SubprocessError):
-        return [
-            f"required review: cannot compute canonical diff({derived_mb}, {target_head})"
-        ]
-    if hashlib.sha256(derived_patch).hexdigest() != patch_sha256:
-        legacy_match = False
-        if not has_delta_field:
-            for reset_abbrev in (True, False):
-                try:
-                    legacy_patch = _canonical_git_diff(
-                        derived_mb,
-                        target_head,
-                        cwd=cwd,
-                        offline=True,
-                        full_index=False,
-                        reset_abbrev=reset_abbrev,
-                    )
-                except (OSError, subprocess.SubprocessError):
-                    continue
-                if hashlib.sha256(legacy_patch).hexdigest() == patch_sha256:
-                    legacy_match = True
-                    break
-        if not legacy_match:
-            return [
-                f"required review: recorded patch_sha256 disagrees with canonical diff({derived_mb}, {target_head})"
-            ]
-    claimed_default = artifact.get("default_ref") if "default_ref" in artifact else None
+    patch_problems = _recorded_patch_problems(
+        derived_mb, target_head, patch_sha256, legacy_forms=not has_delta_field, cwd=cwd
+    )
+    if patch_problems:
+        return patch_problems
     try:
         authoritative_default, default_mb = _resolve_authoritative_default_merge_base(
             target_head, cwd=cwd, offline=True
         )
+        identity_problems = _observation_identity_problems(
+            artifact, obs, derived_mb, cwd=cwd, authoritative_default=authoritative_default
+        )
     except EvidenceUnknown as exc:
         return [f"required review: {exc}"]
-    if claimed_default is not None:
-        if not isinstance(claimed_default, str) or not _is_valid_branch_ref_syntax(claimed_default):
-            return [
-                "required review: reviewed_artifact.default_ref must name an exact git branch ref "
-                "(no revision expressions)"
-            ]
-        if claimed_default != authoritative_default:
-            return [
-                f"required review: reviewed_artifact.default_ref {claimed_default!r} disagrees with "
-                f"authoritative default branch {authoritative_default!r}"
-            ]
+    except (OSError, subprocess.SubprocessError) as exc:
+        return [f"required review: cannot verify the full-scope review identities ({exc})"]
+    if identity_problems:
+        return identity_problems
     actual_delta = derived_mb != default_mb
     if has_delta_field and type(artifact["review_delta"]) is bool:
         recorded_flag = artifact["review_delta"]
@@ -3151,6 +3125,82 @@ def _live_delta_scope_problems(receipt: dict, *, repo_root: Path | None = None) 
             f"required review refuses scope=full on a delta (--since) review base "
             f"(merge_base {derived_mb} != default-branch merge-base {default_mb})"
         ]
+    return []
+
+
+def _recorded_patch_problems(
+    merge_base: str, target_head: str, patch_sha256: object, *, legacy_forms: bool, cwd: Path
+) -> list[str]:
+    """Recompute the reviewed patch and compare it with the recorded fingerprint (#2137, #2198).
+
+    The canonical diff is the writer's own. A receipt without a review_delta
+    field may predate --full-index, so its two abbreviated forms are accepted
+    as well; a newer receipt matches the canonical form or nothing.
+    """
+    try:
+        derived_patch = _canonical_git_diff(merge_base, target_head, cwd=cwd, offline=True)
+    except (OSError, subprocess.SubprocessError):
+        return [f"required review: cannot compute canonical diff({merge_base}, {target_head})"]
+    if hashlib.sha256(derived_patch).hexdigest() == patch_sha256:
+        return []
+    if legacy_forms:
+        for reset_abbrev in (True, False):
+            try:
+                legacy_patch = _canonical_git_diff(
+                    merge_base, target_head, cwd=cwd, offline=True, full_index=False, reset_abbrev=reset_abbrev
+                )
+            except (OSError, subprocess.SubprocessError):
+                continue
+            if hashlib.sha256(legacy_patch).hexdigest() == patch_sha256:
+                return []
+    return [f"required review: recorded patch_sha256 disagrees with canonical diff({merge_base}, {target_head})"]
+
+
+def _observation_identity_problems(
+    artifact: dict, obs: dict, derived_merge_base: str, *, cwd: Path, authoritative_default: str | None = None
+) -> list[str]:
+    """Check the optional identities a receipt carries, the same way on every scope (#2197, #2198).
+
+    Each scope path used to check only its own half: full scope verified
+    reviewed_artifact.default_ref but never the observation's default_ref or
+    merge_base, and partial scope verified the observation but never
+    reviewed_artifact.default_ref, accepting any ancestor as the observed merge
+    base. An absent field is unchecked, because older writers omit it. A present
+    one must be TRUE here: the default ref must be the authoritative default
+    branch, and the observed merge base must be the merge base recomputed from
+    git, not merely some ancestor of the head. The authoritative default is
+    resolved only when a default ref is claimed, so a receipt claiming none is
+    judged as before. Raises EvidenceUnknown when it cannot be resolved.
+    """
+    if "merge_base" in obs:
+        observed_mb = obs["merge_base"]
+        if not (isinstance(observed_mb, str) and re.fullmatch(r"[0-9a-f]{40}", observed_mb)
+                and _git_commit_exists(cwd, observed_mb)):
+            return [f"required review: tree_observation.merge_base {observed_mb!r} is unavailable in git history"]
+        if observed_mb != derived_merge_base:
+            return [
+                f"required review: tree_observation.merge_base {observed_mb} disagrees with "
+                f"the recomputed merge base {derived_merge_base}"
+            ]
+    for label, holder in (("tree_observation", obs), ("reviewed_artifact", artifact)):
+        if "default_ref" not in holder:
+            continue
+        claimed = holder["default_ref"]
+        if not _is_valid_branch_ref_syntax(claimed):
+            return [f"required review: {label}.default_ref must name an exact git branch ref (no revision expressions)"]
+        exists = subprocess.run(
+            ["git", "-c", "protocol.allow=never", "show-ref", "--verify", "--quiet", claimed],
+            cwd=cwd, env=_offline_git_env(), capture_output=True, timeout=10, check=False,
+        )
+        if exists.returncode != 0:
+            return [f"required review: {label}.default_ref {claimed} does not exist in this checkout"]
+        if authoritative_default is None:
+            authoritative_default = _resolve_authoritative_default_ref(cwd=cwd, offline=True)
+        if claimed != authoritative_default:
+            return [
+                f"required review: {label}.default_ref {claimed!r} disagrees with "
+                f"authoritative default branch {authoritative_default!r}"
+            ]
     return []
 
 
@@ -3213,36 +3263,15 @@ def _live_tree_observation_problems(receipt: dict, *, repo_root: Path | None = N
                     f"required review: tree_observation.{when}.tree ({side['tree']}) disagrees with "
                     f"committed tree {actual} of {head}"
                 ]
-        if "merge_base" in obs:
-            observed_mb = obs["merge_base"]
-            if not (isinstance(observed_mb, str) and re.fullmatch(r"[0-9a-f]{40}", observed_mb)
-                    and _git_commit_exists(cwd, observed_mb)):
-                return [f"required review: tree_observation.merge_base {observed_mb!r} is unavailable in git history"]
-            ancestor = subprocess.run(
-                ["git", "-c", "protocol.allow=never", "merge-base", "--is-ancestor", observed_mb, obs["after"]["head"]],
-                cwd=cwd, env=_offline_git_env(), capture_output=True, timeout=10, check=False,
-            )
-            if ancestor.returncode != 0:
-                return [
-                    f"required review: tree_observation.merge_base {observed_mb} "
-                    "is not an ancestor of the observed head"
-                ]
-        if "default_ref" in obs:
-            claimed = obs["default_ref"]
-            if not _is_valid_branch_ref_syntax(claimed):
-                return ["required review: tree_observation.default_ref must name an exact git branch ref"]
-            exists = subprocess.run(
-                ["git", "-c", "protocol.allow=never", "show-ref", "--verify", "--quiet", claimed],
-                cwd=cwd, env=_offline_git_env(), capture_output=True, timeout=10, check=False,
-            )
-            if exists.returncode != 0:
-                return [f"required review: tree_observation.default_ref {claimed} does not exist in this checkout"]
-            authoritative = _resolve_authoritative_default_ref(cwd=cwd, offline=True)
-            if claimed != authoritative:
-                return [
-                    f"required review: tree_observation.default_ref {claimed!r} disagrees with "
-                    f"authoritative default branch {authoritative!r}"
-                ]
+        identity_problems = _observation_identity_problems(artifact, obs, artifact["merge_base"], cwd=cwd)
+        if identity_problems:
+            return identity_problems
+        patch_problems = _recorded_patch_problems(
+            artifact["merge_base"], artifact["target_head"], artifact.get("patch_sha256"),
+            legacy_forms="review_delta" not in artifact, cwd=cwd,
+        )
+        if patch_problems:
+            return patch_problems
     except EvidenceUnknown as exc:
         return [f"required review: {exc}"]
     except (OSError, subprocess.SubprocessError) as exc:
@@ -3466,8 +3495,11 @@ def _clear_verified_default_config(*, cwd: Path | None = None, mark_failed: bool
 MATERIALIZE_DEADLINE_SECONDS = 300.0
 
 
-def _materialize_observed_trees(heads: list[str], head_oid: str, cwd: Path) -> None:
-    """Fetch the committed trees of partial-receipt observed heads (#2170).
+def _materialize_observed_trees(
+    heads: list[str], head_oid: str, cwd: Path, diff_pairs: list[tuple[str, str]] | None = None
+) -> None:
+    """Fetch the committed trees of partial-receipt observed heads (#2170), and
+    the diff objects of partial-receipt (merge_base, target_head) pairs (#2198).
 
     Only a commit this checkout already holds and that HEAD contains is
     fetched: a receipt naming a foreign or unreachable head fetches nothing, and
@@ -3519,6 +3551,36 @@ def _materialize_observed_trees(heads: list[str], head_oid: str, cwd: Path) -> N
             raise EvidenceUnknown(f"could not materialize committed tree for {observed}: {exc}") from exc
         if observed_tree.returncode != 0:
             raise EvidenceUnknown(f"could not materialize committed tree for {observed}")
+    # The partial-scope verifier recomputes the reviewed patch offline (#2198),
+    # so a pair whose target HEAD contains needs its diff objects. The same
+    # rules: only rc 1 skips, and the one deadline covers every git call.
+    for merge_base, target in diff_pairs or []:
+        if not (_git_commit_exists(cwd, target) and _git_commit_exists(cwd, merge_base)):
+            continue
+        try:
+            reachable = subprocess.run(
+                ["git", "-c", "protocol.allow=never", "merge-base", "--is-ancestor", target, head_oid],
+                env=_offline_git_env(),
+                capture_output=True,
+                text=True,
+                timeout=remaining(10, f"the ancestry check of {target}"),
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise EvidenceUnknown(f"ancestry check of reviewed target {target} failed: {exc}") from exc
+        if reachable.returncode == 1:
+            continue
+        if reachable.returncode != 0:
+            raise EvidenceUnknown(
+                f"ancestry check of reviewed target {target} exited {reachable.returncode}: "
+                f"{reachable.stderr.strip()[:200]}"
+            )
+        try:
+            _canonical_git_diff(
+                merge_base, target, offline=False, timeout=remaining(120, f"the diff objects of {target}")
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise EvidenceUnknown(f"could not materialize diff objects for {merge_base}..{target}") from exc
 
 
 def _materialize_online_diff_objects(default_ref: str, *, declared_branch: str | None = None) -> None:
@@ -3555,6 +3617,7 @@ def _materialize_online_diff_objects(default_ref: str, *, declared_branch: str |
     # commits but not their trees, and the offline verifier cannot lazy-fetch,
     # so without this every partial receipt reads unknown in CI.
     observed_heads: set[str] = set()
+    partial_pairs: set[tuple[str, str]] = set()
     mb_head = subprocess.run(
         ["git", "-c", "protocol.allow=never", "merge-base", default_ref, head_oid],
         env=_offline_git_env(),
@@ -3595,6 +3658,10 @@ def _materialize_online_diff_objects(default_ref: str, *, declared_branch: str |
                     head = side.get("head") if isinstance(side, dict) else None
                     if isinstance(head, str) and re.fullmatch(r"[0-9a-f]{40}", head):
                         observed_heads.add(head)
+                th = art.get("target_head")
+                mb = art.get("merge_base")
+                if all(isinstance(v, str) and re.fullmatch(r"[0-9a-f]{40}", v) for v in (th, mb)):
+                    partial_pairs.add((mb, th))
                 continue
             th = art.get("target_head")
             mb = art.get("merge_base")
@@ -3618,7 +3685,7 @@ def _materialize_online_diff_objects(default_ref: str, *, declared_branch: str |
             if anc.returncode != 0:
                 continue
             pairs.add((mb, th))
-    _materialize_observed_trees(sorted(observed_heads), head_oid, cwd)
+    _materialize_observed_trees(sorted(observed_heads), head_oid, cwd, sorted(partial_pairs - pairs))
     for mb_oid, th_oid in sorted(pairs):
         tree_check = subprocess.run(
             ["git", "cat-file", "-e", f"{th_oid}^{{tree}}"],

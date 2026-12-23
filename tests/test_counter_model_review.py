@@ -5198,3 +5198,110 @@ def test_a_child_left_behind_by_a_fetch_does_not_hold_the_workspace_lock(tmp_pat
         if witness.exists():
             with contextlib.suppress(ProcessLookupError):
                 os.kill(int(witness.read_text(encoding="utf-8")), 9)
+
+
+def _treeless_delta_clone(tmp_path: Path, *, observe: bool = True) -> tuple[Path, str, str, str, dict[str, str]]:
+    """A `--filter=tree:0` clone whose branch carries a delta (--since) PARTIAL
+    receipt reviewing c1..reviewed, where c1 is on the branch (#2198).
+
+    The default pair (merge-base(main, HEAD), HEAD) does not cover c1, so c1's
+    tree and blob are absent until the partial pair itself is materialized.
+    With observe=False the receipt names no observed heads, so only the pair
+    path can touch it.
+    """
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+
+    def git(cwd: Path, *args: str) -> str:
+        return subprocess.run(["git", *args], cwd=cwd, env=env, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    git(origin, "init", "-q", "-b", "main")
+    (origin / "a.txt").write_text("main\n", encoding="utf-8")
+    git(origin, "add", "-A")
+    git(origin, "commit", "-q", "-m", "main")
+    branch = "issue-2198-treeless"
+    git(origin, "checkout", "-q", "-b", branch)
+    (origin / "a.txt").write_text("first fix\n", encoding="utf-8")
+    git(origin, "commit", "-q", "-am", "first fix")
+    c1 = git(origin, "rev-parse", "HEAD")
+    (origin / "a.txt").write_text("reviewed\n", encoding="utf-8")
+    git(origin, "commit", "-q", "-am", "reviewed")
+    reviewed = git(origin, "rev-parse", "HEAD")
+    receipts = origin / "docs/measurements/counter-model"
+    receipts.mkdir(parents=True)
+    observation = {"head": reviewed, "tree": git(origin, "rev-parse", f"{reviewed}^{{tree}}")}
+    obs = {"before": observation, "after": observation} if observe else {}
+    (receipts / "2026-12-23T000000Z-issue-2198.json").write_text(json.dumps({
+        "schema": 5, "branch": branch, "status": "ran", "scope": "diff-only",
+        "reviewed_artifact": {"target_head": reviewed, "base_sha": c1, "merge_base": c1, "review_delta": True,
+                              "tree_observation": obs},
+    }), encoding="utf-8")
+    git(origin, "add", "-A")
+    git(origin, "commit", "-q", "-m", "receipt")
+    git(origin, "config", "uploadpack.allowFilter", "true")
+    clone = tmp_path / "clone"
+    git(tmp_path, "-c", "protocol.file.allow=always", "clone", "-q", "--filter=tree:0", "--branch", branch,
+        origin.resolve().as_uri(), str(clone))
+    git(clone, "update-ref", "refs/remotes/origin/main", git(origin, "rev-parse", "main"))
+    assert git(clone, "config", "--get", "remote.origin.promisor") == "true", "precondition: a partial clone"
+    assert not _tree_present_offline(clone, c1, env), "precondition: c1's tree is absent from the treeless clone"
+    return clone, c1, reviewed, branch, env
+
+
+def _offline_diff_ok(clone: Path, merge_base: str, target: str) -> bool:
+    try:
+        CM._canonical_git_diff(merge_base, target, cwd=clone, offline=True)
+    except subprocess.CalledProcessError:
+        return False
+    return True
+
+
+@requires_git
+def test_fetch_helper_materializes_a_partial_receipts_patch_in_a_treeless_clone(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#2198: the partial-scope verifier now recomputes the reviewed patch
+    offline, so CI's treeless clone needs the partial receipt's own
+    (merge_base, target_head) diff objects, not just its observed trees."""
+    clone, c1, reviewed, branch, _env = _treeless_delta_clone(tmp_path)
+    assert not _offline_diff_ok(clone, c1, reviewed), "precondition: the patch cannot be recomputed offline yet"
+    monkeypatch.chdir(clone)
+    _allow_file_transport(monkeypatch)
+    CM._materialize_online_diff_objects("refs/remotes/origin/main", declared_branch=branch)
+    assert _offline_diff_ok(clone, c1, reviewed), "the partial receipt's patch recomputes offline"
+
+
+@requires_git
+@pytest.mark.parametrize("outcome", [128, subprocess.TimeoutExpired(["git"], 10)], ids=["rc128", "timeout"])
+def test_a_partial_pair_ancestry_error_fails_closed(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: object) -> None:
+    """The partial pairs follow #2170's rule: only rc 1 skips."""
+    clone, _c1, reviewed, branch, _env = _treeless_delta_clone(tmp_path, observe=False)
+    monkeypatch.chdir(clone)
+    _allow_file_transport(monkeypatch)
+    _fail_the_ancestry_check(monkeypatch, reviewed, outcome)
+    with pytest.raises(CM.EvidenceUnknown, match="ancestry check of reviewed target"):
+        CM._materialize_online_diff_objects("refs/remotes/origin/main", declared_branch=branch)
+
+
+@requires_git
+def test_a_partial_pair_that_is_not_an_ancestor_is_skipped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    clone, c1, reviewed, branch, _env = _treeless_delta_clone(tmp_path, observe=False)
+    monkeypatch.chdir(clone)
+    _allow_file_transport(monkeypatch)
+    _fail_the_ancestry_check(monkeypatch, reviewed, 1)
+    CM._materialize_online_diff_objects("refs/remotes/origin/main", declared_branch=branch)
+    assert not _offline_diff_ok(clone, c1, reviewed), "a non-ancestor target fetches nothing"
+
+
+@requires_git
+def test_partial_pair_preparation_shares_the_cumulative_deadline(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    clone, _c1, _reviewed, branch, _env = _treeless_delta_clone(tmp_path, observe=False)
+    monkeypatch.chdir(clone)
+    _allow_file_transport(monkeypatch)
+    monkeypatch.setattr(CM, "MATERIALIZE_DEADLINE_SECONDS", 0.0)
+    with pytest.raises(CM.EvidenceUnknown, match="deadline"):
+        CM._materialize_online_diff_objects("refs/remotes/origin/main", declared_branch=branch)

@@ -71,6 +71,14 @@ with tempfile.TemporaryDirectory(prefix="cm-required-case-") as tmp:
             for when in ("before", "after"):
                 artifact["tree_observation"][when]["head"] = receipt["head"]
                 artifact["tree_observation"][when]["tree"] = base_tree
+            # #2197/#2198: forge ONE identity AFTER localization, so every other
+            # identity is true and only the forged one can earn the refusal.
+            for dotted, value in case.get("forge", {}).items():
+                holder = receipt
+                *parents, leaf = dotted.split(".")
+                for key in parents:
+                    holder = holder[key]
+                holder[leaf] = value
         path.write_text(json.dumps(receipt), encoding="utf-8")
     if case.get("malformed"):
         try:
