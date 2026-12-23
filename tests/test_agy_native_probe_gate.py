@@ -295,7 +295,7 @@ def test_failed_step_reports_failed_after_the_final_gate_line(tmp_path, capsys):
     from lib.host_update.probe_native import ProbeFailed
 
     def failing(_binding):
-        raise ProbeFailed("agy --version did not report the pinned 1.6.2")
+        raise ProbeFailed("agy --version did not report a measured version (1.6.2)")
 
     argv = ["run", "--lane", "ambient-session", "--operation", "version", "--run", RUN,
             "--ruling", str(write(tmp_path, record()))]
@@ -303,7 +303,7 @@ def test_failed_step_reports_failed_after_the_final_gate_line(tmp_path, capsys):
     assert code == 1
     assert capsys.readouterr().out.splitlines() == [
         f"AGY_PROBE_GATE: authorized - fixture verifier ({REFERENCE})",
-        "AGY_PROBE: failed - agy --version did not report the pinned 1.6.2"]
+        "AGY_PROBE: failed - agy --version did not report a measured version (1.6.2)"]
 
 
 def test_real_native_version_callback_refuses_unpinned_agy_through_gate(tmp_path, monkeypatch, capsys):
@@ -329,7 +329,7 @@ def test_real_native_version_callback_refuses_unpinned_agy_through_gate(tmp_path
     assert code == 1
     assert capsys.readouterr().out.splitlines() == [
         f"AGY_PROBE_GATE: authorized - fixture verifier ({REFERENCE})",
-        "AGY_PROBE: failed - agy --version did not report the pinned 1.6.2",
+        "AGY_PROBE: failed - agy --version did not report a measured version (1.6.2)",
     ]
 
 

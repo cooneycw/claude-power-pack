@@ -13,8 +13,8 @@ A mode-0644 checkout helper called with `python3` by `cpp:init` and by
 only on the caller's PATH, so a CLI installed outside that PATH reads as
 absent. For `agy` it shows the owner's install text (Google's official installer for
 macOS/Linux, the Windows docs URL, the sign-in step) and never runs an
-installer; its qualified version is formatted in from `AGY_PINNED_VERSION` in
-`lib/agy_run.py`, the pin the agy status check uses. Copilot is present when `claude` is on
+installer; its qualified versions are formatted in from `AGY_MEASURED_VERSIONS`
+in `lib/agy_run.py`, the measured version set the agy status check uses. Copilot is present when `claude` is on
 PATH and the variable NAMES `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`
 are set; their values are never read into output.
 

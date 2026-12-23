@@ -106,7 +106,7 @@ def fake(tmp_path, monkeypatch):
     # FAKE_AGY_STATE is outside agy_run's child-env allowlist; pass it through for the fixture only.
     real_env = pn._env
     monkeypatch.setattr(pn, "_env", lambda: {**real_env(), "FAKE_AGY_STATE": str(state)})
-    assert pn.agy_run.AGY_PINNED_VERSION == "1.6.2"
+    assert pn.agy_run.AGY_MEASURED_VERSIONS == ("1.6.2",)
 
     class Fake:
         def __init__(self):
@@ -126,9 +126,19 @@ def test_version_runs_exactly_agy_version(fake):
 def test_unpinned_version_fails_and_runs_nothing_else(fake):
     (fake.state / "version").write_text("1.6.3\n")
     for step in (pn.version, pn.help_text, pn.skill_run):
-        with pytest.raises(pn.ProbeFailed, match="did not report the pinned 1.6.2"):
+        with pytest.raises(pn.ProbeFailed, match=r"did not report a measured version \(1\.6\.2\)"):
             step(BINDING)
     assert fake.argv() == [["--version"], ["--version"], ["--version"]]
+
+
+def test_multi_member_measured_set_accepts_each_member(fake, monkeypatch):
+    monkeypatch.setattr(pn.agy_run, "AGY_MEASURED_VERSIONS", ("1.6.2", "1.6.3"))
+    for ver in ("1.6.2", "1.6.3"):
+        (fake.state / "version").write_text(f"{ver}\n")
+        assert pn.version(BINDING) == {"version": ver}
+    (fake.state / "version").write_text("1.6.4\n")
+    with pytest.raises(pn.ProbeFailed, match=r"did not report a measured version \(1\.6\.2, 1\.6\.3\)"):
+        pn.version(BINDING)
 
 
 def test_help_hashes_and_checks_measured_subcommands(fake):

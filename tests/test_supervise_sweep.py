@@ -21,6 +21,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -313,6 +314,20 @@ def test_the_sweep_spares_everything_else(
         assert spared.poll() is None, f"the sweep killed a process it must spare: {why}"
     finally:
         _cleanup(spared)
+
+
+@pytest.mark.parametrize(("error", "gone"), [
+    (FileNotFoundError, True), (ProcessLookupError, True), (PermissionError, False), (OSError, False),
+])
+def test_owner_gone_requires_confirmed_absence(monkeypatch: pytest.MonkeyPatch,
+                                               error: type[OSError], gone: bool) -> None:
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "read_text", Mock(side_effect=error))
+        stat = Mock(side_effect=error)
+        patch.setattr(Path, "stat", stat)
+        result = owner_gone("123:456")
+    stat.assert_called_once_with()
+    assert result is gone
 
 
 @requires_proc
