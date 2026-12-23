@@ -38,7 +38,8 @@ def invoke(
     scenario="success",
     on=True,
     outcomes=None,
-    slow_merge=False,
+    merge_wait=None,
+    merge_wait_timeout=10.0,
     already=False,
     flip_admission=False,
     repo="cooneycw/claude-power-pack",
@@ -64,23 +65,74 @@ def invoke(
             + ' "$@"\n'
         )
         binary.chmod(0o755)
-    if slow_merge:
+    if merge_wait is not None:
+        if merge_wait not in ("heartbeats", "signal"):
+            raise ValueError(f"unsupported merge_wait: {merge_wait!r}")
         binary = Path(stubs["GH_PR_MERGE_GH"])
         original = binary.with_name("gh-original")
         binary.rename(original)
         active = str(stubs["_call_log"]) + ".active"
+        timed_out = str(stubs["_call_log"]) + ".timed_out"
         assert not Path(active).exists()
         binary.write_text(
-            '#!/usr/bin/env bash\nif [[ "$1 $2" == "pr merge" ]]; then\n'
-            + "touch "
-            + shlex.quote(active)
-            + "\nsleep 0.3\n"
-            + shlex.quote(str(original))
-            + ' "$@"\ncode=$?\nrm -f '
-            + shlex.quote(active)
-            + '\nexit "$code"\nfi\nexec '
-            + shlex.quote(str(original))
-            + ' "$@"\n'
+            f"#!{sys.executable}\n"
+            "import os, pathlib, signal, subprocess, sys, time\n"
+            f"original = {str(original)!r}\n"
+            f"active = pathlib.Path({active!r})\n"
+            f"timed_out = pathlib.Path({timed_out!r})\n"
+            f"call_log = pathlib.Path({str(stubs['_call_log'])!r})\n"
+            f"mode = {merge_wait!r}\n"
+            f"timeout = {float(merge_wait_timeout)!r}\n"
+            "argv = sys.argv[1:]\n"
+            "if (\n"
+            "    timed_out.exists()\n"
+            "    and len(argv) >= 2\n"
+            "    and argv[0] == 'pr'\n"
+            "    and argv[1] == 'view'\n"
+            "    and 'state' in argv\n"
+            "):\n"
+            "    print('OPEN')\n"
+            "    raise SystemExit(0)\n"
+            "if len(argv) >= 2 and argv[0] == 'pr' and argv[1] == 'merge':\n"
+            "    def _on_signal(signum, _frame):\n"
+            "        raise SystemExit(128 + signum)\n"
+            "    signal.signal(signal.SIGTERM, _on_signal)\n"
+            "    signal.signal(signal.SIGINT, _on_signal)\n"
+            "    active.write_text('', encoding='utf-8')\n"
+            "    try:\n"
+            "        deadline = time.monotonic() + timeout\n"
+            "        if mode == 'heartbeats':\n"
+            "            while True:\n"
+            "                lines = call_log.read_text(encoding='utf-8').splitlines() if call_log.exists() else []\n"
+            "                if lines.count('event heartbeat-during-merge') >= 2:\n"
+            "                    break\n"
+            "                if time.monotonic() >= deadline:\n"
+            "                    seen = lines.count('event heartbeat-during-merge')\n"
+            "                    timed_out.write_text('', encoding='utf-8')\n"
+            "                    print(\n"
+            "                        f'stub gh pr merge timed out after {timeout}s waiting for 2 heartbeats '\n"
+            "                        f'(saw {seen})',\n"
+            "                        file=sys.stderr,\n"
+            "                        flush=True,\n"
+            "                    )\n"
+            "                    raise SystemExit(1)\n"
+            "                time.sleep(0.01)\n"
+            "        else:\n"
+            "            while time.monotonic() < deadline:\n"
+            "                time.sleep(0.01)\n"
+            "            timed_out.write_text('', encoding='utf-8')\n"
+            "            print(\n"
+            "                f'stub gh pr merge timed out after {timeout}s waiting for signal',\n"
+            "                file=sys.stderr,\n"
+            "                flush=True,\n"
+            "            )\n"
+            "            raise SystemExit(1)\n"
+            "        proc = subprocess.run([original, *argv], check=False)\n"
+            "        raise SystemExit(proc.returncode)\n"
+            "    finally:\n"
+            "        active.unlink(missing_ok=True)\n"
+            "os.execv(original, [original, *argv])\n",
+            encoding="utf-8",
         )
         binary.chmod(0o755)
         extra["CPP_KYLE_MERGE_RENEW_SECONDS"] = "0.01"
@@ -153,19 +205,68 @@ def test_base_retry_reuses_one_begin_and_one_record(tmp_path):
     assert actions(calls).count("merge") == 2
 
 
-def test_renewal_continues_during_the_blocking_remote_command(tmp_path):
-    result, calls = invoke(tmp_path, slow_merge=True)
+def assert_renewal_during_merge(result, calls, active):
     assert result.returncode == 0, result.stderr
     assert calls.count("event heartbeat-during-merge") >= 2
     assert_barrier_order(calls)
+    assert not active.exists()
+
+
+def test_renewal_continues_during_the_blocking_remote_command(tmp_path):
+    result, calls = invoke(tmp_path, merge_wait="heartbeats")
+    assert_renewal_during_merge(result, calls, tmp_path / "calls.log.active")
+
+
+def test_renewal_continues_under_slow_renewal_startup(tmp_path, monkeypatch):
+    # Each renewal takes 0.2 s (> the old 0.3 s fixed window for two renewals).
+    monkeypatch.setenv("MERGE_LOCK_RENEW_DELAY_SECONDS", "0.2")
+    result, calls = invoke(tmp_path, merge_wait="heartbeats")
+    assert_renewal_during_merge(result, calls, tmp_path / "calls.log.active")
+
+
+def test_no_renewal_mutant_fails_heartbeat_during_merge_check(tmp_path, monkeypatch):
+    # First prove the real coordinator passes the exact same assertion helper.
+    real_run = tmp_path / "real"
+    real_run.mkdir()
+    real_result, real_calls = invoke(real_run, merge_wait="heartbeats", merge_wait_timeout=2.0)
+    assert_renewal_during_merge(real_result, real_calls, real_run / "calls.log.active")
+
+    # Mutate a temporary copy of the coordinator so heartbeat() never renews during merge.
+    scripts = tmp_path / "driver/scripts"
+    scripts.mkdir(parents=True)
+    for name in ("gh-pr-merge.sh", "coordination-admission.sh", "gh-pr-merge-coordination.py"):
+        shutil.copyfile(merge.ROOT / "scripts" / name, scripts / name)
+    helper = scripts / "gh-pr-merge-coordination.py"
+    text = helper.read_text()
+    needle = "        while not self.done.wait(self.renew_seconds):"
+    assert text.count(needle) == 1, "the mutant must target Coordinator.heartbeat()"
+    helper.write_text(text.replace(needle, "        return\n" + needle))
+    monkeypatch.setattr(merge, "SCRIPT", scripts / "gh-pr-merge.sh")
+
+    mutant_run = tmp_path / "mutant"
+    mutant_run.mkdir()
+    started = time.monotonic()
+    result, calls = invoke(mutant_run, merge_wait="heartbeats", merge_wait_timeout=0.5)
+    elapsed = time.monotonic() - started
+    assert elapsed < 3.0, f"no-renewal mutant took {elapsed:.2f}s (expected < 3.0s)"
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "timed out after 0.5s waiting for 2 heartbeats" in result.stderr
+    assert calls.count("event heartbeat-during-merge") < 2
+    assert not (mutant_run / "calls.log.active").exists()
+    with pytest.raises(AssertionError):
+        assert_renewal_during_merge(result, calls, mutant_run / "calls.log.active")
 
 
 def test_renewal_loss_stops_inflight_work_and_never_records_a_guess(tmp_path):
-    result, calls = invoke(tmp_path, scenario="lost-during-merge", slow_merge=True)
+    started = time.monotonic()
+    result, calls = invoke(tmp_path, scenario="lost-during-merge", merge_wait="signal")
+    elapsed = time.monotonic() - started
+    assert elapsed < 5.0, f"renewal-loss path took {elapsed:.2f}s (expected < 5.0s)"
     assert result.returncode == 75, result.stderr
     assert "begin-merge" in actions(calls)
     assert "record-merge" not in actions(calls)
     assert "release" in actions(calls)
+    assert not (tmp_path / "calls.log.active").exists()
 
 
 def test_pending_ci_holds_the_lease_until_terminal(tmp_path, monkeypatch):
@@ -329,7 +430,7 @@ def test_interrupt_stops_the_child_before_releasing_the_lease(tmp_path, signum):
         + "from tests.test_gh_pr_merge_coordination import invoke\n"
         + "result,calls=invoke(Path("
         + repr(str(tmp_path))
-        + "),slow_merge=True)\n"
+        + "),merge_wait='signal')\n"
         + "raise SystemExit(result.returncode)\n"
     )
     # The fake acquire records its own direct parent's PID, not a process-name
@@ -344,9 +445,15 @@ def test_interrupt_stops_the_child_before_releasing_the_lease(tmp_path, signum):
                 break
             time.sleep(0.005)
         assert active.exists() and coordinator is not None
+        kill_started = time.monotonic()
         os.kill(coordinator, signum)
         stdout, stderr = result.communicate(timeout=10)
+        kill_elapsed = time.monotonic() - kill_started
+        assert kill_elapsed < 5.0, (
+            f"interrupt path took {kill_elapsed:.2f}s (must stay well under 15s SIGKILL fallback)"
+        )
         assert result.returncode == 75, stdout + stderr
+        assert not active.exists()
         calls = (tmp_path / "calls.log").read_text().splitlines()
         assert actions(calls)[-1] == "release"
         assert "record-merge" not in actions(calls)
