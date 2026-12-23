@@ -18,6 +18,7 @@ from functools import partial
 from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from string import printable
+from unittest.mock import Mock
 from zipfile import ZipFile
 
 import pytest
@@ -34,6 +35,7 @@ from tests.test_codex_review_run import (
     UNSAFE_CODEX_CONFIGS,
     assert_filtered_codex_diagnostic,
     assert_private_codex_home,
+    exited_or_zombie,
     fixture_codex_home,
     interrupt_after_child_start,
 )
@@ -788,6 +790,23 @@ def test_overlapping_launch_keeps_the_correct_capture_and_base(
             a.communicate(timeout=5)
 
 
+def wait_for_child_exit(pid: int) -> None:
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        if exited_or_zombie(pid):
+            return
+        time.sleep(0.02)
+    pytest.fail("the TERM-resistant child did not exit after SIGKILL")
+
+
+def test_child_exit_poll_read_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    read = Mock(side_effect=[ProcessLookupError(), PermissionError()])
+    monkeypatch.setattr(Path, "read_text", read)
+    wait_for_child_exit(123)
+    with pytest.raises(PermissionError):
+        wait_for_child_exit(123)
+
+
 def test_term_resistant_child_retains_locks_after_its_launcher_dies(launch_transaction, tmp_path: Path) -> None:
     _, capture, base, start = launch_transaction
     command = [sys.executable, "-c", """\
@@ -815,17 +834,7 @@ time.sleep(60)
         assert refused.returncode == 1 and "launch lock" in err, out + err
         assert capture.read_bytes() == b"stream-a\n" and base.read_bytes() == b"a\n"
         os.killpg(a.pid, signal.SIGKILL)
-        status_file = Path(f"/proc/{pid}/stat")
-        deadline = time.monotonic() + 3
-        while time.monotonic() < deadline:
-            try:
-                if status_file.read_text().rsplit(")", 1)[1].split()[0] == "Z":
-                    break
-            except FileNotFoundError:
-                break
-            time.sleep(0.02)
-        else:
-            pytest.fail("the TERM-resistant child did not exit after SIGKILL")
+        wait_for_child_exit(pid)
         resumed = start("resumed")
         out, err = resumed.communicate(timeout=5)
         assert resumed.returncode == 0, out + err
