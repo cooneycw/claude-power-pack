@@ -28,8 +28,7 @@ Local storage:
   Local set/delete/rotate use dotenv-global; other commands select independently.
 
 CLI Usage:
-  PYTHONPATH="$HOME/Projects/claude-power-pack:$PYTHONPATH"
-  uv run --project "$HOME/Projects/claude-power-pack" python -m lib.creds <command> [options]
+  "$HOME/Projects/claude-power-pack/scripts/cpp-python.sh" -m lib.creds <command> [options]
 
 Configuration:
   Project-level: .claude/secrets.yml

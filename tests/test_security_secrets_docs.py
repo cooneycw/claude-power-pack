@@ -59,7 +59,9 @@ def test_actual_generated_codex_claims(name):
     spec.loader.exec_module(sync)
     source = ROOT / f".claude/commands/secrets/{name}.md"
     files = sync.generate_skill(source, "secrets", sync.generated_names(sync.FAMILIES))
-    assert set(files) == {"SKILL.md"}, "claims-only change must preserve the existing inline member"
+    # #2233: the document calls scripts/cpp-python.sh, which the generator bundles with its
+    # checksum and provenance records. Nothing else may join the skill.
+    assert set(files) == {"SKILL.md", "PROVENANCE.md", "scripts/SHA256SUMS", "scripts/cpp-python.sh"}
     assert_claims(files["SKILL.md"], CASES["contracts"][source.relative_to(ROOT).as_posix()])
 
 
@@ -67,7 +69,7 @@ def test_runtime_examples_remain_identical_to_the_predecessor():
     assert sum("PYTHONPATH=" in line for line in CASES["runtime_lines"]["lib/security/README.md"]) == 5
     for document, expected in CASES["runtime_lines"].items():
         actual = [line for line in (ROOT / document).read_text().splitlines()
-                  if re.search(r"PYTHONPATH=|uv run|uv sync", line)]
+                  if re.search(r"PYTHONPATH=|uv run|uv sync|cpp-python\.sh", line)]
         assert actual == expected, f"runtime changes belong to PR2: {document}"
 
 

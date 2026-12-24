@@ -1,0 +1,115 @@
+{
+  "branch": "issue-2233-security-commands-one-audited-launcher-for-cpp-mod",
+  "counts": {
+    "accepted": 30,
+    "deferred": 14,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 1,
+      "edge-case": 1,
+      "plan-bookkeeping": 1,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 6,
+      "unstated": 0
+    },
+    "report_record": 65,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 4,
+    "reference": "claude-complete wave, cross-session message from the orchestrator to worker-new-01 after Codex pass 3 on 2026-12-24 (#2233 pass 3: remove the -c content check; one receipt-binding pass 4; raised cap 4; no fix round after it); acceptance amended in issue #2233 comment 8040853462",
+    "ruled_by": "orchestrator"
+  },
+  "extra_passes_reason": "Pass 3 was the cap and raised 2 HIGH, both in the -c bootstrap added to fix the pass-2 HIGH. The orchestrator amended the issue's acceptance (the launcher no longer inspects -c code) and authorized one receipt-binding pass 4 on the exact final patch, with no fix round after it.",
+  "head": "381b58257918de5cc5cd0bc926db6529dd6cd0dd",
+  "implementer": "claude/claude-fable-5-2",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-fable-5-2"
+    ],
+    "runtime": "claude",
+    "session_id": "f8d8a7a0-bd75-4eae-90e7-cadc3508395d",
+    "sources": [
+      {
+        "bytes": 5859974,
+        "path": "-home-user-Projects/f8d8a7a0-bd75-4eae-90e7-cadc3508395d.jsonl",
+        "sha256": "47bef6a67b112f5fdaee19890982509cc4a3b906ba27e35f4a3f0aebdcb3bd6b"
+      }
+    ],
+    "transcript": "-home-user-Projects/f8d8a7a0-bd75-4eae-90e7-cadc3508395d.jsonl"
+  },
+  "issue": "2233",
+  "local_credentials": "absent",
+  "network": "unverified",
+  "passes": 4,
+  "recorded_at": "2026-12-24T17:41:15Z",
+  "red_cases": {
+    "already_covered": 35,
+    "proposed": 41
+  },
+  "required_review_skip_reason": "All four passes measured scope diff-only and network unverified (codex-review-run on this host). Pass 1 (ef6d58ad): 1 HIGH + 12 MEDIUM, all accepted. Pass 2 (535ad47c): 1 HIGH + 10 MEDIUM; 9 accepted, 2 deferred. Pass 3 (839e00da): 2 HIGH + 8 MEDIUM + 1 LOW; both HIGH removed with the -c content check by orchestrator ruling, 6 more accepted, 3 deferred. Pass 4 (381b5825, this receipt): 0 HIGH, 7 MEDIUM + 2 LOW, all deferred to the PR body and the wave residuals because no fix round follows the receipt-binding pass. A native Claude second review (claude/claude-fable-5-2, session 587e8eca-71a8-4654-b11f-50a98c6e6462, read-only snapshot, network off) ran on 535ad47c: 3 MEDIUM + 1 LOW, all accepted and fixed before pass 3.",
+  "reviewed_artifact": {
+    "base_sha": "301f095b88908e8dc93a03ed44a0a292e681f2d9",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "75a689cbabb41275431ee9d9eb69ad9af3b48760",
+    "method": "captured-patch",
+    "patch_sha256": "14aa6d7fc5ef9202c9074acbdfc0221d9fdd1abce3722217ed4d1048a2dee935",
+    "report_record": 65,
+    "review_delta": false,
+    "target_head": "381b58257918de5cc5cd0bc926db6529dd6cd0dd",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "9458bfdbb22fb9da13aa821691be2d6e3f91200055793452ccd270decd673adc",
+        "head": "381b58257918de5cc5cd0bc926db6529dd6cd0dd",
+        "paths": 6744,
+        "tree": "1ac20975772fac24d3c28b30ee490a13c10df109"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "9458bfdbb22fb9da13aa821691be2d6e3f91200055793452ccd270decd673adc",
+        "head": "381b58257918de5cc5cd0bc926db6529dd6cd0dd",
+        "paths": 6744,
+        "tree": "1ac20975772fac24d3c28b30ee490a13c10df109"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "e51cdfe20c8b33558713e55dd5a49bac0f5871ccbc5245adb3fa00ee5a6b5009",
+        "network": "unverified",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "diff-only"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.TCCvdF",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/24/rollout-2026-12-24T12-35-57-01a2a91f-b29b-7d41-9dfa-c736c57ebb76.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 15270,
+        "path": "codex-review-stream.TCCvdF",
+        "sha256": "e51cdfe20c8b33558713e55dd5a49bac0f5871ccbc5245adb3fa00ee5a6b5009"
+      },
+      {
+        "bytes": 754022,
+        "path": "2026/12/24/rollout-2026-12-24T12-35-57-01a2a91f-b29b-7d41-9dfa-c736c57ebb76.jsonl",
+        "sha256": "793e967472331f0d343ba92e4af9049bc4c43ffbe0bc73ebe92e101dd3864154"
+      }
+    ],
+    "thread_id": "01a2a91f-b29b-7d41-9dfa-c736c57ebb76"
+  },
+  "schema": 5,
+  "scope": "diff-only",
+  "status": "ran"
+}

@@ -633,7 +633,9 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config) -> None:  # no
 # and `uv.lock`, with its own 3.11 environment built once per session. It is a
 # copy of the WORKING TREE, not of HEAD, so it still tests what is being edited.
 
-_OWNED_CPP_PARTS = ("pyproject.toml", ".python-version", "uv.lock", "lib", "scripts")
+# CLAUDE.md is one of the markers by which scripts/cpp-python.sh and flow-finish-gate.sh
+# recognise a CPP checkout, so an owned copy carries it (issue #2233).
+_OWNED_CPP_PARTS = ("pyproject.toml", ".python-version", "uv.lock", "CLAUDE.md", "lib", "scripts")
 
 
 def venv_fingerprint(venv: Path) -> tuple[str, tuple[tuple[str, int], ...]] | None:
