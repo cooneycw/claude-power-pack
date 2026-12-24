@@ -625,6 +625,12 @@ def _sf_tamper(case: str, lib: Path, bundle: Path) -> None:
         manifest.unlink()
     elif case == "unlisted-row":
         manifest.write_text(manifest.read_text() + "0" * 64 + "  extra.py\n")
+    elif case == "edited-manifest":
+        text = manifest.read_text()
+        row = next(line for line in text.splitlines() if line.endswith("  source_fingerprint.py"))
+        flipped = ("1" if row[0] == "0" else "0") + row[1:]
+        manifest.write_text(text.replace(row, flipped))
+        assert manifest.read_text() != text  # precondition: the recorded digest changed
     elif case == "not-in-provenance":
         prov.write_text(prov.read_text().replace("- `lib/source_fingerprint.py`\n", ""))
         assert "lib/source_fingerprint.py" not in prov.read_text()
@@ -636,6 +642,7 @@ def _sf_tamper(case: str, lib: Path, bundle: Path) -> None:
         ("edited", "TAMPERED lib/source_fingerprint.py (recorded"),
         ("missing-module", "TAMPERED lib/source_fingerprint.py (required paired module absent from bundle)"),
         ("missing-manifest", "TAMPERED lib/source_fingerprint.MANIFEST.sha256 (required paired digest manifest"),
+        ("edited-manifest", "TAMPERED lib/source_fingerprint.py (recorded"),
         ("unlisted-row", "TAMPERED lib/extra.py (unlisted module in lib/source_fingerprint.MANIFEST.sha256)"),
         ("not-in-provenance", "TAMPERED lib/source_fingerprint.py (absent from bundle PROVENANCE.md)"),
     ],

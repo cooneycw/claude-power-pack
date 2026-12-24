@@ -558,6 +558,7 @@ def _run_loader(copy: Path, name: str) -> subprocess.CompletedProcess[str]:
         ("symlinked", "paired lib/source_fingerprint.py is a symlink or unreadable"),
         ("extra-row", "must hold exactly one source_fingerprint.py row"),
         ("missing-manifest", "source_fingerprint.MANIFEST.sha256 missing"),
+        ("edited-manifest", "paired lib/source_fingerprint.py digest mismatch"),
     ],
 )
 def test_each_loader_refuses_an_unverified_source_fingerprint(
@@ -576,6 +577,13 @@ def test_each_loader_refuses_an_unverified_source_fingerprint(
         manifest.write_text(manifest.read_text() + "0" * 64 + "  other.py\n")
     elif case == "missing-manifest":
         (lib / "source_fingerprint.MANIFEST.sha256").unlink()
+    elif case == "edited-manifest":
+        manifest = lib / "source_fingerprint.MANIFEST.sha256"
+        text = manifest.read_text()
+        row = re.search(r"^([0-9a-f])([0-9a-f]{63})  source_fingerprint\.py$", text, re.M)
+        assert row  # precondition: the one digest row to edit
+        flipped = "1" if row.group(1) == "0" else "0"
+        manifest.write_text(text.replace(row.group(0), flipped + row.group(0)[1:]))
     proc = _run_loader(copy, loader)
     assert named in proc.stderr, proc.stderr[-800:]
     assert proc.returncode != 0
