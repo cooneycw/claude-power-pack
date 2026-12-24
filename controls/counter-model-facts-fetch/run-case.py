@@ -23,13 +23,28 @@ with tempfile.TemporaryDirectory(prefix="cm-facts-fetch-") as tmp:
         if result.returncode == 0:
             # A blind print of success is not a receipt. The actual mutant
             # retains every other writer step and must emit a valid artifact.
-            assert len(paths) == 1, "a clean writer answer must emit one receipt"
-            offline = {key: value for key, value in context.env.items() if not key.startswith("KYLE_")}
-            checked = subprocess.run([sys.executable, str(REAL_GATE), "validate", "--required",
-                                      "--dir", str(context.receipts)], cwd=context.repo, env=offline,
-                                     capture_output=True, text=True)
-            assert checked.returncode == 0, checked.stdout + checked.stderr
-            verdict = "GOOD"
+            if len(paths) != 1:
+                verdict = "ERROR"
+            else:
+                ok = True
+                expected_unmeasured = config.get("expect_unmeasured_cli_version")
+                if expected_unmeasured is not None:
+                    warnings = [ln for ln in result.stderr.splitlines()
+                                if ln.startswith("COUNTER_MODEL_FACTS_WARNING:")]
+                    written_evidence = json.loads(paths[0].read_text()).get("implementer_evidence", {})
+                    if (
+                        "COUNTER_MODEL_FACTS_WARNING" in result.stdout
+                        or len(warnings) != 1
+                        or expected_unmeasured not in warnings[0]
+                        or written_evidence.get("cli_version") != expected_unmeasured
+                        or written_evidence.get("cli_version_measured") is not False
+                    ):
+                        ok = False
+                offline = {key: value for key, value in context.env.items() if not key.startswith("KYLE_")}
+                checked = subprocess.run([sys.executable, str(REAL_GATE), "validate", "--required",
+                                          "--dir", str(context.receipts)], cwd=context.repo, env=offline,
+                                         capture_output=True, text=True)
+                verdict = "GOOD" if (ok and checked.returncode == 0) else "ERROR"
         elif (result.returncode == 1 and "COUNTER_MODEL_EVIDENCE: REFUSED" in output
               and config.get("diagnostic") and config["diagnostic"] in output):
             assert not paths
