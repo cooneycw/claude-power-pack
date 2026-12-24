@@ -299,3 +299,36 @@ def test_frame_length_prefix_separates_boundaries() -> None:
 
     assert stream([(b"ab", b"")]) != stream([(b"a", b"b")])
     assert stream([(b"a", b"x"), (b"b", b"y")]) != stream([(b"a", b"x" + b"\0" * 9 + b"b")])
+
+
+def test_symlinked_head_is_bound_by_link_text_not_refused(tmp_path: Path) -> None:
+    """Git still writes HEAD as a symlink under core.preferSymlinkRefs (#2227)."""
+    root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
+    _git(root, "branch", "other")
+    head = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-path", "HEAD"))
+    head.unlink()
+    head.symlink_to("refs/heads/main")
+    # Precondition: git accepts the symlinked HEAD and resolves it to main.
+    assert head.is_symlink()
+    assert _git(root, "symbolic-ref", "HEAD") == "refs/heads/main"
+
+    first = claude_run.source_fingerprint(root)
+    head.unlink()
+    head.symlink_to("refs/heads/other")
+    assert _git(root, "symbolic-ref", "HEAD") == "refs/heads/other"
+    second = claude_run.source_fingerprint(root)
+    assert first["git_meta"] != second["git_meta"], "the symlinked HEAD's target is part of the fingerprint"
+
+
+def test_symlinked_orig_head_is_recorded_not_followed(tmp_path: Path) -> None:
+    root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
+    outside = tmp_path / "outside-ref"
+    outside.write_text("0" * 40 + "\n")
+    orig = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-path", "ORIG_HEAD"))
+    orig.symlink_to(outside)
+    assert orig.is_symlink()  # precondition
+    first = claude_run.source_fingerprint(root)
+    outside.write_text("1" * 40 + "\n")
+    assert claude_run.source_fingerprint(root)["git_meta"] == first["git_meta"], (
+        "the bytes behind a symlinked ORIG_HEAD reached the fingerprint"
+    )

@@ -1111,9 +1111,22 @@ def _read_git_file(path: Path, what: str) -> bytes:
     fd = _open_dir(path.parent)
     if fd is None:
         return b"<absent>"
+    name = os.fsencode(path.name)
     try:
-        value = _read_regular_at(fd, os.fsencode(path.name), limit=1 << 20)
+        value = _read_regular_at(fd, name, limit=1 << 20)
     except _NotRegularFile:
+        # A symbolic ref git itself may write as a symlink (HEAD under the
+        # deprecated core.preferSymlinkRefs) is bound by its link text and
+        # never followed. Anything else (FIFO, socket, device) refuses rather
+        # than block.
+        try:
+            st = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            if stat.S_ISLNK(st.st_mode):
+                return b"<symlink>" + os.fsencode(os.readlink(name, dir_fd=fd))
+        except FileNotFoundError:
+            return b"<absent>"
+        except OSError:
+            pass
         raise Refused(f"the source checkout's {what} is not a regular file") from None
     finally:
         os.close(fd)
@@ -1147,7 +1160,10 @@ def _root_refs_digest(root: Path) -> str:
             reftable_roots[ref] = oid
     for name in _ROOT_REFS:
         if not reftable:
-            path = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-path", name).removesuffix("\n"))
+            # The relative form: --path-format=absolute realpath()s the result,
+            # which would follow a symlinked root ref out of the git dir.
+            raw_path = Path(_git(root, "rev-parse", "--git-path", name).removesuffix("\n"))
+            path = raw_path if raw_path.is_absolute() else root / raw_path
             value = _read_git_file(path, f"root ref {name}")
         else:
             value = reftable_roots.get(name.encode(), b"<absent>")
