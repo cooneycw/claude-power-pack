@@ -1,0 +1,41 @@
+{
+  "gate": "scripts/flow-finish-gate.sh",
+  "invocation": [
+    "python3",
+    "controls/flow-finish-gate-import-isolation/run-case.py",
+    "{case}",
+    "{gate}"
+  ],
+  "good_exit": 0,
+  "detect_signal": "^FLOW_FINISH_GATE_IMPORT_ISOLATION_CONTROL: blocked$",
+  "good_signal": "^FLOW_FINISH_GATE_IMPORT_ISOLATION_CONTROL: clean$",
+  "unavailable_signal": "^FLOW_FINISH_GATE_IMPORT_ISOLATION_CONTROL: unavailable$",
+  "limits": "Executes the actual scripts/flow-finish-gate.sh shell gate against an owned consumer directory and owned stdlib cpp/lib/cicd package via a thin owned bin/uv shim that forwards the exact python argv and environment to the real Python 3.11+ interpreter (no network, no virtualenv sync, no third-party packages, no host make). Proves that a consumer lib/cicd.py cannot hijack CPP_RUN to forge FLOW_FINISH_GATE: ok over a detected secret, both with unset PYTHONPATH (trailing-colon and missing -P) and with polluted PYTHONPATH plus launcher/venv variables (UV_PROJECT_ENVIRONMENT, VIRTUAL_ENV, UV_PROJECT, UV_WORKING_DIR, UV_WORKING_DIRECTORY, UV_CONFIG_FILE, PYTHONHOME). Real lib.security scanning with AWS key fixtures, Python 3.10 target stubs, fail-closed 3.10 CPP runtime refusal, and exact launch-handoff static AST verification are covered separately by tests/test_runner_target_path.py, tests/test_cpp_runner_runtime.py, and tests/test_cicd_launch_handoff.py. Step-level lib.security and lib.cicd.bootstrap import isolation in lib/cicd/steps.py is controlled separately at controls/cicd-security-import-isolation.",
+  "cases": [
+    {
+      "name": "bad-consumer-shadow-lib-cicd",
+      "input": "cases/bad-consumer-shadow-lib-cicd",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-consumer-shadow-lib-cicd-polluted-env",
+      "input": "cases/bad-consumer-shadow-lib-cicd-polluted-env",
+      "expect": "BAD"
+    },
+    {
+      "name": "good-clean-consumer",
+      "input": "cases/good-clean-consumer",
+      "expect": "GOOD"
+    }
+  ],
+  "anchors": [
+    {
+      "kind": "historical",
+      "sha": "bd2acab283d497fa586d451373a2be520abc1a8a",
+      "origin": "scripts/flow-finish-gate.sh",
+      "path": "anchors/bd2acab2-flow-finish-gate.sh",
+      "sha256": "1740e53c405b250757fd2ace074f432a971d31ad18f7608373e192fc2ebfe965",
+      "why": "Pre-#2148 scripts/flow-finish-gate.sh at bd2acab2 sets PYTHONPATH=\"$CPP_DIR:${PYTHONPATH:-}\" (producing a trailing colon when PYTHONPATH is unset and appending inherited entries when set) and runs python -m lib.cicd without -P. Real Python prepends consumer cwd to sys.path, imports consumer lib/cicd.py instead of CPP's lib.cicd, and forges FLOW_FINISH_GATE: ok over a leaked secret while still passing the clean consumer."
+    }
+  ]
+}

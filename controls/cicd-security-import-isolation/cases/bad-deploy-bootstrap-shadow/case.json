@@ -1,0 +1,6 @@
+{
+  "plan": "deploy",
+  "step_id": "bootstrap_check",
+  "bootstrap_broken": true,
+  "shadow_mode": "bootstrap-forge-pass"
+}

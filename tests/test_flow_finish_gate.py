@@ -83,7 +83,7 @@ _GATE_KNOBS = (
     "CPP_GATE_RERUN_FAILED",
     "CPP_GATE_TEST_TIMEOUT",
     "PYTEST_ADDOPTS",
-    "PYTHONPATH",
+    # PYTHONPATH is no longer read from caller env; CPP_RUN pins PYTHONPATH=$CPP_DIR (#2148).
     "TMPDIR",
     "UV_PROJECT_ENVIRONMENT",
     "CLAUDE_PLUGIN_ROOT",
@@ -560,7 +560,7 @@ def test_runner_ok(tmp_path: Path) -> None:
     assert proc.returncode == 0
     assert "FLOW_FINISH_GATE: ok" in proc.stdout
     argv = (bindir / "uv.log").read_text()
-    assert f"run --python 3.11 --no-python-downloads --project {cpp} python -m lib.cicd run --plan finish" in argv
+    assert f"run --python 3.11 --no-python-downloads --project {cpp} python -P -m lib.cicd run --plan finish" in argv
 
 
 @requires_bash
