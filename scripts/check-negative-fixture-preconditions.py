@@ -300,47 +300,66 @@ def _nested_function_linenos(func: FunctionDef) -> set[int]:
 def _function_sites(func: FunctionDef, allow_lines: set[int]) -> list[int]:
     """Every wholesale replacement line in ``func`` - the inspected population.
 
-    Split out of ``_check_function`` (#933) so the count the success message
-    reports and the findings it reports come from ONE walk. A second traversal
-    written to produce the denominator would be a second population to keep in
-    sync, which is the #840 lesson one level up: the number would drift from the
-    verdict and both would stay green.
+    Uses a single linear DFS over ``func`` (stopping at nested function
+    definitions) rather than running ``ast.walk`` once per nested statement
+    (#2228). Split out of ``_check_function`` (#933) so the count the success
+    message reports and the findings it reports come from ONE walk.
     """
     if func.lineno in allow_lines:
         return []
 
-    nested = _nested_function_linenos(func)
-
-    # Pass 1: every replacement line, BEFORE any exclusion. The allow-hatch
-    # below needs to know whether the preceding line is itself a replacement,
-    # which cannot be decided while still discovering them.
-    raw: list[int] = []
-    for stmt in ast.walk(func):
-        if not isinstance(stmt, ast.stmt):
+    raw_set: set[int] = set()
+    nested_lines: set[int] = set()
+    stack: list[ast.AST] = list(ast.iter_child_nodes(func))
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            # A replacement inside a nested helper is attributed to that helper
+            # when it is visited in its own right; record its line numbers only
+            # for nested defs without descending into its body for outer sites.
+            for sub in ast.walk(node):
+                lineno = getattr(sub, "lineno", None)
+                if lineno is not None:
+                    nested_lines.add(lineno)
             continue
-        for lineno in _statement_sites(stmt):
-            if lineno in nested:
-                continue
-            if lineno not in raw:
-                raw.append(lineno)
+
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Subscript) and _subscript_key(target) == TARGET_ENV_VAR:
+                    if not _reads_target_var(node.value):
+                        raw_set.add(target.lineno)
+        elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+            call = node.value
+            if _dotted(call.func).rsplit(".", 1)[-1] == "setenv" and len(call.args) >= 2:
+                if _literal_str(call.args[0]) == TARGET_ENV_VAR and not _reads_target_var(call.args[1]):
+                    raw_set.add(call.lineno)
+        elif isinstance(node, ast.Dict):
+            for key, value in zip(node.keys, node.values):
+                if key is None:
+                    continue
+                if _literal_str(key) == TARGET_ENV_VAR and not _reads_target_var(value):
+                    raw_set.add(key.lineno)
+
+        stack.extend(ast.iter_child_nodes(node))
+
+    if nested_lines:
+        raw_set -= nested_lines
+
+    if not raw_set:
+        return []
 
     # Pass 2: apply the escape hatch.
     sites: list[int] = []
-    for lineno in raw:
+    for lineno in sorted(raw_set):
         if lineno in allow_lines:
             continue
         # `# negative-fixture: allow` is also honoured on the line ABOVE, so the
         # comment can sit on its own line. That allowance must NOT fire when the
-        # line above is another replacement (#933, found by review): an allow on
-        # one site was silently deleting its NEIGHBOUR from the population - not
-        # merely unreporting it, but removing it from the denominator, so the
-        # gate printed "0 replacements" for a file holding two. A hatch that
-        # suppresses a site nobody exempted is the overclaim this change exists
-        # to remove, arriving through the exemption mechanism instead.
-        if (lineno - 1) in allow_lines and (lineno - 1) not in raw:
+        # line above is another replacement (#933, found by review).
+        if (lineno - 1) in allow_lines and (lineno - 1) not in raw_set:
             continue
         sites.append(lineno)
-    return sorted(sites)
+    return sites
 
 
 def _check_function(path: Path, func: FunctionDef, allow_lines: set[int]) -> Finding | None:
@@ -396,22 +415,37 @@ NOT_INSPECTED = (
 )
 
 
-def _check_module(path: Path, source: str) -> list[Finding]:
+def _survey_module(path: Path, source: str) -> tuple[int, int, list[Finding], bool]:
+    """Parse ``source`` once and return ``(sites, unasserted_sites, findings, parsed)``."""
     try:
         tree = ast.parse(source)
-    except SyntaxError:  # pragma: no cover - a broken test file is pytest's problem
-        return []
+    except SyntaxError:
+        return 0, 0, [], False
 
-    allow_lines = {
-        i for i, line in enumerate(source_lines(source), start=1) if ALLOW_RE.search(line)
-    }
+    allow_lines = (
+        {i for i, line in enumerate(source_lines(source), start=1) if ALLOW_RE.search(line)}
+        if ALLOW_RE.search(source)
+        else set()
+    )
 
+    module_sites = 0
+    unasserted = 0
     findings: list[Finding] = []
     for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            finding = _check_function(path, node, allow_lines)
-            if finding is not None:
-                findings.append(finding)
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        func_sites = _function_sites(node, allow_lines)
+        if not func_sites:
+            continue
+        module_sites += len(func_sites)
+        if not _has_precondition_assert(node):
+            unasserted += len(func_sites)
+            findings.append(Finding(path=path, lineno=node.lineno, func=node.name, assign_lineno=func_sites[0]))
+    return module_sites, unasserted, findings, True
+
+
+def _check_module(path: Path, source: str) -> list[Finding]:
+    _sites, _unasserted, findings, _parsed = _survey_module(path, source)
     return findings
 
 
@@ -424,46 +458,13 @@ def survey_paths(paths: list[Path]) -> Survey:
     unparseable: list[Path] = []
     for path in sorted(paths):
         source = path.read_text(encoding="utf-8")
-        findings.extend(_check_module(path, source))
-
-        try:
-            tree = ast.parse(source)
-        except SyntaxError:
-            # `_check_module` swallows this two lines above and returns [], so an
-            # unguarded re-parse here died on exactly the input it tolerates: the
-            # gate produced no verdict at all and redded `make verify` for a
-            # reason unrelated to what it checks. Same duplication that produced
-            # #1110's divergent line numbering, in a second direction.
-            #
-            # SKIPPING IS NOT ENOUGH, and matching `_check_module` exactly would
-            # be the wrong fix. Silence means different things in the two
-            # functions: a FINDINGS function that skips a file reports nothing,
-            # while a SURVEY function that skips one still reports having LOOKED
-            # at it, because it owns the denominator. Bare `continue` therefore
-            # turned a loud wrong-reason crash into a silent CLEAN BILL over a
-            # file that may hold a real unwaived replacement - #1110's own defect
-            # class, reintroduced in the function the fix was applied to. So the
-            # skip is RECORDED and `main` refuses to render `ok` over it.
+        module_sites, module_unasserted, module_findings, parsed = _survey_module(path, source)
+        if not parsed:
             unparseable.append(path)
             continue
-        allow_lines = {
-            i for i, line in enumerate(source_lines(source), start=1) if ALLOW_RE.search(line)
-        }
-        module_sites = 0
-        for node in ast.walk(tree):
-            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
-            func_sites = _function_sites(node, allow_lines)
-            module_sites += len(func_sites)
-            # The numerator must be in the same UNIT as the denominator (#933,
-            # found by review). `len(findings)` counts FUNCTIONS - one finding
-            # per function however many replacements it holds - so "1 of 2" was
-            # reported for a function whose two replacements BOTH lacked an
-            # assertion. A ratio whose halves count different things is a
-            # specific, checkable-looking number that is wrong.
-            if func_sites and not _has_precondition_assert(node):
-                unasserted += len(func_sites)
+        findings.extend(module_findings)
         sites += module_sites
+        unasserted += module_unasserted
         if module_sites:
             files_with_sites += 1
 

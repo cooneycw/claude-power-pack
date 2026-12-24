@@ -1065,3 +1065,127 @@ def test_a_mixed_tree_resolves_to_exactly_one_verdict_marker(tmp_path: Path, cap
         "as a detection, so the gate was not narrowed - it was disarmed"
     )
     assert not unknown.search(alone_out)
+
+
+# --------------------------------------------------------------------------- #
+# #2228 Option B: single-pass linear walk parity against legacy quadratic walk
+# --------------------------------------------------------------------------- #
+def _legacy_survey_paths(paths: list[Path]):
+    """Reference implementation of the pre-#2228 quadratic ast.walk traversal."""
+    import ast as _ast
+
+    findings = []
+    sites = 0
+    unasserted = 0
+    files_with_sites = 0
+    unparseable: list[Path] = []
+    for path in sorted(paths):
+        source = path.read_text(encoding="utf-8")
+        try:
+            tree = _ast.parse(source)
+        except SyntaxError:
+            unparseable.append(path)
+            continue
+        allow_lines = {
+            i for i, line in enumerate(checker.source_lines(source), start=1) if checker.ALLOW_RE.search(line)
+        }
+        module_sites = 0
+        for node in _ast.walk(tree):
+            if not isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef)):
+                continue
+            if node.lineno in allow_lines:
+                func_sites: list[int] = []
+            else:
+                nested = checker._nested_function_linenos(node)
+                raw: list[int] = []
+                for stmt in _ast.walk(node):
+                    if not isinstance(stmt, _ast.stmt):
+                        continue
+                    for lineno in checker._statement_sites(stmt):
+                        if lineno in nested:
+                            continue
+                        if lineno not in raw:
+                            raw.append(lineno)
+                func_sites = [
+                    lineno
+                    for lineno in raw
+                    if lineno not in allow_lines
+                    and not ((lineno - 1) in allow_lines and (lineno - 1) not in raw)
+                ]
+                func_sites.sort()
+            module_sites += len(func_sites)
+            if func_sites and not checker._has_precondition_assert(node):
+                unasserted += len(func_sites)
+                findings.append(
+                    checker.Finding(path=path, lineno=node.lineno, func=node.name, assign_lineno=func_sites[0])
+                )
+        sites += module_sites
+        if module_sites:
+            files_with_sites += 1
+    return checker.Survey(
+        files_scanned=len(paths),
+        sites=sites,
+        unasserted_sites=unasserted,
+        files_with_sites=files_with_sites,
+        findings=sorted(findings, key=lambda f: (str(f.path), f.assign_lineno)),
+        unparseable=tuple(sorted(unparseable)),
+    )
+
+
+def test_linear_single_pass_matches_legacy_quadratic_walk_on_corpus(tmp_path: Path) -> None:
+    """#2228 Option B: single-pass linear walk produces identical Survey results to the legacy walk."""
+    corpus = {
+        "test_nested_and_compound.py": (
+            "import os, shutil, subprocess\n"
+            "def test_outer_compound(tmp_path):\n"
+            "    if True:\n"
+            "        for _ in range(1):\n"
+            "            env = {**os.environ, 'PATH': str(tmp_path)}\n"
+            "    def _inner_helper():\n"
+            "        subprocess.run(['a'], env={'PATH': ''})\n"
+            "    async def _async_inner(monkeypatch):\n"
+            "        monkeypatch.setenv('PATH', '/nonexistent')\n"
+            "        assert shutil.which('git', path='/nonexistent') is None\n"
+            "    return env, _inner_helper, _async_inner\n"
+        ),
+        "test_multi_site_and_allows.py": (
+            "import os\n"
+            "def test_adjacent_allow(tmp_path):\n"
+            "    a = {'PATH': '/one'}  # negative-fixture: allow first only\n"
+            "    b = {'PATH': '/two'}\n"
+            "    return a, b\n"
+            "def test_line_above_allow(tmp_path):\n"
+            "    # negative-fixture: allow intentional\n"
+            "    env = {'PATH': '/three'}\n"
+            "    return env\n"
+            "def test_def_allow(tmp_path):  # negative-fixture: allow whole func\n"
+            "    os.environ['PATH'] = ''\n"
+            "def test_prepend_and_delenv(monkeypatch, tmp_path):\n"
+            "    env = {'PATH': f\"{tmp_path}:{os.getenv('PATH', '')}\"}\n"
+            "    monkeypatch.delenv('PATH', raising=False)\n"
+            "    return env\n"
+            "def test_class_and_nested_methods():\n"
+            "    class Box:\n"
+            "        def method(self):\n"
+            "            return {'PATH': '/in-method'}\n"
+            "    return Box\n"
+        ),
+        "test_broken.py": "def broken(\n",
+    }
+    paths = []
+    for name, text in corpus.items():
+        p = tmp_path / name
+        p.write_text(text, encoding="utf-8")
+        paths.append(p)
+
+    # Include every real control case tree as well.
+    control_cases = sorted((ROOT / "controls" / "check-negative-fixture-preconditions" / "cases").rglob("test_*.py"))
+    assert control_cases, "precondition: negative control cases exist"
+    all_paths = paths + control_cases
+
+    expected = _legacy_survey_paths(all_paths)
+    observed = checker.survey_paths(all_paths)
+    assert observed == expected
+    assert observed.sites > 0 and observed.unasserted_sites > 0
+    assert (tmp_path / "test_broken.py") in observed.unparseable
+    assert (tmp_path / "test_multi_site_and_allows.py") not in observed.unparseable
