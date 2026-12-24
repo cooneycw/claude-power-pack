@@ -2185,19 +2185,19 @@
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "bf60812e298eb69ebec5bcb95312f85cdf999dcafb2c2fc8d72d2803c70d2dac",
+        "e51a5c7f4160839a3906348a77605a78d5713df179768e7ef7fbee4326dbf053",
         420
       ],
-      "source_commit": "27e5df1ba302963e89cefe9b580a4bc70b5ca1a9",
+      "source_commit": "3a593c1aa788892eb0c5c0a9b5fbc3875b7109c9",
       "reason": "#2211 claude-run source fingerprint bound to what the review owns (lib/claude_run.py and its manifest); checksum rows derive from the same Make build."
     },
     "flow-doctor/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "52149bd49844e972e11e139d577f93c6eef38c6a026d484c7ae76205c5a259f9",
+        "5d56f2abce42fc7e0978c9fbd546dbca28e4b6a651d7347f3d33749b2dbe1abb",
         420
       ],
-      "source_commit": "27e5df1ba302963e89cefe9b580a4bc70b5ca1a9",
+      "source_commit": "3a593c1aa788892eb0c5c0a9b5fbc3875b7109c9",
       "reason": "#2211 claude-run source fingerprint bound to what the review owns (lib/claude_run.py and its manifest); checksum rows derive from the same Make build."
     },
     "flow-doctor/lib/copilot.py": {
@@ -2890,19 +2890,19 @@
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "bf60812e298eb69ebec5bcb95312f85cdf999dcafb2c2fc8d72d2803c70d2dac",
+        "e51a5c7f4160839a3906348a77605a78d5713df179768e7ef7fbee4326dbf053",
         420
       ],
-      "source_commit": "27e5df1ba302963e89cefe9b580a4bc70b5ca1a9",
+      "source_commit": "3a593c1aa788892eb0c5c0a9b5fbc3875b7109c9",
       "reason": "#2211 claude-run source fingerprint bound to what the review owns (lib/claude_run.py and its manifest); checksum rows derive from the same Make build."
     },
     "flow-repair/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "52149bd49844e972e11e139d577f93c6eef38c6a026d484c7ae76205c5a259f9",
+        "5d56f2abce42fc7e0978c9fbd546dbca28e4b6a651d7347f3d33749b2dbe1abb",
         420
       ],
-      "source_commit": "27e5df1ba302963e89cefe9b580a4bc70b5ca1a9",
+      "source_commit": "3a593c1aa788892eb0c5c0a9b5fbc3875b7109c9",
       "reason": "#2211 claude-run source fingerprint bound to what the review owns (lib/claude_run.py and its manifest); checksum rows derive from the same Make build."
     },
     "flow-repair/lib/copilot.py": {
