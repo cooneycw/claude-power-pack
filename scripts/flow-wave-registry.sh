@@ -1725,28 +1725,7 @@ claim_address() {
   return 0
 }
 
-# collect_unregistered_claims REG WAVE REPOS
-#   Emits one CLAIM_FS-separated record (0x1F, never tab) per LIVE `flow-claim`
-#   worktree lock that no registry entry in WAVE accounts for, in the field
-#   order parse_claim_record reads:
-#     issue  pid  session  branch  worktree  repo  address
-#
-# The registry and git each know who is working on what, and before #687 they
-# never spoke (#673: a live session held a claim, had the fix committed, and was
-# invisible to the roster - the orchestrator nearly assigned the issue twice).
-# `git worktree list --porcelain` already carries everything needed:
-#   locked flow-claim issue=<n> pid=<p> session=<s> host=<h> ts=<t>
-#
-# COVERAGE IS BOUNDED AND THE BOUND IS REAL: repos are discovered FROM registry
-# entries (plus an explicit --repo), so a host where nothing is registered has
-# nothing to scan and stays invisible. This closes the gap for repos the wave
-# knows about, which is what #673 needed - the orchestrator there WAS registered
-# with a repo. Stated rather than implied: a reconciliation whose blind spot
-# reads like its working case is the failure this whole series is about.
-#
-# Fail-open per repo: a missing git, an absent path, or an unreadable repo is
-# skipped silently. `list` must never break because reconciliation could not run.
-# claim_accounted_for_by_entry C_PID C_SESSION C_HOST E_PID E_SESSION E_HOST E_AGY E_CODEX
+# claim_accounted_for_by_entry C_PID C_SESSION C_HOST E_PID E_SESSION E_HOST E_AGY E_CODEX SHARED_PID
 #   Returns 0 iff live registry entry E accounts for live flow-claim lock C
 #   (issue #2163). Evaluated per live entry rather than against flat
 #   known_pids/known_sessions lists so shared-server siblings (AGY
@@ -1761,10 +1740,12 @@ claim_address() {
 #      back to PID.
 #   3. Dedicated-process identity (neither AGY nor Codex): exact session
 #      equality when both sides carry non-sentinel session IDs, else
-#      same-host PID equality.
+#      same-host PID equality - disabled when SHARED_PID=1 (another live entry
+#      already proves this host+PID belongs to a shared server).
 claim_accounted_for_by_entry() {
   local c_pid="$1" c_sess="$2" c_host="$3"
   local e_pid="$4" e_sess="$5" e_host="$6" e_agy="$7" e_codex="$8"
+  local shared_pid="${9:-0}"
   [ "$c_sess" = "-" ] && c_sess=""
   [ "$e_sess" = "-" ] && e_sess=""
   if [ -z "$e_agy" ]; then
@@ -1794,15 +1775,38 @@ claim_accounted_for_by_entry() {
     [ "$c_sess" = "$e_sess" ]
     return $?
   fi
+  [ "$shared_pid" = "1" ] && return 1
   [ -n "$c_pid" ] && [ "$c_pid" != "-" ] &&
     [ "$c_pid" = "$e_pid" ] &&
     [ -n "$c_host" ] && [ "$c_host" != "-" ] &&
     [ "$c_host" = "$e_host" ]
 }
 
+# collect_unregistered_claims REG WAVE REPOS
+#   Emits one CLAIM_FS-separated record (0x1F, never tab) per LIVE `flow-claim`
+#   worktree lock that no registry entry in WAVE accounts for, in the field
+#   order parse_claim_record reads:
+#     issue  pid  session  branch  worktree  repo  address
+#
+# The registry and git each know who is working on what, and before #687 they
+# never spoke (#673: a live session held a claim, had the fix committed, and was
+# invisible to the roster - the orchestrator nearly assigned the issue twice).
+# `git worktree list --porcelain` already carries everything needed:
+#   locked flow-claim issue=<n> pid=<p> session=<s> host=<h> ts=<t>
+#
+# COVERAGE IS BOUNDED AND THE BOUND IS REAL: repos are discovered FROM registry
+# entries (plus an explicit --repo), so a host where nothing is registered has
+# nothing to scan and stays invisible. This closes the gap for repos the wave
+# knows about, which is what #673 needed - the orchestrator there WAS registered
+# with a repo. Stated rather than implied: a reconciliation whose blind spot
+# reads like its working case is the failure this whole series is about.
+#
+# Fail-open per repo: a missing git, an absent path, or an unreadable repo is
+# skipped silently. `list` must never break because reconciliation could not run.
 collect_unregistered_claims() {
   local reg="$1" wave="$2" repos="$3"
-  local live_entries="" rname e
+  local live_entries="" shared_host_pids="" rname e entry_line
+  local le_pid le_sess le_host le_agy le_codex
   command -v git >/dev/null 2>&1 || return 0
   # Only a LIVE entry ACCOUNTS FOR a live claim. A released or stale entry does
   # not: the session said it left the wave (or died) while something still holds
@@ -1812,15 +1816,30 @@ collect_unregistered_claims() {
   for rname in $(printf '%s' "$reg" | jq -r --arg w "$wave" '(.[$w].roles // {}) | keys[]'); do
     e="$(printf '%s' "$reg" | jq -c --arg w "$wave" --arg r "$rname" '.[$w].roles[$r]')"
     [ "$(liveness_of "$e")" = "live" ] || continue
+    entry_line="$(printf '%s' "$e" | jq -r --arg fs "$CLAIM_FS" '[(.pid // "" | tostring), (.session // ""), (.host // ""), (.agy_conversation // ""), (.codex_thread // "")] | join($fs)')"
     live_entries="$live_entries
-$(printf '%s' "$e" | jq -r --arg fs "$CLAIM_FS" '[(.pid // "" | tostring), (.session // ""), (.host // ""), (.agy_conversation // ""), (.codex_thread // "")] | join($fs)')"
+$entry_line"
+    IFS="$CLAIM_FS" read -r le_pid le_sess le_host le_agy le_codex <<EOF
+$entry_line
+EOF
+    if [ -z "$le_agy" ]; then
+      case "$le_sess" in
+        agy:?*) le_agy="${le_sess#agy:}" ;;
+      esac
+    fi
+    if { [ -n "$le_agy" ] || [ -n "$le_codex" ]; } &&
+       [ -n "$le_pid" ] && [ "$le_pid" != "-" ] &&
+       [ -n "$le_host" ] && [ "$le_host" != "-" ]; then
+      shared_host_pids="$shared_host_pids
+${le_host}${CLAIM_FS}${le_pid}"
+    fi
   done
   printf '%s\n' "$repos" | sort -u | while IFS= read -r repo; do
     [ -n "$repo" ] || continue
     [ -d "$repo" ] || continue
     local cur_wt="" cur_branch="" line kv reason
     local c_issue c_pid c_session c_host addr
-    local accounted entry_rec e_pid e_sess e_host e_agy e_codex
+    local accounted is_shared_pid entry_rec e_pid e_sess e_host e_agy e_codex
     while IFS= read -r line; do
       case "$line" in
         "worktree "*)
@@ -1844,6 +1863,11 @@ $(printf '%s' "$e" | jq -r --arg fs "$CLAIM_FS" '[(.pid // "" | tostring), (.ses
           # Accounted for by SOME live registry entry? Evaluated per entry so
           # shared-server identities (AGY, Codex) require session equality and
           # never hide a sibling via shared PID (#2163).
+          is_shared_pid=0
+          if [ -n "$shared_host_pids" ] && [ -n "$c_pid" ] && [ -n "$c_host" ] &&
+             printf '%s\n' "$shared_host_pids" | grep -Fxq -- "${c_host}${CLAIM_FS}${c_pid}"; then
+            is_shared_pid=1
+          fi
           accounted=0
           if [ -n "$live_entries" ]; then
             while IFS= read -r entry_rec; do
@@ -1851,7 +1875,7 @@ $(printf '%s' "$e" | jq -r --arg fs "$CLAIM_FS" '[(.pid // "" | tostring), (.ses
               IFS="$CLAIM_FS" read -r e_pid e_sess e_host e_agy e_codex <<EOF
 $entry_rec
 EOF
-              if claim_accounted_for_by_entry "$c_pid" "$c_session" "$c_host" "$e_pid" "$e_sess" "$e_host" "$e_agy" "$e_codex"; then
+              if claim_accounted_for_by_entry "$c_pid" "$c_session" "$c_host" "$e_pid" "$e_sess" "$e_host" "$e_agy" "$e_codex" "$is_shared_pid"; then
                 accounted=1
                 break
               fi
