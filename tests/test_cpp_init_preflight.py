@@ -90,11 +90,25 @@ def test_init_repair_is_allowed_and_cpp_calls_are_process_selected():
             )
         assert sorted(observed) == sorted(sites), (path, observed)
         for line in calls:
-            assert 'PYTHONPATH="$CPP_DIR:$PYTHONPATH"' in line
-            assert 'uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" python -m lib.cicd' in line
-            assert (
-                'env -u UV_PROJECT_ENVIRONMENT "CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-}"'
-            ) in line
+            if path.name == "auto.md":
+                assert 'PYTHONPATH="$CPP_DIR"' in line
+                assert 'PYTHONPATH="$CPP_DIR:$PYTHONPATH"' not in line
+                assert (
+                    'uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" python -P -m lib.cicd'
+                    in line
+                )
+                assert (
+                    "env -u UV_PROJECT_ENVIRONMENT -u VIRTUAL_ENV -u UV_PROJECT "
+                    "-u UV_WORKING_DIR -u UV_WORKING_DIRECTORY -u UV_CONFIG_FILE -u PYTHONHOME "
+                    '"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-}"'
+                ) in line
+            else:
+                assert 'PYTHONPATH="$CPP_DIR:$PYTHONPATH"' in line
+                assert 'uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" python -m lib.cicd' in line
+                assert (
+                    "env -u UV_PROJECT_ENVIRONMENT "
+                    '"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-}"'
+                ) in line
             assert '"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT=${UV_PROJECT_ENVIRONMENT+x}"' in line
 
 

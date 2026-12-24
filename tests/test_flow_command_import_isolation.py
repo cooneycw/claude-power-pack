@@ -772,7 +772,10 @@ def _extract_bash_block(markdown_text: str, heading: str, containing: str) -> st
 def _build_shadowing_consumer(tmp_path: Path, owned_cpp_checkout: Path) -> dict[str, Path]:
     consumer = tmp_path / "consumer-repo"
     (consumer / "lib").mkdir(parents=True)
-    (consumer / ".gitignore").write_text(".env\n", encoding="utf-8")
+    (consumer / ".gitignore").write_text(
+        ".env\n.env.*\n*.pem\n*.key\nsecrets.*\n*.p12\n.claude/security.yml\n",
+        encoding="utf-8",
+    )
     (consumer / "lib/__init__.py").write_text("", encoding="utf-8")
 
     decoy_sec_marker = tmp_path / "decoy-security-ran"
@@ -1012,3 +1015,77 @@ def test_finish_fallback_scrubs_ambient_uv_project_environment(
     assert not fixture["decoy_sec_marker"].exists(), "consumer lib/security.py shadowed CPP scanner!"
     assert "SECURITY_GATE: flow_finish FAIL" in ran.stdout, ran.stdout + ran.stderr
     assert "STOP: scan did not pass" in ran.stderr
+
+
+@pytest.mark.skipif(
+    shutil.which("bash") is None or shutil.which("uv") is None or shutil.which("make") is None,
+    reason="needs bash, uv, and make",
+)
+def test_deploy_runner_preserves_consumer_uv_project_environment(
+    tmp_path: Path, owned_cpp_checkout: Path
+) -> None:
+    """Claude Pass 2 M1: `flow/deploy.md` Step 4b scrubs `UV_PROJECT_ENVIRONMENT` for CPP's own
+    outer `uv run` while forwarding it via `CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT` so child
+    `make deploy` steps still observe the consumer's configured environment."""
+    consumer = tmp_path / "consumer-deploy"
+    consumer.mkdir()
+    (consumer / ".gitignore").write_text(
+        ".env\n.env.*\n*.pem\n*.key\nsecrets.*\n*.p12\n.claude/security.yml\n",
+        encoding="utf-8",
+    )
+    observed_file = tmp_path / "observed-uv-env.txt"
+    (consumer / "Makefile").write_text(
+        f"deploy:\n\t@printf '%s' \"$$UV_PROJECT_ENVIRONMENT\" > {observed_file}\n",
+        encoding="utf-8",
+    )
+    init_disposable_repository(consumer)
+    subprocess.run(
+        ["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-C", str(consumer), "add", "."],
+        env=isolated_git_environment(),
+        check=True,
+    )
+    subprocess.run(
+        ["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
+         "-C", str(consumer), "commit", "-qm", "clean deploy consumer"],
+        env=isolated_git_environment(),
+        check=True,
+    )
+
+    home = tmp_path / "home"
+    cpp_proxy = home / "Projects/claude-power-pack"
+    cpp_proxy.mkdir(parents=True)
+    for entry in owned_cpp_checkout.iterdir():
+        (cpp_proxy / entry.name).symlink_to(entry)
+    if not (cpp_proxy / "CLAUDE.md").exists():
+        (cpp_proxy / "CLAUDE.md").write_text("stub checkout marker\n", encoding="utf-8")
+    fixture_opt = tmp_path / "fixture-opt-absent"
+    target_venv = tmp_path / "consumer-own-venv"
+    target_venv.mkdir()
+
+    doc = (ROOT / ".claude/commands/flow/deploy.md").read_text(encoding="utf-8")
+    block = _extract_bash_block(doc, "### Step 4b: Run Deploy via Deterministic Runner", "lib.cicd run --plan deploy")
+    assert _LOOP in block
+    script = (
+        'TARGET="deploy"\n'
+        + block.replace(_LOOP, _FIXTURE_LOOP)
+        + '\n[ -n "$CPP_DIR" ] || { echo "CPP_DIR unresolved" >&2; exit 99; }\n'
+        + 'exit "${DEPLOY_EXIT:-98}"\n'
+    )
+    env = {
+        **uv_child_env(),
+        "HOME": str(home),
+        "FIXTURE_OPT": str(fixture_opt),
+        "UV_PROJECT_ENVIRONMENT": str(target_venv),
+    }
+    env.pop("PYTHONPATH", None)
+    ran = subprocess.run(
+        ["bash", "-c", script],
+        cwd=consumer,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    assert observed_file.is_file(), f"make deploy did not run:\n{ran.stdout}\n{ran.stderr}"
+    assert observed_file.read_text(encoding="utf-8") == str(target_venv)

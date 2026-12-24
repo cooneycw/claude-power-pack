@@ -55,27 +55,30 @@ PYTHONPATH_INTO_LIB = re.compile(r'PYTHONPATH="\$CPP_DIR/lib')
 LEGACY_VERIFY = 'PYTHONPATH="$CPP_DIR:$PYTHONPATH" uv run --project "$CPP_DIR" python -m lib.cicd verify'
 PATH_HANDOFF = ('"CPP_RUNNER_TARGET_PATH=${PATH-}" '
                 '"CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}" ')
+UV_ENV_HANDOFF = (
+    '"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-}" '
+    '"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT=${UV_PROJECT_ENVIRONMENT+x}" '
+)
 ISOLATED_ENV_SCRUB = (
     "-u UV_PROJECT_ENVIRONMENT -u VIRTUAL_ENV -u UV_PROJECT "
     "-u UV_WORKING_DIR -u UV_WORKING_DIRECTORY -u UV_CONFIG_FILE -u PYTHONHOME "
 )
 PATH_VERIFY = 'PYTHONPATH="$CPP_DIR:$PYTHONPATH" env ' + PATH_HANDOFF + (
     'uv run --project "$CPP_DIR" python -m lib.cicd verify')
-ISOLATED_PATH_VERIFY = 'PYTHONPATH="$CPP_DIR" env ' + ISOLATED_ENV_SCRUB + PATH_HANDOFF + (
+ISOLATED_PATH_VERIFY = 'PYTHONPATH="$CPP_DIR" env ' + ISOLATED_ENV_SCRUB + UV_ENV_HANDOFF + PATH_HANDOFF + (
     'uv run --project "$CPP_DIR" python -P -m lib.cicd verify')
 CPP_VERIFY = (
     'PYTHONPATH="$CPP_DIR:$PYTHONPATH" env -u UV_PROJECT_ENVIRONMENT '
-    '"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-}" '
-    '"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT=${UV_PROJECT_ENVIRONMENT+x}" '
+    + UV_ENV_HANDOFF
     + PATH_HANDOFF + 'uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" python -m lib.cicd verify'
 )
 ISOLATED_CPP_VERIFY = (
     'PYTHONPATH="$CPP_DIR" env ' + ISOLATED_ENV_SCRUB
-    + '"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-}" '
-    + '"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT=${UV_PROJECT_ENVIRONMENT+x}" '
+    + UV_ENV_HANDOFF
     + PATH_HANDOFF + 'uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" python -P -m lib.cicd verify'
 )
 LEGACY_CPP_VERIFY = CPP_VERIFY.replace(PATH_HANDOFF, "")
+ISOLATED_VERIFY_PREFIXES = (ISOLATED_PATH_VERIFY, ISOLATED_CPP_VERIFY)
 VERIFY_PREFIXES = (
     LEGACY_VERIFY,
     LEGACY_CPP_VERIFY,
@@ -85,6 +88,7 @@ VERIFY_PREFIXES = (
     ISOLATED_CPP_VERIFY,
 )
 CORRECT_UV = re.compile(r"(?:" + "|".join(re.escape(prefix) for prefix in VERIFY_PREFIXES) + r")\b")
+CORRECT_ISOLATED_UV = re.compile(r"(?:" + "|".join(re.escape(prefix) for prefix in ISOLATED_VERIFY_PREFIXES) + r")\b")
 
 
 def _markdown_files() -> list[Path]:
@@ -135,9 +139,14 @@ def test_verify_runs_through_uv(location: str, line: str):
         'run verify via `uv run --project "$CPP_DIR" python -m lib.cicd verify`, not '
         f"bare python3 - the system interpreter has no pydantic (issue #595):\n  {location}: {line}"
     )
-    assert CORRECT_UV.search(line), (
+    loc_path = location.split(":", 1)[0]
+    is_flow_cmd = loc_path.startswith(".claude/commands/flow/") or (
+        loc_path.startswith("codex/skills/flow-") and loc_path.endswith(("/SKILL.md", "/reference.md"))
+    )
+    pattern = CORRECT_ISOLATED_UV if is_flow_cmd else CORRECT_UV
+    assert pattern.search(line), (
         "expected the canonical invocation "
-        '`uv run --project "$CPP_DIR" python -m lib.cicd verify` (issue #595):\n  '
+        '`uv run --project "$CPP_DIR" python -P -m lib.cicd verify` (issues #595, #2208):\n  '
         f"{location}: {line}"
     )
 

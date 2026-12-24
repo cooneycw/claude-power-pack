@@ -29,7 +29,11 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_cicd_verify_invocation import CPP_VERIFY, LEGACY_VERIFY, VERIFY_PREFIXES
+from tests.test_cicd_verify_invocation import (
+    ISOLATED_CPP_VERIFY,
+    ISOLATED_VERIFY_PREFIXES,
+    LEGACY_VERIFY,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 AUTO_MD = ROOT / ".claude" / "commands" / "flow" / "auto.md"
@@ -72,16 +76,18 @@ def extract_verify_invocations(text: str | None = None) -> list[str]:
         if "-m lib.cicd verify" in line and not line.lstrip().startswith("#")
     ]
     assert len(lines) == 2, f"expected EXACTLY the Step-7b verify pair, found {len(lines)}: {lines!r}"
-    assert lines[0] in [prefix + " --baseline --summary" for prefix in VERIFY_PREFIXES], "invalid baseline invocation"
-    assert lines[1] in VERIFY_PREFIXES, "invalid plain verify invocation or reordered pair"
+    assert lines[0] in [prefix + " --baseline --summary" for prefix in ISOLATED_VERIFY_PREFIXES], (
+        "invalid baseline invocation"
+    )
+    assert lines[1] in ISOLATED_VERIFY_PREFIXES, "invalid plain verify invocation or reordered pair"
     return lines
 
 
 def test_extraction_is_section_scoped_and_exact() -> None:
     lines = extract_verify_invocations()
     assert len(lines) == 2
-    assert lines[0] == CPP_VERIFY + " --baseline --summary"
-    assert lines[1] == CPP_VERIFY
+    assert lines[0] == ISOLATED_CPP_VERIFY + " --baseline --summary"
+    assert lines[1] == ISOLATED_CPP_VERIFY
 
 
 def _owned_document(lines):
@@ -92,7 +98,7 @@ def _owned_document(lines):
     )
 
 
-@pytest.mark.parametrize("prefix", VERIFY_PREFIXES)
+@pytest.mark.parametrize("prefix", ISOLATED_VERIFY_PREFIXES)
 def test_owned_correct_pair_is_accepted(prefix):
     lines = [prefix + " --baseline --summary", prefix]
     assert extract_verify_invocations(_owned_document(lines)) == lines
@@ -105,26 +111,30 @@ def test_owned_correct_pair_is_accepted(prefix):
         "extra",
         "reordered",
         "bare-python",
+        "no-safe-path",
         "wrong-project",
         "wrong-pythonpath",
+        "appended-pythonpath",
         "download",
         "handoff",
         "malformed",
     ],
 )
 def test_committed_document_mutations_are_refused(mutation):
-    lines = [CPP_VERIFY + " --baseline --summary", CPP_VERIFY]
+    lines = [ISOLATED_CPP_VERIFY + " --baseline --summary", ISOLATED_CPP_VERIFY]
     if mutation == "empty":
         lines = []
     elif mutation == "extra":
-        lines.append(CPP_VERIFY)
+        lines.append(ISOLATED_CPP_VERIFY)
     elif mutation == "reordered":
         lines.reverse()
     else:
         old, new = {
-            "bare-python": ('uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" python', "python3"),
+            "bare-python": ('uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" python -P', "python3"),
+            "no-safe-path": ("python -P -m lib.cicd", "python -m lib.cicd"),
             "wrong-project": ('--project "$CPP_DIR"', '--project "$OTHER_PROJECT"'),
-            "wrong-pythonpath": ('PYTHONPATH="$CPP_DIR:', 'PYTHONPATH="$CPP_DIR/lib:'),
+            "wrong-pythonpath": ('PYTHONPATH="$CPP_DIR"', 'PYTHONPATH="$CPP_DIR/lib"'),
+            "appended-pythonpath": ('PYTHONPATH="$CPP_DIR"', 'PYTHONPATH="$CPP_DIR:$PYTHONPATH"'),
             "download": ("--no-python-downloads ", ""),
             "handoff": ("env -u UV_PROJECT_ENVIRONMENT ", ""),
             "malformed": ("--baseline --summary", "--baseline --summary ; echo hidden"),
@@ -204,7 +214,7 @@ def test_extractor_controls_distinguish_the_committed_blind_anchor():
     blind = runpy.run_path(str(ROOT / "tests/fixtures/step9_verify_contract/blind_extractor.py"))[
         "extract_verify_invocations"
     ]
-    good = _owned_document([CPP_VERIFY + " --baseline --summary", CPP_VERIFY])
+    good = _owned_document([ISOLATED_CPP_VERIFY + " --baseline --summary", ISOLATED_CPP_VERIFY])
     assert blind(good) == extract_verify_invocations(good)
     bad = _owned_document([])
     with pytest.raises(AssertionError):
