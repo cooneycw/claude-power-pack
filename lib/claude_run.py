@@ -247,7 +247,7 @@ _SHARED_TEMPS = frozenset({"packed-refs.new"})
 _COMMAND_STATE_DIRS = ("rebase-merge", "rebase-apply", "sequencer")
 # Checkout-owned root refs, bound by value so a reftable stack cannot hide them.
 _ROOT_REFS = ("HEAD", "ORIG_HEAD", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD", "BISECT_HEAD",
-              "AUTO_MERGE", "FETCH_HEAD")
+              "AUTO_MERGE", "MERGE_AUTOSTASH", "FETCH_HEAD")
 _PER_WORKTREE_REF_PREFIXES = ("refs/bisect/", "refs/worktree/", "refs/rewritten/")
 _HEX40_RE = re.compile(r"\A[0-9a-f]{40}\Z")
 _HEX64_RE = re.compile(r"\A[0-9a-f]{64}\Z")
@@ -775,7 +775,7 @@ def _hash_git_tree(
             if skip(rel):
                 continue
             kept_dirs.append(name)
-            if rel not in unstamped:
+            if rel not in unstamped or (Path(dirpath) / name).is_symlink():
                 _hash_path_entry(digest, f"{label}:D:{rel}", Path(dirpath) / name)
         dirnames[:] = kept_dirs
         for name in filenames:
@@ -821,6 +821,11 @@ def _filtered_config_digest(root: Path, config: Path, own_branch: str | None) ->
     # A branch's remote entries are released only when EVERY value names a configured
     # remote, so removing an override cannot expose an unconfigured destination.
     safe_remote_keys = {k for k, vals in branch_remotes.items() if all(v in remotes for v in vals)}
+    # A conditional include is evaluated in this checkout's context, not the sibling's,
+    # so no remote entry is judged safe while one is present.
+    raw = _git_bytes(root, "config", "--file", str(config), "--no-includes", "--name-only", "--null", "--list")
+    if any(name.lower().startswith(b"includeif.") for name in raw.split(b"\0")):
+        safe_remote_keys = set()
     for entry in listing.split(b"\0"):
         if not entry:
             continue
@@ -905,17 +910,66 @@ def _bind_worktree_steering(digest: Any, common_dir: Path) -> None:
 
 
 def _root_refs_digest(root: Path) -> str:
-    """This checkout's root refs (ORIG_HEAD and friends), by value, whatever the backend."""
+    """This checkout's root refs (ORIG_HEAD and friends), by stored value, by exact name.
+
+    The files backend keeps each as a file in the git-dir, read raw: no name
+    expansion (a sibling's tag REVERT_HEAD is not REVERT_HEAD) and no object
+    lookup (a pruned ORIG_HEAD commit keeps its stored id). Other backends are
+    asked through git without dereferencing.
+    """
     digest = hashlib.sha256()
+    reftable = False
+    if _git_has_ref_format(root):
+        reftable = _git(root, "rev-parse", "--show-ref-format").strip() == "reftable"
     for name in _ROOT_REFS:
-        proc = subprocess.run(
-            ["git", *GIT_SAFE_CONFIG, "-C", str(root), "rev-parse", "-q", "--verify", f"{name}^{{object}}"],
-            capture_output=True, env=_git_env(), check=False,
-        )
-        if proc.returncode not in (0, 1):
-            raise Refused("cannot read the source checkout's root refs")
-        digest.update(name.encode() + b"=" + proc.stdout.rstrip(b"\n") + b"\0")
+        if not reftable:
+            path = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-path", name).removesuffix("\n"))
+            try:
+                value = path.read_bytes()
+            except FileNotFoundError:
+                value = b"<absent>"
+            except OSError:
+                raise Refused("cannot read the source checkout's root refs") from None
+        else:
+            proc = subprocess.run(
+                ["git", *GIT_SAFE_CONFIG, "-C", str(root), "rev-parse", "-q", "--verify", "--end-of-options", name],
+                capture_output=True, env=_git_env(), check=False,
+            )
+            if proc.returncode not in (0, 1):
+                raise Refused("cannot read the source checkout's root refs")
+            value = proc.stdout
+        digest.update(name.encode() + b"=" + value + b"\0")
     return digest.hexdigest()
+
+
+def _git_has_ref_format(root: Path) -> bool:
+    """Whether this git knows ``rev-parse --show-ref-format`` (2.45+); older git has only files refs."""
+    proc = subprocess.run(
+        ["git", *GIT_SAFE_CONFIG, "-C", str(root), "rev-parse", "--show-ref-format"],
+        capture_output=True, env=_git_env(), check=False,
+    )
+    return proc.returncode == 0
+
+
+def _bind_configured_hooks(digest: Any, root: Path, common_dir: Path) -> None:
+    """Hash the effective hooks directory when it sits inside the common dir's released metadata."""
+    proc = subprocess.run(
+        ["git", *GIT_SAFE_CONFIG, "-C", str(root), "config", "--path", "--get", "core.hooksPath"],
+        capture_output=True, env=_git_env(), check=False,
+    )
+    if proc.returncode == 1:
+        return
+    if proc.returncode != 0:
+        raise Refused("cannot read the source checkout's hooks configuration")
+    hooks = Path(os.fsdecode(proc.stdout.removesuffix(b"\n")))
+    if not hooks.is_absolute():
+        hooks = root / hooks
+    try:
+        resolved = hooks.resolve()
+    except OSError:
+        raise Refused("cannot resolve the source checkout's hooks directory") from None
+    if resolved == common_dir or common_dir in resolved.parents:
+        _hash_git_tree(digest, "CONFIGURED_HOOKS", resolved, lambda _rel: False)
 
 
 def _is_plain_file(path: Path) -> bool:
@@ -967,7 +1021,9 @@ def _fingerprint_git_metadata(root: Path, git_dir: Path, common_dir: Path, own_b
     _hash_git_tree(digest, "COMMON", common_dir, released_common, unstamped=frozenset({"info"}))
     digest.update(_filtered_config_digest(root, common_dir / "config", own_branch).encode())
     _bind_worktree_steering(digest, common_dir)
-    _hash_config_includes(digest, "OWN_CONFIG_WT", (git_dir if linked else common_dir) / "config.worktree")
+    _hash_config_includes(digest, "OWN_CONFIG_WT", git_dir / "config.worktree")
+    _hash_config_includes(digest, "MAIN_CONFIG_WT", common_dir / "config.worktree")
+    _bind_configured_hooks(digest, root, common_dir)
     digest.update(_root_refs_digest(root).encode())
     # This checkout's per-worktree refs, by value, whatever the ref backend.
     digest.update(

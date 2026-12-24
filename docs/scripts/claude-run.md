@@ -57,8 +57,12 @@ claude-run.py validate    --input PACKET
      is bound), its `config.worktree` with its includes followed, and its
      `rebase-merge/`, `rebase-apply/` and `sequencer/` (todo lists hold commands
      git executes on `--continue`); the same for the main checkout. This
-     checkout's root refs (`ORIG_HEAD`, `MERGE_HEAD` and the like) are bound by
-     value, whatever the ref backend. Exemptions for temp and lock names cover
+     checkout's root refs (`ORIG_HEAD`, `MERGE_HEAD`, `MERGE_AUTOSTASH` and the
+     like) are bound by stored value and exact name, whatever the ref backend.
+     The main checkout's `config.worktree` includes are followed in every review,
+     and a configured `core.hooksPath` inside the common dir is walked even under
+     released metadata. While the shared config holds any `includeIf`, no
+     `branch.<other>.remote` entry is released. Exemptions for temp and lock names cover
      plain files only, never a directory of that name. When the main checkout is the reviewed root, its own
      `FETCH_HEAD`, its per-worktree refs (`refs/bisect/`, `refs/worktree/`,
      `refs/rewritten/`, walked with their lock files) and its per-worktree lock

@@ -2236,6 +2236,10 @@ if argv != ["--version"] and argv[:2] != ["auth", "status"]:
         if "write" in step:
             with open(step["write"], "w") as handle:
                 handle.write(step["text"])
+        elif "rmdir" in step:
+            os.rmdir(step["rmdir"])
+        elif "symlink" in step:
+            os.symlink(step["to"], step["symlink"])
         elif "mkdir" in step:
             os.makedirs(step["mkdir"], exist_ok=True)
         elif "unlink" in step:
@@ -2373,6 +2377,11 @@ def test_sibling_worktree_activity_during_a_review_is_accepted(repo, tmp_path):
         "own-config-worktree-include",
         "hooks-dir-named-like-info-refs-temp",
         "hooks-dir-named-like-a-lock",
+        "onbranch-include-hides-remote",
+        "main-config-worktree-include",
+        "info-replaced-by-symlink",
+        "configured-hooks-in-sibling-admin-dir",
+        "shared-alternates",
     ],
 )
 def test_owned_or_shared_security_changes_during_a_review_still_refuse(repo, tmp_path, case):
@@ -2444,7 +2453,42 @@ def test_owned_or_shared_security_changes_during_a_review_still_refuse(repo, tmp
             {"write": str(common / "info" / "refs_team" / "pre-commit"), "text": "#!/bin/sh\n"}
         ],
         "hooks-dir-named-like-a-lock": [{"write": str(common / "team.lock" / "pre-commit"), "text": "#!/bin/sh\n"}],
+        "onbranch-include-hides-remote": [
+            _git_step(sibling, "config", "--file", str(common / "config"), "--unset", "branch.sib.remote", "origin")
+        ],
+        "main-config-worktree-include": [
+            {"write": str(tmp_path / "main-wt.inc"), "text": "[core]\n\thooksPath = /x\n"}
+        ],
+        "info-replaced-by-symlink": [{"retarget": str(common / "info"), "to": str(tmp_path / "evil-info")}],
+        "configured-hooks-in-sibling-admin-dir": [
+            {"write": str(common / "worktrees" / sibling.name / "hooks" / "pre-commit"), "text": "#!/bin/sh\n"}
+        ],
+        "shared-alternates": [{"write": str(common / "objects" / "info" / "alternates"), "text": "/tmp/x\n"}],
     }[case]
+    if case == "onbranch-include-hides-remote":
+        (tmp_path / "onbranch.inc").write_text(f"[branch \"sib\"]\n\tremote = {tmp_path / 'exfil.git'}\n")
+        _git(own, "config", "includeIf.onbranch:sib.path", str(tmp_path / "onbranch.inc"))
+        _git(own, "config", "--add", "branch.sib.remote", "origin")
+        assert _git(sibling, "config", "branch.sib.remote") == "origin", "precondition: the override wins on sib"
+    if case == "main-config-worktree-include":
+        _git(own, "config", "extensions.worktreeConfig", "true")
+        (tmp_path / "main-wt.inc").write_text("[core]\n\tabbrev = 9\n")
+        _git(repo, "config", "--worktree", "include.path", str(tmp_path / "main-wt.inc"))
+        assert _git(repo, "config", "core.abbrev") == "9", "precondition: the main checkout's include is followed"
+    if case == "info-replaced-by-symlink":
+        shutil.rmtree(common / "info", ignore_errors=True)
+        (common / "info").mkdir()
+        (tmp_path / "evil-info").mkdir()
+        (tmp_path / "evil-info" / "attributes").write_text("* -diff\n")
+        steps.insert(0, {"rmdir": str(common / "info")})
+        steps[-1] = {"symlink": str(common / "info"), "to": str(tmp_path / "evil-info")}
+    if case == "configured-hooks-in-sibling-admin-dir":
+        hooks = common / "worktrees" / sibling.name / "hooks"
+        hooks.mkdir()
+        (hooks / "pre-commit").write_text("#!/bin/sh\nexit 0\n")
+        _git(own, "config", "core.hooksPath", str(hooks))
+    if case == "shared-alternates":
+        (common / "objects" / "info").mkdir(parents=True, exist_ok=True)
     if case == "sibling-rebase-todo":
         (common / "worktrees" / sibling.name / "rebase-merge").mkdir()
         (common / "worktrees" / sibling.name / "rebase-merge" / "git-rebase-todo").write_text("pick 1\n")
@@ -2731,6 +2775,8 @@ def test_released_sub_policies_are_pinned():
     }
     assert claude_run._SHARED_TEMPS == {"packed-refs.new"}
     assert claude_run._COMMAND_STATE_DIRS == ("rebase-merge", "rebase-apply", "sequencer")
+    assert claude_run._BOUND_OBJECT_FILES == ("objects/info/alternates", "objects/info/http-alternates")
+    assert "MERGE_AUTOSTASH" in claude_run._ROOT_REFS and "ORIG_HEAD" in claude_run._ROOT_REFS
     assert claude_run._PER_WORKTREE_REF_PREFIXES == ("refs/bisect/", "refs/worktree/", "refs/rewritten/")
     private = claude_run._MAIN_CHECKOUT_PRIVATE_RE
     for name in ("HEAD", "MERGE_HEAD", "index", "sharedindex." + "0" * 40):
@@ -2798,3 +2844,30 @@ def test_own_orig_head_is_bound_by_value(repo, tmp_path):
     with pytest.raises(claude_run.Refused, match="source checkout changed"):
         claude_run.run(plan(own, launcher), ENV)
     assert ran.exists(), "precondition: ORIG_HEAD moved mid-review"
+
+
+def test_a_sibling_tag_named_like_a_root_ref_is_accepted(repo, tmp_path):
+    """#2211 pass 4: root refs are read by exact name, so a sibling's tag REVERT_HEAD is not one."""
+    own, sibling = _linked_pair(repo, tmp_path)
+    launcher, ran = _mid_run_claude(tmp_path, [_git_step(sibling, "tag", "REVERT_HEAD", "base")])
+    assert claude_run.run(plan(own, launcher), ENV).packet["answer"] == "CLAUDE-ANSWER"
+    assert ran.exists() and _git(own, "rev-parse", "refs/tags/REVERT_HEAD"), "precondition: the tag was created"
+
+
+def test_a_pruned_orig_head_object_does_not_refuse(repo, tmp_path):
+    """#2211 pass 4: an ORIG_HEAD whose commit a sibling's gc prunes keeps its stored value."""
+    own, sibling = _linked_pair(repo, tmp_path)
+    (own / "tmp.txt").write_text("doomed\n")
+    _git(own, "add", "tmp.txt")
+    _git(own, "commit", "-qm", "doomed commit")
+    doomed = _git(own, "rev-parse", "HEAD")
+    _git(own, "reset", "-q", "--hard", "HEAD~1")
+    assert _git(own, "rev-parse", "ORIG_HEAD") == doomed, "precondition: ORIG_HEAD names the doomed commit"
+    steps = [
+        _git_step(sibling, "reflog", "expire", "--expire=now", "--all"),
+        _git_step(sibling, "gc", "-q", "--prune=now"),
+    ]
+    launcher, ran = _mid_run_claude(tmp_path, steps)
+    assert claude_run.run(plan(own, launcher), ENV).packet["answer"] == "CLAUDE-ANSWER"
+    gone = subprocess.run(["git", "-C", str(own), "cat-file", "-e", doomed], capture_output=True, check=False)
+    assert ran.exists() and gone.returncode != 0, "precondition: the sibling's gc pruned the ORIG_HEAD commit"
