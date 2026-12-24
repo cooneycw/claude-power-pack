@@ -430,3 +430,56 @@ def test_non_utf8_paths_are_fingerprinted(tmp_path: Path) -> None:
     except (OSError, UnicodeEncodeError):
         pytest.skip("filesystem rejects non-UTF-8 names")
     assert sf.source_fingerprint(root)["files"]
+
+
+# --- the loaders verify the shared module before import ---------------------
+
+_LOADERS = {
+    "claude-run.py": ("validate", "--input", os.devnull),
+    "agy-run.py": ("validate", "--input", os.devnull),
+}
+
+
+def _loader_copy(tmp_path: Path) -> Path:
+    copy = tmp_path / "cpp"
+    (copy / "scripts").mkdir(parents=True)
+    for name in _LOADERS:
+        shutil.copy2(ROOT / "scripts" / name, copy / "scripts" / name)
+    shutil.copytree(ROOT / "lib", copy / "lib", ignore=shutil.ignore_patterns("__pycache__"))
+    return copy
+
+
+def _run_loader(copy: Path, name: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(copy / "scripts" / name), *_LOADERS[name]],
+        capture_output=True, text=True, timeout=60, check=False,
+    )
+
+
+@pytest.mark.parametrize("loader", sorted(_LOADERS))
+@pytest.mark.parametrize(
+    ("case", "named"),
+    [
+        ("edited", "paired lib/source_fingerprint.py digest mismatch"),
+        ("symlinked", "paired lib/source_fingerprint.py is a symlink or unreadable"),
+        ("extra-row", "must hold exactly one source_fingerprint.py row"),
+        ("missing-manifest", "source_fingerprint.MANIFEST.sha256 missing"),
+    ],
+)
+def test_each_loader_refuses_an_unverified_source_fingerprint(tmp_path: Path, loader: str, case: str, named: str) -> None:
+    copy = _loader_copy(tmp_path)
+    lib = copy / "lib"
+    assert "ImportError" not in _run_loader(copy, loader).stderr  # precondition: the intact copy loads
+    if case == "edited":
+        (lib / "source_fingerprint.py").write_text((lib / "source_fingerprint.py").read_text() + "\n# x\n")
+    elif case == "symlinked":
+        (lib / "source_fingerprint.py").rename(lib / "sf_real.py")
+        (lib / "source_fingerprint.py").symlink_to("sf_real.py")
+    elif case == "extra-row":
+        manifest = lib / "source_fingerprint.MANIFEST.sha256"
+        manifest.write_text(manifest.read_text() + "0" * 64 + "  other.py\n")
+    elif case == "missing-manifest":
+        (lib / "source_fingerprint.MANIFEST.sha256").unlink()
+    proc = _run_loader(copy, loader)
+    assert named in proc.stderr, proc.stderr[-800:]
+    assert proc.returncode != 0

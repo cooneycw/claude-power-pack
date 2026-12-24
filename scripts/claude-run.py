@@ -26,6 +26,9 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parent.parent
 CLAUDE_RUN_ROOT = Path(__file__).resolve().parents[1]
 CLAUDE_RUN_LIB_MANIFEST = CLAUDE_RUN_ROOT / "lib" / "claude_run.MANIFEST.sha256"
+# The shared fingerprint both runners import, verified before import (#2227).
+SOURCE_FINGERPRINT_LIB = ROOT / "lib" / "source_fingerprint.py"
+SOURCE_FINGERPRINT_LIB_MANIFEST = ROOT / "lib" / "source_fingerprint.MANIFEST.sha256"
 
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")

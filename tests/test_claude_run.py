@@ -775,6 +775,8 @@ def test_flow_helpers_install_ships_claude_run_and_paired_libs(repo, tmp_path):
         shutil.copy2(ROOT / "scripts" / sname, bundle / "scripts" / sname)
     shutil.copy2(ROOT / "lib" / "claude_run.py", bundle / "lib" / "claude_run.py")
     shutil.copy2(ROOT / "lib" / "claude_run.MANIFEST.sha256", bundle / "lib" / "claude_run.MANIFEST.sha256")
+    for shared in ("source_fingerprint.py", "source_fingerprint.MANIFEST.sha256"):
+        shutil.copy2(ROOT / "lib" / shared, bundle / "lib" / shared)
     for mod in ("__init__.py", "adapter.py", "agy.py", "claude.py", "codex.py", "MANIFEST.sha256"):
         shutil.copy2(ROOT / "lib" / "counter_model" / mod, bundle / "lib" / "counter_model" / mod)
     manifest_rows = [
@@ -786,6 +788,8 @@ def test_flow_helpers_install_ships_claude_run_and_paired_libs(repo, tmp_path):
         "# Mirror provenance\n\n",
         "- `lib/claude_run.py`\n",
         "- `lib/claude_run.MANIFEST.sha256`\n",
+        "- `lib/source_fingerprint.py`\n",
+        "- `lib/source_fingerprint.MANIFEST.sha256`\n",
         "- `lib/counter_model/MANIFEST.sha256`\n",
         *[f"- `lib/counter_model/{m}`\n" for m in ("__init__.py", "adapter.py", "agy.py", "claude.py", "codex.py")],
     ]

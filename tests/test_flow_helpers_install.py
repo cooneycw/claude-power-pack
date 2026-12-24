@@ -76,6 +76,7 @@ def plugin_source(tmp_path: Path) -> Path:
     for paired in (
         "claude_run.py", "claude_run.MANIFEST.sha256",
         "agy_run.py", "agy_run.MANIFEST.sha256",
+        "source_fingerprint.py", "source_fingerprint.MANIFEST.sha256",
         "qwen_run.py", "qwen_run.MANIFEST.sha256",
     ):
         shutil.copy2(ROOT / "lib" / paired, tmp_path / "plugin" / "lib" / paired)
@@ -129,6 +130,7 @@ def test_checkout_source_symlinks(tmp_path: Path):
     for paired in (
         "claude_run.py", "claude_run.MANIFEST.sha256",
         "agy_run.py", "agy_run.MANIFEST.sha256",
+        "source_fingerprint.py", "source_fingerprint.MANIFEST.sha256",
         "qwen_run.py", "qwen_run.MANIFEST.sha256",
     ):
         (checkout / "lib" / paired).write_bytes((ROOT / "lib" / paired).read_bytes())
@@ -553,6 +555,13 @@ def bundle_source(tmp_path: Path) -> Path:
     )
     prov_lines.append("- `lib/agy_run.py`\n")
     prov_lines.append("- `lib/agy_run.MANIFEST.sha256`\n")
+    sf_lib = bundle / "lib" / "source_fingerprint.py"
+    sf_lib.write_bytes((ROOT / "lib" / "source_fingerprint.py").read_bytes())
+    (bundle / "lib" / "source_fingerprint.MANIFEST.sha256").write_text(
+        f"{_sha256(sf_lib)}  source_fingerprint.py\n", encoding="utf-8"
+    )
+    prov_lines.append("- `lib/source_fingerprint.py`\n")
+    prov_lines.append("- `lib/source_fingerprint.MANIFEST.sha256`\n")
     qwen_lib = bundle / "lib" / "qwen_run.py"
     qwen_lib.write_bytes((ROOT / "lib" / "qwen_run.py").read_bytes())
     (bundle / "lib" / "qwen_run.MANIFEST.sha256").write_text(
@@ -601,6 +610,64 @@ def test_a_tampered_source_is_refused_and_installs_nothing(
     assert proc.returncode == 5
     # THE LOAD-BEARING HALF. A refusal that still installed would be a warning.
     assert _installed(home) == []
+
+
+def _sf_tamper(case: str, lib: Path, bundle: Path) -> None:
+    module = lib / "source_fingerprint.py"
+    manifest = lib / "source_fingerprint.MANIFEST.sha256"
+    prov = bundle / "PROVENANCE.md"
+    assert module.is_file() and manifest.is_file()  # precondition: an intact pair to break
+    if case == "edited":
+        module.write_bytes(module.read_bytes() + b"\n# injected\n")
+    elif case == "missing-module":
+        module.unlink()
+    elif case == "missing-manifest":
+        manifest.unlink()
+    elif case == "unlisted-row":
+        manifest.write_text(manifest.read_text() + "0" * 64 + "  extra.py\n")
+    elif case == "not-in-provenance":
+        prov.write_text(prov.read_text().replace("- `lib/source_fingerprint.py`\n", ""))
+        assert "lib/source_fingerprint.py" not in prov.read_text()
+
+
+@pytest.mark.parametrize(
+    ("case", "named"),
+    [
+        ("edited", "TAMPERED lib/source_fingerprint.py (recorded"),
+        ("missing-module", "TAMPERED lib/source_fingerprint.py (required paired module absent from bundle)"),
+        ("missing-manifest", "TAMPERED lib/source_fingerprint.MANIFEST.sha256 (required paired digest manifest"),
+        ("unlisted-row", "TAMPERED lib/extra.py (unlisted module in lib/source_fingerprint.MANIFEST.sha256)"),
+        ("not-in-provenance", "TAMPERED lib/source_fingerprint.py (absent from bundle PROVENANCE.md)"),
+    ],
+)
+def test_the_shared_source_fingerprint_is_verified_or_nothing_installs(
+    tmp_path: Path, bundle_source: Path, case: str, named: str
+):
+    """#2227 part 2: both runners import lib/source_fingerprint.py, so a bundle
+    carrying either one ships it only verified - never unlisted, edited or absent."""
+    bundle = bundle_source.parent
+    _sf_tamper(case, bundle / "lib", bundle)
+    home = tmp_path / "home"
+    proc = _run(home=home, source=bundle_source)
+    assert _verdict(proc) == "tampered", proc.stdout + proc.stderr
+    assert named in proc.stderr
+    assert proc.returncode == 5
+    assert _installed(home) == []
+
+
+def test_the_shared_source_fingerprint_installs_beside_both_runners(tmp_path: Path, bundle_source: Path):
+    home = tmp_path / "home"
+    proc = _run(home=home, source=bundle_source)
+    assert _verdict(proc) == "installed", proc.stdout + proc.stderr
+    lib = home / ".claude" / "lib"
+    for name in ("source_fingerprint.py", "source_fingerprint.MANIFEST.sha256"):
+        assert (lib / name).read_bytes() == (bundle_source.parent / "lib" / name).read_bytes()
+        assert not (lib / name).is_symlink()
+    check = _run("--check", home=home, source=bundle_source)
+    assert "OK lib/source_fingerprint.py" in check.stdout
+    (lib / "source_fingerprint.py").write_text("# drifted\n")
+    check = _run("--check", home=home, source=bundle_source)
+    assert "STALE lib/source_fingerprint.py (installed copy differs from source)" in check.stdout
 
 
 def test_deleting_the_manifest_is_not_a_way_past_the_check(
@@ -995,6 +1062,7 @@ def test_checkout_install_with_tracked_modes_checks_ok(tmp_path: Path):
     for paired in (
         "claude_run.py", "claude_run.MANIFEST.sha256",
         "agy_run.py", "agy_run.MANIFEST.sha256",
+        "source_fingerprint.py", "source_fingerprint.MANIFEST.sha256",
         "qwen_run.py", "qwen_run.MANIFEST.sha256",
     ):
         (checkout / "lib" / paired).write_bytes((ROOT / "lib" / paired).read_bytes())
@@ -1293,6 +1361,7 @@ def test_checkout_source_missing_claude_run_lib_or_manifest_fails_closed(
     for paired in (
         "claude_run.py", "claude_run.MANIFEST.sha256",
         "agy_run.py", "agy_run.MANIFEST.sha256",
+        "source_fingerprint.py", "source_fingerprint.MANIFEST.sha256",
         "qwen_run.py", "qwen_run.MANIFEST.sha256",
     ):
         (checkout / "lib" / paired).write_bytes((ROOT / "lib" / paired).read_bytes())
@@ -1330,6 +1399,7 @@ def test_checkout_source_missing_agy_run_lib_or_manifest_fails_closed(
     for paired in (
         "claude_run.py", "claude_run.MANIFEST.sha256",
         "agy_run.py", "agy_run.MANIFEST.sha256",
+        "source_fingerprint.py", "source_fingerprint.MANIFEST.sha256",
         "qwen_run.py", "qwen_run.MANIFEST.sha256",
     ):
         (checkout / "lib" / paired).write_bytes((ROOT / "lib" / paired).read_bytes())
@@ -1367,6 +1437,7 @@ def test_checkout_source_missing_qwen_run_lib_or_manifest_fails_closed(
     for paired in (
         "claude_run.py", "claude_run.MANIFEST.sha256",
         "agy_run.py", "agy_run.MANIFEST.sha256",
+        "source_fingerprint.py", "source_fingerprint.MANIFEST.sha256",
         "qwen_run.py", "qwen_run.MANIFEST.sha256",
     ):
         (checkout / "lib" / paired).write_bytes((ROOT / "lib" / paired).read_bytes())
@@ -1406,6 +1477,7 @@ def test_checkout_check_from_intact_checkout_b_detects_broken_installed_agy_chec
         for paired in (
             "claude_run.py", "claude_run.MANIFEST.sha256",
             "agy_run.py", "agy_run.MANIFEST.sha256",
+            "source_fingerprint.py", "source_fingerprint.MANIFEST.sha256",
             "qwen_run.py", "qwen_run.MANIFEST.sha256",
         ):
             (co / "lib" / paired).write_bytes((ROOT / "lib" / paired).read_bytes())
@@ -1461,6 +1533,7 @@ def test_checkout_check_from_intact_checkout_b_detects_broken_installed_checkout
         for paired in (
             "claude_run.py", "claude_run.MANIFEST.sha256",
             "agy_run.py", "agy_run.MANIFEST.sha256",
+            "source_fingerprint.py", "source_fingerprint.MANIFEST.sha256",
             "qwen_run.py", "qwen_run.MANIFEST.sha256",
         ):
             (co / "lib" / paired).write_bytes((ROOT / "lib" / paired).read_bytes())
@@ -1520,6 +1593,7 @@ def test_checkout_check_from_intact_checkout_b_detects_broken_counter_model_in_c
         for paired in (
             "claude_run.py", "claude_run.MANIFEST.sha256",
             "agy_run.py", "agy_run.MANIFEST.sha256",
+            "source_fingerprint.py", "source_fingerprint.MANIFEST.sha256",
             "qwen_run.py", "qwen_run.MANIFEST.sha256",
         ):
             (co / "lib" / paired).write_bytes((ROOT / "lib" / paired).read_bytes())
@@ -1576,6 +1650,7 @@ def test_counter_model_verification_fails_closed_without_digest_tool(tmp_path: P
     for paired in (
         "claude_run.py", "claude_run.MANIFEST.sha256",
         "agy_run.py", "agy_run.MANIFEST.sha256",
+        "source_fingerprint.py", "source_fingerprint.MANIFEST.sha256",
         "qwen_run.py", "qwen_run.MANIFEST.sha256",
     ):
         (checkout / "lib" / paired).write_bytes((ROOT / "lib" / paired).read_bytes())
@@ -1638,6 +1713,7 @@ def test_external_symlinked_counter_model_dir_is_refused_by_install_and_check(tm
         for paired in (
             "claude_run.py", "claude_run.MANIFEST.sha256",
             "agy_run.py", "agy_run.MANIFEST.sha256",
+            "source_fingerprint.py", "source_fingerprint.MANIFEST.sha256",
             "qwen_run.py", "qwen_run.MANIFEST.sha256",
         ):
             (co / "lib" / paired).write_bytes((ROOT / "lib" / paired).read_bytes())

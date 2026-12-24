@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib
 import importlib.util
 import json
 import os
@@ -32,6 +33,9 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 AGY_RUN_LIB_MANIFEST = ROOT / "lib" / "agy_run.MANIFEST.sha256"
+# The shared fingerprint both runners import, verified before import (#2227).
+SOURCE_FINGERPRINT_LIB = ROOT / "lib" / "source_fingerprint.py"
+SOURCE_FINGERPRINT_LIB_MANIFEST = ROOT / "lib" / "source_fingerprint.MANIFEST.sha256"
 # Never write lib/__pycache__ into the (possibly reviewed) CPP checkout (pass-3, F2).
 sys.dont_write_bytecode = True
 
@@ -105,10 +109,9 @@ def _load_agy_run() -> Any:
     if lib_dir.is_symlink() or not lib_dir.resolve().is_relative_to(ROOT):
         raise ImportError(f"paired lib directory must be a real directory under the root: {lib_dir}")
     sys.path.insert(0, str(ROOT))
-    import lib
-
-    if [Path(p).resolve() for p in getattr(lib, "__path__", ())][:1] != [lib_dir.resolve()]:
-        raise ImportError(f"lib resolved outside the paired root: {list(getattr(lib, '__path__', ()))!r}")
+    lib_pkg = importlib.import_module("lib")
+    if [Path(p).resolve() for p in getattr(lib_pkg, "__path__", ())][:1] != [lib_dir.resolve()]:
+        raise ImportError(f"lib resolved outside the paired root: {list(getattr(lib_pkg, '__path__', ()))!r}")
     source_fingerprint = _load_verified_source_fingerprint(lib_dir.resolve())
     import lib.agy_run as agy_run
 
