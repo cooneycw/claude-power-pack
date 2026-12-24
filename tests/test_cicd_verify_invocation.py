@@ -78,7 +78,13 @@ ISOLATED_CPP_VERIFY = (
     + PATH_HANDOFF + 'uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" python -P -m lib.cicd verify'
 )
 LEGACY_CPP_VERIFY = CPP_VERIFY.replace(PATH_HANDOFF, "")
-ISOLATED_VERIFY_PREFIXES = (ISOLATED_PATH_VERIFY, ISOLATED_CPP_VERIFY)
+# The flow command documents (#2208) launch through CPP's audited launcher, which holds the
+# isolation and the handoffs once (scripts/cpp-python.sh, #2233). Exactly two spellings: the
+# plain launch, and the one that pins uv's interpreter the way the old CPP-specific line did.
+LAUNCHER = '"$CPP_DIR/scripts/cpp-python.sh"'
+LAUNCHER_VERIFY = LAUNCHER + " -m lib.cicd verify"
+LAUNCHER_CPP_VERIFY = LAUNCHER + " --uv-python 3.11 -m lib.cicd verify"
+LAUNCHER_VERIFY_PREFIXES = (LAUNCHER_VERIFY, LAUNCHER_CPP_VERIFY)
 VERIFY_PREFIXES = (
     LEGACY_VERIFY,
     LEGACY_CPP_VERIFY,
@@ -88,7 +94,9 @@ VERIFY_PREFIXES = (
     ISOLATED_CPP_VERIFY,
 )
 CORRECT_UV = re.compile(r"(?:" + "|".join(re.escape(prefix) for prefix in VERIFY_PREFIXES) + r")\b")
-CORRECT_ISOLATED_UV = re.compile(r"(?:" + "|".join(re.escape(prefix) for prefix in ISOLATED_VERIFY_PREFIXES) + r")\b")
+# The launcher must be the command word: nothing but an opening `$(` or an assignment before it.
+CORRECT_LAUNCHER = re.compile(
+    r"^(?:[A-Za-z_]\w*=)?(?:\$\(\s*)?(?:" + "|".join(re.escape(prefix) for prefix in LAUNCHER_VERIFY_PREFIXES) + r")\b")
 
 
 def _markdown_files() -> list[Path]:
@@ -143,10 +151,15 @@ def test_verify_runs_through_uv(location: str, line: str):
     is_flow_cmd = loc_path.startswith(".claude/commands/flow/") or (
         loc_path.startswith("codex/skills/flow-") and loc_path.endswith(("/SKILL.md", "/reference.md"))
     )
-    pattern = CORRECT_ISOLATED_UV if is_flow_cmd else CORRECT_UV
-    assert pattern.search(line), (
+    if is_flow_cmd:
+        assert CORRECT_LAUNCHER.search(line), (
+            'expected the launcher invocation `"$CPP_DIR/scripts/cpp-python.sh" [--uv-python 3.11] '
+            f"-m lib.cicd verify` (issues #595, #2208, #2233):\n  {location}: {line}"
+        )
+        return
+    assert CORRECT_UV.search(line), (
         "expected the canonical invocation "
-        '`uv run --project "$CPP_DIR" python -P -m lib.cicd verify` (issues #595, #2208):\n  '
+        '`uv run --project "$CPP_DIR" python -m lib.cicd verify` (issue #595):\n  '
         f"{location}: {line}"
     )
 
@@ -171,6 +184,29 @@ def test_verify_guard_accepts_both_explicit_shapes(prefix):
 )
 def test_verify_guard_rejects_mutated_shapes(bad):
     assert not CORRECT_UV.search(bad)
+
+
+@pytest.mark.parametrize("good", [
+    LAUNCHER_VERIFY + " --baseline --summary",
+    LAUNCHER_CPP_VERIFY,
+    "VERDICT=$( " + LAUNCHER_VERIFY + ' --release "$(git rev-parse --short HEAD)" --summary 2>/dev/null )',
+])
+def test_launcher_guard_accepts_the_two_launcher_spellings(good):
+    assert CORRECT_LAUNCHER.search(good)
+
+
+@pytest.mark.parametrize("bad", [
+    ISOLATED_PATH_VERIFY,  # the #2148 inline shape: correct, but no longer what a flow document writes
+    ISOLATED_CPP_VERIFY,
+    LEGACY_VERIFY,
+    LAUNCHER_VERIFY.replace("cpp-python.sh", "not-cpp-python.sh"),
+    LAUNCHER_VERIFY.replace("$CPP_DIR", "$PWD"),
+    LAUNCHER_CPP_VERIFY.replace("--uv-python 3.11", "--uv-python 3.12"),
+    LAUNCHER_VERIFY.replace(" -m ", " --bogus -m "),
+    "echo " + LAUNCHER_VERIFY,
+])
+def test_launcher_guard_rejects_other_shapes(bad):
+    assert not CORRECT_LAUNCHER.search(bad)
 
 
 def test_guard_control_distinguishes_its_committed_blind_pattern():

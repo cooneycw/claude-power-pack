@@ -1762,14 +1762,14 @@
    "count": 1
   },
   {
-   "slug": "bash-0195-isolated",
-   "needle": "PYTHONPATH=\"$CPP_DIR\" env -u UV_PROJECT_ENVIRONMENT -u VIRTUAL_ENV -u UV_PROJECT -u UV_WORKING_DIR -u UV_WORKING_DIRECTORY -u UV_CONFIG_FILE -u PYTHONHOME \"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-}\" \"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT=${UV_PROJECT_ENVIRONMENT+x}\" \"CPP_RUNNER_TARGET_PATH=${PATH-}\" \"CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}\" uv run --python 3.11 --no-python-downloads --project \"$CPP_DIR\" python -P -m lib.cicd verify --baseline --summary",
+   "slug": "bash-0195-launcher",
+   "needle": "\"$CPP_DIR/scripts/cpp-python.sh\" --uv-python 3.11 -m lib.cicd verify --baseline --summary",
    "kind": "bash-line",
    "count": 1
   },
   {
-   "slug": "bash-0201-isolated",
-   "needle": "PYTHONPATH=\"$CPP_DIR\" env -u UV_PROJECT_ENVIRONMENT -u VIRTUAL_ENV -u UV_PROJECT -u UV_WORKING_DIR -u UV_WORKING_DIRECTORY -u UV_CONFIG_FILE -u PYTHONHOME \"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-}\" \"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT=${UV_PROJECT_ENVIRONMENT+x}\" \"CPP_RUNNER_TARGET_PATH=${PATH-}\" \"CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}\" uv run --python 3.11 --no-python-downloads --project \"$CPP_DIR\" python -P -m lib.cicd verify",
+   "slug": "bash-0201-launcher",
+   "needle": "\"$CPP_DIR/scripts/cpp-python.sh\" --uv-python 3.11 -m lib.cicd verify",
    "kind": "bash-line",
    "count": 1
   },
@@ -1819,8 +1819,8 @@
  "retirements": {
   "bash-0195": "Owner-approved #1801 PATH handoff replaces this exact launcher with bash-0195-caller-path; original baseline retained.",
   "bash-0201": "Owner-approved #1801 PATH handoff replaces this exact launcher with bash-0201-caller-path; original baseline retained.",
-  "bash-0195-caller-path": "Owner-approved #2208 import-isolation replaces this exact launcher with bash-0195-isolated; original baseline retained.",
-  "bash-0201-caller-path": "Owner-approved #2208 import-isolation replaces this exact launcher with bash-0201-isolated; original baseline retained.",
+  "bash-0195-caller-path": "Owner-approved #2208 import-isolation replaces this exact launcher with bash-0195-launcher; the line now calls the audited launcher scripts/cpp-python.sh (#2233), which holds the isolation and the handoffs; original baseline retained.",
+  "bash-0201-caller-path": "Owner-approved #2208 import-isolation replaces this exact launcher with bash-0201-launcher; the line now calls the audited launcher scripts/cpp-python.sh (#2233), which holds the isolation and the handoffs; original baseline retained.",
   "bash-0078": "Owner-approved #1847 plan: /flow:auto 1d reads this receipt flag from the review transcript by its marker line instead of a hand-carried variable; replaced by bash-0078-marker; original baseline retained.",
   "bash-0079": "Owner-approved #1847 plan: /flow:auto 1d reads this receipt flag from the review transcript by its marker line instead of a hand-carried variable; replaced by bash-0079-marker; original baseline retained.",
   "bash-0080": "Owner-approved #1847 plan: /flow:auto 1d reads this receipt flag from the review transcript by its marker line instead of a hand-carried variable; replaced by bash-0079-marker; original baseline retained.",

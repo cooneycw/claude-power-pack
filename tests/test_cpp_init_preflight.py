@@ -91,17 +91,11 @@ def test_init_repair_is_allowed_and_cpp_calls_are_process_selected():
         assert sorted(observed) == sorted(sites), (path, observed)
         for line in calls:
             if path.name == "auto.md":
-                assert 'PYTHONPATH="$CPP_DIR"' in line
-                assert 'PYTHONPATH="$CPP_DIR:$PYTHONPATH"' not in line
-                assert (
-                    'uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" python -P -m lib.cicd'
-                    in line
-                )
-                assert (
-                    "env -u UV_PROJECT_ENVIRONMENT -u VIRTUAL_ENV -u UV_PROJECT "
-                    "-u UV_WORKING_DIR -u UV_WORKING_DIRECTORY -u UV_CONFIG_FILE -u PYTHONHOME "
-                    '"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-}"'
-                ) in line
+                # #2208: the flow document launches through CPP's launcher, pinned to uv's 3.11;
+                # the isolation, PYTHONPATH and the handoffs are the launcher's (#2233).
+                assert line.startswith('"$CPP_DIR/scripts/cpp-python.sh" --uv-python 3.11 -m lib.cicd '), line
+                assert "PYTHONPATH" not in line and "uv run" not in line
+                continue
             else:
                 assert 'PYTHONPATH="$CPP_DIR:$PYTHONPATH"' in line
                 assert 'uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" python -m lib.cicd' in line
