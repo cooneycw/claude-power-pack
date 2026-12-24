@@ -1666,11 +1666,11 @@
         420
       ],
       "candidate": [
-        "81f119edfb6c62e64c88926668d772f028fb3dcc42d5f9e24e9d45335b9ac05b",
+        "cf91207b277480e43889b7a09cdd790bb43b7ef40010d74b5a60c8cae3d2ebe1",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-auto/docs/agents/closing-report-contract.md": {
       "baseline": [
@@ -1711,20 +1711,20 @@
     "flow-auto/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "957cccbe51b6be67627f2b37eabc009bb62fb0a2c4b7fed680eb9162ddb983bc",
+        "45636b7eca119d3244a6440a906d5be596e553663116743a9831b698ecb29251",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-auto/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "09dc70a610c744e90eb4674556b21d4a5c4d96b5a32a798ee1a3d4decc8230ce",
+        "567b4364bf6d56e22f0848e7ed79cbfced98a792660e7a4e3b3b78de20bd78af",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-auto/lib/copilot.py": {
       "baseline": null,
@@ -1792,11 +1792,11 @@
     "flow-auto/lib/source_fingerprint.py": {
       "baseline": null,
       "candidate": [
-        "5209bf02f7f042318a826e7db6d48b0e3be5d1459e924acd5e04606ca4a3d17d",
+        "a6e9ef92d76eee3a8bf35b1c67cc42b52d16c25fe7612cd5b2f470e4558fb3b1",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-auto/reference.md": {
       "baseline": [
@@ -1804,11 +1804,11 @@
         420
       ],
       "candidate": [
-        "46e495dfda0efba0effb20cfd6ac320bb15f786d3c45d1898d1a55bd36f62cd8",
+        "8a4ffa8b3b041e59806d54ecf7993c30043702c016c06a73f1531de2c3884d12",
         420
       ],
-      "source_commit": "53b9ef18176baac4a5f22ae71ee052cbf909358e",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md Issue #1877: route PR creation through fix capture #2167 - include the read-only referee before editing while retaining #1877 fix provenance capture."
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-auto/scripts/SHA256SUMS": {
       "baseline": [
@@ -1816,11 +1816,11 @@
         420
       ],
       "candidate": [
-        "fe54985ff4c565a84cec5964bb1f61e36ab9a5dc50672071a893267553445bea",
+        "1fbc5435c07f21f8670fdaba3c733cc07ad95a81c25a9a3b9789a7ff52ae14f8",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1875,6 +1875,15 @@
       ],
       "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
       "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+    },
+    "flow-auto/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        493
+      ],
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -1972,11 +1981,11 @@
         420
       ],
       "candidate": [
-        "3f75dc46800234adb742d39bee3bf8788c2c5836de551e4c07146b975d4c50b9",
+        "74a833084757b4d32db36fb5c783ac779c44e7f5838225f4d711520c17df5a63",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-check/SKILL.md": {
       "baseline": [
@@ -1993,20 +2002,20 @@
     "flow-check/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "957cccbe51b6be67627f2b37eabc009bb62fb0a2c4b7fed680eb9162ddb983bc",
+        "45636b7eca119d3244a6440a906d5be596e553663116743a9831b698ecb29251",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-check/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "09dc70a610c744e90eb4674556b21d4a5c4d96b5a32a798ee1a3d4decc8230ce",
+        "567b4364bf6d56e22f0848e7ed79cbfced98a792660e7a4e3b3b78de20bd78af",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-check/lib/copilot.py": {
       "baseline": null,
@@ -2074,11 +2083,11 @@
     "flow-check/lib/source_fingerprint.py": {
       "baseline": null,
       "candidate": [
-        "5209bf02f7f042318a826e7db6d48b0e3be5d1459e924acd5e04606ca4a3d17d",
+        "a6e9ef92d76eee3a8bf35b1c67cc42b52d16c25fe7612cd5b2f470e4558fb3b1",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-check/reference.md": {
       "baseline": [
@@ -2086,11 +2095,11 @@
         420
       ],
       "candidate": [
-        "33009756d1f9af0c3eb92e191fba1fb9db22415b0eae4443e62ff993aaa50605",
+        "33757f8577bddd0b018da9bf142aa38be690142919f367e64be072279b367a59",
         420
       ],
-      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
-      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-check/scripts/SHA256SUMS": {
       "baseline": [
@@ -2098,11 +2107,11 @@
         420
       ],
       "candidate": [
-        "053d77d65e2795173ed2751fba45afda5c701c2261d0e4001dba8945ce9663b4",
+        "1791b1a2f461371cfb2529e2b41fd98619134a659ef6ea2e953022979abb6466",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2124,6 +2133,15 @@
       ],
       "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
       "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+    },
+    "flow-check/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        493
+      ],
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2206,53 +2224,104 @@
       "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
       "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
     },
+    "flow-deploy/PROVENANCE.md": {
+      "baseline": null,
+      "candidate": [
+        "b7041814cbb494d644d1f098edd610268155a8111a3e4063f5fdd66d1fc5968e",
+        420
+      ],
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
+    },
+    "flow-deploy/SKILL.md": {
+      "baseline": [
+        "cee22a1a1d843dc1ec6d310a9bfc56f0ab628b67be1fe108dd74589dad9fe696",
+        420
+      ],
+      "candidate": [
+        "1e46f8f7847320f95f3ab8a387a75762dfd819be79f7d95abafbe3ce77240abb",
+        420
+      ],
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
+    },
+    "flow-deploy/reference.md": {
+      "baseline": [
+        "a8fcb875582cba6b42f2a1be79a59e747fe43fbd008a4e3006181e30ddc2d160",
+        420
+      ],
+      "candidate": [
+        "b548e7be813959509fcd47d0f02f4e591d1185db3166c29522381dfb86cc408e",
+        420
+      ],
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
+    },
+    "flow-deploy/scripts/SHA256SUMS": {
+      "baseline": null,
+      "candidate": [
+        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
+        420
+      ],
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
+    },
+    "flow-deploy/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        493
+      ],
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
+    },
     "flow-doctor/PROVENANCE.md": {
       "baseline": [
         "3b18316f019a8ab56495da9f10b5fefe4407313695da8d49162c4762cdbd8342",
         420
       ],
       "candidate": [
-        "158efebb29f09ead36ce9c11b4f38b8b83d54cc0ebb3404b63e206993dae32bf",
+        "a49d7d3642110436557cd3cb1136b1b38253bcc74b6e38563f80534395bb1641",
         420
       ],
-      "source_commit": "65d6c2eed221e1483def89822bac43ce7fb437ea",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-doctor/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "7f4b2450bb393812efddd31b401a0d3599b885b704175375f4968987cbe6f496",
+        "ddb956dee9012147c925df746ed5fcf9a17ad6841e58b41253ae2ac0bd5e30f7",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-doctor/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "957cccbe51b6be67627f2b37eabc009bb62fb0a2c4b7fed680eb9162ddb983bc",
+        "45636b7eca119d3244a6440a906d5be596e553663116743a9831b698ecb29251",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "e7e7ce1911a4cfa140c2411d47b96760ecc482cb2d1ea83413539e9dbd223eb8",
+        "681393dcd01af817ec13aa94ce64871c0d7a5ec479c1cb6fc8dab19ba55b4133",
         420
       ],
-      "source_commit": "aa464414b82f51071956d5537a2c7e2265ed3a5d",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-doctor/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "09dc70a610c744e90eb4674556b21d4a5c4d96b5a32a798ee1a3d4decc8230ce",
+        "567b4364bf6d56e22f0848e7ed79cbfced98a792660e7a4e3b3b78de20bd78af",
         420
       ],
-      "source_commit": "aa464414b82f51071956d5537a2c7e2265ed3a5d",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2338,20 +2407,20 @@
     "flow-doctor/lib/source_fingerprint.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "25faeaf85257c0d7abd837723aebcd530b8d069edc455bbb84aae49c6df3a630",
+        "51d8578a8346a9149c00a12ef8f6d30cda5636c2ce4e120a6b556aafa5485d47",
         420
       ],
-      "source_commit": "ab8d7a93e4c8ae8c4f2cb84b7dabb56a1b548d0b",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-doctor/lib/source_fingerprint.py": {
       "baseline": null,
       "candidate": [
-        "5209bf02f7f042318a826e7db6d48b0e3be5d1459e924acd5e04606ca4a3d17d",
+        "a6e9ef92d76eee3a8bf35b1c67cc42b52d16c25fe7612cd5b2f470e4558fb3b1",
         420
       ],
-      "source_commit": "ab8d7a93e4c8ae8c4f2cb84b7dabb56a1b548d0b",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-doctor/reference.md": {
       "baseline": [
@@ -2359,11 +2428,11 @@
         420
       ],
       "candidate": [
-        "0dacaaa068a18fc636ec7eb8ededff27bf5e9ef5b834c235d6327b65aee7ac51",
+        "9a619e1983baf606b1d047b364ea8d3eb15942f6e29ccb2367c4405957eaf67e",
         420
       ],
-      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
-      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-doctor/scripts/SHA256SUMS": {
       "baseline": [
@@ -2371,11 +2440,11 @@
         420
       ],
       "candidate": [
-        "18a3e03569750b8f456d3fbd6c41224c88d96ed3e494b7df1d17daa8914cfbcb",
+        "d20a5238582c01049cd19e23ec0f9ac886a7a5b4d1fc3d572e4986096dde7a42",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
@@ -2412,6 +2481,15 @@
       ],
       "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
       "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+    },
+    "flow-doctor/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        493
+      ],
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2488,11 +2566,11 @@
         420
       ],
       "candidate": [
-        "e4759733614e14e8bb90932bfc572b7db7b2c0d2782904b7f99f6eedc8d84ce7",
+        "bc834f0aa8c6b8c42c29488ebfdd0725f3d9accabc897b94f420065103923be3",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-finish/docs/agents/closing-report-contract.md": {
       "baseline": [
@@ -2533,20 +2611,20 @@
     "flow-finish/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "957cccbe51b6be67627f2b37eabc009bb62fb0a2c4b7fed680eb9162ddb983bc",
+        "45636b7eca119d3244a6440a906d5be596e553663116743a9831b698ecb29251",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-finish/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "09dc70a610c744e90eb4674556b21d4a5c4d96b5a32a798ee1a3d4decc8230ce",
+        "567b4364bf6d56e22f0848e7ed79cbfced98a792660e7a4e3b3b78de20bd78af",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-finish/lib/copilot.py": {
       "baseline": null,
@@ -2614,11 +2692,11 @@
     "flow-finish/lib/source_fingerprint.py": {
       "baseline": null,
       "candidate": [
-        "5209bf02f7f042318a826e7db6d48b0e3be5d1459e924acd5e04606ca4a3d17d",
+        "a6e9ef92d76eee3a8bf35b1c67cc42b52d16c25fe7612cd5b2f470e4558fb3b1",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-finish/reference.md": {
       "baseline": [
@@ -2626,11 +2704,11 @@
         420
       ],
       "candidate": [
-        "4e44a7049f178cfdde0bd6e5229ae06958fdc531a0cfda962e974931f768dca8",
+        "222ed2a59d8426e17d6779a2289de0336ab4deef1b27055d2755a5a55cbb21a1",
         420
       ],
-      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
-      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards. Issue #1877: route PR creation through fix capture"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-finish/scripts/SHA256SUMS": {
       "baseline": [
@@ -2638,11 +2716,11 @@
         420
       ],
       "candidate": [
-        "423447dc4a3384d2d1e9c6848a4a6ca24fa0d5a1b34336853394f190bb08c087",
+        "fde43a0764bdc0d1f6ff7f3d808d995987ca695408589183cbc3b8c115856632",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2677,6 +2755,15 @@
       "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
       "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
+    "flow-finish/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        493
+      ],
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
+    },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
         "7343756ac852fc327c44784434d2dcbe8c13e31ce9989408e7b65348e3d31239",
@@ -2704,11 +2791,11 @@
         420
       ],
       "candidate": [
-        "9e28c285144b0d1bdc1a77d4159f7a1b1f6d4d643ffd24aceb7dfd2f40ab394f",
+        "9d943e4d210c517e4eaecc7e091347c055fa7227737438e8573567372071efbd",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-merge/docs/agents/closing-report-contract.md": {
       "baseline": [
@@ -2737,20 +2824,20 @@
     "flow-merge/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "957cccbe51b6be67627f2b37eabc009bb62fb0a2c4b7fed680eb9162ddb983bc",
+        "45636b7eca119d3244a6440a906d5be596e553663116743a9831b698ecb29251",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-merge/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "09dc70a610c744e90eb4674556b21d4a5c4d96b5a32a798ee1a3d4decc8230ce",
+        "567b4364bf6d56e22f0848e7ed79cbfced98a792660e7a4e3b3b78de20bd78af",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-merge/lib/copilot.py": {
       "baseline": null,
@@ -2818,11 +2905,11 @@
     "flow-merge/lib/source_fingerprint.py": {
       "baseline": null,
       "candidate": [
-        "5209bf02f7f042318a826e7db6d48b0e3be5d1459e924acd5e04606ca4a3d17d",
+        "a6e9ef92d76eee3a8bf35b1c67cc42b52d16c25fe7612cd5b2f470e4558fb3b1",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-merge/reference.md": {
       "baseline": [
@@ -2830,11 +2917,11 @@
         420
       ],
       "candidate": [
-        "5d32546179aca185c9c986e0800b330a17f7749471e965f02f99b772ca321387",
+        "58424c193eb7700fdc5302c4b652239b9c2efbb30968c5aa4315f496b9e0f756",
         420
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-merge/scripts/SHA256SUMS": {
       "baseline": [
@@ -2842,11 +2929,11 @@
         420
       ],
       "candidate": [
-        "55f266e6a63d92ef67d4e4bd84e4f73554f7eddaac401df4cf3eb85380b4c2d2",
+        "5136d314aaedb52e227fc4096af548be032d0615db7e80f2bfd3fc76321c5b46",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2868,6 +2955,15 @@
       ],
       "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
       "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+    },
+    "flow-merge/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        493
+      ],
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2998,38 +3094,38 @@
     "flow-repair/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "7f4b2450bb393812efddd31b401a0d3599b885b704175375f4968987cbe6f496",
+        "ddb956dee9012147c925df746ed5fcf9a17ad6841e58b41253ae2ac0bd5e30f7",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-repair/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "957cccbe51b6be67627f2b37eabc009bb62fb0a2c4b7fed680eb9162ddb983bc",
+        "45636b7eca119d3244a6440a906d5be596e553663116743a9831b698ecb29251",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "e7e7ce1911a4cfa140c2411d47b96760ecc482cb2d1ea83413539e9dbd223eb8",
+        "681393dcd01af817ec13aa94ce64871c0d7a5ec479c1cb6fc8dab19ba55b4133",
         420
       ],
-      "source_commit": "aa464414b82f51071956d5537a2c7e2265ed3a5d",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-repair/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "09dc70a610c744e90eb4674556b21d4a5c4d96b5a32a798ee1a3d4decc8230ce",
+        "567b4364bf6d56e22f0848e7ed79cbfced98a792660e7a4e3b3b78de20bd78af",
         420
       ],
-      "source_commit": "aa464414b82f51071956d5537a2c7e2265ed3a5d",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
@@ -3115,20 +3211,20 @@
     "flow-repair/lib/source_fingerprint.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "25faeaf85257c0d7abd837723aebcd530b8d069edc455bbb84aae49c6df3a630",
+        "51d8578a8346a9149c00a12ef8f6d30cda5636c2ce4e120a6b556aafa5485d47",
         420
       ],
-      "source_commit": "ab8d7a93e4c8ae8c4f2cb84b7dabb56a1b548d0b",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-repair/lib/source_fingerprint.py": {
       "baseline": null,
       "candidate": [
-        "5209bf02f7f042318a826e7db6d48b0e3be5d1459e924acd5e04606ca4a3d17d",
+        "a6e9ef92d76eee3a8bf35b1c67cc42b52d16c25fe7612cd5b2f470e4558fb3b1",
         420
       ],
-      "source_commit": "ab8d7a93e4c8ae8c4f2cb84b7dabb56a1b548d0b",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "flow-repair/reference.md": {
       "baseline": [
@@ -3454,20 +3550,20 @@
     "monthly-create/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "957cccbe51b6be67627f2b37eabc009bb62fb0a2c4b7fed680eb9162ddb983bc",
+        "45636b7eca119d3244a6440a906d5be596e553663116743a9831b698ecb29251",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "monthly-create/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "09dc70a610c744e90eb4674556b21d4a5c4d96b5a32a798ee1a3d4decc8230ce",
+        "567b4364bf6d56e22f0848e7ed79cbfced98a792660e7a4e3b3b78de20bd78af",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "monthly-create/lib/copilot.py": {
       "baseline": null,
@@ -3535,11 +3631,11 @@
     "monthly-create/lib/source_fingerprint.py": {
       "baseline": null,
       "candidate": [
-        "5209bf02f7f042318a826e7db6d48b0e3be5d1459e924acd5e04606ca4a3d17d",
+        "a6e9ef92d76eee3a8bf35b1c67cc42b52d16c25fe7612cd5b2f470e4558fb3b1",
         420
       ],
-      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "monthly-create/scripts/SHA256SUMS": {
       "baseline": [
@@ -3631,20 +3727,20 @@
     "secrets-delete/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
         420
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "secrets-delete/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
         493
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "secrets-get/PROVENANCE.md": {
       "baseline": null,
@@ -3670,20 +3766,20 @@
     "secrets-get/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
         420
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "secrets-get/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
         493
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "secrets-help/PROVENANCE.md": {
       "baseline": null,
@@ -3709,20 +3805,20 @@
     "secrets-help/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
         420
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "secrets-help/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
         493
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "secrets-list/PROVENANCE.md": {
       "baseline": null,
@@ -3748,20 +3844,20 @@
     "secrets-list/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
         420
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "secrets-list/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
         493
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "secrets-rotate/PROVENANCE.md": {
       "baseline": null,
@@ -3787,20 +3883,20 @@
     "secrets-rotate/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
         420
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "secrets-rotate/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
         493
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "secrets-run/PROVENANCE.md": {
       "baseline": null,
@@ -3826,20 +3922,20 @@
     "secrets-run/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
         420
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "secrets-run/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
         493
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "secrets-set/PROVENANCE.md": {
       "baseline": null,
@@ -3865,20 +3961,20 @@
     "secrets-set/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
         420
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "secrets-set/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
         493
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "secrets-ui/PROVENANCE.md": {
       "baseline": null,
@@ -3904,20 +4000,20 @@
     "secrets-ui/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
         420
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "secrets-ui/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
         493
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "secrets-validate/PROVENANCE.md": {
       "baseline": null,
@@ -3943,20 +4039,20 @@
     "secrets-validate/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
         420
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "secrets-validate/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
         493
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "security-quick/PROVENANCE.md": {
       "baseline": null,
@@ -3982,20 +4078,20 @@
     "security-quick/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
         420
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     },
     "security-quick/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
         493
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
     }
   }
 }
