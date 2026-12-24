@@ -65,11 +65,25 @@ def test_actual_generated_codex_claims(name):
     assert_claims(files["SKILL.md"], CASES["contracts"][source.relative_to(ROOT).as_posix()])
 
 
+#: A line that RUNS something or grants a tool: an interpreter or uv invocation, a launcher
+#: invocation (the launcher followed by an option), or an allowed-tools declaration. A sentence
+#: that merely mentions the launcher's name is prose and is not pinned.
+RUNTIME_LINE = re.compile(r"PYTHONPATH=|uv run|uv sync|cpp-python\.sh\"?[ \t]+-|^allowed-tools:")
+
+
+def test_runtime_line_pattern_pins_invocations_not_mentions():
+    assert RUNTIME_LINE.search('"${HOME}/Projects/claude-power-pack/scripts/cpp-python.sh" -m lib.creds get "$@"')
+    assert RUNTIME_LINE.search('  "$HOME/Projects/claude-power-pack/scripts/cpp-python.sh" --system -c "import lib.x"')
+    assert RUNTIME_LINE.search("allowed-tools: Bash(python:*), Read(*.py)")
+    assert not RUNTIME_LINE.search("See cpp-python.sh for launcher diagnostics.")
+    assert not RUNTIME_LINE.search("The launcher (scripts/cpp-python.sh) isolates the import path.")
+
+
 def test_runtime_examples_remain_identical_to_the_predecessor():
     assert sum("PYTHONPATH=" in line for line in CASES["runtime_lines"]["lib/security/README.md"]) == 5
     for document, expected in CASES["runtime_lines"].items():
         actual = [line for line in (ROOT / document).read_text().splitlines()
-                  if re.search(r"PYTHONPATH=|uv run|uv sync|cpp-python\.sh", line)]
+                  if RUNTIME_LINE.search(line)]
         assert actual == expected, f"runtime changes belong to PR2: {document}"
 
 
