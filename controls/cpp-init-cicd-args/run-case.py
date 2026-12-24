@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Build isolated argument-source fixtures; always use the real CLI parser."""
+import re
 import subprocess
 import sys
 import tempfile
@@ -8,7 +9,14 @@ from pathlib import Path
 CALLS = ["detect --json", "check --summary", "pipeline --write", "container --write", "health --json"]
 
 
+#: Unquoted, so it stays one spelling inside the fixtures' own quoted strings (echo, heredoc).
+LAUNCHER = "$CPP_DIR/scripts/cpp-python.sh"
+#: A python lib.cicd launch as the fixtures spell it, wherever it sits in a document line.
+DOCUMENT_PYTHON = re.compile(r"(?<![\w-])python3? -P -m lib\.ci")
+
+
 def populate(root, scenario):
+    direct_in_document = []
     document = root / ".claude/commands/cpp/init.md"
     document.parent.mkdir(parents=True)
     commands = ["python -P -m lib.cicd " + args for args in CALLS]
@@ -16,6 +24,9 @@ def populate(root, scenario):
     extra = []
     helpers = root / "scripts"
     helpers.mkdir()
+    # The document calls the launcher by path, so the checker follows it as a helper; the
+    # fixture carries a stand-in that launches nothing itself.
+    (helpers / "cpp-python.sh").write_text("#!/bin/bash\n# fixture stand-in for scripts/cpp-python.sh\n")
     if scenario == "bad-flag":
         commands.append("python -P -m lib.cicd detect --no-such-flag")
     elif scenario == "bad-quoting":
@@ -140,22 +151,36 @@ def populate(root, scenario):
         commands.append('echo python -P -m lib.cicd detect --no-such-flag')
     elif scenario == "good-heredoc":
         commands.extend(["cat <<'DATA'", "python -P -m lib.cicd detect --no-such-flag", "DATA"])
-    elif scenario == "bad-no-safe-path":
-        # Issue #2223: without -P the caller's cwd leads sys.path, so a consumer
-        # lib/cicd.py runs instead of CPP's. Valid arguments, unsafe launcher.
-        commands.append("python " + "-m lib.cicd detect --json")
-    elif scenario == "bad-option-with-value":
-        # An interpreter option that takes a value is not a recognized launcher shape.
-        commands.append("python -P -X dev " + "-m lib.cicd detect --json")
-    elif scenario == "good-interpreter-options":
-        commands.append("python -PB " + "-m lib.cicd detect --json")
-        commands.append("python3 -I " + "-m lib.cicd detect --json")
+    elif scenario in {"bad-no-safe-path", "bad-option-with-value", "good-interpreter-options"}:
+        # Helper scripts may launch python themselves, and then the launcher shape is checked:
+        # -P or -I is required (#2223), and only argument-free interpreter flags are recognised.
+        lines = {
+            "bad-no-safe-path": ["python " + "-m lib.cicd detect --json"],
+            "bad-option-with-value": ["python -P -X dev " + "-m lib.cicd detect --json"],
+            "good-interpreter-options": ["python -PB " + "-m lib.cicd detect --json",
+                                         "python3 -I " + "-m lib.cicd detect --json"],
+        }[scenario]
+        (helpers / "direct.sh").write_text("#!/bin/sh\n" + "\n".join(lines) + "\n")
+        commands.append('bash "$CPP_DIR/scripts/direct.sh"')
+    elif scenario == "bad-direct-in-document":
+        # A document launches lib.cicd through scripts/cpp-python.sh; a direct python launch
+        # there, even an isolated one, is a finding (#2233).
+        direct_in_document = ["python -P " + "-m lib.cicd detect --json"]
+    elif scenario == "good-launcher-options":
+        commands.append(LAUNCHER + ' --uv-python 3.11 --uv-env "$RUNTIME/venv" -m lib.cicd detect --json')
+        commands.append(LAUNCHER + " --system -m lib.cicd detect --json")
+    elif scenario == "bad-launcher-option":
+        commands.append(LAUNCHER + " --bogus -m lib.cicd detect --json")
     elif scenario != "good-basic":
         raise ValueError("unknown fixture " + scenario)
+    # The DOCUMENT launches lib.cicd through the launcher; helper files written above keep
+    # their own python lines. `direct_in_document` is the one deliberate exception.
+    commands = [DOCUMENT_PYTHON.sub(LAUNCHER + " -m lib.ci", line) for line in commands] + direct_in_document
+    extra = [DOCUMENT_PYTHON.sub(LAUNCHER + " -m lib.ci", line) for line in extra]
     document.write_text("```bash\n" + "\n".join(commands) + "\n```\n" + "\n".join(extra))
     if scenario == "bad-flag":
         assert "--no-such-flag" in document.read_text()
-        assert sum("python -P -m lib.cicd" in line for line in commands) == 6
+        assert sum("cpp-python.sh -m lib.cicd" in line for line in commands) == 6
 
 
 def main():

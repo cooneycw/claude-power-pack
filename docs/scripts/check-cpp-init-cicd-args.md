@@ -23,13 +23,17 @@ unrecognized builders with an explicit module hint fail closed. Computed module
 names are outside this static population. The verdict names invocation and
 source-file counts rather than claiming arbitrary shell/Python analysis.
 
-Since #2223 a launcher must also keep the caller's working directory off the
-import path: argument-free interpreter flags may sit between `python` and `-m`,
-and one of them must be `-P` or `-I`. A launcher without either fails as
-`lib.cicd launcher lacks -P (safe path)`, because a consumer `lib/cicd.py` would
-otherwise run in place of CPP's. This names the launcher shape only; the
-`PYTHONPATH` pin and the `uv` environment scrubs are checked by
-`tests/test_flow_command_import_isolation.py`.
+Since #2223 the checker also knows HOW `lib.cicd` may be started. In the
+document, the launch goes through `scripts/cpp-python.sh` (#2233), with only
+that launcher's own options (`--system`, `--uv-python V`, `--uv-env DIR`)
+between it and `-m`; a direct `python -m lib.cicd` there is a finding, even one
+that carries `-P`, because the document runs in the consumer's working
+directory and the launcher is where the import isolation lives. A helper script
+may still launch python itself: argument-free interpreter flags may sit between
+`python` and `-m`, and one of them must be `-P` or `-I`, or the launch fails as
+`lib.cicd launcher lacks -P (safe path)`. This names the launch shape only; that
+the launcher isolates is tested in `tests/test_cpp_python_launcher.py`, and that
+documents use it is tested in `tests/test_command_launcher_doc_scan.py`.
 
 `controls/cpp-init-cicd-args` commits an invented flag independent of the real
 `--generate-makefile` feature, helper and shell-boundary cases, empty/floor

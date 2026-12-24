@@ -325,19 +325,37 @@
       "name": "bad-no-safe-path",
       "input": "cases/bad-no-safe-path",
       "expect": "BAD",
-      "why": "#2223: a lib.cicd launcher without -P or -I lets a consumer lib/cicd.py shadow CPP's module; valid arguments must not hide it."
+      "why": "#2223: a HELPER script's lib.cicd launcher without -P or -I lets a consumer lib/cicd.py shadow CPP's module; valid arguments must not hide it."
     },
     {
       "name": "bad-option-with-value",
       "input": "cases/bad-option-with-value",
       "expect": "BAD",
-      "why": "#2223: interpreter options between python and -m are accepted only when argument-free; an option taking a value is named as an unrecognized launcher."
+      "why": "#2223: in a helper script, interpreter options between python and -m are accepted only when argument-free; an option taking a value is named as an unrecognized launcher."
     },
     {
       "name": "good-interpreter-options",
       "input": "cases/good-interpreter-options",
       "expect": "GOOD",
-      "why": "#2223: clustered or separate argument-free flags carrying -P or -I before -m are a recognized, safe launcher."
+      "why": "#2223: in a helper script, clustered or separate argument-free flags carrying -P or -I before -m are a recognized, safe launcher."
+    },
+    {
+      "name": "bad-direct-in-document",
+      "input": "cases/bad-direct-in-document",
+      "expect": "BAD",
+      "why": "#2233: the document launches lib.cicd through scripts/cpp-python.sh; a direct python launch there is a finding even when it carries -P."
+    },
+    {
+      "name": "good-launcher-options",
+      "input": "cases/good-launcher-options",
+      "expect": "GOOD",
+      "why": "#2233: the launcher with its own options (--uv-python, --uv-env, --system) before -m is the recognized document launcher."
+    },
+    {
+      "name": "bad-launcher-option",
+      "input": "cases/bad-launcher-option",
+      "expect": "BAD",
+      "why": "#2233: a word the launcher does not take between it and -m is not a recognized launcher invocation."
     }
   ],
   "anchors": [

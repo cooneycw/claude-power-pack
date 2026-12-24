@@ -41,7 +41,14 @@ INTERPRETER_FLAGS = re.compile(r"-[BdEiIOPqsSuvx]+")
 #: Either flag keeps the caller's cwd off sys.path: -P (safe path) or -I (isolated, implies -P).
 SAFE_PATH_FLAGS = frozenset("PI")
 #: A literal launch in running text or a Python string, with or without those flags.
-LAUNCH_TEXT = re.compile(r"\bpython[\d.]*(?:\s+-[BdEiIOPqsSuvx]+)*\s+-m\s+lib\.cicd\b")
+#: CPP's audited launcher (scripts/cpp-python.sh, issue #2233) and the options it takes
+#: before -m: `--system`, and `--uv-python` / `--uv-env` with one value each.
+LAUNCHER = "cpp-python.sh"
+LAUNCHER_VALUE_OPTIONS = frozenset({"--uv-python", "--uv-env"})
+LAUNCHER_FLAG_OPTIONS = frozenset({"--system"})
+LAUNCH_TEXT = re.compile(
+    r"\bpython[\d.]*(?:\s+-[BdEiIOPqsSuvx]+)*\s+-m\s+lib\.cicd\b"
+    r"|cpp-python\.sh[\"']?(?:\s+--[a-z-]+(?:\s+[^-\s]\S*)?)*\s+-m\s+lib\.cicd\b")
 
 
 @dataclass
@@ -340,6 +347,25 @@ def interpreter_options(words, index):
     return flags
 
 
+def through_launcher(words, index):
+    """Whether `-m lib.cicd` at `index` is started by CPP's launcher.
+
+    Only the launcher's own options may sit between it and `-m`; any other word
+    means this is not a launcher invocation the checker recognises.
+    """
+    if index < 2 or words[index - 1] != "-m":
+        return False
+    cursor = index - 2
+    while cursor >= 1:
+        if words[cursor] in LAUNCHER_FLAG_OPTIONS:
+            cursor -= 1
+        elif words[cursor - 1] in LAUNCHER_VALUE_OPTIONS:
+            cursor -= 2
+        else:
+            break
+    return cursor >= 0 and Path(words[cursor]).name == LAUNCHER
+
+
 def inspect_command(report, path, number, words):
     location = f"{path}:{number}"
     if not any(MODULE_HINT.search(word) for word in words):
@@ -354,20 +380,27 @@ def inspect_command(report, path, number, words):
     if not positions:
         report.findings.append(f"{location}: unrecognized lib.cicd invocation shape")
         return
-    launchers = [i for i in positions if interpreter_options(words, i) is not None]
+    launchers = [i for i in positions if through_launcher(words, i) or interpreter_options(words, i) is not None]
     if not launchers:
         report.findings.append(f"{location}: unrecognized lib.cicd launcher")
         return
     # Later occurrences are argv data; the real parser decides their validity.
     for index in launchers[:1]:
-        options = interpreter_options(words, index)
-        if options is None:
-            report.findings.append(f"{location}: unrecognized lib.cicd launcher")
-            continue
-        if not SAFE_PATH_FLAGS & set(options):
-            # Without -P (or -I) `python -m` puts the caller's cwd first on sys.path, so a
-            # consumer lib/cicd.py runs instead of CPP's (issue #2223).
-            report.findings.append(f"{location}: lib.cicd launcher lacks -P (safe path)")
+        if not through_launcher(words, index):
+            options = interpreter_options(words, index)
+            if options is None:
+                report.findings.append(f"{location}: unrecognized lib.cicd launcher")
+                continue
+            if path == DOCUMENT:
+                # A document runs in the consumer's working directory. Its lib.cicd launches go
+                # through the launcher, which holds the import isolation once (issue #2233).
+                report.findings.append(
+                    f"{location}: direct python launch of lib.cicd in the document; call scripts/{LAUNCHER}")
+            elif not SAFE_PATH_FLAGS & set(options):
+                # A helper script may launch python itself, but without -P (or -I) `python -m`
+                # puts the caller's cwd first on sys.path, so a consumer lib/cicd.py runs
+                # instead of CPP's (issue #2223).
+                report.findings.append(f"{location}: lib.cicd launcher lacks -P (safe path)")
         tail = words[index + 1:]
         argv = []
         cursor = 0
@@ -466,7 +499,9 @@ def helper_references(report, path, number, statement, bindings):
     try:
         words = tokens(statement)
     except ValueError:
-        if "/scripts/" in statement:
+        # A launch line that cannot be tokenized was already named by inspect_statement;
+        # the launcher's own path in it must not turn one defect into two findings.
+        if "/scripts/" in statement and not MODULE_HINT.search(statement):
             report.findings.append(f"{path}:{number}: unrecognized helper-reference quoting")
         return
     for index, word in enumerate(words):
@@ -504,6 +539,10 @@ def helper_references(report, path, number, statement, bindings):
         elif callee and ("scripts/" in suffix or name in {"SCRIPT_DIR", "SCRIPTS_DIR"}):
             report.findings.append(f"{path}:{number}: unrecognized helper root {name}")
         if target is None or target.as_posix() == "scripts":
+            continue
+        if not callee and any(c.isspace() for c in str(target)):
+            # A quoted sentence that happens to begin with a helper path (an echo of a
+            # command line) is text, not a file to read.
             continue
         if any(c in str(target) for c in "$*?[]"):
             if callee:
