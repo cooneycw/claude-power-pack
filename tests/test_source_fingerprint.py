@@ -466,7 +466,9 @@ def _run_loader(copy: Path, name: str) -> subprocess.CompletedProcess[str]:
         ("missing-manifest", "source_fingerprint.MANIFEST.sha256 missing"),
     ],
 )
-def test_each_loader_refuses_an_unverified_source_fingerprint(tmp_path: Path, loader: str, case: str, named: str) -> None:
+def test_each_loader_refuses_an_unverified_source_fingerprint(
+    tmp_path: Path, loader: str, case: str, named: str
+) -> None:
     copy = _loader_copy(tmp_path)
     lib = copy / "lib"
     assert "ImportError" not in _run_loader(copy, loader).stderr  # precondition: the intact copy loads
