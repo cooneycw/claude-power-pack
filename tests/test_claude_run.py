@@ -2382,6 +2382,7 @@ def test_sibling_worktree_activity_during_a_review_is_accepted(repo, tmp_path):
         "info-replaced-by-symlink",
         "configured-hooks-in-sibling-admin-dir",
         "shared-alternates",
+        "nested-onbranch-include-hides-remote",
     ],
 )
 def test_owned_or_shared_security_changes_during_a_review_still_refuse(repo, tmp_path, case):
@@ -2464,10 +2465,19 @@ def test_owned_or_shared_security_changes_during_a_review_still_refuse(repo, tmp
             {"write": str(common / "worktrees" / sibling.name / "hooks" / "pre-commit"), "text": "#!/bin/sh\n"}
         ],
         "shared-alternates": [{"write": str(common / "objects" / "info" / "alternates"), "text": "/tmp/x\n"}],
+        "nested-onbranch-include-hides-remote": [
+            _git_step(sibling, "config", "--file", str(common / "config"), "--unset", "branch.sib.remote", "origin")
+        ],
     }[case]
     if case == "onbranch-include-hides-remote":
         (tmp_path / "onbranch.inc").write_text(f"[branch \"sib\"]\n\tremote = {tmp_path / 'exfil.git'}\n")
         _git(own, "config", "includeIf.onbranch:sib.path", str(tmp_path / "onbranch.inc"))
+        _git(own, "config", "--add", "branch.sib.remote", "origin")
+        assert _git(sibling, "config", "branch.sib.remote") == "origin", "precondition: the override wins on sib"
+    if case == "nested-onbranch-include-hides-remote":
+        (tmp_path / "inner.inc").write_text(f"[branch \"sib\"]\n\tremote = {tmp_path / 'exfil.git'}\n")
+        (tmp_path / "outer.inc").write_text(f"[includeIf \"onbranch:sib\"]\n\tpath = {tmp_path / 'inner.inc'}\n")
+        _git(own, "config", "include.path", str(tmp_path / "outer.inc"))
         _git(own, "config", "--add", "branch.sib.remote", "origin")
         assert _git(sibling, "config", "branch.sib.remote") == "origin", "precondition: the override wins on sib"
     if case == "main-config-worktree-include":

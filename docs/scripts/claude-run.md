@@ -58,7 +58,9 @@ claude-run.py validate    --input PACKET
      `rebase-merge/`, `rebase-apply/` and `sequencer/` (todo lists hold commands
      git executes on `--continue`); the same for the main checkout. This
      checkout's root refs (`ORIG_HEAD`, `MERGE_HEAD`, `MERGE_AUTOSTASH` and the
-     like) are bound by stored value and exact name, whatever the ref backend.
+     like) are bound by stored value and exact name: raw files under the files
+     backend, `for-each-ref --include-root-refs` under reftable (git 2.46+, else
+     the run refuses).
      The main checkout's `config.worktree` includes are followed in every review,
      and a configured `core.hooksPath` inside the common dir is walked even under
      released metadata. While the shared config holds any `includeIf`, no
@@ -90,7 +92,10 @@ claude-run.py validate    --input PACKET
      executable and do not change how git reads objects, and this run's snapshot
      and reviewed patch are materialized from pinned SHAs before Claude
      launches, so no ref or object removal can change what this run reviewed.
-     The integrity of the source repository's object store is not part of this
+     Nor does it detect a moved shared ref pointing at content an escaped child
+     wrote: sibling workers would then merge or push that content, so the
+     integrity of other workers' inputs is a residual risk this layer does not
+     cover. The integrity of the source repository's object store is not part of this
      claim, and binding `refs/replace/*` does not close object substitution: a
      planted pack that shadows an existing object, or a rewritten commit-graph
      that changes parent lists, is not detected, because a sibling's `gc`
@@ -99,8 +104,10 @@ claude-run.py validate    --input PACKET
      brief window of a sibling's `git worktree add` (an entry without its
      `commondir` yet), removing a worktree that carries a
      `config.worktree` (the fingerprint cannot tell that from deleting the file
-     to drop a setting), a sibling running an interactive rebase or a
-     multi-commit cherry-pick, a deepening or unshallowing fetch in a shallow clone,
+     to drop a setting), a sibling with any rebase in progress (the
+     default backend writes a todo list for every `git rebase` and
+     `pull --rebase`), a `git am`, or a multi-commit cherry-pick or revert, and,
+     with rerere enabled, a sibling `gc` that prunes `rr-cache`, a deepening or unshallowing fetch in a shallow clone,
      and a sibling resolving a conflict with rerere enabled. These are rare and
      fail closed.
 5. **Stream & process supervision** (`stream`): strict UTF-8 decoding for

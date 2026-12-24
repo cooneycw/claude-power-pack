@@ -823,8 +823,8 @@ def _filtered_config_digest(root: Path, config: Path, own_branch: str | None) ->
     safe_remote_keys = {k for k, vals in branch_remotes.items() if all(v in remotes for v in vals)}
     # A conditional include is evaluated in this checkout's context, not the sibling's,
     # so no remote entry is judged safe while one is present.
-    raw = _git_bytes(root, "config", "--file", str(config), "--no-includes", "--name-only", "--null", "--list")
-    if any(name.lower().startswith(b"includeif.") for name in raw.split(b"\0")):
+    # git lists every include directive as a key at every nesting level of --includes.
+    if any(entry.partition(b"\n")[0].lower().startswith(b"includeif.") for entry in listing.split(b"\0")):
         safe_remote_keys = set()
     for entry in listing.split(b"\0"):
         if not entry:
@@ -914,13 +914,26 @@ def _root_refs_digest(root: Path) -> str:
 
     The files backend keeps each as a file in the git-dir, read raw: no name
     expansion (a sibling's tag REVERT_HEAD is not REVERT_HEAD) and no object
-    lookup (a pruned ORIG_HEAD commit keeps its stored id). Other backends are
-    asked through git without dereferencing.
+    lookup (a pruned ORIG_HEAD commit keeps its stored id). Reftable is read by
+    exact name through ``for-each-ref --include-root-refs``, or refused.
     """
     digest = hashlib.sha256()
     reftable = False
     if _git_has_ref_format(root):
         reftable = _git(root, "rev-parse", "--show-ref-format").strip() == "reftable"
+    reftable_roots: dict[bytes, bytes] = {}
+    if reftable:
+        # Exact names only: rev-parse would guess refs/tags/<name> for an absent root ref.
+        proc = subprocess.run(
+            ["git", *GIT_SAFE_CONFIG, "-C", str(root), "for-each-ref", "--include-root-refs",
+             "--format=%(refname) %(objectname)"],
+            capture_output=True, env=_git_env(), check=False,
+        )
+        if proc.returncode != 0:
+            raise Refused("this git cannot list root refs exactly on a reftable repository; upgrade to 2.46+")
+        for line in proc.stdout.splitlines():
+            ref, _sep, oid = line.partition(b" ")
+            reftable_roots[ref] = oid
     for name in _ROOT_REFS:
         if not reftable:
             path = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-path", name).removesuffix("\n"))
@@ -931,13 +944,7 @@ def _root_refs_digest(root: Path) -> str:
             except OSError:
                 raise Refused("cannot read the source checkout's root refs") from None
         else:
-            proc = subprocess.run(
-                ["git", *GIT_SAFE_CONFIG, "-C", str(root), "rev-parse", "-q", "--verify", "--end-of-options", name],
-                capture_output=True, env=_git_env(), check=False,
-            )
-            if proc.returncode not in (0, 1):
-                raise Refused("cannot read the source checkout's root refs")
-            value = proc.stdout
+            value = reftable_roots.get(name.encode(), b"<absent>")
         digest.update(name.encode() + b"=" + value + b"\0")
     return digest.hexdigest()
 
