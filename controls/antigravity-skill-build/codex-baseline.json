@@ -2158,47 +2158,47 @@
         420
       ],
       "candidate": [
-        "7006f7506695aa01251e87447d54a43adbc3797754256e7fa80de724d1e1d44a",
+        "158efebb29f09ead36ce9c11b4f38b8b83d54cc0ebb3404b63e206993dae32bf",
         420
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "source_commit": "65d6c2eed221e1483def89822bac43ce7fb437ea",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-doctor/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "da1d94098dc225bbc1c1e7f9726159630b1abfb16974d4baa05d1a29e977bb49",
+        "cc6d7a74464ab89ec745860059d8304149634ac9fbee8ae00372bd5a8ad9a8fc",
         420
       ],
-      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
-      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
+      "source_commit": "65d6c2eed221e1483def89822bac43ce7fb437ea",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-doctor/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "488927c91f8a301c29b873e4a533838b84693b852c8e17634ce6c3731c36aff0",
+        "d9a3764ae2779a2c4a8f9efc377e3ff36f598d706f2e11894342988cbe529bb6",
         420
       ],
-      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
-      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
+      "source_commit": "65d6c2eed221e1483def89822bac43ce7fb437ea",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "573e1267f10f83cab49e14e2ce9c0512e09c5f386a9f49f5faf760b88d05061b",
+        "2f721ebc2e8309b3fd2774f67a0ef32d014da6d8918a60a3b4cb1db9846fcc2c",
         420
       ],
-      "source_commit": "1cef5a8cd0ea58da6c497d467082201f6c8ce5c2",
-      "reason": "#2227 part 1: lib/claude_run.py source fingerprint path safety (no symlinked-ancestor escape, no blocking read, bounded git calls, symlinks never walked as directories, length-framed and kind-tagged digest fields, symlinked root refs bound only by valid ref-name link text) and its recomputed manifest"
+      "source_commit": "65d6c2eed221e1483def89822bac43ce7fb437ea",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-doctor/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "7654d2bbdfb41a3b51e106cc9f65372956c94682611facbb180034f0988ed957",
+        "dcd4d3a20686429a8e9f1513515f9825117b70ce2b700eea556f1615aa88fc65",
         420
       ],
-      "source_commit": "1cef5a8cd0ea58da6c497d467082201f6c8ce5c2",
-      "reason": "#2227 part 1: lib/claude_run.py source fingerprint path safety (no symlinked-ancestor escape, no blocking read, bounded git calls, symlinks never walked as directories, length-framed and kind-tagged digest fields, symlinked root refs bound only by valid ref-name link text) and its recomputed manifest"
+      "source_commit": "65d6c2eed221e1483def89822bac43ce7fb437ea",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2281,6 +2281,24 @@
       "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed) #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
+    "flow-doctor/lib/source_fingerprint.MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "921ed81e369bf1d161d3978be80149111d7c517544b5184e9eecf773933d8d4c",
+        420
+      ],
+      "source_commit": "65d6c2eed221e1483def89822bac43ce7fb437ea",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+    },
+    "flow-doctor/lib/source_fingerprint.py": {
+      "baseline": null,
+      "candidate": [
+        "c2873ebebb6986c265e913e64df505ede331c803cb8efb39e04c4af58fad68ba",
+        420
+      ],
+      "source_commit": "65d6c2eed221e1483def89822bac43ce7fb437ea",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+    },
     "flow-doctor/reference.md": {
       "baseline": [
         "c689d05509809e2d3705cf4fb0cbc45177f9011dee21f47d8d3c23ea8829c885",
@@ -2299,29 +2317,29 @@
         420
       ],
       "candidate": [
-        "73df9473c6839e21123f859e7dd01b922ef77727da3b05c83ed6d770be3fbd19",
+        "ef2a9785c22cf25b32408504718d7d64ccb63564323be42ee0ff838dd8505853",
         420
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "65d6c2eed221e1483def89822bac43ce7fb437ea",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
       "candidate": [
-        "b3fd08385ac4859cf80d3a8de911576205caa3cca0a210c33963800764af1823",
+        "ba6c0aa79d41ad9ce3844f0711d2a528238dd934ac5009b044387d63a08d50a3",
         493
       ],
-      "source_commit": "b33b466c74a95649a22c866f70a0e56d81173175",
-      "reason": "issue #2111 pass 2: scripts/agy-run.py gained its HOST-SURFACE declaration (the bundled runner and its SHA256SUMS)"
+      "source_commit": "65d6c2eed221e1483def89822bac43ce7fb437ea",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-doctor/scripts/claude-run.py": {
       "baseline": null,
       "candidate": [
-        "c4f4d67a7e909d008e2f13540ba6099e7ff7aaf5c8db60edcba856b8ced334b3",
+        "4ccb79e5426a532b080d680ef1712578ac48a06f402ef8954e975272a5733d0d",
         493
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "source_commit": "65d6c2eed221e1483def89822bac43ce7fb437ea",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-doctor/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2347,11 +2365,11 @@
         493
       ],
       "candidate": [
-        "9061a1db5ab2d6984056fae7f617e058937892b906a238e15d6de7bd669bbfa7",
+        "b93d6da940ead8a48534b2ab8a72a9bae7655a1e50189e2805a0864d60f06ead",
         493
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "source_commit": "65d6c2eed221e1483def89822bac43ce7fb437ea",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-doctor/scripts/flow-preflight.py": {
       "baseline": [
@@ -2863,47 +2881,47 @@
         420
       ],
       "candidate": [
-        "63e349be46c26f9342e16e00af099c0f9f91ad8ea4c33de013bf3b54f07c8b30",
+        "99f683916e3368fe154f51486a5d2564e5b4d43ac8d349146ad7db8b36a96859",
         420
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "source_commit": "65d6c2eed221e1483def89822bac43ce7fb437ea",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-repair/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "da1d94098dc225bbc1c1e7f9726159630b1abfb16974d4baa05d1a29e977bb49",
+        "cc6d7a74464ab89ec745860059d8304149634ac9fbee8ae00372bd5a8ad9a8fc",
         420
       ],
-      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
-      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
+      "source_commit": "65d6c2eed221e1483def89822bac43ce7fb437ea",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-repair/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "488927c91f8a301c29b873e4a533838b84693b852c8e17634ce6c3731c36aff0",
+        "d9a3764ae2779a2c4a8f9efc377e3ff36f598d706f2e11894342988cbe529bb6",
         420
       ],
-      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
-      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
+      "source_commit": "65d6c2eed221e1483def89822bac43ce7fb437ea",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "573e1267f10f83cab49e14e2ce9c0512e09c5f386a9f49f5faf760b88d05061b",
+        "2f721ebc2e8309b3fd2774f67a0ef32d014da6d8918a60a3b4cb1db9846fcc2c",
         420
       ],
-      "source_commit": "1cef5a8cd0ea58da6c497d467082201f6c8ce5c2",
-      "reason": "#2227 part 1: lib/claude_run.py source fingerprint path safety (no symlinked-ancestor escape, no blocking read, bounded git calls, symlinks never walked as directories, length-framed and kind-tagged digest fields, symlinked root refs bound only by valid ref-name link text) and its recomputed manifest"
+      "source_commit": "65d6c2eed221e1483def89822bac43ce7fb437ea",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-repair/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "7654d2bbdfb41a3b51e106cc9f65372956c94682611facbb180034f0988ed957",
+        "dcd4d3a20686429a8e9f1513515f9825117b70ce2b700eea556f1615aa88fc65",
         420
       ],
-      "source_commit": "1cef5a8cd0ea58da6c497d467082201f6c8ce5c2",
-      "reason": "#2227 part 1: lib/claude_run.py source fingerprint path safety (no symlinked-ancestor escape, no blocking read, bounded git calls, symlinks never walked as directories, length-framed and kind-tagged digest fields, symlinked root refs bound only by valid ref-name link text) and its recomputed manifest"
+      "source_commit": "65d6c2eed221e1483def89822bac43ce7fb437ea",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
@@ -2986,6 +3004,24 @@
       "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "Issue #2136 (2b): REVIEW_POLICY sentence naming a defect's security consequence, in codex-review-run.sh and the review runners (manifests refreshed) #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
     },
+    "flow-repair/lib/source_fingerprint.MANIFEST.sha256": {
+      "baseline": null,
+      "candidate": [
+        "921ed81e369bf1d161d3978be80149111d7c517544b5184e9eecf773933d8d4c",
+        420
+      ],
+      "source_commit": "65d6c2eed221e1483def89822bac43ce7fb437ea",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+    },
+    "flow-repair/lib/source_fingerprint.py": {
+      "baseline": null,
+      "candidate": [
+        "c2873ebebb6986c265e913e64df505ede331c803cb8efb39e04c4af58fad68ba",
+        420
+      ],
+      "source_commit": "65d6c2eed221e1483def89822bac43ce7fb437ea",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+    },
     "flow-repair/reference.md": {
       "baseline": [
         "b664d008b9a6874102aba47d2e362e10c2d946781a8bf8fa7800619172e0cf6d",
@@ -3004,29 +3040,29 @@
         420
       ],
       "candidate": [
-        "59406a57b00a10bc0bbcc4db69f63efd86dd2b680b284ebbaeb6583d6431b299",
+        "96d3167fc708aae46a2cde1e667f1f4af05ef340e0601568b52c2e84a1595541",
         420
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "65d6c2eed221e1483def89822bac43ce7fb437ea",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
       "candidate": [
-        "b3fd08385ac4859cf80d3a8de911576205caa3cca0a210c33963800764af1823",
+        "ba6c0aa79d41ad9ce3844f0711d2a528238dd934ac5009b044387d63a08d50a3",
         493
       ],
-      "source_commit": "b33b466c74a95649a22c866f70a0e56d81173175",
-      "reason": "issue #2111 pass 2: scripts/agy-run.py gained its HOST-SURFACE declaration (the bundled runner and its SHA256SUMS)"
+      "source_commit": "65d6c2eed221e1483def89822bac43ce7fb437ea",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-repair/scripts/claude-run.py": {
       "baseline": null,
       "candidate": [
-        "c4f4d67a7e909d008e2f13540ba6099e7ff7aaf5c8db60edcba856b8ced334b3",
+        "4ccb79e5426a532b080d680ef1712578ac48a06f402ef8954e975272a5733d0d",
         493
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "source_commit": "65d6c2eed221e1483def89822bac43ce7fb437ea",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-repair/scripts/codex-auto-run.sh": {
       "baseline": null,
@@ -3070,11 +3106,11 @@
         493
       ],
       "candidate": [
-        "9061a1db5ab2d6984056fae7f617e058937892b906a238e15d6de7bd669bbfa7",
+        "b93d6da940ead8a48534b2ab8a72a9bae7655a1e50189e2805a0864d60f06ead",
         493
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "source_commit": "65d6c2eed221e1483def89822bac43ce7fb437ea",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-repair/scripts/flow-preflight.py": {
       "baseline": [
