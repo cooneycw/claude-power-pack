@@ -185,6 +185,17 @@ COUNTER_MODEL_LIB_FILES=(
     codex.py
 )
 
+# Shared source fingerprint (#2227) both read-only runners import: the module and
+# its one-row digest manifest are required whenever claude-run.py or agy-run.py
+# is installed, and are verified like the runner's own paired module.
+SOURCE_FINGERPRINT_LIB="source_fingerprint.py"
+SOURCE_FINGERPRINT_MANIFEST="source_fingerprint.MANIFEST.sha256"
+SOURCE_FINGERPRINT_FILES=("$SOURCE_FINGERPRINT_LIB" "$SOURCE_FINGERPRINT_MANIFEST")
+
+_needs_source_fingerprint() {
+    [[ -f "$SOURCE_DIR/claude-run.py" || -f "$SOURCE_DIR/agy-run.py" ]]
+}
+
 MODE="install"
 FORCE=0
 for arg in "$@"; do
@@ -525,6 +536,57 @@ if [[ -f "$MANIFEST_PATH" ]]; then
                 bad=$((bad + 1))
             fi
         fi
+        # Shared lib/source_fingerprint.py for bundles carrying either runner (#2227).
+        if _needs_source_fingerprint; then
+            prov_file="$SOURCE_DIR/../PROVENANCE.md"
+            sf_lib="$SOURCE_DIR/../lib/$SOURCE_FINGERPRINT_LIB"
+            sf_manifest="$SOURCE_DIR/../lib/$SOURCE_FINGERPRINT_MANIFEST"
+            sf_expected=""
+            sf_rows=0
+            if [[ ! -f "$sf_manifest" ]]; then
+                echo "TAMPERED lib/$SOURCE_FINGERPRINT_MANIFEST (required paired digest manifest absent from bundle)" >&2
+                bad=$((bad + 1))
+            else
+                while read -r sf_digest sf_name; do
+                    case "$sf_digest" in '#'*|'') continue ;; esac
+                    [[ -n "$sf_name" ]] || continue
+                    sf_rows=$((sf_rows + 1))
+                    if [[ "$sf_name" != "$SOURCE_FINGERPRINT_LIB" ]]; then
+                        echo "TAMPERED lib/$sf_name (unlisted module in lib/$SOURCE_FINGERPRINT_MANIFEST)" >&2
+                        bad=$((bad + 1))
+                        continue
+                    fi
+                    sf_expected="$sf_digest"
+                done < "$sf_manifest"
+            fi
+            if [[ ! -f "$sf_lib" ]]; then
+                echo "TAMPERED lib/$SOURCE_FINGERPRINT_LIB (required paired module absent from bundle)" >&2
+                bad=$((bad + 1))
+            else
+                if ! sf_actual="$(_digest_of "$sf_lib")"; then
+                    echo "flow-helpers-install: could not compute a digest for lib/$SOURCE_FINGERPRINT_LIB, so this" >&2
+                    echo "  run cannot verify the source. Nothing installed." >&2
+                    MANIFEST_STATE="digest-failed"
+                    REASON="digest-failed"
+                    emit_provenance
+                    echo "FLOW_HELPERS: unverifiable-source"
+                    exit 6
+                fi
+                if [[ -z "$sf_expected" || "$sf_rows" -ne 1 ]]; then
+                    echo "TAMPERED lib/$SOURCE_FINGERPRINT_LIB (absent or malformed entry in lib/$SOURCE_FINGERPRINT_MANIFEST)" >&2
+                    bad=$((bad + 1))
+                elif [[ "$sf_actual" != "$sf_expected" ]]; then
+                    echo "TAMPERED lib/$SOURCE_FINGERPRINT_LIB (recorded ${sf_expected:0:12}, found ${sf_actual:0:12})" >&2
+                    bad=$((bad + 1))
+                fi
+            fi
+            for sf_file in "${SOURCE_FINGERPRINT_FILES[@]}"; do
+                if [[ ! -f "$prov_file" ]] || ! grep -Fq "\`lib/$sf_file\`" "$prov_file"; then
+                    echo "TAMPERED lib/$sf_file (absent from bundle PROVENANCE.md)" >&2
+                    bad=$((bad + 1))
+                fi
+            done
+        fi
         # Paired lib/agy_run.py integrity check for bundles carrying agy-run.py (#2064).
         if [[ -f "$SOURCE_DIR/agy-run.py" ]]; then
             alib_file="$SOURCE_DIR/../lib/agy_run.py"
@@ -859,6 +921,15 @@ _verify_copied_dest_tree() {
             return 1
         fi
     done
+    if _needs_source_fingerprint; then
+        for sf_file in "${SOURCE_FINGERPRINT_FILES[@]}"; do
+            dest="$lib_root/$sf_file"
+            if [[ -L "$dest" || -d "$dest" ]]; then
+                printf 'destination file is a symlink or directory (%s)\n' "$dest"
+                return 1
+            fi
+        done
+    fi
     if [[ -f "$SOURCE_DIR/claude-run.py" ]]; then
         for crfile in claude_run.py claude_run.MANIFEST.sha256; do
             dest="$lib_root/$crfile"
@@ -1070,6 +1141,61 @@ if [[ "$MODE" == "check" ]]; then
                         stale=$((stale + 1))
                     else
                         echo "OK lib/$crfile"
+                    fi
+                done
+            fi
+        fi
+    fi
+    # Shared lib/source_fingerprint.py + manifest for either runner (#2227).
+    if _needs_source_fingerprint; then
+        for sf_file in "${SOURCE_FINGERPRINT_FILES[@]}"; do
+            if [[ -L "$SOURCE_DIR/../lib" || -L "$SOURCE_DIR/../lib/$sf_file" || ! -f "$SOURCE_DIR/../lib/$sf_file" ]]; then
+                echo "flow-helpers-install: claude-run.py/agy-run.py require paired lib/$sf_file (missing or symlinked in $SOURCE_DIR/../lib)" >&2
+                REASON="missing-source-fingerprint-lib"
+                emit_provenance
+                echo "FLOW_HELPERS: error"
+                exit 2
+            fi
+        done
+        sfinst_root=""
+        sfinst_unresolved=0
+        for sf_helper in claude-run.py agy-run.py; do
+            [[ -f "$SOURCE_DIR/$sf_helper" ]] || continue
+            if [[ -e "$TARGET_DIR/$sf_helper" ]]; then
+                if ! sfinst_root="$(_resolve_installed_root "$TARGET_DIR/$sf_helper")"; then
+                    sfinst_root=""
+                    sfinst_unresolved=1
+                fi
+                break
+            fi
+        done
+        if [[ -z "$sfinst_root" && "$sfinst_unresolved" -eq 0 && "$SOURCE_KIND" != "checkout" ]]; then
+            sfinst_root="$HOME_DIR/.claude"
+        fi
+        if [[ "$sfinst_unresolved" -eq 1 ]]; then
+            EXAMINED=$((EXAMINED + 1))
+            echo "MISSING lib/$SOURCE_FINGERPRINT_LIB (could not resolve installed runner root)"
+            missing=$((missing + 1))
+        elif [[ -n "$sfinst_root" ]]; then
+            if [[ -L "$sfinst_root/lib" ]]; then
+                EXAMINED=$((EXAMINED + 1))
+                echo "STALE lib/$SOURCE_FINGERPRINT_LIB (symlinked lib directory)"
+                stale=$((stale + 1))
+            else
+                for sf_file in "${SOURCE_FINGERPRINT_FILES[@]}"; do
+                    sfitem_dest="$sfinst_root/lib/$sf_file"
+                    EXAMINED=$((EXAMINED + 1))
+                    if [[ -L "$sfitem_dest" ]]; then
+                        echo "STALE lib/$sf_file (symlinked file)"
+                        stale=$((stale + 1))
+                    elif [[ ! -e "$sfitem_dest" ]]; then
+                        echo "MISSING lib/$sf_file"
+                        missing=$((missing + 1))
+                    elif ! diff -q "$SOURCE_DIR/../lib/$sf_file" "$sfitem_dest" >/dev/null 2>&1; then
+                        echo "STALE lib/$sf_file (installed copy differs from source)"
+                        stale=$((stale + 1))
+                    else
+                        echo "OK lib/$sf_file"
                     fi
                 done
             fi
@@ -1299,6 +1425,18 @@ if [[ "$SOURCE_KIND" != "checkout" && ( -f "$SOURCE_DIR/counter-model-receipt.py
         exit 2
     fi
 fi
+# Verify the shared lib/source_fingerprint.py + manifest BEFORE mutating the target (#2227).
+if _needs_source_fingerprint; then
+    for sf_file in "${SOURCE_FINGERPRINT_FILES[@]}"; do
+        if [[ -L "$SOURCE_DIR/../lib" || -L "$SOURCE_DIR/../lib/$sf_file" || ! -f "$SOURCE_DIR/../lib/$sf_file" ]]; then
+            echo "flow-helpers-install: claude-run.py/agy-run.py require paired lib/$sf_file (missing or symlinked in $SOURCE_DIR/../lib)" >&2
+            REASON="missing-source-fingerprint-lib"
+            emit_provenance
+            echo "FLOW_HELPERS: error"
+            exit 2
+        fi
+    done
+fi
 # Verify paired lib/agy_run.py + manifest completeness BEFORE mutating the target (#2064).
 if [[ -f "$SOURCE_DIR/agy-run.py" ]]; then
     if [[ ! -f "$SOURCE_DIR/../lib/agy_run.py" ]]; then
@@ -1478,6 +1616,41 @@ if [[ "$SOURCE_KIND" != "checkout" && -f "$SOURCE_DIR/claude-run.py" ]]; then
                 echo "FLOW_HELPERS: error"
                 exit 2
             fi
+        fi
+    done
+fi
+# Shared lib/source_fingerprint.py + manifest for copied bundle/plugin installs (#2227).
+if [[ "$SOURCE_KIND" != "checkout" ]] && _needs_source_fingerprint; then
+    sf_dest_dir="$HOME_DIR/.claude/lib"
+    if ! mkdir -p "$sf_dest_dir"; then
+        echo "flow-helpers-install: cannot create $sf_dest_dir" >&2
+        REASON="target-dir-uncreatable"
+        emit_provenance
+        echo "FLOW_HELPERS: error"
+        exit 2
+    fi
+    if ! dest_err="$(_verify_copied_dest_tree)"; then
+        echo "flow-helpers-install: refusing unsafe destination ($dest_err)" >&2
+        REASON="unsafe-destination"
+        emit_provenance
+        echo "FLOW_HELPERS: error"
+        exit 2
+    fi
+    for sf_file in "${SOURCE_FINGERPRINT_FILES[@]}"; do
+        sfsrc="$SOURCE_DIR/../lib/$sf_file"
+        sfdest="$sf_dest_dir/$sf_file"
+        EXAMINED=$((EXAMINED + 1))
+        if [[ "$FORCE" -eq 0 && -f "$sfdest" && ! -L "$sfdest" ]] && diff -q "$sfsrc" "$sfdest" >/dev/null 2>&1; then
+            echo "ok   lib/$sf_file (already current)"
+        elif _safe_copy_lib_file "$sfsrc" "$sfdest"; then
+            echo "copy lib/$sf_file"
+            changed=$((changed + 1))
+        else
+            echo "flow-helpers-install: failed to copy lib/$sf_file" >&2
+            REASON="copy-failed"
+            emit_provenance
+            echo "FLOW_HELPERS: error"
+            exit 2
         fi
     done
 fi

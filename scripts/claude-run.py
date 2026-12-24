@@ -11,8 +11,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import importlib.machinery
+import importlib.util
 import os
 import re
+import stat
 import sys
 import traceback
 import types
@@ -117,6 +119,64 @@ def _verify_counter_model_pre_import(cm_expected: Path) -> None:
             )
 
 
+_SOURCE_FINGERPRINT_ROW = re.compile(r"\A([0-9a-f]{64})  source_fingerprint\.py\Z")
+
+
+def _read_pinned_lib_file(path: Path, module: str) -> bytes:
+    """Bytes of a regular, non-symlink file, opened without following a link."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+    except FileNotFoundError:
+        raise ModuleNotFoundError(f"No module named {module!r} ({path.name} missing)", name=module) from None
+    except OSError as exc:
+        raise ImportError(f"paired lib/{path.name} is a symlink or unreadable: {exc}", name=module) from None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ImportError(f"paired lib/{path.name} is not a regular file", name=module)
+        chunks = []
+        while chunk := os.read(fd, 1 << 16):
+            chunks.append(chunk)
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
+def _load_verified_source_fingerprint(lib_dir: Path) -> types.ModuleType:
+    """Verify lib/source_fingerprint.py against its manifest, then import THOSE bytes (#2227).
+
+    The module is read once, its sha256 compared with the one row of
+    lib/source_fingerprint.MANIFEST.sha256, and the verified bytes executed as
+    ``lib.source_fingerprint``: nothing is re-read from disk between the check
+    and the import, so a swap in between cannot load unverified code.
+    """
+    module = "lib.source_fingerprint"
+    manifest = _read_pinned_lib_file(lib_dir / "source_fingerprint.MANIFEST.sha256", module)
+    rows = [
+        line for line in manifest.decode("utf-8", errors="replace").splitlines()
+        if line.strip() and not line.startswith("#")
+    ]
+    match = _SOURCE_FINGERPRINT_ROW.match(rows[0]) if len(rows) == 1 else None
+    if match is None:
+        raise ImportError("lib/source_fingerprint.MANIFEST.sha256 must hold exactly one source_fingerprint.py row",
+                          name=module)
+    path = lib_dir / "source_fingerprint.py"
+    data = _read_pinned_lib_file(path, module)
+    if hashlib.sha256(data).hexdigest() != match.group(1):
+        raise ImportError("paired lib/source_fingerprint.py digest mismatch", name=module)
+    spec = importlib.util.spec_from_loader(module, loader=None, origin=str(path))
+    assert spec is not None
+    mod = importlib.util.module_from_spec(spec)
+    mod.__file__ = str(path)
+    sys.modules[module] = mod
+    try:
+        exec(compile(data, str(path), "exec", dont_inherit=True), mod.__dict__)  # noqa: S102 - verified bytes
+    except BaseException:
+        sys.modules.pop(module, None)
+        raise
+    setattr(sys.modules["lib"], "source_fingerprint", mod)
+    return mod
+
+
 def _load_claude_run() -> Any:
     """Import paired lib.claude_run strictly from ROOT/lib inside __main__ (#2061)."""
     root_resolved = ROOT.resolve()
@@ -151,7 +211,11 @@ def _load_claude_run() -> Any:
         lib_spec.submodule_search_locations = [str(lib_dir)]
         lib_pkg.__spec__ = lib_spec
         sys.modules["lib"] = lib_pkg
+    source_fingerprint = _load_verified_source_fingerprint(lib_dir)
     import lib.claude_run as claude_run
+
+    if sys.modules.get("lib.source_fingerprint") is not source_fingerprint:
+        raise ImportError("lib.source_fingerprint was replaced after verification")
 
     loaded_file = getattr(claude_run, "__file__", None)
     if (
