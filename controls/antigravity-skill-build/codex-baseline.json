@@ -2098,11 +2098,11 @@
         420
       ],
       "candidate": [
-        "314e019105fe736a5dd08790748c68adb34d63dcab230752f29fac2b249c8775",
+        "d0cd53fa5803d9d1b80da6c49505c14173f73b5d014f676a7d75a81177d82267",
         420
       ],
-      "source_commit": "f8f3458cb131ccc76ab603647be412bf1838b76e",
-      "reason": "issue #2176 Pass 2 review fixes: distinct measured AGY ancestry provenance in flow-wave-registry.sh and flow-wave-mailbox.sh"
+      "source_commit": "f6de137b38df6390bcac6b2590841d64f0c770ef",
+      "reason": "issue #2163: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} (branch-local baseline; will re-derive after #2211, #2208, #2196 merge)"
     },
     "flow-cleanup/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2134,11 +2134,11 @@
         493
       ],
       "candidate": [
-        "7ac49ec6035b6c692b36eb084b5fa3fde78062837015c1f0a99c6fbb435b4259",
+        "f14ece7c96c62619a10a90e2c898ead001e36c59d1213df7b4a181a797c657c4",
         493
       ],
-      "source_commit": "f8f3458cb131ccc76ab603647be412bf1838b76e",
-      "reason": "issue #2176 Pass 2 review fixes: distinct measured AGY ancestry provenance in flow-wave-registry.sh and flow-wave-mailbox.sh"
+      "source_commit": "f6de137b38df6390bcac6b2590841d64f0c770ef",
+      "reason": "issue #2163: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} (branch-local baseline; will re-derive after #2211, #2208, #2196 merge)"
     },
     "flow-cleanup/scripts/flow-worktree-claim.sh": {
       "baseline": [
@@ -2815,11 +2815,11 @@
         420
       ],
       "candidate": [
-        "1e4eb25ee3dcba060705ce91a68d038b744ccba4cfab92e7c95ca2fafefb66f4",
+        "5f647f61eb919f2aaa6386b20ceae84b2477e562f5c430cf5841c62d5ac7d546",
         420
       ],
-      "source_commit": "f8f3458cb131ccc76ab603647be412bf1838b76e",
-      "reason": "issue #2176 Pass 2 review fixes: distinct measured AGY ancestry provenance in flow-wave-registry.sh and flow-wave-mailbox.sh"
+      "source_commit": "f6de137b38df6390bcac6b2590841d64f0c770ef",
+      "reason": "issue #2163: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} (branch-local baseline; will re-derive after #2211, #2208, #2196 merge)"
     },
     "flow-register/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2851,11 +2851,11 @@
         493
       ],
       "candidate": [
-        "7ac49ec6035b6c692b36eb084b5fa3fde78062837015c1f0a99c6fbb435b4259",
+        "f14ece7c96c62619a10a90e2c898ead001e36c59d1213df7b4a181a797c657c4",
         493
       ],
-      "source_commit": "f8f3458cb131ccc76ab603647be412bf1838b76e",
-      "reason": "issue #2176 Pass 2 review fixes: distinct measured AGY ancestry provenance in flow-wave-registry.sh and flow-wave-mailbox.sh"
+      "source_commit": "f6de137b38df6390bcac6b2590841d64f0c770ef",
+      "reason": "issue #2163: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} (branch-local baseline; will re-derive after #2211, #2208, #2196 merge)"
     },
     "flow-repair/PROVENANCE.md": {
       "baseline": [
@@ -3169,11 +3169,11 @@
         420
       ],
       "candidate": [
-        "6aeff10bb14c1acbe343050be1ae0cdede6b93082cd2fb878f78b47e4e21f4f3",
+        "1d3cc92902d473dbf31825a933b4702fa74fc2d83b445dec05bb02c210979421",
         420
       ],
-      "source_commit": "f8f3458cb131ccc76ab603647be412bf1838b76e",
-      "reason": "issue #2176 Pass 2 review fixes: distinct measured AGY ancestry provenance in flow-wave-registry.sh and flow-wave-mailbox.sh"
+      "source_commit": "f6de137b38df6390bcac6b2590841d64f0c770ef",
+      "reason": "issue #2163: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} (branch-local baseline; will re-derive after #2211, #2208, #2196 merge)"
     },
     "flow-wave/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -3205,11 +3205,11 @@
         493
       ],
       "candidate": [
-        "7ac49ec6035b6c692b36eb084b5fa3fde78062837015c1f0a99c6fbb435b4259",
+        "f14ece7c96c62619a10a90e2c898ead001e36c59d1213df7b4a181a797c657c4",
         493
       ],
-      "source_commit": "f8f3458cb131ccc76ab603647be412bf1838b76e",
-      "reason": "issue #2176 Pass 2 review fixes: distinct measured AGY ancestry provenance in flow-wave-registry.sh and flow-wave-mailbox.sh"
+      "source_commit": "f6de137b38df6390bcac6b2590841d64f0c770ef",
+      "reason": "issue #2163: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} (branch-local baseline; will re-derive after #2211, #2208, #2196 merge)"
     },
     "flow-wave/scripts/flow-worktree-claim.sh": {
       "baseline": [
