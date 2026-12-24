@@ -507,6 +507,12 @@ def test_facts_evidence_validation_enforces_non_forgeable_measured_flag_and_back
     stripped_problems = module.validate(stripped)
     assert stripped_problems and any("requires cli_version and cli_version_measured" in p for p in stripped_problems)
 
+    # Packet-bound run_packet remains refused on rollout_facts evidence (#2230/#2235).
+    with_packet = copy.deepcopy(unmeasured)
+    with_packet["implementer_evidence"]["run_packet"] = "forged.json"
+    packet_problems = module.validate(with_packet)
+    assert packet_problems and any("run_packet" in p for p in packet_problems)
+
 
 @requires_git
 def test_render_required_notes_unmeasured_codex_cli_version(tmp_path, monkeypatch):

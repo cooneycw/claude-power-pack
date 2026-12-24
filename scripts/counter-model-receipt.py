@@ -4942,8 +4942,8 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
         kind = evidence.get("kind")
         if kind == "rollout_facts":
             require(
-                not (_PACKET_EVIDENCE_KEYS & set(evidence)),
-                "facts evidence does not support packet-bound cli_version fields",
+                "run_packet" not in evidence,
+                "facts evidence does not support packet-bound run_packet fields",
             )
             try:
                 _facts_require(role == "implementer", "facts evidence only describes a Codex implementer")
