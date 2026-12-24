@@ -797,11 +797,21 @@ def _read_regular_at(
 ) -> bytes | None:
     """Bytes of the regular file ``name`` in ``dir_fd``; None when absent.
 
-    The final component is opened with O_NOFOLLOW and O_NONBLOCK, and read only
-    after fstat proves a regular file, so a FIFO or device is never waited on.
+    The entry is lstat()ed first, so a FIFO, socket, device or link is never
+    opened at all. The final component is then opened with O_NOFOLLOW and
+    O_NONBLOCK and read only after fstat proves it is still the same regular
+    file, so a swap in between cannot make it wait or read something else.
     Raises ``_NotRegularFile`` for anything else; ``limit`` refuses a larger
     file, ``prefix`` returns at most that many bytes.
     """
+    try:
+        before = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise Refused("source checkout contains an unreadable file") from None
+    if not stat.S_ISREG(before.st_mode):
+        raise _NotRegularFile(os.fsdecode(name))
     try:
         fd = os.open(name, _FILE_FLAGS, dir_fd=dir_fd)
     except FileNotFoundError:
@@ -811,7 +821,8 @@ def _read_regular_at(
             raise _NotRegularFile(os.fsdecode(name)) from None
         raise Refused("source checkout contains an unreadable file") from None
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
+        after = os.fstat(fd)
+        if not stat.S_ISREG(after.st_mode) or (after.st_dev, after.st_ino) != (before.st_dev, before.st_ino):
             raise _NotRegularFile(os.fsdecode(name))
         chunks: list[bytes] = []
         total = 0
@@ -1077,7 +1088,9 @@ def _bind_worktree_steering(digest: Any, common_dir: Path) -> None:
             ok = False
             if stat.S_ISREG(st.st_mode):
                 # git trims only trailing line terminators from commondir
-                raw = _read_git_file(pointer, f"worktrees/{name}/commondir")
+                kind, raw = _read_git_entry(pointer, f"worktrees/{name}/commondir")
+                if kind == "absent":
+                    raise FileNotFoundError(pointer)  # removed since the lstat: as below
                 target = Path(os.fsdecode(raw.rstrip(b"\r\n")))
                 if not target.is_absolute():
                     target = entry / target
@@ -1102,35 +1115,45 @@ def _bind_worktree_steering(digest: Any, common_dir: Path) -> None:
                 _hash_git_tree(digest, f"WT_{state}:{name}", entry / state, lambda _rel: False)
 
 
-def _read_git_file(path: Path, what: str) -> bytes:
-    """Raw bytes of a git-dir file; ``<absent>`` when missing (#2227).
+def _read_git_entry(path: Path, what: str) -> tuple[str, bytes]:
+    """A git-dir file as ``(kind, bytes)``: ``absent``, ``file`` or ``link`` (#2227).
 
-    Never blocks: a FIFO, socket, device or symlink planted where git keeps a
-    plain file refuses instead of hanging or being followed.
+    Never blocks and never follows: a regular file is read whole (git writes
+    some root refs, FETCH_HEAD above all, with one line per fetched ref, so no
+    size cap). A symlink is returned by its link text and only when that text
+    is a ref name (``refs/...``), the symbolic ref git itself may write under
+    core.preferSymlinkRefs; git would follow any other link to its target, so
+    one refuses rather than be bound by text while its target moves. A FIFO,
+    socket or device refuses instead of hanging.
     """
     fd = _open_dir(path.parent)
     if fd is None:
-        return b"<absent>"
+        return "absent", b""
     name = os.fsencode(path.name)
     try:
-        value = _read_regular_at(fd, name, limit=1 << 20)
+        value = _read_regular_at(fd, name)
     except _NotRegularFile:
-        # A symbolic ref git itself may write as a symlink (HEAD under the
-        # deprecated core.preferSymlinkRefs) is bound by its link text and
-        # never followed. Anything else (FIFO, socket, device) refuses rather
-        # than block.
         try:
             st = os.stat(name, dir_fd=fd, follow_symlinks=False)
             if stat.S_ISLNK(st.st_mode):
-                return b"<symlink>" + os.fsencode(os.readlink(name, dir_fd=fd))
+                text = os.fsencode(os.readlink(name, dir_fd=fd))
+                if text.startswith(b"refs/"):
+                    return "link", text
+                raise Refused(f"the source checkout's {what} is a symlink to something other than a ref") from None
         except FileNotFoundError:
-            return b"<absent>"
+            return "absent", b""
         except OSError:
             pass
         raise Refused(f"the source checkout's {what} is not a regular file") from None
     finally:
         os.close(fd)
-    return b"<absent>" if value is None else value
+    return ("absent", b"") if value is None else ("file", value)
+
+
+def _read_git_file(path: Path, what: str) -> bytes:
+    """``_read_git_entry`` as one unambiguous value: the kind, a NUL, the bytes."""
+    kind, data = _read_git_entry(path, what)
+    return kind.encode() + b"\0" + data
 
 
 def _root_refs_digest(root: Path) -> str:
@@ -1166,7 +1189,8 @@ def _root_refs_digest(root: Path) -> str:
             path = raw_path if raw_path.is_absolute() else root / raw_path
             value = _read_git_file(path, f"root ref {name}")
         else:
-            value = reftable_roots.get(name.encode(), b"<absent>")
+            oid = reftable_roots.get(name.encode())
+            value = b"absent\0" if oid is None else b"ref\0" + oid
         _frame(digest, name.encode(), value)
     return digest.hexdigest()
 

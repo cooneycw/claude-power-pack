@@ -320,15 +320,92 @@ def test_symlinked_head_is_bound_by_link_text_not_refused(tmp_path: Path) -> Non
     assert first["git_meta"] != second["git_meta"], "the symlinked HEAD's target is part of the fingerprint"
 
 
-def test_symlinked_orig_head_is_recorded_not_followed(tmp_path: Path) -> None:
+def test_symlinked_orig_head_to_a_non_ref_refuses_and_is_never_read(tmp_path: Path) -> None:
+    """Git follows a root-ref link whose text is not a ref name, so binding the
+    text alone would miss its target moving; it refuses, reading nothing behind it."""
     root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
     outside = tmp_path / "outside-ref"
     outside.write_text("0" * 40 + "\n")
     orig = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-path", "ORIG_HEAD"))
     orig.symlink_to(outside)
+    assert orig.is_symlink() and not os.readlink(orig).startswith("refs/")  # precondition
+    outcome = _fingerprint_or_refusal(root)
+    assert isinstance(outcome, str) and "symlink to something other than a ref" in outcome, outcome
+
+
+def test_symlinked_orig_head_to_a_ref_name_is_bound_by_text(tmp_path: Path) -> None:
+    root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
+    _git(root, "branch", "other")
+    orig = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-path", "ORIG_HEAD"))
+    orig.symlink_to("refs/heads/main")
     assert orig.is_symlink()  # precondition
     first = claude_run.source_fingerprint(root)
-    outside.write_text("1" * 40 + "\n")
-    assert claude_run.source_fingerprint(root)["git_meta"] == first["git_meta"], (
-        "the bytes behind a symlinked ORIG_HEAD reached the fingerprint"
-    )
+    orig.unlink()
+    orig.symlink_to("refs/heads/other")
+    assert claude_run.source_fingerprint(root)["git_meta"] != first["git_meta"]
+
+
+def test_large_fetch_head_is_fingerprinted_not_refused(tmp_path: Path) -> None:
+    """git fetch writes one FETCH_HEAD line per ref; many refs pass 1 MiB (native review)."""
+    root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
+    head = _git(root, "rev-parse", "HEAD")
+    fetch_head = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-path", "FETCH_HEAD"))
+    line = f"{head}\tnot-for-merge\tbranch 'feature/%06d' of https://example.invalid/r\n"
+    fetch_head.write_text("".join(line % i for i in range(12000)))
+    assert fetch_head.stat().st_size > (1 << 20)  # precondition
+    first = claude_run.source_fingerprint(root)
+    fetch_head.write_text("".join(line % i for i in range(12001)))
+    assert claude_run.source_fingerprint(root)["git_meta"] != first["git_meta"]
+
+
+def test_absent_and_literal_sentinel_root_refs_differ(tmp_path: Path) -> None:
+    """The root-ref value names its kind, so no file content can spell "absent"."""
+    root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
+    orig = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-path", "ORIG_HEAD"))
+    assert not orig.exists()  # precondition
+    absent = claude_run._root_refs_digest(root)
+    for spelling in (b"<absent>", b"absent\0", b""):
+        orig.write_bytes(spelling)
+        assert claude_run._root_refs_digest(root) != absent, spelling
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFOs on this platform")
+def test_read_regular_at_never_opens_a_fifo(tmp_path: Path, monkeypatch) -> None:
+    """lstat first: a special file is classified without being opened (native review)."""
+    fifo = tmp_path / "fifo"
+    os.mkfifo(fifo)
+    assert not fifo.is_file()  # precondition
+    opened: list[object] = []
+    real_open = os.open
+    fd = real_open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    monkeypatch.setattr(claude_run.os, "open", lambda *a, **k: opened.append(a[0]) or real_open(*a, **k))
+    try:
+        with pytest.raises(claude_run._NotRegularFile):
+            claude_run._read_regular_at(fd, b"fifo")
+    finally:
+        monkeypatch.undo()
+        os.close(fd)
+    assert opened == []
+
+
+def test_worktree_removed_between_lstat_and_commondir_read_is_released(tmp_path: Path, monkeypatch) -> None:
+    """A sibling removed mid-walk is an ordinary removal, not a MISSING record (native review)."""
+    root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
+    sibling = tmp_path / "sibling"
+    _git(root, "worktree", "add", "-q", "-b", "side", str(sibling))
+    admin = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")) / "worktrees" / "sibling"
+    assert (admin / "commondir").is_file()  # precondition
+    baseline = claude_run.source_fingerprint(root)
+    real = claude_run._read_git_entry
+
+    def racing(path: Path, what: str):
+        if path.name == "commondir" and path.parent == admin and admin.exists():
+            shutil.rmtree(admin)
+        return real(path, what)
+
+    monkeypatch.setattr(claude_run, "_read_git_entry", racing)
+    raced = claude_run.source_fingerprint(root)
+    monkeypatch.undo()
+    assert not admin.exists()  # precondition: the race really removed it
+    # #2211 releases a sibling's removal, so the raced run reads like the baseline.
+    assert raced["git_meta"] == baseline["git_meta"]
