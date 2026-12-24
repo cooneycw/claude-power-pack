@@ -3468,8 +3468,207 @@ def _unpackaged_line(families):
 
 _FROZEN_UNPACKAGED = _unpackaged_line(_FROZEN_UNPACKAGED_FAMILIES)
 _APPROVED_UNPACKAGED = _unpackaged_line(_APPROVED_UNPACKAGED_FAMILIES + _FROZEN_UNPACKAGED_FAMILIES)
-_FREEZE_MESSAGE = ("only the six approved retired CPP exception rows and the approved"
-                   " UNPACKAGED_FAMILIES line may differ")
+# #2213 owner amendment 2026-12-24 (via orchestrator): ONE self-contained
+# mode-normalization helper (0644 files, 0755 executables/dirs, git index
+# 100755 with st_mode & 0o111 fallback) plus its exact post-write/install
+# call sites. Transform, parser, and selection logic stay byte-frozen.
+_MODE_NORMALIZE_AMENDMENT_INSERTS = (
+    (
+        b'    print(\n'
+        b'        "codex-skill-sync: this says NOTHING about the installed copies under"\n'
+        b'        f" {install_dest_root()} - run install-drift.sh for those"\n'
+        b'    )\n'
+        b'    return 0\n',
+        b'\n\n'
+        b'def _normalize_codex_skill_modes(\n'
+        b'    root: Path,\n'
+        b'    *,\n'
+        b'    outputs: dict[str, dict[str, str]] | None = None,\n'
+        b'    managed: bool | None = None,\n'
+        b'    src_filter: Path | None = None,\n'
+        b'    root_only: bool = False,\n'
+        b'    strip_root_only: bool = True,\n'
+        b') -> None:\n'
+        b'    """Normalize output and installed Codex skill modes independent of umask (#2213).\n'
+        b'\n'
+        b'    Owner approved narrow amendment (2026-12-24): 0o644 regular files, 0o755\n'
+        b'    executables and directories, deriving executability from the git index\n'
+        b'    (100755) when available and falling back to st_mode & 0o111.\n'
+        b'    """\n'
+        b'    import stat\n'
+        b'    import subprocess\n'
+        b'\n'
+        b'    dir_mode, file_mode, exec_mode = 0o755, 0o644, 0o755\n'
+        b'    git_routing_keys = (\n'
+        b'        "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",\n'
+        b'        "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR",\n'
+        b'        "GIT_SUPER_PREFIX", "GIT_PREFIX",\n'
+        b'    )\n'
+        b'\n'
+        b'    def ensure_dir(path: Path, *, strip_only: bool = False) -> None:\n'
+        b'        if path.is_symlink() or not path.is_dir():\n'
+        b'            return\n'
+        b'        current = stat.S_IMODE(path.lstat().st_mode)\n'
+        b'        target = (current & ~0o022) if strip_only else dir_mode\n'
+        b'        if current != target:\n'
+        b'            os.chmod(path, target)\n'
+        b'\n'
+        b'    def git_script_exec_modes() -> dict[str, bool]:\n'
+        b'        try:\n'
+        b'            if SCRIPTS_ROOT.resolve() != (REPO_ROOT / "scripts").resolve():\n'
+        b'                return {}\n'
+        b'        except OSError:\n'
+        b'            return {}\n'
+        b'        if not (REPO_ROOT / ".git").exists() or shutil.which("git") is None:\n'
+        b'            return {}\n'
+        b'        env = {k: v for k, v in os.environ.items() if k not in git_routing_keys}\n'
+        b'        try:\n'
+        b'            result = subprocess.run(\n'
+        b'                [\n'
+        b'                    "git", "-c", "core.fsmonitor=false",\n'
+        b'                    "-c", f"safe.directory={REPO_ROOT}",\n'
+        b'                    "-C", str(REPO_ROOT), "ls-files", "-s", "-z", "--", "scripts",\n'
+        b'                ],\n'
+        b'                env=env, capture_output=True, text=True, timeout=15, check=False,\n'
+        b'            )\n'
+        b'        except (OSError, subprocess.SubprocessError):\n'
+        b'            return {}\n'
+        b'        if result.returncode != 0:\n'
+        b'            return {}\n'
+        b'        modes: dict[str, bool] = {}\n'
+        b'        for entry in result.stdout.split("\\0"):\n'
+        b'            if not entry or "\\t" not in entry:\n'
+        b'                continue\n'
+        b'            meta, path = entry.split("\\t", 1)\n'
+        b'            parts = meta.split()\n'
+        b'            if len(parts) < 3 or parts[2] != "0":\n'
+        b'                continue\n'
+        b'            modes[path] = parts[0] == "100755"\n'
+        b'        return modes\n'
+        b'\n'
+        b'    git_modes_cache: list[dict[str, bool]] = []\n'
+        b'\n'
+        b'    def get_git_modes() -> dict[str, bool]:\n'
+        b'        if not git_modes_cache:\n'
+        b'            git_modes_cache.append(git_script_exec_modes())\n'
+        b'        return git_modes_cache[0]\n'
+        b'\n'
+        b'    def expected_mode(rel: str, current: int, is_cpp: bool) -> int:\n'
+        b'        is_script = rel.startswith("scripts/") and Path(rel).name != MANIFEST_NAME\n'
+        b'        if is_cpp and is_script:\n'
+        b'            git_modes = get_git_modes()\n'
+        b'            if rel in git_modes:\n'
+        b'                return exec_mode if git_modes[rel] else file_mode\n'
+        b'            src_script = SCRIPTS_ROOT / Path(rel).name\n'
+        b'            if src_script.exists():\n'
+        b'                try:\n'
+        b'                    return exec_mode if (src_script.stat().st_mode & 0o111) else file_mode\n'
+        b'                except OSError:\n'
+        b'                    return file_mode\n'
+        b'            return exec_mode if (current & 0o111) else file_mode\n'
+        b'        if is_cpp:\n'
+        b'            return file_mode\n'
+        b'        return exec_mode if (current & 0o111) else file_mode\n'
+        b'\n'
+        b'    ensure_dir(root, strip_only=strip_root_only)\n'
+        b'    if root_only:\n'
+        b'        if root.name == "skills" and root.parent.name == ".codex":\n'
+        b'            ensure_dir(root.parent, strip_only=True)\n'
+        b'        return\n'
+        b'    if outputs is not None:\n'
+        b'        for skill, files in outputs.items():\n'
+        b'            skill_dir = root / skill\n'
+        b'            ensure_dir(skill_dir)\n'
+        b'            for rel in files:\n'
+        b'                dest = skill_dir / rel\n'
+        b'                cur_dir = dest.parent\n'
+        b'                while True:\n'
+        b'                    ensure_dir(cur_dir)\n'
+        b'                    if cur_dir == skill_dir or cur_dir.parent == cur_dir:\n'
+        b'                        break\n'
+        b'                    cur_dir = cur_dir.parent\n'
+        b'                if not dest.is_symlink() and dest.is_file():\n'
+        b'                    current = stat.S_IMODE(dest.lstat().st_mode)\n'
+        b'                    target = expected_mode(rel, current, True)\n'
+        b'                    if current != target:\n'
+        b'                        os.chmod(dest, target)\n'
+        b'        return\n'
+        b'    is_cpp = bool(managed)\n'
+        b'    if src_filter is not None:\n'
+        b'        for dirpath, dirnames, filenames in os.walk(src_filter):\n'
+        b'            dirnames[:] = [d for d in dirnames if d not in _GENERATED_BYTECODE]\n'
+        b'            rel_dir = Path(dirpath).relative_to(src_filter)\n'
+        b'            target_dir = root if rel_dir == Path(".") else root / rel_dir\n'
+        b'            if rel_dir != Path("."):\n'
+        b'                ensure_dir(target_dir)\n'
+        b'            for name in filenames:\n'
+        b'                p = target_dir / name\n'
+        b'                if p.is_symlink() or not p.is_file():\n'
+        b'                    continue\n'
+        b'                rel = p.relative_to(root).as_posix()\n'
+        b'                current = stat.S_IMODE(p.lstat().st_mode)\n'
+        b'                target = expected_mode(rel, current, is_cpp)\n'
+        b'                if current != target:\n'
+        b'                    os.chmod(p, target)\n'
+        b'        return\n'
+        b'    for dirpath, dirnames, filenames in os.walk(root):\n'
+        b'        base = Path(dirpath)\n'
+        b'        for name in dirnames:\n'
+        b'            ensure_dir(base / name)\n'
+        b'        for name in filenames:\n'
+        b'            p = base / name\n'
+        b'            if p.is_symlink():\n'
+        b'                continue\n'
+        b'            rel = p.relative_to(root).as_posix()\n'
+        b'            current = stat.S_IMODE(p.lstat().st_mode)\n'
+        b'            target = expected_mode(rel, current, is_cpp)\n'
+        b'            if current != target:\n'
+        b'                os.chmod(p, target)\n',
+    ),
+    (
+        b'            for sub in sorted(skill_dir.rglob("*"), reverse=True):\n'
+        b'                if sub.is_dir() and not any(sub.iterdir()):\n'
+        b'                    sub.rmdir()\n',
+        b'    _normalize_codex_skill_modes(OUTPUT_ROOT, outputs=outputs)\n',
+    ),
+    (
+        b'    refuse_forbidden_install_dest(dest_root)\n'
+        b'    dest_root.mkdir(parents=True, exist_ok=True)\n',
+        b'    _normalize_codex_skill_modes(dest_root, root_only=True)\n',
+    ),
+    (
+        b'        if staging.exists():\n'
+        b'            shutil.rmtree(staging)\n'
+        b'        staging.mkdir(parents=True)\n',
+        b'        _normalize_codex_skill_modes(staging, root_only=True)\n',
+    ),
+    (
+        b'def _replace_in_place(src: Path, dest: Path) -> None:\n'
+        b'    if dest.is_dir():\n'
+        b'        shutil.rmtree(dest)\n'
+        b'    shutil.copytree(src, dest, ignore=_PUBLISH_IGNORE)\n',
+        b'    _normalize_codex_skill_modes(dest, managed=is_managed(src), strip_root_only=False)\n',
+    ),
+    (
+        b'        shutil.copytree(src, dest, dirs_exist_ok=True, ignore=_PUBLISH_IGNORE)\n',
+        b'        _normalize_codex_skill_modes(dest, managed=is_managed(src), src_filter=src)\n',
+    ),
+    (
+        b'    new = staging / f"new-{src.name}"\n'
+        b'    shutil.copytree(src, new, ignore=_PUBLISH_IGNORE)\n',
+        b'    _normalize_codex_skill_modes(new, managed=is_managed(src), strip_root_only=False)\n',
+    ),
+    (
+        b'    if not _try_rename(new, dest):\n'
+        b'        shutil.copytree(new, dest, ignore=_PUBLISH_IGNORE)\n',
+        b'        _normalize_codex_skill_modes(dest, managed=is_managed(src), strip_root_only=False)\n',
+    ),
+)
+_FREEZE_MESSAGE = (
+    "only the six approved retired CPP exception rows, the approved"
+    " UNPACKAGED_FAMILIES line, and the #2213 owner amendment 2026-12-24"
+    " mode-normalization helper/call sites may differ"
+)
 
 
 def _retired_cpp_generator_fixture():
@@ -3484,6 +3683,9 @@ def _retired_cpp_generator_fixture():
         expected = expected.replace(row, b"", 1)
     assert expected.count(_FROZEN_UNPACKAGED) == 1
     expected = expected.replace(_FROZEN_UNPACKAGED, _APPROVED_UNPACKAGED, 1)
+    for insert_anchor, inserted in _MODE_NORMALIZE_AMENDMENT_INSERTS:
+        assert expected.count(insert_anchor) == 1
+        expected = expected.replace(insert_anchor, insert_anchor + inserted, 1)
     anchor = next(line for line in frozen.splitlines(keepends=True)
                   if line.startswith(b'    ("cpp/update.md", "mcp-drift.py",'))
     return frozen, expected, anchor, b"".join(rows)
@@ -3494,9 +3696,14 @@ def _assert_only_retired_cpp_data_changed(candidate: bytes):
     if candidate != expected:
         raise AssertionError(_FREEZE_MESSAGE)
     assert candidate.count(anchor) == 1 and candidate.count(_APPROVED_UNPACKAGED) == 1
-    rebuilt = candidate.replace(anchor, anchor + rows, 1)
+    rebuilt = candidate
+    for insert_anchor, inserted in reversed(_MODE_NORMALIZE_AMENDMENT_INSERTS):
+        combined = insert_anchor + inserted
+        assert rebuilt.count(combined) == 1
+        rebuilt = rebuilt.replace(combined, insert_anchor, 1)
+    rebuilt = rebuilt.replace(anchor, anchor + rows, 1)
     rebuilt = rebuilt.replace(_APPROVED_UNPACKAGED, _FROZEN_UNPACKAGED, 1)
-    assert rebuilt == frozen, "undoing the approved data changes must rebuild the exact frozen generator"
+    assert rebuilt == frozen, "undoing the approved changes must rebuild the exact frozen generator"
     assert hashlib.sha256(rebuilt).hexdigest() == _FROZEN_GENERATOR_SHA
 
 
@@ -3508,7 +3715,17 @@ def test_current_generator_only_removes_the_six_retired_cpp_exception_rows():
     assert parser.read_bytes() == reference.read_bytes(), "the parser is not part of the data-only ruling"
 
 
-@pytest.mark.parametrize("fault", ["outside-table", "retired-row", "unpackaged-extra", "unpackaged-frozen"])
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "outside-table",
+        "retired-row",
+        "unpackaged-extra",
+        "unpackaged-frozen",
+        "mode-helper-edited",
+        "mode-callsite-extra",
+    ],
+)
 def test_data_only_generator_guard_rejects_other_bytes(fault):
     _, expected, anchor, rows = _retired_cpp_generator_fixture()
     _assert_only_retired_cpp_data_changed(expected)
@@ -3522,13 +3739,30 @@ def test_data_only_generator_guard_rejects_other_bytes(fault):
         # A family on the line that the approved tuple does not name is NOT covered.
         bad = expected.replace(_APPROVED_UNPACKAGED, _unpackaged_line(
             _APPROVED_UNPACKAGED_FAMILIES + ("unruled",) + _FROZEN_UNPACKAGED_FAMILIES), 1)
+    elif fault == "mode-helper-edited":
+        # Editing even one byte inside the #2213 mode-normalization helper must fail.
+        assert b"dir_mode, file_mode, exec_mode = 0o755, 0o644, 0o755" in expected
+        bad = expected.replace(
+            b"dir_mode, file_mode, exec_mode = 0o755, 0o644, 0o755",
+            b"dir_mode, file_mode, exec_mode = 0o775, 0o644, 0o755",
+            1,
+        )
+    elif fault == "mode-callsite-extra":
+        # Adding an unapproved call site outside the #2213 amendment must fail.
+        marker = b"    return run_check(selected)\n"
+        assert expected.count(marker) == 1
+        bad = expected.replace(
+            marker,
+            b"    _normalize_codex_skill_modes(OUTPUT_ROOT, root_only=True)\n" + marker,
+            1,
+        )
     else:
         # The six-row-only candidate (pre-ruling shape) no longer matches either.
         bad = expected.replace(_APPROVED_UNPACKAGED, _FROZEN_UNPACKAGED, 1)
     assert bad != expected
-    with pytest.raises(AssertionError, match="six approved retired CPP exception rows and the approved"):
+    with pytest.raises(AssertionError, match="six approved retired CPP exception rows"):
         _assert_only_retired_cpp_data_changed(bad)
-    print(f"generator {fault}: RED assertion (approved data-only candidate passes)")
+    print(f"generator {fault}: RED assertion (approved candidate passes)")
 
 
 def test_stale_checkout_guard_rejects_reintroduced_retired_install(monkeypatch):

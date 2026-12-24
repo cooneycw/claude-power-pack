@@ -2237,6 +2237,152 @@ def run_check(selected: list[str]) -> int:
     return 0
 
 
+def _normalize_codex_skill_modes(
+    root: Path,
+    *,
+    outputs: dict[str, dict[str, str]] | None = None,
+    managed: bool | None = None,
+    src_filter: Path | None = None,
+    root_only: bool = False,
+    strip_root_only: bool = True,
+) -> None:
+    """Normalize output and installed Codex skill modes independent of umask (#2213).
+
+    Owner approved narrow amendment (2026-12-24): 0o644 regular files, 0o755
+    executables and directories, deriving executability from the git index
+    (100755) when available and falling back to st_mode & 0o111.
+    """
+    import stat
+    import subprocess
+
+    dir_mode, file_mode, exec_mode = 0o755, 0o644, 0o755
+    git_routing_keys = (
+        "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR",
+        "GIT_SUPER_PREFIX", "GIT_PREFIX",
+    )
+
+    def ensure_dir(path: Path, *, strip_only: bool = False) -> None:
+        if path.is_symlink() or not path.is_dir():
+            return
+        current = stat.S_IMODE(path.lstat().st_mode)
+        target = (current & ~0o022) if strip_only else dir_mode
+        if current != target:
+            os.chmod(path, target)
+
+    def git_script_exec_modes() -> dict[str, bool]:
+        try:
+            if SCRIPTS_ROOT.resolve() != (REPO_ROOT / "scripts").resolve():
+                return {}
+        except OSError:
+            return {}
+        if not (REPO_ROOT / ".git").exists() or shutil.which("git") is None:
+            return {}
+        env = {k: v for k, v in os.environ.items() if k not in git_routing_keys}
+        try:
+            result = subprocess.run(
+                [
+                    "git", "-c", "core.fsmonitor=false",
+                    "-c", f"safe.directory={REPO_ROOT}",
+                    "-C", str(REPO_ROOT), "ls-files", "-s", "-z", "--", "scripts",
+                ],
+                env=env, capture_output=True, text=True, timeout=15, check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return {}
+        if result.returncode != 0:
+            return {}
+        modes: dict[str, bool] = {}
+        for entry in result.stdout.split("\0"):
+            if not entry or "\t" not in entry:
+                continue
+            meta, path = entry.split("\t", 1)
+            parts = meta.split()
+            if len(parts) < 3 or parts[2] != "0":
+                continue
+            modes[path] = parts[0] == "100755"
+        return modes
+
+    git_modes_cache: list[dict[str, bool]] = []
+
+    def get_git_modes() -> dict[str, bool]:
+        if not git_modes_cache:
+            git_modes_cache.append(git_script_exec_modes())
+        return git_modes_cache[0]
+
+    def expected_mode(rel: str, current: int, is_cpp: bool) -> int:
+        is_script = rel.startswith("scripts/") and Path(rel).name != MANIFEST_NAME
+        if is_cpp and is_script:
+            git_modes = get_git_modes()
+            if rel in git_modes:
+                return exec_mode if git_modes[rel] else file_mode
+            src_script = SCRIPTS_ROOT / Path(rel).name
+            if src_script.exists():
+                try:
+                    return exec_mode if (src_script.stat().st_mode & 0o111) else file_mode
+                except OSError:
+                    return file_mode
+            return exec_mode if (current & 0o111) else file_mode
+        if is_cpp:
+            return file_mode
+        return exec_mode if (current & 0o111) else file_mode
+
+    ensure_dir(root, strip_only=strip_root_only)
+    if root_only:
+        if root.name == "skills" and root.parent.name == ".codex":
+            ensure_dir(root.parent, strip_only=True)
+        return
+    if outputs is not None:
+        for skill, files in outputs.items():
+            skill_dir = root / skill
+            ensure_dir(skill_dir)
+            for rel in files:
+                dest = skill_dir / rel
+                cur_dir = dest.parent
+                while True:
+                    ensure_dir(cur_dir)
+                    if cur_dir == skill_dir or cur_dir.parent == cur_dir:
+                        break
+                    cur_dir = cur_dir.parent
+                if not dest.is_symlink() and dest.is_file():
+                    current = stat.S_IMODE(dest.lstat().st_mode)
+                    target = expected_mode(rel, current, True)
+                    if current != target:
+                        os.chmod(dest, target)
+        return
+    is_cpp = bool(managed)
+    if src_filter is not None:
+        for dirpath, dirnames, filenames in os.walk(src_filter):
+            dirnames[:] = [d for d in dirnames if d not in _GENERATED_BYTECODE]
+            rel_dir = Path(dirpath).relative_to(src_filter)
+            target_dir = root if rel_dir == Path(".") else root / rel_dir
+            if rel_dir != Path("."):
+                ensure_dir(target_dir)
+            for name in filenames:
+                p = target_dir / name
+                if p.is_symlink() or not p.is_file():
+                    continue
+                rel = p.relative_to(root).as_posix()
+                current = stat.S_IMODE(p.lstat().st_mode)
+                target = expected_mode(rel, current, is_cpp)
+                if current != target:
+                    os.chmod(p, target)
+        return
+    for dirpath, dirnames, filenames in os.walk(root):
+        base = Path(dirpath)
+        for name in dirnames:
+            ensure_dir(base / name)
+        for name in filenames:
+            p = base / name
+            if p.is_symlink():
+                continue
+            rel = p.relative_to(root).as_posix()
+            current = stat.S_IMODE(p.lstat().st_mode)
+            target = expected_mode(rel, current, is_cpp)
+            if current != target:
+                os.chmod(p, target)
+
+
 def run_write(selected: list[str]) -> int:
     OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
     outputs = expected_outputs(selected)
@@ -2266,6 +2412,7 @@ def run_write(selected: list[str]) -> int:
             for sub in sorted(skill_dir.rglob("*"), reverse=True):
                 if sub.is_dir() and not any(sub.iterdir()):
                     sub.rmdir()
+    _normalize_codex_skill_modes(OUTPUT_ROOT, outputs=outputs)
     removed = 0
     for orphan in find_orphans(outputs, selected):
         shutil.rmtree(orphan)
@@ -2595,6 +2742,7 @@ def run_install() -> int:
     # BEFORE the mkdir, so a refused install leaves no trace of itself either.
     refuse_forbidden_install_dest(dest_root)
     dest_root.mkdir(parents=True, exist_ok=True)
+    _normalize_codex_skill_modes(dest_root, root_only=True)
     staging = install_staging_root(dest_root)
     source_names = set()
     count = 0
@@ -2613,6 +2761,7 @@ def run_install() -> int:
         if staging.exists():
             shutil.rmtree(staging)
         staging.mkdir(parents=True)
+        _normalize_codex_skill_modes(staging, root_only=True)
         #: A cheap first answer to "can staging rename into dest_root". Equal
         #: devices are NOT proof (a same-filesystem bind mount still refuses
         #: with EXDEV), so every rename below also handles EXDEV itself.
@@ -2767,6 +2916,7 @@ def _replace_in_place(src: Path, dest: Path) -> None:
     if dest.is_dir():
         shutil.rmtree(dest)
     shutil.copytree(src, dest, ignore=_PUBLISH_IGNORE)
+    _normalize_codex_skill_modes(dest, managed=is_managed(src), strip_root_only=False)
 
 
 def _install_one(src: Path, dest: Path, staging: Path, can_rename: bool) -> str | None:
@@ -2781,12 +2931,14 @@ def _install_one(src: Path, dest: Path, staging: Path, can_rename: bool) -> str 
         # Not ours (no marker): the pre-#1235 merge, deliberately unchanged in
         # WHAT it does - but it overwrites files in place, so it is reported.
         shutil.copytree(src, dest, dirs_exist_ok=True, ignore=_PUBLISH_IGNORE)
+        _normalize_codex_skill_modes(dest, managed=is_managed(src), src_filter=src)
         return _WHY_MERGE
     if not can_rename:
         _replace_in_place(src, dest)
         return _WHY_DEVICE
     new = staging / f"new-{src.name}"
     shutil.copytree(src, new, ignore=_PUBLISH_IGNORE)
+    _normalize_codex_skill_modes(new, managed=is_managed(src), strip_root_only=False)
     if not dest.exists():
         if _try_rename(new, dest):
             return None
@@ -2801,6 +2953,7 @@ def _install_one(src: Path, dest: Path, staging: Path, can_rename: bool) -> str 
         return _WHY_EXDEV
     if not _try_rename(new, dest):
         shutil.copytree(new, dest, ignore=_PUBLISH_IGNORE)
+        _normalize_codex_skill_modes(dest, managed=is_managed(src), strip_root_only=False)
         shutil.rmtree(old)
         return _WHY_EXDEV
     shutil.rmtree(old)
