@@ -9,9 +9,12 @@ anti-fabrication verification.
 from __future__ import annotations
 
 import copy
+import errno
 import hashlib
 import json
+import os
 import re
+import stat
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -48,6 +51,11 @@ SnapshotFn = Callable[[Path, Path | None], tuple[dict[str, Any], list[dict[str, 
 
 
 _MAX_JSON_DEPTH = 128
+_MAX_PACKET_BYTES = 16 * 1024 * 1024
+
+
+def _reject_non_standard_json_constant(token: str) -> Any:
+    raise ValueError(f"non-standard JSON constant {token!r}")
 
 
 def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -127,6 +135,135 @@ def snapshot_jsonl(path: Path, root: Path | None = None) -> tuple[dict[str, Any]
         },
         records,
         text,
+    )
+
+
+def _open_regular_no_symlinks(path: Path, label: str) -> int:
+    """Open a file without following any symlink along any path component (fail closed).
+
+    Uses ``O_PATH | O_DIRECTORY | O_NOFOLLOW`` for ancestor directory descriptors when
+    available so readable packets beneath search-only (``0711``) directories succeed,
+    falling back to ``O_RDONLY | O_DIRECTORY | O_NOFOLLOW`` on platforms without
+    ``O_PATH``, and failing closed whenever ``O_NOFOLLOW`` is unavailable.
+    """
+    if not hasattr(os, "O_NOFOLLOW"):
+        raise EvidenceUnknown(
+            f"platform lacks O_NOFOLLOW; cannot safely read {label} without following symlinks"
+        )
+    cloexec = getattr(os, "O_CLOEXEC", 0)
+    nonblock = getattr(os, "O_NONBLOCK", 0)
+    o_path = getattr(os, "O_PATH", None)
+    dir_access = o_path if o_path is not None else os.O_RDONLY
+    anchor_flags = dir_access | os.O_DIRECTORY | cloexec
+    dir_flags = dir_access | os.O_DIRECTORY | os.O_NOFOLLOW | cloexec
+    file_flags = os.O_RDONLY | os.O_NOFOLLOW | nonblock | cloexec
+
+    raw_parts = path.parts
+    if not raw_parts:
+        raise EvidenceUnknown(f"invalid empty {label} path")
+    if path.is_absolute():
+        anchor = raw_parts[0]
+        parts = [p for p in raw_parts[1:] if p not in ("", ".")]
+    else:
+        anchor = "."
+        parts = [p for p in raw_parts if p not in ("", ".")]
+    if not parts:
+        raise EvidenceUnknown(f"{label} path {path} does not name a file")
+    if any(p == ".." for p in parts):
+        raise EvidenceRefused(f"{label} path {str(path)!r} must not contain '..'")
+
+    try:
+        dir_fd = os.open(anchor, anchor_flags)
+    except OSError as exc:
+        raise EvidenceUnknown(f"cannot open root directory for {label} {path}: {exc}") from exc
+    try:
+        for part in parts[:-1]:
+            try:
+                next_fd = os.open(part, dir_flags, dir_fd=dir_fd)
+            except OSError as exc:
+                is_link = exc.errno == errno.ELOOP
+                if not is_link and exc.errno == errno.ENOTDIR:
+                    try:
+                        is_link = stat.S_ISLNK(os.lstat(part, dir_fd=dir_fd).st_mode)
+                    except OSError:
+                        is_link = False
+                if is_link:
+                    raise EvidenceRefused(
+                        f"{label} path component {part!r} must not be a symlink"
+                    ) from None
+                raise EvidenceUnknown(f"cannot traverse {label} {path}: {exc}") from exc
+            os.close(dir_fd)
+            dir_fd = next_fd
+        final_name = parts[-1]
+        try:
+            return os.open(final_name, file_flags, dir_fd=dir_fd)
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise EvidenceRefused(f"{label} {final_name!r} must not be a symlink") from None
+            raise EvidenceUnknown(f"cannot read {label} {path}: {exc}") from exc
+    finally:
+        os.close(dir_fd)
+
+
+def snapshot_json_object(
+    path: Path,
+    label: str = "evidence",
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Single-read, no-symlink snapshot of a regular UTF-8 JSON object file (#2230)."""
+    fd = _open_regular_no_symlinks(path, label)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise EvidenceUnknown(f"{label} {path.name!r} is not a regular file")
+        if st.st_size > _MAX_PACKET_BYTES:
+            raise EvidenceUnknown(f"{label} {path.name!r} exceeds maximum size ({_MAX_PACKET_BYTES} bytes)")
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > _MAX_PACKET_BYTES:
+                raise EvidenceUnknown(f"{label} {path.name!r} exceeds maximum size ({_MAX_PACKET_BYTES} bytes)")
+            chunks.append(chunk)
+        raw = b"".join(chunks)
+    except OSError as exc:
+        raise EvidenceUnknown(f"cannot read {label} {path}: {exc}") from exc
+    finally:
+        os.close(fd)
+
+    if not raw:
+        raise EvidenceUnknown(f"{label} {path.name!r} is empty")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError as exc:
+        raise EvidenceUnknown(f"{label} {path.name!r} is not valid UTF-8: {exc}") from exc
+    try:
+        parsed = json.loads(
+            text,
+            object_pairs_hook=_reject_duplicate_json_keys,
+            parse_constant=_reject_non_standard_json_constant,
+        )
+    except RecursionError as exc:
+        raise EvidenceUnknown(
+            f"{label} {path.name!r} exceeds maximum JSON nesting depth ({_MAX_JSON_DEPTH})"
+        ) from exc
+    except ValueError as exc:
+        raise EvidenceUnknown(f"{label} {path.name!r} is not valid JSON: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise EvidenceUnknown(f"{label} {path.name!r} must contain a JSON object")
+    if _exceeds_json_depth(parsed):
+        raise EvidenceUnknown(
+            f"{label} {path.name!r} exceeds maximum JSON nesting depth ({_MAX_JSON_DEPTH})"
+        )
+    return (
+        {
+            "path": path.name,
+            "sha256": hashlib.sha256(raw).hexdigest(),
+            "bytes": len(raw),
+        },
+        parsed,
     )
 
 

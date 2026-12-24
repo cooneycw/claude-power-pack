@@ -1,0 +1,115 @@
+{
+  "branch": "issue-2233-security-commands-one-audited-launcher-for-cpp-mod",
+  "counts": {
+    "accepted": 30,
+    "deferred": 19,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 2,
+      "edge-case": 1,
+      "plan-bookkeeping": 1,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 10,
+      "unstated": 0
+    },
+    "report_record": 69,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 5,
+    "reference": "claude-complete wave, cross-session message from the orchestrator to worker-new-01 on 2026-12-24 after the pretest50 gate failed at shellcheck (#2233: take (b); apply the two-line rewrite, then one receipt-binding Codex pass 5; raised cap 5; no fix round after it), and outbox-worker-new-01.md rev 24 (run receipt-binding passes from a standalone clone)",
+    "ruled_by": "orchestrator"
+  },
+  "extra_passes_reason": "Pass 4 was the receipt-binding pass (0 HIGH). The pretest50 final gate then failed at shellcheck: two SC2015 notes on the --uv-python and --uv-env value checks in scripts/cpp-python.sh (this host has no shellcheck). The two lines were rewritten as if/then with no behaviour change, and because the receipt must bind the exact reviewed patch the orchestrator authorized one more receipt-binding pass, run from a standalone clone, with no fix round after it.",
+  "head": "17585e48096f22ae0cc6b97ed454f4125359d5e0",
+  "implementer": "claude/claude-fable-5-2",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-fable-5-2"
+    ],
+    "runtime": "claude",
+    "session_id": "f8d8a7a0-bd75-4eae-90e7-cadc3508395d",
+    "sources": [
+      {
+        "bytes": 6521791,
+        "path": "-home-user-Projects/f8d8a7a0-bd75-4eae-90e7-cadc3508395d.jsonl",
+        "sha256": "b091ebb1bdbb39f24d7cb5ab50af867a3943e111fe82c26529df3618c278ddb6"
+      }
+    ],
+    "transcript": "-home-user-Projects/f8d8a7a0-bd75-4eae-90e7-cadc3508395d.jsonl"
+  },
+  "issue": "2233",
+  "local_credentials": "absent",
+  "network": "unverified",
+  "passes": 5,
+  "recorded_at": "2026-12-24T19:14:06Z",
+  "red_cases": {
+    "already_covered": 35,
+    "proposed": 48
+  },
+  "required_review_skip_reason": "All five passes measured scope diff-only and network unverified (codex-review-run on this host). Pass 1 (ef6d58ad): 1 HIGH + 12 MEDIUM, all accepted. Pass 2 (535ad47c): 1 HIGH + 10 MEDIUM; 9 accepted, 2 deferred. Pass 3 (839e00da): 2 HIGH + 8 MEDIUM + 1 LOW; both HIGH removed with the -c content check by orchestrator ruling, 6 more accepted, 3 deferred. Pass 4 (381b5825): 0 HIGH, 7 MEDIUM + 2 LOW, all deferred. Pass 5 (17585e48, this receipt): 0 HIGH, 12 MEDIUM + 2 LOW, of which 9 repeat pass 4 and 5 are new; all deferred to the PR body, #2223 and the wave residuals because no fix round follows a receipt-binding pass. The already-covered red-case count is the pass-4 assessment carried forward, not a row-by-row recount of pass 5's table. A native Claude second review (claude/claude-fable-5-2, session 587e8eca-71a8-4654-b11f-50a98c6e6462, read-only snapshot, network off) ran on 535ad47c: 3 MEDIUM + 1 LOW, all accepted and fixed before pass 3.",
+  "reviewed_artifact": {
+    "base_sha": "836d457e4bd5b5549aee15c6dfc86950bc414733",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "836d457e4bd5b5549aee15c6dfc86950bc414733",
+    "method": "captured-patch",
+    "patch_sha256": "bc1a387c874f8502f5ea14d5594e4dac99a797c90c72af675b0258da551c0718",
+    "report_record": 69,
+    "review_delta": false,
+    "target_head": "17585e48096f22ae0cc6b97ed454f4125359d5e0",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "e2c465fa4d101dc546bb8ecd2cabf4be9b35ca07ad1ee13512395053b23ee59b",
+        "head": "17585e48096f22ae0cc6b97ed454f4125359d5e0",
+        "paths": 6760,
+        "tree": "e7d62ffa95a4aea862552632988e24fc2bdeb5d7"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "e2c465fa4d101dc546bb8ecd2cabf4be9b35ca07ad1ee13512395053b23ee59b",
+        "head": "17585e48096f22ae0cc6b97ed454f4125359d5e0",
+        "paths": 6760,
+        "tree": "e7d62ffa95a4aea862552632988e24fc2bdeb5d7"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "7ab57d41055662b5dd806ca58590a3dd9bb141eeaa5c8931f9524078d3d968b6",
+        "network": "unverified",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "diff-only"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.QscnQ5",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/24/rollout-2026-12-24T14-08-38-01a2a974-8df6-77a2-855c-badc2977fb08.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 18899,
+        "path": "codex-review-stream.QscnQ5",
+        "sha256": "7ab57d41055662b5dd806ca58590a3dd9bb141eeaa5c8931f9524078d3d968b6"
+      },
+      {
+        "bytes": 788650,
+        "path": "2026/12/24/rollout-2026-12-24T14-08-38-01a2a974-8df6-77a2-855c-badc2977fb08.jsonl",
+        "sha256": "3e2ad1b106e7b58cedcf5b767919555ec9046f844c0f046b4a300c6c0248388d"
+      }
+    ],
+    "thread_id": "01a2a974-8df6-77a2-855c-badc2977fb08"
+  },
+  "schema": 5,
+  "scope": "diff-only",
+  "status": "ran"
+}

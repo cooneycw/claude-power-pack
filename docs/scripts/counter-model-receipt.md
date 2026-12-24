@@ -156,6 +156,24 @@ Reader seals are reviewed separately from the projection. A fact writer
 still verifies the retained record with the authenticated Kyle endpoint.
 Offline receipt readers verify the retained shape, bindings and digests.
 
+## CLI version and packet provenance (#2230)
+
+`write` accepts `--reviewer-agy-packet` (`agy-run/1`),
+`--implementer-agy-packet` (`agy-run-exec/1`), and `--reviewer-claude-packet`
+(`claude-run/1`), either standalone or paired with the matching conversation or
+session selector. The writer reads the packet without following symlinks,
+validates it through `lib/agy_run.py` or `lib/claude_run.py`, cross-checks
+identity, command, Claude model, and `source.head`, records `run_packet`,
+`cli_version`, and (AGY only) strict boolean `cli_version_measured`, and binds
+the packet bytes in `sources[0]` ahead of the transcript in `sources[-1]`.
+Offline `validate` checks optional all-or-nothing Schema-5 shape without
+re-judging historical `cli_version_measured` against later
+`AGY_MEASURED_VERSIONS`; live `validate --file <receipt>` with the matching
+packet flag re-reads the packet on disk and refuses any digest, version,
+measured-flag, identity, model, or head disagreement. `render` prints
+`Reviewer CLI: <version> (measured=<true|false>)` for AGY and
+`Reviewer CLI: <version>` for Claude when recorded.
+
 ## Codex rollout-facts CLI version policy (#2235)
 
 Following the #2220 warn-not-refuse policy, `FACTS_MEASURED_CLI_VERSIONS` in

@@ -91,6 +91,7 @@ legitimately about something other than one script is declared on the marker bel
 - `cpp-install-receipt` - persists cpp:init's observed step results. [reference](scripts/cpp-install-receipt.md)
 - `cpp-mcp-state` - private temporary run state for cpp:init across harness shells (#1587). [reference](scripts/cpp-mcp-state.md)
 - `cpp-memory` - harness-neutral entry point to the common-memory ledger. [reference](scripts/cpp-memory.md)
+- `cpp-python` - the one audited launcher for CPP module launches from command documents (#2233). [reference](scripts/cpp-python.md)
 - `delegated-core-vendor` - one shared lifecycle for the delegated drivers (#1011). [reference](scripts/delegated-core-vendor.md)
 - `delegated-run-check` - decides whether a delegated-model run actually succeeded (#798). [reference](scripts/delegated-run-check.md)
 - `deletion-accounting` - accounts for every line a diff deletes before it is pushed (#1031). [reference](scripts/deletion-accounting.md)

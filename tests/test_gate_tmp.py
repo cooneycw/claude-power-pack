@@ -246,6 +246,10 @@ def test_a_budget_that_is_not_a_positive_whole_number_is_refused_never_disabled(
 
 # --- the gate ------------------------------------------------------------------
 
+_MAKE_HANG_SLEEP_SECONDS = 120
+_TIMEOUT_KILL_SECONDS = 20
+_CHILD_READY_TIMEOUT_SECONDS = 60.0
+
 #: A `make` stand-in that writes into $TMPDIR the way pytest does - a basetemp
 #: tree including a write-protected directory - records the TMPDIR it saw, and
 #: then behaves as the test asks.
@@ -257,17 +261,49 @@ head -c 262144 /dev/zero > "$base/blob"
 chmod 0500 "$base/ro/inner" "$base/ro"
 case "${{STUB_MODE:-ok}}" in
   fail) exit 2 ;;
-  hang) : > "{started}"; exec sleep 60 ;;
+  hang) : > "{started}"; exec sleep {hang_sleep} ;;
 esac
 exit 0
 """
+
+
+def _wait_for_child_ready(
+    proc: subprocess.Popen[str],
+    ready: Path,
+    *,
+    timeout: float = _CHILD_READY_TIMEOUT_SECONDS,
+    poll_interval: float = 0.05,
+) -> None:
+    """Wait for a hanging gate to write its work marker without masking crashes or stalls (#2228)."""
+    deadline = time.monotonic() + timeout
+    while not ready.exists():
+        if proc.poll() is not None:
+            try:
+                out, err = proc.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                out, err = "", ""
+            tail = (err or out).strip()[-400:]
+            raise AssertionError(
+                f"child exited (rc={proc.returncode}) before becoming ready ({ready.name}); output tail: {tail!r}"
+            )
+        if time.monotonic() >= deadline:
+            raise AssertionError(
+                f"child never became ready within {timeout:g}s ({ready.name}) while still running"
+            )
+        time.sleep(poll_interval)
 
 
 def gate_env(tmp_path: Path, **extra: str) -> tuple[dict[str, str], Path]:
     bindir = tmp_path / "bin"
     bindir.mkdir(exist_ok=True)
     make = bindir / "make"
-    make.write_text(_MAKE.format(log=tmp_path / "make.tmpdir", started=tmp_path / "make.started"))
+    make.write_text(
+        _MAKE.format(
+            log=tmp_path / "make.tmpdir",
+            started=tmp_path / "make.started",
+            hang_sleep=_MAKE_HANG_SLEEP_SECONDS,
+        )
+    )
     make.chmod(0o755)
     (tmp_path / "Makefile").write_text("lint:\ntest:\ntypecheck:\nverify:\n")
     private = tmp_path / "tmp"
@@ -450,14 +486,43 @@ def _start_hanging_gate(tmp_path: Path, **extra: str) -> tuple[subprocess.Popen[
     gate = subprocess.Popen(argv, cwd=tmp_path, env=env, text=True,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
     started = tmp_path / "make.started"
-    deadline = time.monotonic() + 60
-    while not started.exists():
-        assert gate.poll() is None, gate.communicate()
-        assert time.monotonic() < deadline, "the gate never reached its work"
-        time.sleep(0.05)
+    try:
+        _wait_for_child_ready(gate, started)
+    except BaseException:
+        if gate.poll() is None:
+            os.killpg(gate.pid, signal.SIGKILL)
+            gate.communicate(timeout=10)
+        raise
     roots = [p for p in private.iterdir() if NAME.fullmatch(p.name)]
     assert len(roots) == 1
     return gate, private, roots[0]
+
+
+def test_wait_for_child_ready_distinguishes_early_exit_from_stall(tmp_path: Path) -> None:
+    assert _TIMEOUT_KILL_SECONDS < _MAKE_HANG_SLEEP_SECONDS
+    early = subprocess.Popen(
+        [sys.executable, "-c", "import sys; sys.stderr.write('gate-died-early\\n'); raise SystemExit(9)"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    with pytest.raises(AssertionError, match=r"child exited \(rc=9\) before becoming ready.*gate-died-early"):
+        _wait_for_child_ready(early, tmp_path / "make.started", timeout=5.0, poll_interval=0.01)
+
+    stalled = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        with pytest.raises(
+            AssertionError, match=r"child never became ready within 0\.1s \(make\.started\) while still running",
+        ):
+            _wait_for_child_ready(stalled, tmp_path / "make.started", timeout=0.1, poll_interval=0.01)
+    finally:
+        stalled.kill()
+        stalled.communicate(timeout=5)
 
 
 def test_sigterm_to_the_whole_gate_removes_its_root(tmp_path: Path) -> None:
@@ -477,13 +542,221 @@ def test_a_timeout_kill_removes_the_root(tmp_path: Path) -> None:
     with it and the EXIT trap removes the root within the removal's wait."""
     if shutil.which("timeout") is None:
         pytest.skip("requires timeout(1)")
+    assert _TIMEOUT_KILL_SECONDS < _MAKE_HANG_SLEEP_SECONDS
     env, private = gate_env(tmp_path, STUB_MODE="hang")
-    got = subprocess.run(["timeout", "-s", "TERM", "3", "bash", str(GATE)], cwd=tmp_path, env=env,
-                         capture_output=True, text=True, timeout=120)
-    assert got.returncode == 124, "precondition: the gate was stopped by the timeout"
+    got = subprocess.run(
+        ["timeout", "-s", "TERM", str(_TIMEOUT_KILL_SECONDS), "bash", str(GATE)],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert got.returncode == 124, f"precondition: the gate was stopped by the timeout\n{got.stdout}{got.stderr}"
+    assert (tmp_path / "make.started").exists(), (
+        f"child never became ready: gate did not reach make.started before timeout(1) fired at "
+        f"{_TIMEOUT_KILL_SECONDS}s\nstdout={got.stdout!r}\nstderr={got.stderr!r}"
+    )
     root = announced_root(got.stdout)
-    assert (tmp_path / "make.started").exists(), "precondition: killed while its work ran"
     assert f"FLOW_FINISH_GATE_TMP: removed {root}" in got.stdout, got.stdout
+    assert "FLOW_FINISH_GATE_EXIT=128" in got.stderr, got.stderr
+    assert list(private.iterdir()) == []
+
+
+def _wrap_python3_for_remove(tmp_path: Path, snippet: str) -> None:
+    """Intercept only `gate-tmp.sh` `remove` calls to python3 without altering earlier steps."""
+    real_python = shutil.which("python3")
+    assert real_python is not None
+    bindir = tmp_path / "bin"
+    bindir.mkdir(exist_ok=True)
+    wrapper = bindir / "python3"
+    wrapper.write_text(
+        "#!/usr/bin/env bash\n"
+        "for arg in \"$@\"; do\n"
+        "  if [[ \"$arg\" == \"remove\" ]]; then\n"
+        f"{snippet}\n"
+        "    break\n"
+        "  fi\n"
+        "done\n"
+        f"exec {real_python!r} \"$@\"\n",
+        encoding="utf-8",
+    )
+    wrapper.chmod(0o755)
+
+
+def test_double_sigterm_still_completes_cleanup_and_exit_marker(tmp_path: Path) -> None:
+    """Deterministic regression test for GNU timeout(1)'s double-SIGTERM race (#2228).
+
+    GNU timeout sends kill(pid, SIGTERM) followed by kill(0, SIGTERM). Without an
+    EXIT-trap signal shield in _gate_on_exit, the second SIGTERM kills bash/cleanup
+    mid-flight, leaving the scratch root behind and dropping FLOW_FINISH_GATE_EXIT.
+    """
+    marker = tmp_path / "remove.started"
+    release = tmp_path / "remove.release"
+    _wrap_python3_for_remove(
+        tmp_path,
+        f"    : > {str(marker)!r}\n"
+        f"    _n=0\n"
+        f"    while [[ ! -f {str(release)!r} && $_n -lt 750 ]]; do sleep 0.02; _n=$((_n + 1)); done",
+    )
+    gate, private, root = _start_hanging_gate(tmp_path)
+    try:
+        # First SIGTERM targets the gate shell (mirrors timeout's kill(pid, SIGTERM)).
+        os.kill(gate.pid, signal.SIGTERM)
+        # Wait until _gate_on_exit is demonstrably blocked inside gate_tmp_end's remove call.
+        deadline = time.monotonic() + 15.0
+        while not marker.exists() and gate.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert marker.exists(), "cleanup never reached remove after first SIGTERM"
+        assert gate.poll() is None, "gate exited before second SIGTERM could arrive during cleanup"
+        # Second SIGTERM hits the entire process group while removal is blocked.
+        os.killpg(gate.pid, signal.SIGTERM)
+        time.sleep(0.05)
+        release.write_text("", encoding="utf-8")
+        stdout, stderr = gate.communicate(timeout=30)
+    finally:
+        if gate.poll() is None:
+            os.killpg(gate.pid, signal.SIGKILL)
+            gate.communicate(timeout=10)
+    assert gate.returncode == -signal.SIGTERM, stdout + stderr
+    assert f"FLOW_FINISH_GATE_TMP: removed {root}" in stdout, stdout + stderr
+    assert "FLOW_FINISH_GATE_EXIT=128" in stderr, stderr
+    assert list(private.iterdir()) == []
+
+
+def test_stalled_cleanup_is_bounded_and_reported(tmp_path: Path) -> None:
+    """The EXIT-trap signal shield must never turn a stalled cleanup into a hang (#2228)."""
+    if shutil.which("timeout") is None:
+        pytest.skip("requires timeout(1)")
+    _wrap_python3_for_remove(tmp_path, "    exec sleep 60")
+    gate, private, root = _start_hanging_gate(
+        tmp_path,
+        CPP_GATE_TMP_REMOVE_WAIT_SECONDS="0",
+        CPP_GATE_TMP_CLEANUP_TIMEOUT_SECONDS="5",
+    )
+    try:
+        started = time.monotonic()
+        os.killpg(gate.pid, signal.SIGTERM)
+        stdout, stderr = gate.communicate(timeout=30)
+        elapsed = time.monotonic() - started
+    finally:
+        if gate.poll() is None:
+            os.killpg(gate.pid, signal.SIGKILL)
+            gate.communicate(timeout=10)
+        if root.exists():
+            shutil.rmtree(root, ignore_errors=True)
+    assert elapsed < 20.0, f"stalled cleanup took {elapsed:.2f}s (expected bounded near 5s)"
+    assert gate.returncode == -signal.SIGTERM, stdout + stderr
+    assert "cleanup timed out after 5s" in stdout, stdout + stderr
+    assert "FLOW_FINISH_GATE_EXIT=128" in stderr, stderr
+
+
+def test_stalled_cleanup_is_bounded_without_timeout_binary(tmp_path: Path) -> None:
+    """When timeout(1) is absent from PATH, the python3 watchdog still bounds cleanup (#2228)."""
+    notimeout = tmp_path / "notimeout"
+    notimeout.mkdir()
+    for directory in ("/usr/local/bin", "/usr/bin", "/bin"):
+        if not os.path.isdir(directory):
+            continue
+        for name in os.listdir(directory):
+            if name == "timeout" or (notimeout / name).exists() or (notimeout / name).is_symlink():
+                continue
+            (notimeout / name).symlink_to(os.path.join(directory, name))
+    _wrap_python3_for_remove(tmp_path, "    exec sleep 60")
+    no_timeout_path = f"{tmp_path / 'bin'}:{notimeout}"
+    assert shutil.which("timeout", path=no_timeout_path) is None, "precondition: timeout is absent"
+    assert shutil.which("python3", path=no_timeout_path) is not None, "precondition: python3 is present"
+    gate, private, root = _start_hanging_gate(
+        tmp_path,
+        PATH=no_timeout_path,
+        CPP_GATE_TMP_REMOVE_WAIT_SECONDS="0",
+        CPP_GATE_TMP_CLEANUP_TIMEOUT_SECONDS="5",
+    )
+    try:
+        started = time.monotonic()
+        os.killpg(gate.pid, signal.SIGTERM)
+        stdout, stderr = gate.communicate(timeout=30)
+        elapsed = time.monotonic() - started
+    finally:
+        if gate.poll() is None:
+            os.killpg(gate.pid, signal.SIGKILL)
+            gate.communicate(timeout=10)
+        if root.exists():
+            shutil.rmtree(root, ignore_errors=True)
+    assert elapsed < 20.0, f"stalled cleanup without timeout took {elapsed:.2f}s (expected bounded near 5s)"
+    assert gate.returncode == -signal.SIGTERM, stdout + stderr
+    assert "cleanup timed out after 5s" in stdout, stdout + stderr
+    assert "FLOW_FINISH_GATE_EXIT=128" in stderr, stderr
+
+
+@pytest.mark.parametrize("stub_rc", [124, 125, 137])
+def test_cleanup_launch_and_immediate_kill_failures_are_reported(tmp_path: Path, stub_rc: int) -> None:
+    """Signal-path child exit 124/125/137 must report failure, not watchdog timeout (#2228)."""
+    _wrap_python3_for_remove(tmp_path, f"    exit {stub_rc}")
+    gate, private, root = _start_hanging_gate(
+        tmp_path,
+        CPP_GATE_TMP_REMOVE_WAIT_SECONDS="0",
+        CPP_GATE_TMP_CLEANUP_TIMEOUT_SECONDS="5",
+    )
+    try:
+        os.killpg(gate.pid, signal.SIGTERM)
+        stdout, stderr = gate.communicate(timeout=30)
+        assert f"FLOW_FINISH_GATE_TMP: retained {root} (cleanup failed with exit {stub_rc};" in stdout, (
+            stdout + stderr
+        )
+        assert "cleanup timed out" not in stdout, stdout
+        assert stderr.rstrip().splitlines()[-1] == "FLOW_FINISH_GATE_EXIT=128", stderr
+    finally:
+        if gate.poll() is None:
+            os.killpg(gate.pid, signal.SIGKILL)
+            gate.communicate(timeout=10)
+        for entry in private.iterdir():
+            shutil.rmtree(entry, ignore_errors=True)
+
+
+def test_announced_exit_runs_cleanup_unbounded(tmp_path: Path) -> None:
+    """Announced exits must run gate_tmp_end unbounded even with a 1s signal cleanup knob (#2228)."""
+    _wrap_python3_for_remove(tmp_path, "    sleep 2")
+    got, private = run_gate(
+        tmp_path,
+        CPP_GATE_TMP_REMOVE_WAIT_SECONDS="0",
+        CPP_GATE_TMP_CLEANUP_TIMEOUT_SECONDS="1",
+    )
+    root = announced_root(got.stdout)
+    assert got.returncode == 0, got.stdout + got.stderr
+    assert f"FLOW_FINISH_GATE_TMP: removed {root}" in got.stdout, got.stdout
+    assert "cleanup timed out" not in got.stdout, got.stdout
+    assert got.stderr.splitlines()[-1] == "FLOW_FINISH_GATE_EXIT=0", got.stderr
+    assert list(private.iterdir()) == []
+
+
+def test_signal_cleanup_exceeding_old_20s_bound_completes_under_default_bound(tmp_path: Path) -> None:
+    """Signal-path cleanup taking >20s must finish cleanly under the default 600s bound (#2228)."""
+    _wrap_python3_for_remove(tmp_path, "    sleep 22")
+    gate, private, root = _start_hanging_gate(tmp_path, CPP_GATE_TMP_REMOVE_WAIT_SECONDS="0")
+    try:
+        os.killpg(gate.pid, signal.SIGTERM)
+        stdout, stderr = gate.communicate(timeout=60)
+    finally:
+        if gate.poll() is None:
+            os.killpg(gate.pid, signal.SIGKILL)
+            gate.communicate(timeout=10)
+        if root.exists():
+            shutil.rmtree(root, ignore_errors=True)
+    assert gate.returncode == -signal.SIGTERM, stdout + stderr
+    assert f"FLOW_FINISH_GATE_TMP: removed {root}" in stdout, stdout + stderr
+    assert "cleanup timed out" not in stdout, stdout + stderr
+    assert "FLOW_FINISH_GATE_EXIT=128" in stderr, stderr
+    assert list(private.iterdir()) == []
+
+
+@pytest.mark.parametrize("bad_timeout", ["0", "-1", "3601", "abc", "5.5"])
+def test_invalid_cleanup_timeout_is_refused_before_work(tmp_path: Path, bad_timeout: str) -> None:
+    """Invalid CPP_GATE_TMP_CLEANUP_TIMEOUT_SECONDS values fail fast before creating a root (#2228)."""
+    got, private = run_gate(tmp_path, CPP_GATE_TMP_CLEANUP_TIMEOUT_SECONDS=bad_timeout)
+    assert got.returncode == 1, got.stdout + got.stderr
+    assert "CPP_GATE_TMP_CLEANUP_TIMEOUT_SECONDS must be an integer 1-3600 seconds" in got.stdout, got.stdout
+    assert not (tmp_path / "make.tmpdir").exists()
     assert list(private.iterdir()) == []
 
 

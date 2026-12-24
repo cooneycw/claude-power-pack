@@ -1,6 +1,6 @@
 ---
 description: Get credentials securely with masking
-allowed-tools: Bash(python:*), Bash(PYTHONPATH=*), Read(*.py), Read(*.env)
+allowed-tools: Bash(python:*), Bash(PYTHONPATH=*), Bash("${HOME}/Projects/claude-power-pack/scripts/cpp-python.sh":*), Read(*.py), Read(*.env)
 ---
 
 # Get Credentials
@@ -56,5 +56,5 @@ Connection String: postgresql://developer:****@localhost:5432/myapp_dev
 ## Run Command
 
 ```bash
-PYTHONPATH="${HOME}/Projects/claude-power-pack" uv run --project "${HOME}/Projects/claude-power-pack" python -m lib.creds get "$@"
+"${HOME}/Projects/claude-power-pack/scripts/cpp-python.sh" -m lib.creds get "$@"
 ```

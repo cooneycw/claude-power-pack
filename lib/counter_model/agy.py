@@ -23,6 +23,7 @@ from .adapter import (
     EvidenceUnknown,
     ModelRecordRule,
     bare_model,
+    snapshot_json_object,
 )
 
 _COMMAND_OUTPUT_MARKER = "Command exited with code 0.\n\nCommand output:\n"
@@ -41,6 +42,113 @@ AGY_PLACEHOLDER_MODELS = frozenset({
     "default",
 })
 _EXIT_CODE_LINE_RE = re.compile(r"^Command exited with code (\d+)\.$")
+AGY_VERSION_TOKEN_RE = re.compile(r"\A[0-9]+(?:\.[0-9]+){1,3}(?:[-+][A-Za-z0-9.-]{1,32})?\Z")
+_HEX64_RE = re.compile(r"\A[0-9a-f]{64}\Z")
+
+
+def load_bound_agy_packet(
+    packet_path: Path,
+    *,
+    role: str,
+    expected_conversation_id: str | None = None,
+    expected_head: str | None = None,
+    expected_patch_sha256: str | None = None,
+    rejudge_measured: bool = True,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Read, validate, and cross-check an AGY run packet (agy-run/1 or agy-run-exec/1; #2230).
+
+    When ``rejudge_measured`` is True (write time), ``agy_version_measured`` must match the
+    current ``AGY_MEASURED_VERSIONS`` table. When False (live ``validate`` against a
+    historical packet), historical ``False`` flags are preserved across later table additions
+    while a positive ``True`` claim requires ``agy_run.version_was_ever_measured`` (sourced
+    strictly from the trusted CPP ``lib/agy_run.py``, never from the reviewed checkout).
+    """
+    source, packet = snapshot_json_object(packet_path, label="AGY run packet")
+    try:
+        import lib.agy_run as agy_run
+    except ImportError as exc:
+        raise EvidenceUnknown(f"AGY packet validator unavailable: {exc}") from exc
+
+    cli_version = packet.get("agy_version")
+    cli_version_measured = packet.get("agy_version_measured")
+    if not isinstance(cli_version, str) or not AGY_VERSION_TOKEN_RE.fullmatch(cli_version):
+        raise EvidenceRefused(f"AGY packet cli_version {cli_version!r} is malformed")
+    if "agy_version_measured" not in packet:
+        raise EvidenceRefused("AGY packet has no agy_version_measured (written before #2220?)")
+    if type(cli_version_measured) is not bool:
+        raise EvidenceRefused("AGY packet agy_version_measured must be a boolean")
+
+    if not rejudge_measured and cli_version_measured is True:
+        if not agy_run.version_was_ever_measured(cli_version):
+            raise EvidenceRefused(
+                f"AGY packet claims agy_version_measured=true for unmeasured version {cli_version!r}"
+            )
+
+    to_validate = (
+        packet
+        if rejudge_measured
+        else dict(packet, agy_version_measured=agy_run.version_is_measured(cli_version))
+    )
+
+    schema = packet.get("schema")
+    if role == "reviewer":
+        if schema != agy_run.PACKET_SCHEMA:
+            raise EvidenceRefused(
+                f"reviewer AGY packet must use schema {agy_run.PACKET_SCHEMA!r}, got {schema!r}"
+            )
+        try:
+            agy_run.validate_packet(to_validate)
+        except agy_run.Refused as exc:
+            raise EvidenceRefused(f"invalid AGY review packet: {exc}") from exc
+        if packet.get("command") != "code-review":
+            raise EvidenceRefused(
+                f"reviewer AGY packet must record command 'code-review', got {packet.get('command')!r}"
+            )
+        pkt_source = packet.get("source") or {}
+        if not isinstance(pkt_source.get("base"), str) or not pkt_source["base"].strip():
+            raise EvidenceRefused("reviewer AGY packet missing source.base")
+        pkt_patch_sha = pkt_source.get("patch_sha256")
+        if not isinstance(pkt_patch_sha, str) or not _HEX64_RE.fullmatch(pkt_patch_sha):
+            raise EvidenceRefused("reviewer AGY packet has invalid source.patch_sha256")
+        if expected_patch_sha256 is not None and pkt_patch_sha != expected_patch_sha256:
+            raise EvidenceRefused(
+                f"AGY packet source.patch_sha256 {pkt_patch_sha!r} disagrees with "
+                f"reviewed patch {expected_patch_sha256!r}"
+            )
+    elif role == "implementer":
+        if schema != agy_run.EXEC_PACKET_SCHEMA:
+            raise EvidenceRefused(
+                f"implementer AGY packet must use schema {agy_run.EXEC_PACKET_SCHEMA!r}, got {schema!r}"
+            )
+        try:
+            agy_run.validate_exec_packet(to_validate)
+        except agy_run.Refused as exc:
+            raise EvidenceRefused(f"invalid AGY exec packet: {exc}") from exc
+    else:
+        raise EvidenceRefused(f"unsupported role {role!r} for AGY packet")
+
+    conv_id = _validate_conversation_id(packet.get("conversation_id"))
+    if expected_conversation_id is not None:
+        expected_conv = _validate_conversation_id(expected_conversation_id)
+        if conv_id != expected_conv:
+            raise EvidenceRefused(
+                f"AGY packet conversation_id {conv_id!r} disagrees with selector {expected_conv!r}"
+            )
+
+    if expected_head is not None and schema == agy_run.PACKET_SCHEMA:
+        packet_head = (packet.get("source") or {}).get("head")
+        if packet_head != expected_head:
+            raise EvidenceRefused(
+                f"AGY packet source.head {packet_head!r} disagrees with reviewed head {expected_head!r}"
+            )
+
+    return source, {
+        "schema": schema,
+        "conversation_id": conv_id,
+        "cli_version": cli_version,
+        "cli_version_measured": cli_version_measured,
+        "packet": packet,
+    }
 
 
 def default_agy_brain_dir() -> Path:
@@ -274,8 +382,40 @@ class AgyAdapter:
         else:
             raise EvidenceUnknown(f"unsupported AGY selector kind {kind!r}")
 
-        sources = (*request.pre_sources, source)
-        observed_paths = (*request.pre_observed_paths, path)
+        pre_sources = list(request.pre_sources)
+        pre_observed_paths = list(request.pre_observed_paths)
+        packet_bound: dict[str, Any] | None = None
+        packet_source: dict[str, Any] | None = None
+        packet_opt = request.options.get("agy_packet")
+        if packet_opt is not None:
+            if kind != "agy_conversation_id" or conv_id is None:
+                raise EvidenceRefused(
+                    "AGY run packet binding requires an agy_conversation_id selector"
+                )
+            packet_path = Path(packet_opt)
+            preloaded = request.options.get("_preloaded_packet")
+            if isinstance(preloaded, tuple) and len(preloaded) == 2:
+                packet_source, packet_bound = preloaded
+                if packet_bound.get("conversation_id") != conv_id:
+                    raise EvidenceRefused(
+                        f"AGY packet conversation_id {packet_bound.get('conversation_id')!r} "
+                        f"disagrees with selector {conv_id!r}"
+                    )
+            else:
+                packet_source, packet_bound = load_bound_agy_packet(
+                    packet_path,
+                    role=request.role,
+                    expected_conversation_id=conv_id,
+                    expected_head=request.options.get("expected_head"),
+                    expected_patch_sha256=request.options.get("expected_patch_sha256"),
+                )
+            if packet_path.resolve() == path.resolve() or packet_source["path"] == source["path"]:
+                raise EvidenceRefused("AGY run packet must be distinct from the transcript file")
+            pre_sources.append(packet_source)
+            pre_observed_paths.append(packet_path)
+
+        sources = (*pre_sources, source)
+        observed_paths = (*pre_observed_paths, path)
         models: set[str] = set()
         for record in records:
             _validate_truncated_fields(record)
@@ -343,6 +483,10 @@ class AgyAdapter:
         evidence: dict[str, Any] = {"transcript": source["path"]}
         if conv_id is not None:
             evidence["agy_conversation_id"] = conv_id
+        if packet_bound is not None and packet_source is not None:
+            evidence["run_packet"] = packet_source["path"]
+            evidence["cli_version"] = packet_bound["cli_version"]
+            evidence["cli_version_measured"] = packet_bound["cli_version_measured"]
         return AdapterResult(
             runtime=self.runtime,
             kind=kind,

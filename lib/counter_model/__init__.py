@@ -17,14 +17,17 @@ from .adapter import (
     is_valid_relative_posix_path,
     redact_home_account,
     select_one,
+    snapshot_json_object,
     snapshot_jsonl,
     strict_records,
     verify_adapter_result,
 )
 from .agy import (
     AGY_PLACEHOLDER_MODELS,
+    AGY_VERSION_TOKEN_RE,
     AgyAdapter,
     default_agy_brain_dir,
+    load_bound_agy_packet,
 )
 from .claude import (
     ClaudeAdapter,
@@ -32,6 +35,7 @@ from .claude import (
     derive_implementer_from_session,
     eligible_assistant_model,
     is_harness_synthesised,
+    load_bound_claude_packet,
 )
 from .codex import (
     NO_ROLLOUT_HINT,
@@ -66,6 +70,7 @@ def build_default_registry(
 
 __all__ = [
     "AGY_PLACEHOLDER_MODELS",
+    "AGY_VERSION_TOKEN_RE",
     "AdapterRegistry",
     "AdapterRequest",
     "AdapterResult",
@@ -92,8 +97,11 @@ __all__ = [
     "eligible_assistant_model",
     "is_harness_synthesised",
     "is_valid_relative_posix_path",
+    "load_bound_agy_packet",
+    "load_bound_claude_packet",
     "redact_home_account",
     "select_one",
+    "snapshot_json_object",
     "snapshot_jsonl",
     "strict_records",
     "verify_adapter_result",

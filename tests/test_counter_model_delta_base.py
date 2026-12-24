@@ -2827,27 +2827,71 @@ def test_pass4_promisor_missing_target_inter_hunk_claude_parity_and_plan_rebindi
         assert "FLOW_FINISH_GATE_COUNTER_MODEL: receipt:" in gate_res.stdout
 
 
-def test_pass5_delta_transport_observation_tree_woodpecker_expansion_and_authority(
-    tmp_path: Path,
+@pytest.fixture
+def _pass5_two_commit_fx(tmp_path: Path):
+    """Shared two-commit fixture for #2228-split Pass-5 regressions."""
+    return _setup_two_commit_branch_and_evidence(tmp_path), _load_receipt_module()
+
+
+def _write_pass5_good_full_receipt(tmp_path: Path, fx) -> dict:
+    good_full_dir = tmp_path / "full-right-base"
+    good_full = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "write",
+            "--dir",
+            str(good_full_dir),
+            "--issue",
+            "2137",
+            "--branch",
+            "issue-2137-delta",
+            "--status",
+            "ran",
+            "--implementer-agy-conversation-id",
+            fx.conv_id,
+            "--agy-brain-dir",
+            str(fx.brain),
+            "--reviewer-exec-log",
+            str(fx.full_exec_log),
+            "--codex-sessions-dir",
+            str(fx.codex_sessions),
+            "--review-tree",
+            str(fx.obs_full),
+            "--scope",
+            "full",
+            "--review-base",
+            "origin/main",
+            "--network",
+            "blocked",
+            "--local-credentials",
+            "absent",
+            "--required",
+            "--passes",
+            "1",
+            "--accepted",
+            "0",
+            "--rejected",
+            "0",
+            "--deferred",
+            "0",
+        ],
+        cwd=fx.repo,
+        env=fx.env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert good_full.returncode == 0, good_full.stderr
+    [good_receipt_path] = list(good_full_dir.glob("*.json"))
+    return json.loads(good_receipt_path.read_text(encoding="utf-8"))
+
+
+def test_pass5_delta_rebind_and_observation_identity(
+    tmp_path: Path, _pass5_two_commit_fx,
 ) -> None:
-    """Pass-5 HIGH 1..5, MEDIUM 1..4, LOW 1..2 regressions:
-    - HIGH 1: Delta review transcript (C1..C2) cannot be rebound as scope=full via --review-base origin/main.
-    - HIGH 2: Full-scope required verification rejects observations naming a different head or committed tree.
-    - HIGH 3 & LOW 1: Woodpecker `${var}` pre-expansion on detached `release` origin + real prepare-default-ref.
-    - HIGH 4: Controls succeed with Git exclusively on staged PATH and return 3 when removed.
-    - MEDIUM 1..3: Shared archival/live authority rejects stale feature origin/HEAD & stale moved verified
-      default, while accepting ordinary full clones with older archive tracking branches.
-    - MEDIUM 4: Canonical `--full-index` diff parity across core.abbrev=12 vs 40 in both producers and fixture.
-    - LOW 2: Real `check-negative-controls.py --verify-provenance` execution for the registered controls.
-    """
-    import hashlib
-    import re
-
-    from lib import claude_run
-    from tests.counter_model_fixtures import _canonical_patch_sha256
-
-    fx = _setup_two_commit_branch_and_evidence(tmp_path)
-    mod = _load_receipt_module()
+    """Pass-5 HIGH 1 & HIGH 2 (split 1/5 for #2228): delta rebind refusal and observation identity."""
+    fx, mod = _pass5_two_commit_fx
 
     # 1. HIGH 1: Actual delta rollout (fx.delta_exec_log, containing C1..C2 patch + C2 HEAD probe)
     # paired with a full-measured observation bound to fx.delta_exec_log and supplied with
@@ -3011,57 +3055,7 @@ def test_pass5_delta_transport_observation_tree_woodpecker_expansion_and_authori
     assert wrong_base.returncode == 1
     assert "refuses scope=full on a delta" in wrong_base.stderr
 
-    good_full_dir = tmp_path / "full-right-base"
-    good_full = subprocess.run(
-        [
-            sys.executable,
-            str(SCRIPT),
-            "write",
-            "--dir",
-            str(good_full_dir),
-            "--issue",
-            "2137",
-            "--branch",
-            "issue-2137-delta",
-            "--status",
-            "ran",
-            "--implementer-agy-conversation-id",
-            fx.conv_id,
-            "--agy-brain-dir",
-            str(fx.brain),
-            "--reviewer-exec-log",
-            str(fx.full_exec_log),
-            "--codex-sessions-dir",
-            str(fx.codex_sessions),
-            "--review-tree",
-            str(fx.obs_full),
-            "--scope",
-            "full",
-            "--review-base",
-            "origin/main",
-            "--network",
-            "blocked",
-            "--local-credentials",
-            "absent",
-            "--required",
-            "--passes",
-            "1",
-            "--accepted",
-            "0",
-            "--rejected",
-            "0",
-            "--deferred",
-            "0",
-        ],
-        cwd=fx.repo,
-        env=fx.env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert good_full.returncode == 0, good_full.stderr
-    [good_receipt_path] = list(good_full_dir.glob("*.json"))
-    good_receipt = json.loads(good_receipt_path.read_text(encoding="utf-8"))
+    good_receipt = _write_pass5_good_full_receipt(tmp_path, fx)
 
     # 2. HIGH 2: Observation identity — before/after observations from C1 or with C1's tree on a C2 receipt MUST fail!
     c1_tree = _git(fx.repo, fx.env, "rev-parse", f"{fx.c1}^{{tree}}")
@@ -3080,6 +3074,15 @@ def test_pass5_delta_transport_observation_tree_woodpecker_expansion_and_authori
         wrong_obs_tree["reviewed_artifact"]["tree_observation"][side]["tree"] = c1_tree
     assert mod.validate(wrong_obs_tree, required=True, repo_root=fx.repo), "accepted mismatched tree on C2 receipt"
     assert mod.required_review_problems(wrong_obs_tree, repo_root=fx.repo)
+
+
+def test_pass5_prepare_default_ref_and_woodpecker_expansion(
+    tmp_path: Path, _pass5_two_commit_fx,
+) -> None:
+    """Pass-5 HIGH 3 & LOW 1 (split 2/5 for #2228): prepare-default-ref CLI handoff and Woodpecker expansion."""
+    import re
+
+    fx, _mod = _pass5_two_commit_fx
 
     # 3. HIGH 3 & LOW 1: Real prepare-default-ref CLI handoff + Woodpecker `${var}` pre-expansion on non-main `release`!
     rel_origin = tmp_path / "rel-origin.git"
@@ -3350,6 +3353,9 @@ def test_pass5_delta_transport_observation_tree_woodpecker_expansion_and_authori
         )
         assert _git(wp_det, wp_det_env, "config", "--local", "--get", "counterModel.verifiedDefaultOid") == fx.m0
 
+
+def test_pass5_controls_staged_git_path_and_missing_git(tmp_path: Path) -> None:
+    """Pass-5 HIGH 4 & Pass-6 MEDIUM 4 (split 3/5 for #2228): staged-only Git PATH witness and missing-git exit 3."""
     # 4. HIGH 4 & Pass-6 MEDIUM 4: Logging Git wrapper in staged-only PATH proves child Git execution
     # actually routed through the staged directory (not a dropped-PATH fallback to /usr/bin/git);
     # removing the wrapper exits 3!
@@ -3433,6 +3439,19 @@ def test_pass5_delta_transport_observation_tree_woodpecker_expansion_and_authori
         assert no_git_res.returncode == 3, (
             f"{runner} did not return 3 without git:\n{no_git_res.stdout}\n{no_git_res.stderr}"
         )
+
+
+def test_pass5_default_authority_and_canonical_diff_parity(
+    tmp_path: Path, _pass5_two_commit_fx,
+) -> None:
+    """Pass-5 MEDIUM 1..4 (split 4/5 for #2228): archival/live default authority and canonical diff parity."""
+    import hashlib
+
+    from lib import claude_run
+    from tests.counter_model_fixtures import _canonical_patch_sha256
+
+    fx, mod = _pass5_two_commit_fx
+    good_receipt = _write_pass5_good_full_receipt(tmp_path, fx)
 
     # 5. MEDIUM 1 & MEDIUM 3:
     # - MEDIUM 3: Ordinary full clone (network URL, NO counterModel.verifiedDefault*, origin/HEAD -> origin/main=M1,
@@ -3523,6 +3542,9 @@ def test_pass5_delta_transport_observation_tree_woodpecker_expansion_and_authori
     assert extra_12[".claude-run-input/patch.diff"] == patch_40, "claude_run.build_prompt diverged under core.abbrev=12"
     assert sha_fixture_12 == hashlib.sha256(patch_40).hexdigest()
 
+
+def test_pass5_registered_control_strict_verify_provenance(tmp_path: Path) -> None:
+    """Pass-5 LOW 2 & Pass-6 HIGH 8 (split 5/5 for #2228): strict --verify-provenance positive & negative control."""
     # 7. Pass-6 HIGH 8: Exercise registered control through `check-negative-controls.py --strict --verify-provenance`
     # against an owned complete Git history (independent of whether CI's `validate` step checkout is shallow),
     # asserting exact provenance verdict and `compared=1 uncompared=0`, PLUS a negative unavailable-anchor case
