@@ -43,12 +43,19 @@ known to exist. `--uv-python V` adds `--python V --no-python-downloads`;
 `--uv-env DIR` sets `UV_PROJECT_ENVIRONMENT` for CPP's own environment after the
 scrub. The launcher `exec`s, so its exit status is the module's.
 
-For `-c`, Python's own parser reads the code first and the launcher refuses
-unless some statement imports `lib` or `lib.<name>`; only then does the code
-run, as `__main__` with `sys.argv[0] == "-c"`. A text match was tried first and
-kept rejecting valid spellings (aliases, continued lines); the parser has no
-such gaps. A dynamic `__import__("lib.x")` is not an import statement and is
-refused.
+`-c CODE` is handed to `python -c` unchanged. It runs arbitrary Python in CPP's
+environment, by design: the launcher's guarantees are the environment and the
+import path, not the code. It does not inspect the code and does not restrict
+what the code does. (A check that the code imports `lib` was tried and removed:
+whoever can call the launcher can call python, so it was no boundary, and
+re-implementing what `python -c` already does kept producing wrong answers.)
+What `-m` takes IS checked: the module must be `lib.<name>`.
+
+The launcher's own shell variables carry a `cppl_` prefix. Bash keeps the export
+attribute of an inherited variable it assigns to, so an unprefixed `MODE` or
+`UV_PYTHON` would rewrite the caller's exported value for everything started
+below; the caller's `UV_PYTHON` in particular must reach uv and the target
+untouched.
 
 The caller's `PATH` and `UV_PROJECT_ENVIRONMENT` are handed to `lib.cicd` as
 `CPP_RUNNER_TARGET_PATH`, `CPP_RUNNER_TARGET_PATH_PRESENT`,
@@ -76,8 +83,9 @@ had it, removed when not) and drops every `CPP_CALLER_*` and
 From its own location first: it resolves its path through every symbolic link
 (at most 40 hops) and takes the parent of `scripts/`. That directory is the root
 only if it holds `lib/cicd/__init__.py`, `pyproject.toml` and `CLAUDE.md`, and
-`pyproject.toml` names the project `claude-power-pack` (any TOML spacing or
-quoting). The name check is what stops a tree that merely has those three files
+`pyproject.toml`'s `[project]` table names the project `claude-power-pack` (any
+TOML indentation, spacing or quoting; a `name` under another table does not
+count). The name check is what stops a tree that merely has those three files
 from being adopted.
 
 When its own location is not a root - a copy outside a checkout, or the copy
@@ -112,13 +120,12 @@ this boundary.
 ### Refusals
 
 Exit 64, one line on standard error beginning `cpp-python: refused -`, and
-none of the caller's module or code runs: no `-m` or `-c`; a module that is not
-`lib.<name>`; `-c` code that does not parse, or that has no statement importing
-`lib` (this keeps the launcher from being a general Python runner - it is not a
-sandbox); any other leading
-option; `--system` with a `python3` older than 3.11, which has no `-P`, or one
-that cannot be run at all (reported as such, not as old); no
-trusted `uv`, `python3`, `env` or `readlink`; no CPP checkout found.
+nothing is started: no `-m` or `-c`; a `-m` argument that is not `lib.<name>`;
+any other leading option; an option missing its value; `--system` with a
+`python3` older than 3.11, which has no `-P`, or one that cannot be run at all
+(reported as such, not as old); no trusted `uv`, `python3`, `bash`, `env` or
+`readlink`; no CPP checkout found. Anything that goes wrong after Python starts
+is Python's own: its traceback and its exit status.
 
 ### Generated copies
 

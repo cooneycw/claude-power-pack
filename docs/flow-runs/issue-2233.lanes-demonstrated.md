@@ -16,7 +16,7 @@
 | CI shape identity | demonstrated by the PR pipeline, recorded in the PR body | - |
 | Source permissions | passed | `codex-baseline.json` re-derived by `attribute-input-delta.py` in a fresh clone under umask 022; the launcher is `100755` in the index; the generated members' modes are compared by `tests/test_antigravity_codex_parity.py` (green on pretest50, which runs under umask 022) |
 | Home and temporary paths | passed | throwaway HOME throughout; the launcher reached through one and five symlink hops; a HOME kept in git |
-| Tool discovery | passed | fake `uv`, `python`, `python3`, `env`, `readlink`, `bash` and `sh` first on an in-tree, relative, `.` and empty `PATH` entry, each with a positive control; a missing trusted `uv`, `env`, `readlink`, `python3` or `bash` refused by name; `--system` on a `PATH` with no uv |
+| Tool discovery | passed | fake `uv`, `python`, `python3`, `env`, `readlink`, `bash` and `sh` first on an in-tree, relative, `.` and empty `PATH` entry, with one positive control per fake; a missing trusted `uv`, `env`, `readlink`, `python3` or `bash` refused by name; `--system` on a `PATH` with no uv |
 | CI environment | not applicable | no `CI=true` branching |
 | Reader: `scripts/codex-skill-sync.py` | tested against real output | real generation of the ten mirrors; bundled launcher byte-identical to the source |
 | Reader: `lib/antigravity_commands.py` | tested against real output | real build; the generated block executed |
@@ -32,6 +32,12 @@
 Not exercised, stated rather than implied: the launcher's own 40-hop bound on
 its readlink loop. Linux refuses to open a path through more than 40 links, so
 a longer chain fails before the script's first line.
+
+Changed after approval, on the orchestrator's ruling after Codex pass 3 (the
+acceptance was amended on the issue): the launcher no longer inspects `-c` code.
+`-c` goes to `python -c` unchanged; the `-m` argument is still checked. The
+installers `/cpp:init` and `/cpp:update` are readers of `scripts/` as a whole
+(they link every executable there); they are unchanged and not exercised here.
 
 Corrected after approval: the gate condition that the launcher is not installed
 into `~/.claude/scripts` could not hold, because the installers link every

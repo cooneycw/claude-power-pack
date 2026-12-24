@@ -80,9 +80,9 @@ _INTERPRETER = r"(?:python[0-9.]*|\$\{?[A-Za-z_]*PYTHON[A-Za-z_]*\}?)"
 _FLAGS = r"(?:\s+-(?:[XW]\s*[^\s-]\S*|[A-Za-z]+))*?"
 #: `python -m lib.x`, `python -P -m lib.x`, `python -Bm lib.x`, `python -mlib.x`,
 #: `python -m "lib.x"`, `python -X utf8 -m lib.x`.
-_DIRECT_MODULE = re.compile(rf"(?<![\w.-]){_INTERPRETER}\"?{_FLAGS}\s+-[A-Za-z]*m\s*[\"']?lib\.")
+_DIRECT_MODULE = re.compile(rf"(?<![\w.-]){_INTERPRETER}[\"']?{_FLAGS}\s+-[A-Za-z]*m\s*[\"']?lib\.")
 #: `python -c`, `python -B -c`, `python -Bc`, then the code that follows.
-_DIRECT_CODE = re.compile(rf"(?<![\w.-]){_INTERPRETER}\"?{_FLAGS}\s+-[A-Za-z]*c(?=[\s'\"])")
+_DIRECT_CODE = re.compile(rf"(?<![\w.-]){_INTERPRETER}[\"']?{_FLAGS}\s+-[A-Za-z]*c(?=[\s'\"$])")
 _LIB_IMPORT = re.compile(
     r"(?:^|[;\s])(?:import\s+(?:[\w.]+(?:\s+as\s+\w+)?\s*,\s*)*lib(?:[.,;\s]|$)|from\s+lib[.\s])", re.MULTILINE)
 #: The launcher as the COMMAND WORD of a statement: at the start of a line, or
@@ -131,15 +131,14 @@ def shell_text(markdown: str) -> list[tuple[int, str]]:
 
 
 def imports_lib(code: str) -> bool:
-    """Whether Python code imports `lib`: by Python's own parser when the text
-    parses, and by the textual pattern as well, so code the shell would still
-    interpolate (and that therefore does not parse here) is not waved through."""
-    if _LIB_IMPORT.search(code):
-        return True
+    """Whether Python code imports `lib`. Python's own parser decides whenever
+    the text parses, so a string that merely MENTIONS an import is not one. The
+    textual pattern is the fallback for code that does not parse here, which is
+    usually code the shell would still interpolate."""
     try:
         tree = ast.parse(code)
     except SyntaxError:
-        return False
+        return bool(_LIB_IMPORT.search(code))
     for node in ast.walk(tree):
         if isinstance(node, ast.Import) and any(a.name == "lib" or a.name.startswith("lib.") for a in node.names):
             return True
@@ -150,14 +149,21 @@ def imports_lib(code: str) -> bool:
 
 
 def _quoted_code(text: str, start: int) -> str:
-    """The code argument that follows a `-c` at `start`: a quoted string, else the rest of the line."""
+    """The code argument that follows a `-c` at `start`: a quoted string (plain,
+    or bash's `$'...'` with its escapes decoded), else the rest of the line."""
     rest = text[start:].lstrip()
+    ansi_c = rest.startswith("$'")
+    if ansi_c:
+        rest = rest[1:]
     if rest[:1] in "'\"":
         quote = rest[0]
         end = 1
         while end < len(rest) and not (rest[end] == quote and rest[end - 1] != "\\"):
             end += 1
-        return rest[1:end]
+        body = rest[1:end]
+        if ansi_c:
+            body = body.replace("\\n", "\n").replace("\\t", "\t").replace("\\'", "'").replace("\\\\", "\\")
+        return body
     return rest.split("\n", 1)[0]
 
 
@@ -220,6 +226,10 @@ def _doc(body: str) -> str:
     "python -c 'if True:\n    from lib import creds'",
     '"$CPP_DIR/script/cpp-python.sh" -m lib.creds list',
     '/tmp/elsewhere/scripts/cpp-python.sh -m lib.creds list',
+    "'/usr/bin/python3' -m lib.creds list",
+    "'/usr/bin/python3' -c 'import lib.creds'",
+    "python -c $'import lib.creds'",
+    "python -c $'import json\\nfrom lib import creds'",
 ])
 def test_scan_reports_every_direct_launch_shape(body: str) -> None:
     launches, findings = scan(_doc(body), "bad.md")
@@ -234,6 +244,8 @@ def test_scan_reports_every_direct_launch_shape(body: str) -> None:
     ('OUT=$("$CPP_DIR/scripts/cpp-python.sh" \\\n   -m lib.cicd detect --json)', 1),
     ("# python -m lib.creds get is what this used to say", 0),
     ("python3 -c 'import json, sys; print(json.load(sys.stdin))'", 0),
+    ("python -c 'print(\"please import lib.creds\")'", 0),
+    ('python -c "x = \'from lib import creds\'"', 0),
     ('git commit -m "lib.cicd: tidy"', 0),
     ("python3 scripts/check.py -m lib.cicd", 0),
     ('echo "$CPP_DIR/scripts/cpp-python.sh" -m lib.creds list', 0),
