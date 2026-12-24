@@ -1807,11 +1807,11 @@
         420
       ],
       "candidate": [
-        "9bad2809e4ae26b10f28ceafc61a8e3e975d69c5e520a9c1deb37382b03e3e1d",
+        "76a69a1a4a393880cf0c08b0e23b923993576d2d0bde4fcb65212a56c8c382d7",
         420
       ],
-      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
-      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
+      "source_commit": "f8ed16049272a03d554b6e058984a8e989402e8a",
+      "reason": "issue #2235: refresh codex-baseline after #2230/#2235 rollout_facts cli_version integration"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1861,11 +1861,11 @@
         493
       ],
       "candidate": [
-        "da0ee0ecffd89a8f29d9cd21f38ca0ce1f2c85c5e73f963a1a5f14b5178c46f6",
+        "c75c6c17451f55e4395746591da989c7ce4ad64a70c154794309dc6f3f76f024",
         493
       ],
-      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
-      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
+      "source_commit": "f8ed16049272a03d554b6e058984a8e989402e8a",
+      "reason": "issue #2235: refresh codex-baseline after #2230/#2235 rollout_facts cli_version integration"
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2080,11 +2080,11 @@
         420
       ],
       "candidate": [
-        "c654fceba7389e192b90723b4c9a7c1a8155e41e42297c4f7c6236cdb0a173e4",
+        "1d1aaefd89d2823a70e854fb2d742fcf389ed426c5bc699577b9e71e3ddb2f90",
         420
       ],
-      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
-      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
+      "source_commit": "f8ed16049272a03d554b6e058984a8e989402e8a",
+      "reason": "issue #2235: refresh codex-baseline after #2230/#2235 rollout_facts cli_version integration"
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2101,11 +2101,11 @@
         493
       ],
       "candidate": [
-        "da0ee0ecffd89a8f29d9cd21f38ca0ce1f2c85c5e73f963a1a5f14b5178c46f6",
+        "c75c6c17451f55e4395746591da989c7ce4ad64a70c154794309dc6f3f76f024",
         493
       ],
-      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
-      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
+      "source_commit": "f8ed16049272a03d554b6e058984a8e989402e8a",
+      "reason": "issue #2235: refresh codex-baseline after #2230/#2235 rollout_facts cli_version integration"
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2335,11 +2335,11 @@
         420
       ],
       "candidate": [
-        "82efe5903a41557379375f4a1bac2e8897bc825830922d215e6915ce8234ead0",
+        "19ce5c3b55f06d58e833da4c7a83d7c1b1e42dc80fed1b7a9fa369522ed200c2",
         420
       ],
-      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
-      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
+      "source_commit": "f8ed16049272a03d554b6e058984a8e989402e8a",
+      "reason": "issue #2235: refresh codex-baseline after #2230/#2235 rollout_facts cli_version integration"
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
@@ -2371,11 +2371,11 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "da0ee0ecffd89a8f29d9cd21f38ca0ce1f2c85c5e73f963a1a5f14b5178c46f6",
+        "c75c6c17451f55e4395746591da989c7ce4ad64a70c154794309dc6f3f76f024",
         493
       ],
-      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
-      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
+      "source_commit": "f8ed16049272a03d554b6e058984a8e989402e8a",
+      "reason": "issue #2235: refresh codex-baseline after #2230/#2235 rollout_facts cli_version integration"
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2593,11 +2593,11 @@
         420
       ],
       "candidate": [
-        "c4d087cd188a8a34eae3586e0ddac09c324a06ad3c940b7613f7977748497c19",
+        "8ea4636dde11d30eeae0188bfd9fa22600f05264ffaab5c0bf3cc0a4e3d5da35",
         420
       ],
-      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
-      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
+      "source_commit": "f8ed16049272a03d554b6e058984a8e989402e8a",
+      "reason": "issue #2235: refresh codex-baseline after #2230/#2235 rollout_facts cli_version integration"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2626,11 +2626,11 @@
         493
       ],
       "candidate": [
-        "da0ee0ecffd89a8f29d9cd21f38ca0ce1f2c85c5e73f963a1a5f14b5178c46f6",
+        "c75c6c17451f55e4395746591da989c7ce4ad64a70c154794309dc6f3f76f024",
         493
       ],
-      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
-      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
+      "source_commit": "f8ed16049272a03d554b6e058984a8e989402e8a",
+      "reason": "issue #2235: refresh codex-baseline after #2230/#2235 rollout_facts cli_version integration"
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2788,11 +2788,11 @@
         420
       ],
       "candidate": [
-        "ebec1a1b20073e6c5c6ce6350e2abc9f834ffb8a57b3d26796ec0c9dfa94188d",
+        "c8436244fee31a8958f02b678c8c758b3c74ab33910e1822f4a9cfc69df07712",
         420
       ],
-      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
-      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
+      "source_commit": "f8ed16049272a03d554b6e058984a8e989402e8a",
+      "reason": "issue #2235: refresh codex-baseline after #2230/#2235 rollout_facts cli_version integration"
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2809,11 +2809,11 @@
         493
       ],
       "candidate": [
-        "da0ee0ecffd89a8f29d9cd21f38ca0ce1f2c85c5e73f963a1a5f14b5178c46f6",
+        "c75c6c17451f55e4395746591da989c7ce4ad64a70c154794309dc6f3f76f024",
         493
       ],
-      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
-      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
+      "source_commit": "f8ed16049272a03d554b6e058984a8e989402e8a",
+      "reason": "issue #2235: refresh codex-baseline after #2230/#2235 rollout_facts cli_version integration"
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -3076,11 +3076,11 @@
         420
       ],
       "candidate": [
-        "bb12bfe6c2e9bd6abdc4886b25b688e57340a3071d07a7f9d10bc09f731913a0",
+        "6b97ad90532e73160c4705a26b7f17b9f381620307d471c6e1d437dd45beef26",
         420
       ],
-      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
-      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
+      "source_commit": "f8ed16049272a03d554b6e058984a8e989402e8a",
+      "reason": "issue #2235: refresh codex-baseline after #2230/#2235 rollout_facts cli_version integration"
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
@@ -3130,11 +3130,11 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "da0ee0ecffd89a8f29d9cd21f38ca0ce1f2c85c5e73f963a1a5f14b5178c46f6",
+        "c75c6c17451f55e4395746591da989c7ce4ad64a70c154794309dc6f3f76f024",
         493
       ],
-      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
-      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
+      "source_commit": "f8ed16049272a03d554b6e058984a8e989402e8a",
+      "reason": "issue #2235: refresh codex-baseline after #2230/#2235 rollout_facts cli_version integration"
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -3466,11 +3466,11 @@
         420
       ],
       "candidate": [
-        "df8127714120ad37df0a08abafa94dd59ec75ed641493056cdabb30a5c445a53",
+        "7f03284231780cd26de185686a6f0705ad7c7ff8bc1b9a69f13d405ab277a309",
         420
       ],
-      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
-      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
+      "source_commit": "f8ed16049272a03d554b6e058984a8e989402e8a",
+      "reason": "issue #2235: refresh codex-baseline after #2230/#2235 rollout_facts cli_version integration"
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -3484,11 +3484,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "da0ee0ecffd89a8f29d9cd21f38ca0ce1f2c85c5e73f963a1a5f14b5178c46f6",
+        "c75c6c17451f55e4395746591da989c7ce4ad64a70c154794309dc6f3f76f024",
         493
       ],
-      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
-      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
+      "source_commit": "f8ed16049272a03d554b6e058984a8e989402e8a",
+      "reason": "issue #2235: refresh codex-baseline after #2230/#2235 rollout_facts cli_version integration"
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [
