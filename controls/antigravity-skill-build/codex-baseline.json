@@ -1789,11 +1789,11 @@
         420
       ],
       "candidate": [
-        "87c553b20584cb6bb16849d8c76784fba67a9b7615e2d3d95112e08143d546fb",
+        "ed64883a002afe7176fd7d43606a4fc071c77f873a5d7a46c1abde75c2c96c18",
         420
       ],
-      "source_commit": "80355f5c76176b36a65bf4cae979ba2db1f5737d",
-      "reason": "Approved #2192/#2206 gate-tmp.sh sizing and python3 -I isolation mirrored into Codex skills after merging origin/main (499b9f8c, #2205 + #2148); checksum rows derived from a fresh umask 022 clone Make build."
+      "source_commit": "e4cd951a3df8bcfa9249e5db93679578ca51b91a",
+      "reason": "Issue #2213 owner approved narrow amendment (2026-12-24, via orchestrator): normalize codex-skill-sync.py write/install modes independent of umask; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1822,11 +1822,11 @@
         493
       ],
       "candidate": [
-        "f459e5f68226ee88104cdd9693ca4ce12277a05abc9326d43b22c0da6b5003cd",
+        "72b02fa1e6153d0eb618e6e5d61574d7d1bada79ad49b31c8b0df93ee7bd7be2",
         493
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "source_commit": "e4cd951a3df8bcfa9249e5db93679578ca51b91a",
+      "reason": "Issue #2213 owner approved narrow amendment (2026-12-24, via orchestrator): normalize codex-skill-sync.py write/install modes independent of umask; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2539,11 +2539,11 @@
         420
       ],
       "candidate": [
-        "17abacb346f3f500c5e09adea7eda81f741d25015ce12e7e3ff4ae5aee4b29f8",
+        "39d902e3f9eec1ad848759e200802020c580c796b906d3ca84c473a83174fb17",
         420
       ],
-      "source_commit": "80355f5c76176b36a65bf4cae979ba2db1f5737d",
-      "reason": "Approved #2192/#2206 gate-tmp.sh sizing and python3 -I isolation mirrored into Codex skills after merging origin/main (499b9f8c, #2205 + #2148); checksum rows derived from a fresh umask 022 clone Make build."
+      "source_commit": "e4cd951a3df8bcfa9249e5db93679578ca51b91a",
+      "reason": "Issue #2213 owner approved narrow amendment (2026-12-24, via orchestrator): normalize codex-skill-sync.py write/install modes independent of umask; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2551,11 +2551,11 @@
         493
       ],
       "candidate": [
-        "f459e5f68226ee88104cdd9693ca4ce12277a05abc9326d43b22c0da6b5003cd",
+        "72b02fa1e6153d0eb618e6e5d61574d7d1bada79ad49b31c8b0df93ee7bd7be2",
         493
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "source_commit": "e4cd951a3df8bcfa9249e5db93679578ca51b91a",
+      "reason": "Issue #2213 owner approved narrow amendment (2026-12-24, via orchestrator): normalize codex-skill-sync.py write/install modes independent of umask; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/counter-model-codex-projection.json": {
       "baseline": null,
