@@ -1666,11 +1666,11 @@
         420
       ],
       "candidate": [
-        "c2e2da1f35fb688b15773053ff45ee066eabfe2cfe721d32f9826b127991fa2e",
+        "0a1bb62a0af0d3b7bc5841bcaa2638f7a6a0d4726005341c23d56f69932dacf3",
         420
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "flow-auto/docs/agents/closing-report-contract.md": {
       "baseline": [
@@ -1795,11 +1795,11 @@
         420
       ],
       "candidate": [
-        "46e495dfda0efba0effb20cfd6ac320bb15f786d3c45d1898d1a55bd36f62cd8",
+        "8a4ffa8b3b041e59806d54ecf7993c30043702c016c06a73f1531de2c3884d12",
         420
       ],
-      "source_commit": "53b9ef18176baac4a5f22ae71ee052cbf909358e",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md Issue #1877: route PR creation through fix capture #2167 - include the read-only referee before editing while retaining #1877 fix provenance capture."
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/SHA256SUMS": {
       "baseline": [
@@ -1807,11 +1807,11 @@
         420
       ],
       "candidate": [
-        "fe54985ff4c565a84cec5964bb1f61e36ab9a5dc50672071a893267553445bea",
+        "1fbc5435c07f21f8670fdaba3c733cc07ad95a81c25a9a3b9789a7ff52ae14f8",
         420
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1866,6 +1866,15 @@
       ],
       "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
       "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+    },
+    "flow-auto/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        493
+      ],
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -1963,11 +1972,11 @@
         420
       ],
       "candidate": [
-        "43cfe6e0a883e91f9a8757d1e95419d37dbee4f21be8bb58aedb9912d6ab10c3",
+        "e68ecc3a9f63355cca461ddc82c7bf8cd19b0cf7e0a0d81ac5a4296b9d32674e",
         420
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "flow-check/SKILL.md": {
       "baseline": [
@@ -2068,11 +2077,11 @@
         420
       ],
       "candidate": [
-        "33009756d1f9af0c3eb92e191fba1fb9db22415b0eae4443e62ff993aaa50605",
+        "33757f8577bddd0b018da9bf142aa38be690142919f367e64be072279b367a59",
         420
       ],
-      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
-      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "flow-check/scripts/SHA256SUMS": {
       "baseline": [
@@ -2080,11 +2089,11 @@
         420
       ],
       "candidate": [
-        "053d77d65e2795173ed2751fba45afda5c701c2261d0e4001dba8945ce9663b4",
+        "1791b1a2f461371cfb2529e2b41fd98619134a659ef6ea2e953022979abb6466",
         420
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2106,6 +2115,15 @@
       ],
       "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
       "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+    },
+    "flow-check/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        493
+      ],
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2188,17 +2206,68 @@
       "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
       "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
     },
+    "flow-deploy/PROVENANCE.md": {
+      "baseline": null,
+      "candidate": [
+        "b7041814cbb494d644d1f098edd610268155a8111a3e4063f5fdd66d1fc5968e",
+        420
+      ],
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+    },
+    "flow-deploy/SKILL.md": {
+      "baseline": [
+        "cee22a1a1d843dc1ec6d310a9bfc56f0ab628b67be1fe108dd74589dad9fe696",
+        420
+      ],
+      "candidate": [
+        "1e46f8f7847320f95f3ab8a387a75762dfd819be79f7d95abafbe3ce77240abb",
+        420
+      ],
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+    },
+    "flow-deploy/reference.md": {
+      "baseline": [
+        "a8fcb875582cba6b42f2a1be79a59e747fe43fbd008a4e3006181e30ddc2d160",
+        420
+      ],
+      "candidate": [
+        "b548e7be813959509fcd47d0f02f4e591d1185db3166c29522381dfb86cc408e",
+        420
+      ],
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+    },
+    "flow-deploy/scripts/SHA256SUMS": {
+      "baseline": null,
+      "candidate": [
+        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
+        420
+      ],
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+    },
+    "flow-deploy/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        493
+      ],
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+    },
     "flow-doctor/PROVENANCE.md": {
       "baseline": [
         "3b18316f019a8ab56495da9f10b5fefe4407313695da8d49162c4762cdbd8342",
         420
       ],
       "candidate": [
-        "7006f7506695aa01251e87447d54a43adbc3797754256e7fa80de724d1e1d44a",
+        "165f26b60cce128958fe217de4ec64fbee497ac4dad5e36dd9cb9a3bd1e279a6",
         420
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "flow-doctor/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
@@ -2323,11 +2392,11 @@
         420
       ],
       "candidate": [
-        "0dacaaa068a18fc636ec7eb8ededff27bf5e9ef5b834c235d6327b65aee7ac51",
+        "9a619e1983baf606b1d047b364ea8d3eb15942f6e29ccb2367c4405957eaf67e",
         420
       ],
-      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
-      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "flow-doctor/scripts/SHA256SUMS": {
       "baseline": [
@@ -2335,11 +2404,11 @@
         420
       ],
       "candidate": [
-        "95472a23c7b3d237b50adcee4db701c2d7c98eab284b2dcde239914a8440489b",
+        "922f5ad0387522d880864386e5707b260c6ecbf6586795bd38da44d2f4ac9fe4",
         420
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
@@ -2376,6 +2445,15 @@
       ],
       "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
       "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+    },
+    "flow-doctor/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        493
+      ],
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2452,11 +2530,11 @@
         420
       ],
       "candidate": [
-        "54896dadb3515b9ebe66b8464cb571ce24f318b28298bac2b426dfd764e01086",
+        "754f249f200dce04fbbb084b8b9c4145a87e4c2b00aa4f4ce013be775c9c1e96",
         420
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "flow-finish/docs/agents/closing-report-contract.md": {
       "baseline": [
@@ -2581,11 +2659,11 @@
         420
       ],
       "candidate": [
-        "4e44a7049f178cfdde0bd6e5229ae06958fdc531a0cfda962e974931f768dca8",
+        "222ed2a59d8426e17d6779a2289de0336ab4deef1b27055d2755a5a55cbb21a1",
         420
       ],
-      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
-      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards. Issue #1877: route PR creation through fix capture"
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/SHA256SUMS": {
       "baseline": [
@@ -2593,11 +2671,11 @@
         420
       ],
       "candidate": [
-        "423447dc4a3384d2d1e9c6848a4a6ca24fa0d5a1b34336853394f190bb08c087",
+        "fde43a0764bdc0d1f6ff7f3d808d995987ca695408589183cbc3b8c115856632",
         420
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2632,6 +2710,15 @@
       "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
       "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
+    "flow-finish/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        493
+      ],
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+    },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
         "7343756ac852fc327c44784434d2dcbe8c13e31ce9989408e7b65348e3d31239",
@@ -2659,11 +2746,11 @@
         420
       ],
       "candidate": [
-        "5e401433037841c4e3723f777fb3d3e68ef87472cbf76205356f21f832350db7",
+        "5cf197d963c955c310dc678f0e6459f41aa3eeb80f457e84babfd55128cc61b8",
         420
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "flow-merge/docs/agents/closing-report-contract.md": {
       "baseline": [
@@ -2776,11 +2863,11 @@
         420
       ],
       "candidate": [
-        "5d32546179aca185c9c986e0800b330a17f7749471e965f02f99b772ca321387",
+        "58424c193eb7700fdc5302c4b652239b9c2efbb30968c5aa4315f496b9e0f756",
         420
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/SHA256SUMS": {
       "baseline": [
@@ -2788,11 +2875,11 @@
         420
       ],
       "candidate": [
-        "55f266e6a63d92ef67d4e4bd84e4f73554f7eddaac401df4cf3eb85380b4c2d2",
+        "5136d314aaedb52e227fc4096af548be032d0615db7e80f2bfd3fc76321c5b46",
         420
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2814,6 +2901,15 @@
       ],
       "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
       "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+    },
+    "flow-merge/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        493
+      ],
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -3550,20 +3646,20 @@
     "secrets-delete/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
         420
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "secrets-delete/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
         493
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "secrets-get/PROVENANCE.md": {
       "baseline": null,
@@ -3589,20 +3685,20 @@
     "secrets-get/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
         420
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "secrets-get/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
         493
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "secrets-help/PROVENANCE.md": {
       "baseline": null,
@@ -3628,20 +3724,20 @@
     "secrets-help/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
         420
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "secrets-help/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
         493
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "secrets-list/PROVENANCE.md": {
       "baseline": null,
@@ -3667,20 +3763,20 @@
     "secrets-list/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
         420
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "secrets-list/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
         493
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "secrets-rotate/PROVENANCE.md": {
       "baseline": null,
@@ -3706,20 +3802,20 @@
     "secrets-rotate/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
         420
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "secrets-rotate/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
         493
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "secrets-run/PROVENANCE.md": {
       "baseline": null,
@@ -3745,20 +3841,20 @@
     "secrets-run/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
         420
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "secrets-run/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
         493
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "secrets-set/PROVENANCE.md": {
       "baseline": null,
@@ -3784,20 +3880,20 @@
     "secrets-set/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
         420
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "secrets-set/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
         493
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "secrets-ui/PROVENANCE.md": {
       "baseline": null,
@@ -3823,20 +3919,20 @@
     "secrets-ui/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
         420
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "secrets-ui/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
         493
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "secrets-validate/PROVENANCE.md": {
       "baseline": null,
@@ -3862,20 +3958,20 @@
     "secrets-validate/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
         420
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "secrets-validate/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
         493
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "security-quick/PROVENANCE.md": {
       "baseline": null,
@@ -3901,20 +3997,20 @@
     "security-quick/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
         420
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "security-quick/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
         493
       ],
-      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
-      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     }
   }
 }
