@@ -324,7 +324,7 @@ AGY_SKILLS_REASON="no managed installation selected"
 AGY_SKILLS_CONFLICT_LINES=""
 AGY_SKILLS_JSON='{"state":"not-applicable","selected":false,"root":null,"revision":"","expected_packages":0,"expected_members":0,"examined_members":0,"conflicts":[],"reason":"no managed installation selected","coverage":"antigravity-host-unexamined"}'
 if [ -n "$HOME_DIR" ] && [ -f "$CHECKOUT/scripts/antigravity-skill-sync.py" ] && command -v python3 >/dev/null 2>&1; then
-    agy_output="$(python3 -I -B "$CHECKOUT/scripts/antigravity-skill-sync.py" --host-check \
+    agy_output="$(python3 -E -P -B "$CHECKOUT/scripts/antigravity-skill-sync.py" --host-check \
         --source-root "$CHECKOUT" --home "$HOME_DIR" --selected "$AGY_SELECTED" --json 2>/dev/null)"
     agy_rc=$?
     # Pipe via bash builtin printf to stdin (zero temp files under TMPDIR and no CLI ARG_MAX limit).

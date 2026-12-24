@@ -9,6 +9,7 @@ import argparse
 import importlib.util
 import json
 import os
+import stat
 import sys
 import tempfile
 from dataclasses import asdict, replace
@@ -25,6 +26,54 @@ from lib.host_update.driver import _source_git, run  # noqa: E402
 from lib.host_update.models import Action, AdapterResult, Inspection, Request, Revision, RunReport, State  # noqa: E402
 
 _AGY_MANAGED_STEPS = frozenset({"agy-skills", "agy-global-rules", "agy-second-opinion", "agy-playwright"})
+_MAX_RECEIPT_BYTES = 1024 * 1024
+_DIR_NOFOLLOW = os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0)
+_FILE_NOFOLLOW = os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0)
+
+
+def _read_project_receipt_bounded(project_dir: Path) -> tuple[str, str | None, str]:
+    """Read .claude/cpp-install.json with O_NOFOLLOW | O_NONBLOCK, S_ISREG, and a 1 MiB cap."""
+    try:
+        proj_fd = os.open(str(project_dir), os.O_RDONLY | os.O_DIRECTORY)
+    except OSError as exc:
+        return "error", None, f"cannot open project directory: {exc}"
+    claude_fd: int | None = None
+    try:
+        try:
+            claude_fd = os.open(".claude", _DIR_NOFOLLOW, dir_fd=proj_fd)
+        except FileNotFoundError:
+            return "absent", None, "no project install receipt"
+        except OSError as exc:
+            return "error", None, f"cannot safely open .claude directory: {exc}"
+    finally:
+        os.close(proj_fd)
+
+    file_fd: int | None = None
+    try:
+        try:
+            file_fd = os.open("cpp-install.json", _FILE_NOFOLLOW, dir_fd=claude_fd)
+        except FileNotFoundError:
+            return "absent", None, "no project install receipt"
+        except OSError as exc:
+            return "error", None, f"cannot safely open project install receipt: {exc}"
+        try:
+            info = os.fstat(file_fd)
+            if not stat.S_ISREG(info.st_mode):
+                return "error", None, "project install receipt is not a regular file"
+            if info.st_size > _MAX_RECEIPT_BYTES:
+                return "error", None, f"project install receipt exceeds {_MAX_RECEIPT_BYTES} bytes"
+            with os.fdopen(file_fd, "rb", closefd=False) as handle:
+                raw_bytes = handle.read(_MAX_RECEIPT_BYTES + 1)
+            if len(raw_bytes) > _MAX_RECEIPT_BYTES:
+                return "error", None, f"project install receipt exceeds {_MAX_RECEIPT_BYTES} bytes"
+            return "ok", raw_bytes.decode("utf-8"), ""
+        except (OSError, UnicodeDecodeError) as exc:
+            return "error", None, f"project install receipt unreadable: {exc}"
+        finally:
+            if file_fd is not None:
+                os.close(file_fd)
+    finally:
+        os.close(claude_fd)
 
 
 def _load_receipt_module() -> Any:
@@ -67,13 +116,11 @@ def _receipt_selects_antigravity(raw: object) -> bool:
 
 def _resolve_agy_drift_selection(project_dir: Path, home: Path) -> tuple[str, str, int]:
     """Compute /cpp:status Step 8b AGY_SELECTED (yes|auto|no|unknown) without writing anything."""
-    receipt_path = project_dir / ".claude" / "cpp-install.json"
-    try:
-        raw_text = receipt_path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return "auto", "no project install receipt", 0
-    except OSError as exc:
-        return "unknown", f"project install receipt unreadable: {exc}", 4
+    status, raw_text, detail = _read_project_receipt_bounded(project_dir)
+    if status == "absent":
+        return "auto", detail, 0
+    if status != "ok" or raw_text is None:
+        return "unknown", detail, 4
 
     try:
         raw = json.loads(raw_text)

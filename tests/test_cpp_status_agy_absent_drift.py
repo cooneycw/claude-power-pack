@@ -841,3 +841,66 @@ def test_step_8b_cap_sel_fallback_when_skill_sync_missing(tmp_path: Path) -> Non
     assert "UNKNOWN: antigravity drift reader unavailable" in agy_section, agy_section
     assert "INSTALL_DRIFT: skipped" in proc.stdout, proc.stdout
     assert "INSTALL_DRIFT: ok" not in proc.stdout, proc.stdout
+
+
+def test_inspect_home_ownership_uses_single_alias_tolerant_config_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """inspect_home_ownership must reuse _open_dir_nofollow's fd for MCP ledger instead of _open_config_dir."""
+    import lib.antigravity_mcp as agy_mcp
+    from lib.host_update.antigravity import inspect_home_ownership
+
+    def _forbid_open_config_dir(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("_open_config_dir must not be called; reuse _open_dir_nofollow fd")
+
+    monkeypatch.setattr(agy_mcp, "_open_config_dir", _forbid_open_config_dir)
+
+    home = tmp_path / "home-alias-check"
+    (home / ".gemini" / "config").mkdir(parents=True)
+    before = _snapshot_home(home)
+    result = inspect_home_ownership(home)
+    after = _snapshot_home(home)
+
+    assert after == before
+    assert result.state == "none", result
+
+
+@requires_git
+@requires_bash
+@pytest.mark.parametrize("receipt_hazard", ["symlink", "fifo"])
+def test_step_8b_symlink_and_fifo_project_receipt_fail_closed_to_unknown(
+    tmp_path: Path, receipt_hazard: str
+) -> None:
+    """Symlink or FIFO at consumer .claude/cpp-install.json must fail closed to UNKNOWN without blocking."""
+    checkout = _make_disposable_checkout(tmp_path)
+    home = tmp_path / f"home-receipt-{receipt_hazard}"
+    (home / ".claude").mkdir(parents=True)
+    (home / ".claude" / "CLAUDE.md").write_text("# Shared Rules\n", encoding="utf-8")
+    _install_claude_helpers(checkout, home)
+
+    project = tmp_path / f"proj-receipt-{receipt_hazard}"
+    (project / ".claude").mkdir(parents=True)
+    receipt_path = project / ".claude" / "cpp-install.json"
+    if receipt_hazard == "symlink":
+        target = tmp_path / "outside-receipt.json"
+        target.write_text('{"schema": 2}\n', encoding="utf-8")
+        receipt_path.symlink_to(target)
+    else:
+        os.mkfifo(receipt_path)
+
+    before = _snapshot_home(home)
+    start = time.monotonic()
+    proc = _run_step_8b(checkout, home, project, timeout=10.0)
+    elapsed = time.monotonic() - start
+    after = _snapshot_home(home)
+
+    assert elapsed < 5.0, f"receipt {receipt_hazard} check took {elapsed:.2f}s; must not block"
+    assert after == before
+    assert proc.returncode == 0, proc.stderr
+    agy_section = proc.stdout.split("antigravity skills", 1)[1].split("qwen skills", 1)[0]
+    assert "[!] Antigravity ownership: UNKNOWN" in proc.stdout, proc.stdout
+    assert "UNKNOWN:" in agy_section, agy_section
+    assert "[!] Antigravity global rules: UNKNOWN" in proc.stdout, proc.stdout
+    assert "[-] Antigravity global rules: not-applicable" not in proc.stdout, proc.stdout
+    assert "Antigravity global rules: absent" not in proc.stdout, proc.stdout
+

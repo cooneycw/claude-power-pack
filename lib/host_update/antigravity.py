@@ -361,7 +361,7 @@ def inspect_home_ownership(home: Path) -> HomeOwnership:
         _open_dir_nofollow,
         _read_regular_at,
     )
-    from lib.antigravity_mcp import McpConfigUnknown, _open_config_dir, _read_ownership
+    from lib.antigravity_mcp import McpConfigUnknown, _read_ownership
 
     evidence: list[str] = []
     unknowns: list[str] = []
@@ -403,17 +403,8 @@ def inspect_home_ownership(home: Path) -> HomeOwnership:
     except (AdapterError, OSError) as exc:
         unknowns.append(f"skills: {exc}")
 
-    # 3: MCP ownership ledger (~/.gemini/config/.cpp-managed/mcp-ownership.json).
-    try:
-        with _open_config_dir(base_home, create=False) as config_fd:
-            if config_fd is not None:
-                owned_mcp = _read_ownership(config_fd)
-                if owned_mcp:
-                    evidence.append("mcp-ledger")
-    except (McpConfigUnknown, OSError) as exc:
-        unknowns.append(f"mcp-ledger: {exc}")
-
-    # 4: CPP-managed GEMINI.md (and non-regular/unreadable GEMINI.local.md).
+    # 3 & 4: Open ~/.gemini/config once with the shared OS-root-alias O_NOFOLLOW policy,
+    # then inspect both MCP ownership ledger and CPP-managed GEMINI.md (+ GEMINI.local.md).
     config_dir = base_home.joinpath(*AntigravityAdapter.prefix)
     cfg_fd: int | None = None
     try:
@@ -425,6 +416,13 @@ def inspect_home_ownership(home: Path) -> HomeOwnership:
 
     if cfg_fd is not None:
         try:
+            try:
+                owned_mcp = _read_ownership(cfg_fd)
+                if owned_mcp:
+                    evidence.append("mcp-ledger")
+            except (McpConfigUnknown, OSError) as exc:
+                unknowns.append(f"mcp-ledger: {exc}")
+
             tgt_status, tgt_text, _tgt_mode, tgt_detail = _read_regular_at(cfg_fd, "GEMINI.md")
             if tgt_status == "error":
                 unknowns.append(f"global-rules: {tgt_detail}")
