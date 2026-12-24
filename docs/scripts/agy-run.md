@@ -153,7 +153,9 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
      claim, and binding `refs/replace/*` does not close object substitution: a
      planted pack that shadows an existing object, or a rewritten commit-graph
      that changes parent lists, is not detected, because a sibling's `gc`
-     rewrites both in ordinary work.
+     rewrites both in ordinary work. Similarly, switching a sibling's
+     `branch.<other>.remote` from one already-configured remote to another
+     already-configured remote is released alongside `push -u` bookkeeping.
    - **What still refuses in ordinary work (known limits):** these bind on
      purpose, because the released set is an allowlist of state proven
      sibling-only, and widening it is a follow-up decision (#2227):

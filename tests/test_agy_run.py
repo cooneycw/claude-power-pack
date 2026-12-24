@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -3333,6 +3334,8 @@ if argv != ["--version"] and argv[:2] != ["login", "--status"]:
         elif "retarget" in step:
             os.unlink(step["retarget"])
             os.symlink(step["to"], step["retarget"])
+        elif "mkfifo" in step:
+            os.mkfifo(step["mkfifo"])
         else:
             subprocess.run(
                 [{git!r}, "-C", step["cwd"], *step["git"]],
@@ -3451,8 +3454,10 @@ def test_sibling_worktree_activity_during_an_agy_review_is_accepted(repo, tmp_pa
     [
         "own-tracked-file",
         "own-tracked-mode",
+        "own-tracked-already-dirty-bytes",
         "own-untracked-file-created",
         "own-untracked-file-edited",
+        "own-untracked-file-mode",
         "own-dir-mode",
         "own-head-commit",
         "own-head-detached",
@@ -3504,11 +3509,22 @@ def test_owned_or_shared_security_changes_during_an_agy_review_still_refuse(repo
     (common / "hooks").mkdir(exist_ok=True)
     assert (common / "hooks").is_dir()
 
+    if case == "own-tracked-already-dirty-bytes":
+        (own / "a.txt").write_text("dirty v1\n")
+        assert _git(own, "status", "--porcelain=v1") == "M a.txt"
     if case == "own-untracked-file-edited":
         (own / "notes.tmp").write_text("before\n")
+    if case == "own-untracked-file-mode":
+        note = own / "notes.tmp"
+        note.write_text("mode test\n")
+        os.chmod(note, 0o644)
+        assert stat.S_IMODE(note.lstat().st_mode) == 0o644, "precondition: initial untracked file mode 0644"
     if case == "own-dir-mode":
-        (own / "sub").mkdir(mode=0o755)
-        (own / "sub" / "f.txt").write_text("hi\n")
+        sub = own / "sub"
+        sub.mkdir()
+        os.chmod(sub, 0o755)
+        assert stat.S_IMODE(sub.lstat().st_mode) == 0o755, "precondition: initial directory mode 0755"
+        (sub / "f.txt").write_text("hi\n")
     if case == "included-shared-config":
         (tmp_path / "outside.inc").write_text("[core]\n\tabbrev = 12\n")
         _git(own, "config", "include.path", str(tmp_path / "outside.inc"))
@@ -3573,8 +3589,10 @@ def test_owned_or_shared_security_changes_during_an_agy_review_still_refuse(repo
     steps = {
         "own-tracked-file": [{"write": str(own / "a.txt"), "text": "edited mid-review\n"}],
         "own-tracked-mode": [{"chmod": str(own / "a.txt"), "mode": "755"}],
+        "own-tracked-already-dirty-bytes": [{"write": str(own / "a.txt"), "text": "dirty v2\n"}],
         "own-untracked-file-created": [{"write": str(own / "new-untracked.txt"), "text": "created\n"}],
         "own-untracked-file-edited": [{"write": str(own / "notes.tmp"), "text": "edited\n"}],
+        "own-untracked-file-mode": [{"chmod": str(own / "notes.tmp"), "mode": "755"}],
         "own-dir-mode": [{"chmod": str(own / "sub"), "mode": "700"}],
         "own-head-commit": [
             {"write": str(own / "extra.txt"), "text": "committed in A\n"},
@@ -3841,7 +3859,7 @@ def test_agy_transient_or_ordinary_sibling_bookkeeping_is_accepted(repo, tmp_pat
         "gc-pid-lock-main": [{"write": str(common / "gc.pid.lock"), "text": "1 host\n"}],
         "gc-log-lock-main": [{"write": str(common / "gc.log.lock"), "text": ""}],
         "packed-refs-new-main": [{"write": str(common / "packed-refs.new"), "text": ""}],
-        "split-index-main": [{"write": str(common / ("sharedindex." + "a" * 40)), "text": "x"}],
+        "split-index-main": [_git_step(repo, "update-index", "--split-index")],
     }[case]
     if case == "info-refs-temp":
         (common / "info").mkdir(exist_ok=True)
@@ -3985,7 +4003,7 @@ def test_agy_run_released_git_paths_parity_with_claude_run():
     """#2196 mechanical parity: agy_run and claude_run share identical released/bound Git policy."""
     from lib import claude_run
 
-    assert set(agy_run.RELEASED_GIT_PATHS) == set(claude_run.RELEASED_GIT_PATHS)
+    assert agy_run.RELEASED_GIT_PATHS == claude_run.RELEASED_GIT_PATHS
     assert agy_run._RELEASED_COMMON_TOP == claude_run._RELEASED_COMMON_TOP
     assert agy_run._RELEASED_BRANCH_KEYS == claude_run._RELEASED_BRANCH_KEYS
     assert agy_run._BOUND_OBJECT_FILES == claude_run._BOUND_OBJECT_FILES
@@ -3996,3 +4014,149 @@ def test_agy_run_released_git_paths_parity_with_claude_run():
     assert agy_run._PER_WORKTREE_REF_PREFIXES == claude_run._PER_WORKTREE_REF_PREFIXES
     assert agy_run._GIT_COMMON_NAMES == claude_run._GIT_COMMON_NAMES
     assert agy_run._MAIN_CHECKOUT_PRIVATE_RE.pattern == claude_run._MAIN_CHECKOUT_PRIVATE_RE.pattern
+    assert agy_run._MAIN_CHECKOUT_PRIVATE_RE.flags == claude_run._MAIN_CHECKOUT_PRIVATE_RE.flags
+
+
+def test_agy_untracked_binary_framing_prevents_boundary_collision(repo):
+    """#2196 Codex Pass 1 HIGH: length-prefixed framing prevents cross-file byte redistribution."""
+    f1 = repo / "u1.bin"
+    f2 = repo / "u2.bin"
+    f1.write_bytes(b"alpha")
+    f2.write_bytes(b"beta")
+    mode = f1.lstat().st_mode
+    boundary = f"\0UNTRACKED:u2.bin\0{mode}\0F".encode()
+
+    # Craft contents whose naive NUL-only concatenation is identical across both states:
+    # state A: f1 = b"A", f2 = b"B" + boundary + b"C"
+    # state B: f1 = b"A" + boundary + b"B", f2 = b"C"
+    f1.write_bytes(b"A")
+    f2.write_bytes(b"B" + boundary + b"C")
+    fp_a = agy_run.source_fingerprint(repo)
+
+    f1.write_bytes(b"A" + boundary + b"B")
+    f2.write_bytes(b"C")
+    fp_b = agy_run.source_fingerprint(repo)
+
+    assert fp_a["status"] == fp_b["status"], "precondition: porcelain status is identical"
+    assert fp_a["untracked"] != fp_b["untracked"]
+    assert fp_a != fp_b
+
+
+def test_agy_fifo_at_orig_head_refuses_without_blocking(repo, tmp_path):
+    """#2196 Codex Pass 1 HIGH: a FIFO at ORIG_HEAD refuses promptly via O_NONBLOCK instead of hanging."""
+    own, _sibling = _linked_pair(repo, tmp_path)
+    orig_head = Path(_git(own, "rev-parse", "--path-format=absolute", "--git-path", "ORIG_HEAD"))
+    if orig_head.exists():
+        orig_head.unlink()
+    assert not orig_head.exists(), "precondition: ORIG_HEAD is absent before review"
+    launcher, ran = _mid_run_agy(tmp_path, [{"mkfifo": str(orig_head)}])
+    started = time.monotonic()
+    with pytest.raises(agy_run.Refused, match="non-regular root ref"):
+        agy_run.run(plan(own, launcher), ENV)
+    elapsed = time.monotonic() - started
+    assert ran.exists() and stat.S_ISFIFO(orig_head.lstat().st_mode), "precondition: FIFO planted at ORIG_HEAD"
+    assert elapsed < 10.0, f"observer should fail closed immediately, took {elapsed:.2f}s"
+
+
+def test_agy_symlink_to_external_sibling_dir_does_not_refuse(repo, tmp_path):
+    """#2196 Codex Pass 1 MEDIUM: directory enumeration skips symlinks so sibling targets stay decoupled."""
+    own, _sibling = _linked_pair(repo, tmp_path)
+    ext_dir = tmp_path / "sibling-build"
+    (own / "ext-link").symlink_to(ext_dir)
+    _git(own, "add", "ext-link")
+    _git(own, "commit", "-qm", "track symlink to external dir")
+    assert not ext_dir.exists(), "precondition: symlink target absent before review"
+
+    steps = [
+        {"mkdir": str(ext_dir)},
+        {"write": str(ext_dir / "artifact.txt"), "text": "sibling output\n"},
+    ]
+    launcher, ran = _mid_run_agy(tmp_path, steps)
+    assert agy_run.run(plan(own, launcher), ENV).packet["answer"] == "AGY-ANSWER"
+    assert ran.exists() and (ext_dir / "artifact.txt").is_file(), "precondition: sibling created symlink target"
+
+
+def test_agy_shallow_clone_accepts_sibling_commit_and_refuses_owned_edit(repo, tmp_path):
+    """#2196 Codex Pass 1 MEDIUM: real depth-1 shallow clone accepts sibling commit and refuses owned edit."""
+    (repo / "second.txt").write_text("second commit\n")
+    _git(repo, "add", "second.txt")
+    _git(repo, "commit", "-qm", "second")
+
+    shallow = tmp_path / "shallow-clone"
+    _git(tmp_path, "clone", "-q", "--depth=1", f"file://{repo}", str(shallow))
+    assert _git(shallow, "rev-parse", "--is-shallow-repository") == "true", "precondition: real shallow clone"
+
+    own = tmp_path / "shallow-own"
+    sibling = tmp_path / "shallow-sib"
+    _git(shallow, "worktree", "add", "-q", "-b", "mine", str(own))
+    _git(shallow, "worktree", "add", "-q", "-b", "sib", str(sibling))
+
+    accept_dir = tmp_path / "shallow-accept"
+    accept_dir.mkdir()
+    sib_steps = [
+        {"write": str(sibling / "sib.txt"), "text": "sibling commit in shallow clone\n"},
+        _git_step(sibling, "add", "sib.txt"),
+        _git_step(sibling, "commit", "-qm", "sibling shallow commit"),
+    ]
+    launcher, ran = _mid_run_agy(accept_dir, sib_steps)
+    assert agy_run.run(plan(own, launcher), ENV).packet["answer"] == "AGY-ANSWER"
+    assert ran.exists()
+
+    refuse_dir = tmp_path / "shallow-refuse"
+    refuse_dir.mkdir()
+    launcher, ran = _mid_run_agy(refuse_dir, [{"write": str(own / "a.txt"), "text": "tampered\n"}])
+    with pytest.raises(agy_run.Refused, match="source checkout changed"):
+        agy_run.run(plan(own, launcher), ENV)
+    assert ran.exists()
+
+
+def test_agy_cli_entrypoint_from_external_cwd_accepts_sibling_and_refuses_owned_mutation(repo, tmp_path):
+    """#2196 Codex Pass 1 MEDIUM: real scripts/agy-run.py CLI from external cwd (exit 0 vs exit 3)."""
+    own, sibling = _linked_pair(repo, tmp_path)
+    ext_cwd = tmp_path / "external-cwd"
+    ext_cwd.mkdir()
+
+    # Accept sibling commit via real CLI subprocess
+    ok_dir = tmp_path / "cli-ok"
+    ok_dir.mkdir()
+    launcher_ok, ran_ok = _mid_run_agy(
+        ok_dir,
+        [
+            {"write": str(sibling / "sib.txt"), "text": "sibling cli work\n"},
+            _git_step(sibling, "add", "sib.txt"),
+            _git_step(sibling, "commit", "-qm", "sibling cli commit"),
+        ],
+    )
+    out_ok = tmp_path / "pkt-ok.json"
+    env_ok = dict(ENV, PATH=f"{launcher_ok.parent}:{os.environ['PATH']}")
+    res_ok = subprocess.run(
+        [sys.executable, str(SCRIPT), "ask", "--root", str(own), "--output", str(out_ok)],
+        input="Check sibling commit.\n",
+        cwd=ext_cwd,
+        env=env_ok,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert res_ok.returncode == 0, res_ok.stderr
+    assert ran_ok.exists() and out_ok.is_file()
+    assert json.loads(out_ok.read_text())["answer"] == "AGY-ANSWER"
+
+    # Refuse owned mutation via real CLI subprocess (exit 3)
+    bad_dir = tmp_path / "cli-bad"
+    bad_dir.mkdir()
+    launcher_bad, ran_bad = _mid_run_agy(bad_dir, [{"write": str(own / "a.txt"), "text": "owned edit\n"}])
+    out_bad = tmp_path / "pkt-bad.json"
+    env_bad = dict(ENV, PATH=f"{launcher_bad.parent}:{os.environ['PATH']}")
+    res_bad = subprocess.run(
+        [sys.executable, str(SCRIPT), "ask", "--root", str(own), "--output", str(out_bad)],
+        input="Check owned edit.\n",
+        cwd=ext_cwd,
+        env=env_bad,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert res_bad.returncode == 3, res_bad.stderr
+    assert "source checkout changed" in res_bad.stderr
+    assert ran_bad.exists() and not out_bad.exists()

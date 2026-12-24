@@ -648,8 +648,9 @@ _PER_WORKTREE_REF_PREFIXES = ("refs/bisect/", "refs/worktree/", "refs/rewritten/
 
 
 def _hash_path_entry(digest: Any, label: str, path: Path) -> None:
-    """Fingerprint a path's type, mode, and full bytes/link target; fail closed on OSError."""
-    digest.update(label.encode("utf-8", errors="surrogateescape") + b"\0")
+    """Fingerprint a path's type, mode, and length-prefixed bytes/link target; fail closed on OSError."""
+    label_b = label.encode("utf-8", errors="surrogateescape")
+    digest.update(f"{len(label_b)}:".encode() + label_b + b"\0")
     try:
         st = path.lstat()
     except FileNotFoundError:
@@ -660,12 +661,14 @@ def _hash_path_entry(digest: Any, label: str, path: Path) -> None:
     digest.update(f"{st.st_mode}\0".encode())
     if stat.S_ISLNK(st.st_mode):
         try:
-            digest.update(b"L" + os.fsencode(os.readlink(path)) + b"\0")
+            target_b = os.fsencode(os.readlink(path))
+            digest.update(f"L{len(target_b)}:".encode() + target_b + b"\0")
         except OSError:
             raise Refused("source checkout contains unreadable symlink") from None
     elif stat.S_ISREG(st.st_mode):
         try:
-            digest.update(b"F" + path.read_bytes() + b"\0")
+            body = path.read_bytes()
+            digest.update(f"F{len(body)}:".encode() + body + b"\0")
         except OSError:
             raise Refused("source checkout contains unreadable file") from None
     elif stat.S_ISDIR(st.st_mode):
@@ -871,15 +874,32 @@ def _root_refs_digest(root: Path) -> str:
     for name in _ROOT_REFS:
         if not reftable:
             path = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-path", name).removesuffix("\n"))
+            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
             try:
-                value = path.read_bytes()
+                fd = os.open(path, flags)
             except FileNotFoundError:
                 value = b"<absent>"
             except OSError:
                 raise Refused("cannot read the source checkout's root refs") from None
+            else:
+                try:
+                    st = os.fstat(fd)
+                    if not stat.S_ISREG(st.st_mode):
+                        raise Refused("source checkout contains non-regular root ref")
+                    with os.fdopen(fd, "rb") as fh:
+                        fd = -1
+                        value = fh.read()
+                except Refused:
+                    raise
+                except OSError:
+                    raise Refused("cannot read the source checkout's root refs") from None
+                finally:
+                    if fd >= 0:
+                        os.close(fd)
         else:
             value = reftable_roots.get(name.encode(), b"<absent>")
-        digest.update(name.encode() + b"=" + value + b"\0")
+        name_b = name.encode()
+        digest.update(f"{len(name_b)}:".encode() + name_b + f"={len(value)}:".encode() + value + b"\0")
     return digest.hexdigest()
 
 
@@ -1103,6 +1123,8 @@ def _non_ignored_worktree_dirs(root: Path) -> list[str]:
             if dirpath == str(root) and dname == ".git":
                 continue
             full = base / dname
+            if full.is_symlink():
+                continue
             rel = full.relative_to(root).as_posix()
             if rel in submodules:
                 continue
