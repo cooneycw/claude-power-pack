@@ -28,9 +28,8 @@ python3 ~/.claude/scripts/claude-run.py code-review --root REPOSITORY --base BAS
 
 On exit 0, relay the packet's `answer` attributed to the packet's `model` and
 `cli_version`, then add labelled triage (agree, disagree with reason, or defer
-to the Nit Store). To record a counter-model receipt, pass the packet's
-`session_id` (and `claude_projects_dir` when set) to
-`~/.claude/scripts/counter-model-receipt.py write --scope diff-only --reviewer-session-id SESSION_ID`.
+to the Nit Store). To record a counter-model receipt with `cli_version` bound to the packet, pass
+`~/.claude/scripts/counter-model-receipt.py write --scope diff-only --reviewer-claude-packet /tmp/claude-review-UNIQUE.json`.
 
 On exit 3, report the `CLAUDE_RUN: refused (...)` reason verbatim and claim no
 review. See `docs/scripts/claude-run.md`.

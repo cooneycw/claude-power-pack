@@ -201,6 +201,39 @@ def _write_review_tree(repo: Path, dest: Path) -> Path:
     return dest
 
 
+def _write_agy_packet(
+    dest: Path,
+    *,
+    conv_id: str,
+    head: str,
+    version: str = "9.9.9",
+    measured: bool = False,
+) -> Path:
+    packet = {
+        "schema": "agy-run/1",
+        "command": "code-review",
+        "agy_version": version,
+        "agy_version_measured": measured,
+        "conversation_id": conv_id,
+        "permission_mode": "request-review",
+        "answer": "## Findings\n\nNone - no defects found.\n",
+        "tools": [],
+        "usage": None,
+        "provenance": "unattested",
+        "model": None,
+        "receipt": "refused: Antigravity provenance is unattested",
+        "source": {
+            "root": "/tmp/fixture",
+            "head": head,
+            "base": "origin/main",
+            "patch_sha256": "a" * 64,
+            "omitted": [],
+        },
+    }
+    dest.write_text(json.dumps(packet, indent=2) + "\n", encoding="utf-8")
+    return dest
+
+
 def main() -> int:
     case = json.loads((Path(sys.argv[1]) / "case.json").read_text(encoding="utf-8"))["case"]
     gate = Path(sys.argv[2]).resolve()
@@ -256,6 +289,7 @@ def main() -> int:
             str(sessions_dir),
         ]
 
+        packet_for_validate: Path | None = None
         if case == "good-agy-impl-codex-rev":
             _write_agy_conversation(
                 brain_dir,
@@ -277,6 +311,27 @@ def main() -> int:
             _write_codex_rollout(sessions_dir, "codex-impl-1", "gpt-6.3-astra")
             _write_agy_conversation(brain_dir, "agy-rev-1", _agy_review_records("gemini-4-neon-high", head))
             extra = ["--implementer-thread-id", "codex-impl-1", "--reviewer-agy-conversation-id", "agy-rev-1"]
+        elif case == "good-codex-impl-agy-rev-packet":
+            _write_codex_rollout(sessions_dir, "codex-impl-1", "gpt-6.3-astra")
+            _write_agy_conversation(brain_dir, "agy-rev-pkt", _agy_review_records("gemini-4-neon-high", head))
+            packet_for_validate = _write_agy_packet(
+                tmp / "agy-review-packet.json", conv_id="agy-rev-pkt", head=head, version="9.9.9", measured=False
+            )
+            extra = ["--implementer-thread-id", "codex-impl-1", "--reviewer-agy-packet", str(packet_for_validate)]
+        elif case == "bad-agy-packet-forged-measured":
+            _write_codex_rollout(sessions_dir, "codex-impl-1", "gpt-6.3-astra")
+            _write_agy_conversation(brain_dir, "agy-rev-forged", _agy_review_records("gemini-4-neon-high", head))
+            forged_pkt = _write_agy_packet(
+                tmp / "agy-forged.json", conv_id="agy-rev-forged", head=head, version="9.9.9", measured=True
+            )
+            extra = ["--implementer-thread-id", "codex-impl-1", "--reviewer-agy-packet", str(forged_pkt)]
+        elif case == "bad-agy-packet-head-mismatch":
+            _write_codex_rollout(sessions_dir, "codex-impl-1", "gpt-6.3-astra")
+            _write_agy_conversation(brain_dir, "agy-rev-badhead", _agy_review_records("gemini-4-neon-high", head))
+            badhead_pkt = _write_agy_packet(
+                tmp / "agy-badhead.json", conv_id="agy-rev-badhead", head="0" * 40, version="9.9.9", measured=False
+            )
+            extra = ["--implementer-thread-id", "codex-impl-1", "--reviewer-agy-packet", str(badhead_pkt)]
         elif case == "bad-user-input-spoof":
             _write_agy_conversation(
                 brain_dir,
@@ -377,6 +432,25 @@ def main() -> int:
             if val_proc.returncode != 0:
                 print("COUNTER_MODEL_AGY_CONTROL: ERROR")
                 return 3
+            if packet_for_validate is not None:
+                live_val = subprocess.run(
+                    [
+                        sys.executable,
+                        str(gate),
+                        "validate",
+                        "--file",
+                        str(receipts[0]),
+                        "--reviewer-agy-packet",
+                        str(packet_for_validate),
+                    ],
+                    cwd=repo,
+                    capture_output=True,
+                    text=True,
+                    env=_clean_env(),
+                )
+                if live_val.returncode != 0:
+                    print("COUNTER_MODEL_AGY_CONTROL: ERROR")
+                    return 3
             receipt = json.loads(receipts[0].read_text(encoding="utf-8"))
             if case == "good-agy-impl-codex-rev":
                 if (
@@ -387,7 +461,7 @@ def main() -> int:
                 ):
                     print("COUNTER_MODEL_AGY_CONTROL: ERROR")
                     return 3
-            elif case == "good-codex-impl-agy-rev":
+            elif case in ("good-codex-impl-agy-rev", "good-codex-impl-agy-rev-packet"):
                 if (
                     receipt.get("implementer") != "codex/gpt-6.3-astra"
                     or receipt.get("reviewer") != "agy/gemini-4-neon-high"

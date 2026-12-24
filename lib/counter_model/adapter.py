@@ -9,9 +9,12 @@ anti-fabrication verification.
 from __future__ import annotations
 
 import copy
+import errno
 import hashlib
 import json
+import os
 import re
+import stat
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -48,6 +51,11 @@ SnapshotFn = Callable[[Path, Path | None], tuple[dict[str, Any], list[dict[str, 
 
 
 _MAX_JSON_DEPTH = 128
+_MAX_PACKET_BYTES = 16 * 1024 * 1024
+
+
+def _reject_non_standard_json_constant(token: str) -> Any:
+    raise ValueError(f"non-standard JSON constant {token!r}")
 
 
 def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -127,6 +135,74 @@ def snapshot_jsonl(path: Path, root: Path | None = None) -> tuple[dict[str, Any]
         },
         records,
         text,
+    )
+
+
+def snapshot_json_object(
+    path: Path,
+    label: str = "evidence",
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Single-read, no-symlink snapshot of a regular UTF-8 JSON object file (#2230)."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise EvidenceRefused(f"{label} {path.name!r} must not be a symlink") from None
+        raise EvidenceUnknown(f"cannot read {label} {path}: {exc}") from exc
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise EvidenceUnknown(f"{label} {path.name!r} is not a regular file")
+        if st.st_size > _MAX_PACKET_BYTES:
+            raise EvidenceUnknown(f"{label} {path.name!r} exceeds maximum size ({_MAX_PACKET_BYTES} bytes)")
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > _MAX_PACKET_BYTES:
+                raise EvidenceUnknown(f"{label} {path.name!r} exceeds maximum size ({_MAX_PACKET_BYTES} bytes)")
+            chunks.append(chunk)
+        raw = b"".join(chunks)
+    except OSError as exc:
+        raise EvidenceUnknown(f"cannot read {label} {path}: {exc}") from exc
+    finally:
+        os.close(fd)
+
+    if not raw:
+        raise EvidenceUnknown(f"{label} {path.name!r} is empty")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError as exc:
+        raise EvidenceUnknown(f"{label} {path.name!r} is not valid UTF-8: {exc}") from exc
+    try:
+        parsed = json.loads(
+            text,
+            object_pairs_hook=_reject_duplicate_json_keys,
+            parse_constant=_reject_non_standard_json_constant,
+        )
+    except RecursionError as exc:
+        raise EvidenceUnknown(
+            f"{label} {path.name!r} exceeds maximum JSON nesting depth ({_MAX_JSON_DEPTH})"
+        ) from exc
+    except ValueError as exc:
+        raise EvidenceUnknown(f"{label} {path.name!r} is not valid JSON: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise EvidenceUnknown(f"{label} {path.name!r} must contain a JSON object")
+    if _exceeds_json_depth(parsed):
+        raise EvidenceUnknown(
+            f"{label} {path.name!r} exceeds maximum JSON nesting depth ({_MAX_JSON_DEPTH})"
+        )
+    return (
+        {
+            "path": path.name,
+            "sha256": hashlib.sha256(raw).hexdigest(),
+            "bytes": len(raw),
+        },
+        parsed,
     )
 
 

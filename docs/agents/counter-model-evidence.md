@@ -308,6 +308,42 @@ missing/sentinel models, truncated reviewer fields, same-model overlap, or wrong
 artifact bindings. See [Antigravity setup and recovery](../ANTIGRAVITY_SETUP.md)
 for host setup and walkthrough details.
 
+## CLI version and AGY measured-flag binding (#2230)
+
+`agy-run.py` (#2220) runs any well-formed AGY CLI version and records both
+`agy_version` and `agy_version_measured` in its run packet (`agy-run/1` for
+review/ask, `agy-run-exec/1` for exec); `claude-run.py` records `cli_version`
+in its `claude-run/1` review packet. Schema-5 receipts bind those values
+directly to the run packet without a schema version bump:
+
+- Pass `--reviewer-agy-packet <file>` (`agy-run/1`, `command == "code-review"`),
+  `--implementer-agy-packet <file>` (`agy-run-exec/1`), or
+  `--reviewer-claude-packet <file>` (`claude-run/1`, `command == "code-review"`,
+  `provenance == "session-persisted"`) to `counter-model-receipt.py write`.
+- Packet flags work standalone (auto-resolving `agy_conversation_id` or
+  `session_id` and `claude_projects_dir` from the validated packet) or paired
+  with the matching selector flag (`--*-agy-conversation-id` or
+  `--reviewer-session-id`). Pairing with a different runtime selector refuses.
+- The writer loads the packet in a single non-symlink read, validates it via
+  `lib/agy_run.py` or `lib/claude_run.py`, cross-checks conversation/session
+  identity, role/command, Claude `model`, and `source.head`, records
+  `run_packet`, `cli_version`, and (AGY only, strict boolean)
+  `cli_version_measured`, and prepends the packet's sha256/bytes as
+  `sources[0]` while keeping the runtime transcript last (`sources[-1]`).
+- **Offline vs live validation:** offline `validate` checks optional
+  all-or-nothing field shape, `sources` binding, and forbids
+  `cli_version_measured` on non-AGY runtimes, leaving all historical receipts
+  valid unchanged. Offline `validate` deliberately does **not** re-judge a
+  historical `cli_version_measured` boolean against the current
+  `AGY_MEASURED_VERSIONS` table: a receipt honestly written with
+  `cli_version_measured: false` when that CLI version was unmeasured must stay
+  valid after a later PR measures that version. Live
+  `validate --file <receipt> --reviewer-agy-packet|--implementer-agy-packet|--reviewer-claude-packet <file>`
+  re-reads the packet on disk (no symlinks) and refuses any digest, size,
+  `cli_version`, `cli_version_measured`, identity, model, or head mismatch.
+- `render --receipt <file>` surfaces `Reviewer CLI: <version> (measured=<true|false>)`
+  for AGY and `Reviewer CLI: <version>` for Claude when `cli_version` is recorded.
+
 ## Escalated reviews: more than three passes (issue #1700)
 
 The cap is two passes; a third is recordable with a reason. A review that

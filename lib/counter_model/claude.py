@@ -9,15 +9,86 @@ from typing import Any
 from .adapter import (
     AdapterRequest,
     AdapterResult,
+    EvidenceRefused,
     EvidenceUnknown,
     ModelRecordRule,
     bare_model,
     select_one,
+    snapshot_json_object,
 )
 
 
 def default_claude_projects_dir() -> Path:
     return Path.home() / ".claude" / "projects"
+
+
+def load_bound_claude_packet(
+    packet_path: Path,
+    *,
+    role: str,
+    expected_session_id: str | None = None,
+    expected_head: str | None = None,
+    expected_projects_dir: Path | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Read, validate, and cross-check a Claude code-review packet (claude-run/1; #2230)."""
+    if role != "reviewer":
+        raise EvidenceRefused("Claude run packet binding is supported only for the reviewer role")
+    source, packet = snapshot_json_object(packet_path, label="Claude run packet")
+    try:
+        import lib.claude_run as claude_run
+    except ImportError as exc:
+        raise EvidenceUnknown(f"Claude packet validator unavailable: {exc}") from exc
+
+    try:
+        claude_run.validate_packet(packet)
+    except claude_run.Refused as exc:
+        raise EvidenceRefused(f"invalid Claude run packet: {exc}") from exc
+
+    if packet.get("command") != "code-review" or packet.get("provenance") != "session-persisted":
+        raise EvidenceRefused(
+            "Claude reviewer packet must be a session-persisted code-review packet"
+        )
+
+    session_id = str(packet["session_id"]).strip()
+    if (
+        not session_id
+        or session_id != packet["session_id"]
+        or "\x00" in session_id
+        or "/" in session_id
+        or "\\" in session_id
+        or ".." in session_id
+    ):
+        raise EvidenceRefused(f"invalid Claude packet session_id {packet.get('session_id')!r}")
+
+    if expected_session_id is not None and expected_session_id.strip() != session_id:
+        raise EvidenceRefused(
+            f"Claude packet session_id {session_id!r} disagrees with selector {expected_session_id!r}"
+        )
+
+    if expected_head is not None:
+        packet_head = (packet.get("source") or {}).get("head")
+        if packet_head != expected_head:
+            raise EvidenceRefused(
+                f"Claude packet source.head {packet_head!r} disagrees with reviewed head {expected_head!r}"
+            )
+
+    projects_dir_raw = str(packet["claude_projects_dir"]).strip()
+    projects_dir = Path(projects_dir_raw)
+    if expected_projects_dir is not None and Path(expected_projects_dir).resolve() != projects_dir.resolve():
+        raise EvidenceRefused(
+            f"Claude packet claude_projects_dir {projects_dir_raw!r} disagrees with "
+            f"--claude-projects-dir {str(expected_projects_dir)!r}"
+        )
+
+    cli_version = str(packet["cli_version"]).strip()
+    model = str(packet["model"]).strip()
+    return source, {
+        "session_id": session_id,
+        "cli_version": cli_version,
+        "model": model,
+        "claude_projects_dir": projects_dir,
+        "packet": packet,
+    }
 
 
 def eligible_assistant_model(record: object) -> str | None:
@@ -142,14 +213,42 @@ class ClaudeAdapter:
         session_id = request.selector_value
         if not isinstance(session_id, str) or not session_id.strip():
             raise EvidenceUnknown("Claude evidence requires a non-empty session_id")
-        root = request.options.get("claude_projects_dir") or default_claude_projects_dir()
+
+        pre_sources = list(request.pre_sources)
+        pre_observed_paths = list(request.pre_observed_paths)
+        packet_bound: dict[str, Any] | None = None
+        packet_source: dict[str, Any] | None = None
+        packet_path: Path | None = None
+        packet_opt = request.options.get("claude_packet")
+        if packet_opt is not None:
+            packet_path = Path(packet_opt)
+            explicit_projects = request.options.get("explicit_claude_projects_dir")
+            packet_source, packet_bound = load_bound_claude_packet(
+                packet_path,
+                role=request.role,
+                expected_session_id=session_id,
+                expected_head=request.options.get("expected_head"),
+                expected_projects_dir=Path(explicit_projects) if explicit_projects is not None else None,
+            )
+
+        root = (
+            request.options.get("claude_projects_dir")
+            or (packet_bound["claude_projects_dir"] if packet_bound is not None else None)
+            or default_claude_projects_dir()
+        )
         path = select_one(
             [p for p in Path(root).rglob("*.jsonl") if p.stem == session_id],
             f"Claude transcript for {session_id!r}",
         )
         source, records, _ = request.snapshot_fn(path, Path(root))
-        sources = (*request.pre_sources, source)
-        observed_paths = (*request.pre_observed_paths, path)
+        if packet_bound is not None and packet_source is not None and packet_path is not None:
+            if packet_path.resolve() == path.resolve() or packet_source["path"] == source["path"]:
+                raise EvidenceRefused("Claude run packet must be distinct from the transcript file")
+            pre_sources.append(packet_source)
+            pre_observed_paths.append(packet_path)
+
+        sources = (*pre_sources, source)
+        observed_paths = (*pre_observed_paths, path)
         models: set[str] = set()
         for record in records:
             if record.get("type") != "assistant":
@@ -173,7 +272,18 @@ class ClaudeAdapter:
                 f"{sum(r.get('type') == 'assistant' for r in records)} eligible)"
             )
         identities = tuple(f"claude/{model}" for model in sorted(models))
-        evidence = {"session_id": session_id, "transcript": source["path"]}
+        if packet_bound is not None:
+            pkt_model = bare_model(str(packet_bound["model"]).removeprefix("claude/"))
+            tr_model = bare_model(identities[0].removeprefix("claude/"))
+            if pkt_model != tr_model:
+                raise EvidenceRefused(
+                    f"Claude packet model {packet_bound['model']!r} disagrees with "
+                    f"transcript model {identities[0]!r}"
+                )
+        evidence: dict[str, Any] = {"session_id": session_id, "transcript": source["path"]}
+        if packet_bound is not None and packet_source is not None:
+            evidence["run_packet"] = packet_source["path"]
+            evidence["cli_version"] = packet_bound["cli_version"]
         return AdapterResult(
             runtime=self.runtime,
             kind=request.selector_kind,
