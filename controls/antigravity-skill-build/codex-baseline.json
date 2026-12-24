@@ -1711,20 +1711,20 @@
     "flow-auto/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "45636b7eca119d3244a6440a906d5be596e553663116743a9831b698ecb29251",
+        "10d0531bf769b901418f9c58963cc51fbdea99caa9eb9c65f581ef4807f7305e",
         420
       ],
-      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
+      "source_commit": "a1d66c25f8844d5d806c99c934658921412fb29c",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-auto/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "567b4364bf6d56e22f0848e7ed79cbfced98a792660e7a4e3b3b78de20bd78af",
+        "46faa366840c4db95a7bb42337fbab320c4c649a6a424891acf5058eea6d90c0",
         420
       ],
-      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
+      "source_commit": "a1d66c25f8844d5d806c99c934658921412fb29c",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-auto/lib/copilot.py": {
       "baseline": null,
@@ -1792,11 +1792,11 @@
     "flow-auto/lib/source_fingerprint.py": {
       "baseline": null,
       "candidate": [
-        "22b05e4e81687ff74aac00f8d0235352551c0cb847413f2b007d5d7f878dbe8f",
+        "6074d7e82abb6e8178235e22f3e4741034828562dca6271c2f61e4cebce642c6",
         420
       ],
-      "source_commit": "0896673cf8395df8f4af764b30011f1bc1593c38",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), the installer's could-not-ask verdicts, and the recomputed manifests"
+      "source_commit": "a1d66c25f8844d5d806c99c934658921412fb29c",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-auto/reference.md": {
       "baseline": [
@@ -2002,20 +2002,20 @@
     "flow-check/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "45636b7eca119d3244a6440a906d5be596e553663116743a9831b698ecb29251",
+        "10d0531bf769b901418f9c58963cc51fbdea99caa9eb9c65f581ef4807f7305e",
         420
       ],
-      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
+      "source_commit": "a1d66c25f8844d5d806c99c934658921412fb29c",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-check/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "567b4364bf6d56e22f0848e7ed79cbfced98a792660e7a4e3b3b78de20bd78af",
+        "46faa366840c4db95a7bb42337fbab320c4c649a6a424891acf5058eea6d90c0",
         420
       ],
-      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
+      "source_commit": "a1d66c25f8844d5d806c99c934658921412fb29c",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-check/lib/copilot.py": {
       "baseline": null,
@@ -2083,11 +2083,11 @@
     "flow-check/lib/source_fingerprint.py": {
       "baseline": null,
       "candidate": [
-        "22b05e4e81687ff74aac00f8d0235352551c0cb847413f2b007d5d7f878dbe8f",
+        "6074d7e82abb6e8178235e22f3e4741034828562dca6271c2f61e4cebce642c6",
         420
       ],
-      "source_commit": "0896673cf8395df8f4af764b30011f1bc1593c38",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), the installer's could-not-ask verdicts, and the recomputed manifests"
+      "source_commit": "a1d66c25f8844d5d806c99c934658921412fb29c",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-check/reference.md": {
       "baseline": [
@@ -2290,38 +2290,38 @@
     "flow-doctor/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "ddb956dee9012147c925df746ed5fcf9a17ad6841e58b41253ae2ac0bd5e30f7",
+        "b20dab08c20f8a8ba7a96e6bd34633fc32d35c9126b270c3f019fb9c737adf6a",
         420
       ],
-      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
+      "source_commit": "a1d66c25f8844d5d806c99c934658921412fb29c",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-doctor/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "45636b7eca119d3244a6440a906d5be596e553663116743a9831b698ecb29251",
+        "10d0531bf769b901418f9c58963cc51fbdea99caa9eb9c65f581ef4807f7305e",
         420
       ],
-      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
+      "source_commit": "a1d66c25f8844d5d806c99c934658921412fb29c",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "681393dcd01af817ec13aa94ce64871c0d7a5ec479c1cb6fc8dab19ba55b4133",
+        "d5c6583b9a4645d4ecd7a888ff103020a33437800327203273bd83e19f4f1367",
         420
       ],
-      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
+      "source_commit": "a1d66c25f8844d5d806c99c934658921412fb29c",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-doctor/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "567b4364bf6d56e22f0848e7ed79cbfced98a792660e7a4e3b3b78de20bd78af",
+        "46faa366840c4db95a7bb42337fbab320c4c649a6a424891acf5058eea6d90c0",
         420
       ],
-      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
+      "source_commit": "a1d66c25f8844d5d806c99c934658921412fb29c",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2407,20 +2407,20 @@
     "flow-doctor/lib/source_fingerprint.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "3a5eb8d10ef461b9416a772419bf836ae77e91bf367d155a89d5d5acb97919f8",
+        "59b63be4f60ce3b6b8d0258642bef85443e94e918a6a3270e50fdffe7002c64d",
         420
       ],
-      "source_commit": "0896673cf8395df8f4af764b30011f1bc1593c38",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), the installer's could-not-ask verdicts, and the recomputed manifests"
+      "source_commit": "a1d66c25f8844d5d806c99c934658921412fb29c",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-doctor/lib/source_fingerprint.py": {
       "baseline": null,
       "candidate": [
-        "22b05e4e81687ff74aac00f8d0235352551c0cb847413f2b007d5d7f878dbe8f",
+        "6074d7e82abb6e8178235e22f3e4741034828562dca6271c2f61e4cebce642c6",
         420
       ],
-      "source_commit": "0896673cf8395df8f4af764b30011f1bc1593c38",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), the installer's could-not-ask verdicts, and the recomputed manifests"
+      "source_commit": "a1d66c25f8844d5d806c99c934658921412fb29c",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-doctor/reference.md": {
       "baseline": [
@@ -2611,20 +2611,20 @@
     "flow-finish/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "45636b7eca119d3244a6440a906d5be596e553663116743a9831b698ecb29251",
+        "10d0531bf769b901418f9c58963cc51fbdea99caa9eb9c65f581ef4807f7305e",
         420
       ],
-      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
+      "source_commit": "a1d66c25f8844d5d806c99c934658921412fb29c",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-finish/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "567b4364bf6d56e22f0848e7ed79cbfced98a792660e7a4e3b3b78de20bd78af",
+        "46faa366840c4db95a7bb42337fbab320c4c649a6a424891acf5058eea6d90c0",
         420
       ],
-      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
+      "source_commit": "a1d66c25f8844d5d806c99c934658921412fb29c",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-finish/lib/copilot.py": {
       "baseline": null,
@@ -2692,11 +2692,11 @@
     "flow-finish/lib/source_fingerprint.py": {
       "baseline": null,
       "candidate": [
-        "22b05e4e81687ff74aac00f8d0235352551c0cb847413f2b007d5d7f878dbe8f",
+        "6074d7e82abb6e8178235e22f3e4741034828562dca6271c2f61e4cebce642c6",
         420
       ],
-      "source_commit": "0896673cf8395df8f4af764b30011f1bc1593c38",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), the installer's could-not-ask verdicts, and the recomputed manifests"
+      "source_commit": "a1d66c25f8844d5d806c99c934658921412fb29c",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-finish/reference.md": {
       "baseline": [
@@ -2824,20 +2824,20 @@
     "flow-merge/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "45636b7eca119d3244a6440a906d5be596e553663116743a9831b698ecb29251",
+        "10d0531bf769b901418f9c58963cc51fbdea99caa9eb9c65f581ef4807f7305e",
         420
       ],
-      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
+      "source_commit": "a1d66c25f8844d5d806c99c934658921412fb29c",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-merge/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "567b4364bf6d56e22f0848e7ed79cbfced98a792660e7a4e3b3b78de20bd78af",
+        "46faa366840c4db95a7bb42337fbab320c4c649a6a424891acf5058eea6d90c0",
         420
       ],
-      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
+      "source_commit": "a1d66c25f8844d5d806c99c934658921412fb29c",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-merge/lib/copilot.py": {
       "baseline": null,
@@ -2905,11 +2905,11 @@
     "flow-merge/lib/source_fingerprint.py": {
       "baseline": null,
       "candidate": [
-        "22b05e4e81687ff74aac00f8d0235352551c0cb847413f2b007d5d7f878dbe8f",
+        "6074d7e82abb6e8178235e22f3e4741034828562dca6271c2f61e4cebce642c6",
         420
       ],
-      "source_commit": "0896673cf8395df8f4af764b30011f1bc1593c38",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), the installer's could-not-ask verdicts, and the recomputed manifests"
+      "source_commit": "a1d66c25f8844d5d806c99c934658921412fb29c",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-merge/reference.md": {
       "baseline": [
@@ -3094,38 +3094,38 @@
     "flow-repair/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "ddb956dee9012147c925df746ed5fcf9a17ad6841e58b41253ae2ac0bd5e30f7",
+        "b20dab08c20f8a8ba7a96e6bd34633fc32d35c9126b270c3f019fb9c737adf6a",
         420
       ],
-      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
+      "source_commit": "a1d66c25f8844d5d806c99c934658921412fb29c",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-repair/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "45636b7eca119d3244a6440a906d5be596e553663116743a9831b698ecb29251",
+        "10d0531bf769b901418f9c58963cc51fbdea99caa9eb9c65f581ef4807f7305e",
         420
       ],
-      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
+      "source_commit": "a1d66c25f8844d5d806c99c934658921412fb29c",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "681393dcd01af817ec13aa94ce64871c0d7a5ec479c1cb6fc8dab19ba55b4133",
+        "d5c6583b9a4645d4ecd7a888ff103020a33437800327203273bd83e19f4f1367",
         420
       ],
-      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
+      "source_commit": "a1d66c25f8844d5d806c99c934658921412fb29c",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-repair/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "567b4364bf6d56e22f0848e7ed79cbfced98a792660e7a4e3b3b78de20bd78af",
+        "46faa366840c4db95a7bb42337fbab320c4c649a6a424891acf5058eea6d90c0",
         420
       ],
-      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
+      "source_commit": "a1d66c25f8844d5d806c99c934658921412fb29c",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
@@ -3211,20 +3211,20 @@
     "flow-repair/lib/source_fingerprint.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "3a5eb8d10ef461b9416a772419bf836ae77e91bf367d155a89d5d5acb97919f8",
+        "59b63be4f60ce3b6b8d0258642bef85443e94e918a6a3270e50fdffe7002c64d",
         420
       ],
-      "source_commit": "0896673cf8395df8f4af764b30011f1bc1593c38",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), the installer's could-not-ask verdicts, and the recomputed manifests"
+      "source_commit": "a1d66c25f8844d5d806c99c934658921412fb29c",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-repair/lib/source_fingerprint.py": {
       "baseline": null,
       "candidate": [
-        "22b05e4e81687ff74aac00f8d0235352551c0cb847413f2b007d5d7f878dbe8f",
+        "6074d7e82abb6e8178235e22f3e4741034828562dca6271c2f61e4cebce642c6",
         420
       ],
-      "source_commit": "0896673cf8395df8f4af764b30011f1bc1593c38",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), the installer's could-not-ask verdicts, and the recomputed manifests"
+      "source_commit": "a1d66c25f8844d5d806c99c934658921412fb29c",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-repair/reference.md": {
       "baseline": [
@@ -3550,20 +3550,20 @@
     "monthly-create/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "45636b7eca119d3244a6440a906d5be596e553663116743a9831b698ecb29251",
+        "10d0531bf769b901418f9c58963cc51fbdea99caa9eb9c65f581ef4807f7305e",
         420
       ],
-      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
+      "source_commit": "a1d66c25f8844d5d806c99c934658921412fb29c",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "monthly-create/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "567b4364bf6d56e22f0848e7ed79cbfced98a792660e7a4e3b3b78de20bd78af",
+        "46faa366840c4db95a7bb42337fbab320c4c649a6a424891acf5058eea6d90c0",
         420
       ],
-      "source_commit": "65cc2f9d79a6a5334535a7a4aa2c5a00ab6cb9b8",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), and the recomputed manifests"
+      "source_commit": "a1d66c25f8844d5d806c99c934658921412fb29c",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "monthly-create/lib/copilot.py": {
       "baseline": null,
@@ -3631,11 +3631,11 @@
     "monthly-create/lib/source_fingerprint.py": {
       "baseline": null,
       "candidate": [
-        "22b05e4e81687ff74aac00f8d0235352551c0cb847413f2b007d5d7f878dbe8f",
+        "6074d7e82abb6e8178235e22f3e4741034828562dca6271c2f61e4cebce642c6",
         420
       ],
-      "source_commit": "0896673cf8395df8f4af764b30011f1bc1593c38",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), the installer's could-not-ask verdicts, and the recomputed manifests"
+      "source_commit": "a1d66c25f8844d5d806c99c934658921412fb29c",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "monthly-create/scripts/SHA256SUMS": {
       "baseline": [
