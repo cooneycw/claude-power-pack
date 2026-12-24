@@ -2185,20 +2185,20 @@
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "399177d0ef2fa8ec385609d2598facadba0ad76154135bd4e38a7a9f1a7822c1",
+        "7f739fa3192540e4e754ecd6b52211c707fb8b0ef120e62d6763c14d4b9786b6",
         420
       ],
-      "source_commit": "12c145eebe7ef1d27ef513f9ea14bed58be6618f",
-      "reason": "#2227 part 1: lib/claude_run.py source fingerprint path safety (no symlinked-ancestor escape, no blocking read, length-framed and kind-tagged digest fields, symlinked root refs bound by ref-name link text) and its recomputed manifest"
+      "source_commit": "33b006a65a5fc4f4cfc4905f23d1745119d19d2c",
+      "reason": "#2227 part 1: lib/claude_run.py source fingerprint path safety (no symlinked-ancestor escape, no blocking read, bounded git calls, symlinks never walked as directories, length-framed and kind-tagged digest fields, symlinked root refs bound only by valid ref-name link text) and its recomputed manifest"
     },
     "flow-doctor/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "92071e7c4b7fbc1375c4992b76171e746a40eb1898ef12400224933e40b281bc",
+        "197d4cbe6723bd840e227d0043584aaaec838d9350fd83ed681b934a26a2beab",
         420
       ],
-      "source_commit": "12c145eebe7ef1d27ef513f9ea14bed58be6618f",
-      "reason": "#2227 part 1: lib/claude_run.py source fingerprint path safety (no symlinked-ancestor escape, no blocking read, length-framed and kind-tagged digest fields, symlinked root refs bound by ref-name link text) and its recomputed manifest"
+      "source_commit": "33b006a65a5fc4f4cfc4905f23d1745119d19d2c",
+      "reason": "#2227 part 1: lib/claude_run.py source fingerprint path safety (no symlinked-ancestor escape, no blocking read, bounded git calls, symlinks never walked as directories, length-framed and kind-tagged digest fields, symlinked root refs bound only by valid ref-name link text) and its recomputed manifest"
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2890,20 +2890,20 @@
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "399177d0ef2fa8ec385609d2598facadba0ad76154135bd4e38a7a9f1a7822c1",
+        "7f739fa3192540e4e754ecd6b52211c707fb8b0ef120e62d6763c14d4b9786b6",
         420
       ],
-      "source_commit": "12c145eebe7ef1d27ef513f9ea14bed58be6618f",
-      "reason": "#2227 part 1: lib/claude_run.py source fingerprint path safety (no symlinked-ancestor escape, no blocking read, length-framed and kind-tagged digest fields, symlinked root refs bound by ref-name link text) and its recomputed manifest"
+      "source_commit": "33b006a65a5fc4f4cfc4905f23d1745119d19d2c",
+      "reason": "#2227 part 1: lib/claude_run.py source fingerprint path safety (no symlinked-ancestor escape, no blocking read, bounded git calls, symlinks never walked as directories, length-framed and kind-tagged digest fields, symlinked root refs bound only by valid ref-name link text) and its recomputed manifest"
     },
     "flow-repair/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "92071e7c4b7fbc1375c4992b76171e746a40eb1898ef12400224933e40b281bc",
+        "197d4cbe6723bd840e227d0043584aaaec838d9350fd83ed681b934a26a2beab",
         420
       ],
-      "source_commit": "12c145eebe7ef1d27ef513f9ea14bed58be6618f",
-      "reason": "#2227 part 1: lib/claude_run.py source fingerprint path safety (no symlinked-ancestor escape, no blocking read, length-framed and kind-tagged digest fields, symlinked root refs bound by ref-name link text) and its recomputed manifest"
+      "source_commit": "33b006a65a5fc4f4cfc4905f23d1745119d19d2c",
+      "reason": "#2227 part 1: lib/claude_run.py source fingerprint path safety (no symlinked-ancestor escape, no blocking read, bounded git calls, symlinks never walked as directories, length-framed and kind-tagged digest fields, symlinked root refs bound only by valid ref-name link text) and its recomputed manifest"
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
