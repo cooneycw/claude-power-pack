@@ -92,6 +92,16 @@ finding lib/cicd/steps.py B602 2 #1113
 # validated for symlink, type, owner and group/other-writability before use.
 finding lib/cicd/deploy/guardrails.py B108 1 #1113
 
+# B108 - hardcoded short fallback temp roots ("/tmp", "/var/tmp") for the
+# merge-coordination AF_UNIX RPC socket (#2209). These two literals are ROOTS
+# passed to `tempfile.TemporaryDirectory(prefix="cpp-merge-", dir=root)`, never
+# predictable paths themselves. They are load-bearing when $TMPDIR exceeds the
+# 107-byte Linux / 103-byte macOS sun_path limit; `_socket_address()` then
+# enforces `os.lstat` (non-symlink S_ISDIR), `st_uid == geteuid()`, and mode
+# `0700` before `socket.bind()`. Recorded in
+# docs/security/bandit-finding-dispositions.md.
+finding scripts/gh-pr-merge-coordination.py B108 2 #2209
+
 # B310 - CLOSED, both sites (#1113). They carried `# noqa: S310` and a comment
 # asserting a fixed https host; the comment is now code. A scheme check alone
 # would NOT have cleared these - B310 is a call blacklist with no dataflow - so
