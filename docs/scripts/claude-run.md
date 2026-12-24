@@ -51,8 +51,11 @@ claude-run.py validate    --input PACKET
    on a stalled mount does not move or block the fingerprint. The
    nested-repository probe opens its directory beneath the root the same way,
    and walks a `.git` file's `gitdir:` target one component at a time without
-   following links; a target through any symlink means the directory is not
-   treated as a nested repository and is fingerprinted as ordinary content. Every entry is classified with lstat
+   following links (search permission suffices). A target through any symlink
+   means the directory is not treated as a nested repository: its directories
+   are walked and bound, and its files are bound as git lists them. The walk
+   opens each directory beneath the root and closes it at once, so a wide
+   checkout needs only a few descriptors. Every checkout entry is classified with lstat
    before anything opens it, and a file is read only after it is proven a
    regular file (and still the same one once open), so a FIFO, socket or
    device is recorded by type and mode and never opened. A root ref (`HEAD`,
@@ -68,8 +71,11 @@ claude-run.py validate    --input PACKET
    ten times the slowest call measured on a loaded host): a FIFO where git
    itself expects a file (`CHERRY_PICK_HEAD`, the index, config) refuses with
    "git did not answer within 120 s (git <command>)" instead of hanging the run. Every field
-   is length-framed, and every stored value names its kind (absent, file or
-   link), so two different file sets cannot hash alike. The fingerprint is compared only within one run;
+   of the checkout-entry digests (tracked, untracked, directories) and of the
+   root-ref digest is length-framed, and every stored value names its kind
+   (absent, file or link), so two different file sets cannot hash alike there;
+   the git-metadata digest still joins some fields with NUL (no practical
+   collision is known, and part 2 of #2227 replaces it). The fingerprint is compared only within one run;
    none is stored. What the source fingerprint binds and what it releases
    (#2211) is the whole claim this layer makes:
    - **Bound:** HEAD, and the branch it points through by name and by value;
