@@ -1789,11 +1789,11 @@
         420
       ],
       "candidate": [
-        "ff26be0fc564468590976d29a260e395801111c0aea2e170fa8ab6b2bc81a428",
+        "d57ebea1997ececda6f8158a944684e7f28eb245f335f4c9536fba16612d7387",
         420
       ],
-      "source_commit": "8723f9f0383d2fd230b87d3e4ebc56c8958ad332",
-      "reason": "issue #2213: umask 0002 mode normalization in scripts/codex-skill-sync.py and lib/host_update/host.py"
+      "source_commit": "f73ad4b23a72417616e31c4df284edec6cad6779",
+      "reason": "issue #2235: refresh codex-baseline for counter-model-receipt.py warn-not-refuse facts cli_version"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1843,11 +1843,11 @@
         493
       ],
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "a09efa6161659b653490e65f4701b82cee50f648de9d78c939e517541dacf874",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "f73ad4b23a72417616e31c4df284edec6cad6779",
+      "reason": "issue #2235: refresh codex-baseline for counter-model-receipt.py warn-not-refuse facts cli_version"
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2044,11 +2044,11 @@
         420
       ],
       "candidate": [
-        "b04a7b3f2290b999d1791d35c9940d7228ca4b5d9daf1c473ed1191d2856e490",
+        "70295a7def89635bcc28ad9be2a23a47342d89a9982c37c1167dfa1152a1f3c7",
         420
       ],
-      "source_commit": "80355f5c76176b36a65bf4cae979ba2db1f5737d",
-      "reason": "Approved #2192/#2206 gate-tmp.sh sizing and python3 -I isolation mirrored into Codex skills after merging origin/main (499b9f8c, #2205 + #2148); checksum rows derived from a fresh umask 022 clone Make build."
+      "source_commit": "f73ad4b23a72417616e31c4df284edec6cad6779",
+      "reason": "issue #2235: refresh codex-baseline for counter-model-receipt.py warn-not-refuse facts cli_version"
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2065,11 +2065,11 @@
         493
       ],
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "a09efa6161659b653490e65f4701b82cee50f648de9d78c939e517541dacf874",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "f73ad4b23a72417616e31c4df284edec6cad6779",
+      "reason": "issue #2235: refresh codex-baseline for counter-model-receipt.py warn-not-refuse facts cli_version"
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2299,11 +2299,11 @@
         420
       ],
       "candidate": [
-        "73df9473c6839e21123f859e7dd01b922ef77727da3b05c83ed6d770be3fbd19",
+        "d8d1ca923e990fe45593f3c43622c195ced28502eeadbd49ab1d633d985e3678",
         420
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "f73ad4b23a72417616e31c4df284edec6cad6779",
+      "reason": "issue #2235: refresh codex-baseline for counter-model-receipt.py warn-not-refuse facts cli_version"
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
@@ -2335,11 +2335,11 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "a09efa6161659b653490e65f4701b82cee50f648de9d78c939e517541dacf874",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "f73ad4b23a72417616e31c4df284edec6cad6779",
+      "reason": "issue #2235: refresh codex-baseline for counter-model-receipt.py warn-not-refuse facts cli_version"
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2539,11 +2539,11 @@
         420
       ],
       "candidate": [
-        "6d74e2fbacaf6af0dafd00cd0d10469f2a7a90e2d94848017f300933359839f5",
+        "241236d75a591f810fda73733d0c113541db5c6100a23519221f5a96c978812f",
         420
       ],
-      "source_commit": "8723f9f0383d2fd230b87d3e4ebc56c8958ad332",
-      "reason": "issue #2213: umask 0002 mode normalization in scripts/codex-skill-sync.py and lib/host_update/host.py"
+      "source_commit": "f73ad4b23a72417616e31c4df284edec6cad6779",
+      "reason": "issue #2235: refresh codex-baseline for counter-model-receipt.py warn-not-refuse facts cli_version"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2572,11 +2572,11 @@
         493
       ],
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "a09efa6161659b653490e65f4701b82cee50f648de9d78c939e517541dacf874",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "f73ad4b23a72417616e31c4df284edec6cad6779",
+      "reason": "issue #2235: refresh codex-baseline for counter-model-receipt.py warn-not-refuse facts cli_version"
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2716,11 +2716,11 @@
         420
       ],
       "candidate": [
-        "2ece3695f673bbc314741e67a46f63e2ffe27cc6e372b3067b764a4f8bba1865",
+        "0e3122a527d7dba6dc527abd8371e50bb6cc043fab1e3e483080a4fc56aa6c76",
         420
       ],
-      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
-      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
+      "source_commit": "f73ad4b23a72417616e31c4df284edec6cad6779",
+      "reason": "issue #2235: refresh codex-baseline for counter-model-receipt.py warn-not-refuse facts cli_version"
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2737,11 +2737,11 @@
         493
       ],
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "a09efa6161659b653490e65f4701b82cee50f648de9d78c939e517541dacf874",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "f73ad4b23a72417616e31c4df284edec6cad6779",
+      "reason": "issue #2235: refresh codex-baseline for counter-model-receipt.py warn-not-refuse facts cli_version"
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -3004,11 +3004,11 @@
         420
       ],
       "candidate": [
-        "59406a57b00a10bc0bbcc4db69f63efd86dd2b680b284ebbaeb6583d6431b299",
+        "fd7fa67a1c2f577d14919cf13943270908a1fb4cb9d01dca8c2e9bef5dfb0bc3",
         420
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "f73ad4b23a72417616e31c4df284edec6cad6779",
+      "reason": "issue #2235: refresh codex-baseline for counter-model-receipt.py warn-not-refuse facts cli_version"
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
@@ -3058,11 +3058,11 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "a09efa6161659b653490e65f4701b82cee50f648de9d78c939e517541dacf874",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "f73ad4b23a72417616e31c4df284edec6cad6779",
+      "reason": "issue #2235: refresh codex-baseline for counter-model-receipt.py warn-not-refuse facts cli_version"
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -3376,11 +3376,11 @@
         420
       ],
       "candidate": [
-        "a60bb9ee39b97b0bbd9a6d2d93de431c71a0382bcded18458095b2944a206114",
+        "fc379c4f480e035a8dbddf76c9f99739d7299023881197fbf56bf9017e2d8b95",
         420
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "f73ad4b23a72417616e31c4df284edec6cad6779",
+      "reason": "issue #2235: refresh codex-baseline for counter-model-receipt.py warn-not-refuse facts cli_version"
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -3394,11 +3394,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "a09efa6161659b653490e65f4701b82cee50f648de9d78c939e517541dacf874",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "f73ad4b23a72417616e31c4df284edec6cad6779",
+      "reason": "issue #2235: refresh codex-baseline for counter-model-receipt.py warn-not-refuse facts cli_version"
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [
