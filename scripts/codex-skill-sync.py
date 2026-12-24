@@ -2238,19 +2238,25 @@ def run_check(selected: list[str]) -> int:
 
 
 def _normalize_codex_skill_modes(
-    root: Path,
+    root: Path | None = None,
     *,
     outputs: dict[str, dict[str, str]] | None = None,
     managed: bool | None = None,
     src_filter: Path | None = None,
+    single_rel: str | None = None,
     root_only: bool = False,
+    private_root: bool = False,
     strip_root_only: bool = True,
-) -> None:
+    wrap_write=None,
+    wrap_install=None,
+    wrap_install_one=None,
+):
     """Normalize output and installed Codex skill modes independent of umask (#2213).
 
     Owner approved narrow amendment (2026-12-24): 0o644 regular files, 0o755
-    executables and directories, deriving executability from the git index
-    (100755) when available and falling back to st_mode & 0o111.
+    executables and directories (preserving restrictive modes on unmanaged user
+    skills), deriving executability from the git index (100755) when available
+    and falling back to st_mode & 0o111.
     """
     import stat
     import subprocess
@@ -2262,13 +2268,85 @@ def _normalize_codex_skill_modes(
         "GIT_SUPER_PREFIX", "GIT_PREFIX",
     )
 
-    def ensure_dir(path: Path, *, strip_only: bool = False) -> None:
+    def ensure_dir(path: Path, *, strip_only: bool = False, mode: int = dir_mode) -> None:
         if path.is_symlink() or not path.is_dir():
             return
         current = stat.S_IMODE(path.lstat().st_mode)
-        target = (current & ~0o022) if strip_only else dir_mode
+        target = (current & ~0o022) if strip_only else mode
         if current != target:
             os.chmod(path, target)
+
+    def missing_ancestors(path: Path) -> list[Path]:
+        missing: list[Path] = []
+        cur = path
+        while not cur.exists():
+            missing.append(cur)
+            if cur.parent == cur:
+                break
+            cur = cur.parent
+        return missing
+
+    @contextlib.contextmanager
+    def safe_umask() -> Iterator[None]:
+        old = os.umask(0o022)
+        os.umask(old | 0o022)
+        try:
+            yield
+        finally:
+            os.umask(old)
+
+    if wrap_write is not None:
+        @functools.wraps(wrap_write)
+        def _wrapped_write(selected: list[str]) -> int:
+            missing = missing_ancestors(OUTPUT_ROOT)
+            with safe_umask():
+                try:
+                    return wrap_write(selected)
+                finally:
+                    for anc in missing:
+                        ensure_dir(anc, strip_only=True)
+        return _wrapped_write
+
+    if wrap_install is not None:
+        @functools.wraps(wrap_install)
+        def _wrapped_install() -> int:
+            dest_root = install_dest_root()
+            missing = missing_ancestors(dest_root)
+            with safe_umask():
+                try:
+                    return wrap_install()
+                finally:
+                    for anc in missing:
+                        ensure_dir(anc, strip_only=True)
+        return _wrapped_install
+
+    if wrap_install_one is not None:
+        @functools.wraps(wrap_install_one)
+        def _wrapped_install_one(src: Path, dest: Path, staging: Path, can_rename: bool) -> str | None:
+            saved_dirs: dict[Path, int] = {}
+            if (
+                dest.exists()
+                and not (dest.is_dir() and is_managed(dest))
+                and not dest.is_symlink()
+                and dest.is_dir()
+            ):
+                saved_dirs[dest] = stat.S_IMODE(dest.lstat().st_mode)
+                for dirpath, dirnames, _ in os.walk(dest):
+                    base = Path(dirpath)
+                    for name in dirnames:
+                        sub = base / name
+                        if not sub.is_symlink() and sub.is_dir():
+                            saved_dirs[sub] = stat.S_IMODE(sub.lstat().st_mode)
+            try:
+                return wrap_install_one(src, dest, staging, can_rename)
+            finally:
+                for sub, old_mode in saved_dirs.items():
+                    if not sub.is_symlink() and sub.is_dir():
+                        cur = stat.S_IMODE(sub.lstat().st_mode)
+                        wanted = cur & (old_mode & ~0o022)
+                        if cur != wanted:
+                            os.chmod(sub, wanted)
+        return _wrapped_install_one
 
     def git_script_exec_modes() -> dict[str, bool]:
         try:
@@ -2327,12 +2405,24 @@ def _normalize_codex_skill_modes(
             return file_mode
         return current & ~0o022
 
+    if root is None:
+        return None
+    if single_rel is not None:
+        if not root.is_symlink() and root.is_file():
+            current = stat.S_IMODE(root.lstat().st_mode)
+            target = expected_mode(single_rel, current, True)
+            if current != target:
+                os.chmod(root, target)
+        return None
     is_cpp = True if outputs is not None else bool(managed)
-    ensure_dir(root, strip_only=strip_root_only or (not root_only and not is_cpp))
+    if private_root:
+        ensure_dir(root, mode=0o700)
+    else:
+        ensure_dir(root, strip_only=strip_root_only or (not root_only and not is_cpp))
     if root_only:
-        if root.name == "skills" and root.parent.name == ".codex":
+        if not private_root and root.name == "skills" and root.parent.name == ".codex":
             ensure_dir(root.parent, strip_only=True)
-        return
+        return None
     if outputs is not None:
         for skill, files in outputs.items():
             skill_dir = root / skill
@@ -2350,9 +2440,20 @@ def _normalize_codex_skill_modes(
                     target = expected_mode(rel, current, True)
                     if current != target:
                         os.chmod(dest, target)
-        return
+        return None
     if src_filter is not None:
-        for dirpath, dirnames, filenames in os.walk(src_filter):
+        seen_dirs: set[tuple[int, int]] = set()
+        for dirpath, dirnames, filenames in os.walk(src_filter, followlinks=True):
+            try:
+                st = os.stat(dirpath)
+            except OSError:
+                dirnames[:] = []
+                continue
+            key = (st.st_dev, st.st_ino)
+            if key in seen_dirs:
+                dirnames[:] = []
+                continue
+            seen_dirs.add(key)
             dirnames[:] = [d for d in dirnames if d not in _GENERATED_BYTECODE]
             rel_dir = Path(dirpath).relative_to(src_filter)
             target_dir = root if rel_dir == Path(".") else root / rel_dir
@@ -2367,7 +2468,7 @@ def _normalize_codex_skill_modes(
                 target = expected_mode(rel, current, is_cpp)
                 if current != target:
                     os.chmod(p, target)
-        return
+        return None
     for dirpath, dirnames, filenames in os.walk(root):
         base = Path(dirpath)
         for name in dirnames:
@@ -2381,6 +2482,7 @@ def _normalize_codex_skill_modes(
             target = expected_mode(rel, current, is_cpp)
             if current != target:
                 os.chmod(p, target)
+    return None
 
 
 def run_write(selected: list[str]) -> int:
@@ -2401,6 +2503,7 @@ def run_write(selected: list[str]) -> int:
                 # aborted the whole write part-way through (issue #1185).
                 if rel.startswith("scripts/") and Path(rel).name != MANIFEST_NAME:
                     shutil.copymode(SCRIPTS_ROOT / Path(rel).name, dest)
+                    _normalize_codex_skill_modes(dest, single_rel=rel)
                 written += 1
         if is_managed(skill_dir):
             for actual in skill_files(skill_dir):
@@ -2432,6 +2535,9 @@ def run_write(selected: list[str]) -> int:
         f" {install_dest_root()} are UNCHANGED - run --install to update those"
     )
     return 0
+
+
+run_write = _normalize_codex_skill_modes(wrap_write=run_write)
 
 
 def _repo_relative(raw: str) -> str | None:
@@ -2761,7 +2867,7 @@ def run_install() -> int:
         if staging.exists():
             shutil.rmtree(staging)
         staging.mkdir(parents=True)
-        _normalize_codex_skill_modes(staging, root_only=True)
+        _normalize_codex_skill_modes(staging, root_only=True, private_root=True)
         #: A cheap first answer to "can staging rename into dest_root". Equal
         #: devices are NOT proof (a same-filesystem bind mount still refuses
         #: with EXDEV), so every rename below also handles EXDEV itself.
@@ -2825,6 +2931,9 @@ def run_install() -> int:
             " start may list one mid-delete"
         )
     return 0
+
+
+run_install = _normalize_codex_skill_modes(wrap_install=run_install)
 
 
 def install_staging_root(dest_root: Path) -> Path:
@@ -2958,6 +3067,9 @@ def _install_one(src: Path, dest: Path, staging: Path, can_rename: bool) -> str 
         return _WHY_EXDEV
     shutil.rmtree(old)
     return _WHY_NO_EXCHANGE
+
+
+_install_one = _normalize_codex_skill_modes(wrap_install_one=_install_one)
 
 
 def main(argv: list[str] | None = None) -> int:

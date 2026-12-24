@@ -47,7 +47,7 @@ class BootstrapFailure(AdapterError):
 class LegacyMigrationRequired(AdapterError):
     """Named unverified legacy output; no ownership or adoption is inferred."""
 
-    def __init__(self, harness, stale, unexpected, built, *, mode_only=()):
+    def __init__(self, harness, stale, unexpected, built, *, mode_only=(), allow_reinstall_hint=False):
         mode_only_set = set(mode_only) & set(stale)
         flags = " ".join(f"--adopt {harness}:{name}" for name in sorted(stale))
         remedy = "review the named packages; scoped adoption retains recoverable backups"
@@ -60,7 +60,7 @@ class LegacyMigrationRequired(AdapterError):
                     " (file bytes match, file modes differ)"
                 )
             remedy = f"{mode_note}; {remedy}"
-            if harness == "codex" and mode_only_set == set(stale) and not unexpected:
+            if harness == "codex" and allow_reinstall_hint and mode_only_set == set(stale) and not unexpected:
                 remedy += (
                     " (or re-run scripts/codex-skill-sync.py --install to normalize permissions,"
                     " then refresh)"
@@ -288,7 +288,12 @@ class CopyAdapter:
                 package = expected[name]
                 actual, directories = scope.inventory(scope.package(name), set(package.members))
                 wanted = {p: OwnedMember(m.sha256, m.mode) for p, m in package.members.items()}
-                if actual != wanted or directories != _directories(wanted):
+                dir_paths = (scope.package(name), *(scope.package(name) / rel for rel in sorted(directories)))
+                has_writable_dir = any(
+                    (info := scope.stat(d)) is not None and (stat.S_IMODE(info.st_mode) & 0o022) != 0
+                    for d in dir_paths
+                )
+                if actual != wanted or directories != _directories(wanted) or has_writable_dir:
                     stale.add(name)
                     if (
                         directories == _directories(wanted)
@@ -301,7 +306,14 @@ class CopyAdapter:
                                    "members": {p: {"sha256": m.sha256, "mode": m.mode}
                                                for p, m in package.members.items()}}
             if stale or unexpected:
-                raise LegacyMigrationRequired(self.harness, stale, unexpected, built, mode_only=mode_only)
+                raise LegacyMigrationRequired(
+                    self.harness,
+                    stale,
+                    unexpected,
+                    built,
+                    mode_only=mode_only,
+                    allow_reinstall_hint=(not request.adopt_paths and not records),
+                )
             own = document["adapters"].setdefault(self.harness, {})
             own.update(additions)
             if additions:

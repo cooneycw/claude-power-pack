@@ -87,9 +87,14 @@ def _clone_under_umask(template: Path, destination: Path, mask: int) -> Path:
 
 def _mode_audit(root: Path) -> tuple[dict[str, int], dict[str, int]]:
     """Return (file_modes, dir_modes) relative to root, excluding .cpp-managed."""
+    assert root.is_dir(), f"expected existing directory for mode audit: {root}"
     file_modes: dict[str, int] = {}
     dir_modes: dict[str, int] = {}
-    for dirpath, dirnames, filenames in os.walk(root):
+
+    def _fail_walk(exc: OSError) -> None:
+        raise exc
+
+    for dirpath, dirnames, filenames in os.walk(root, onerror=_fail_walk):
         dirnames[:] = sorted(d for d in dirnames if d != ".cpp-managed")
         base = Path(dirpath)
         for name in dirnames:
@@ -119,7 +124,9 @@ def _make_minimal_codex_repo(root: Path, *, init_git: bool, working_umask: int) 
         "flow", "github", "lane", "monthly", "project", "qa", "second-opinion",
         "secrets", "security", "self-improvement",
     ):
-        (root / ".claude/commands" / family).mkdir(parents=True)
+        fam_dir = root / ".claude/commands" / family
+        fam_dir.mkdir(parents=True)
+        (fam_dir / ".gitkeep").write_text("", encoding="utf-8")
     (root / "scripts").mkdir(parents=True)
     (root / ".claude/commands/flow/demo.md").write_text(
         "---\ndescription: Demo umask skill\n---\n"
@@ -382,12 +389,12 @@ def test_install_normalizes_modes_independent_of_umask(
     )
     assert named.returncode == 0, named.stdout + named.stderr
     named_files, named_dirs = _mode_audit(home_named / ".codex/skills")
-    assert all(m in (0o644, 0o755) for m in named_files.values()), {
-        p: oct(m) for p, m in named_files.items() if m not in (0o644, 0o755)
-    }
-    assert all(m == 0o755 for m in named_dirs.values()), {
-        p: oct(m) for p, m in named_dirs.items() if m != 0o755
-    }
+    assert named_files == file_modes, "named install must match bare install relative paths and modes"
+    assert named_dirs == dir_modes, "named install dirs must match bare install dirs and modes"
+    assert (stat.S_IMODE((home_bare / ".codex").lstat().st_mode) & 0o022) == 0
+    assert (stat.S_IMODE((home_bare / ".codex/skills").lstat().st_mode) & 0o022) == 0
+    assert (stat.S_IMODE((home_named / ".codex").lstat().st_mode) & 0o022) == 0
+    assert (stat.S_IMODE((home_named / ".codex/skills").lstat().st_mode) & 0o022) == 0
 
 
 def test_host_update_refresh_and_verify_succeed_under_umask_0002_after_install(
@@ -453,8 +460,13 @@ def test_host_update_refresh_and_verify_succeed_under_umask_0002_after_install(
     assert verified.returncode == 0, verified.stdout + verified.stderr
 
     file_modes, dir_modes = _mode_audit(home / ".codex/skills")
+    assert file_modes and dir_modes, "expected nonempty installed tree after refresh"
+    assert file_modes["flow-auto/scripts/codex-skill-sync.py"] == 0o755
+    assert file_modes["flow-auto/SKILL.md"] == 0o644
     assert all((m & 0o022) == 0 for m in file_modes.values())
     assert all((m & 0o022) == 0 for m in dir_modes.values())
+    assert (stat.S_IMODE((home / ".codex").lstat().st_mode) & 0o022) == 0
+    assert (stat.S_IMODE((home / ".codex/skills").lstat().st_mode) & 0o022) == 0
 
 
 def test_preexisting_group_writable_legacy_install_stays_frozen_with_permissions_diagnostic(
@@ -487,7 +499,7 @@ def test_preexisting_group_writable_legacy_install_stays_frozen_with_permissions
             is_exec = bool(path.stat().st_mode & 0o111)
             path.chmod(0o775 if is_exec else 0o664)
 
-    before = {
+    before_files = {
         p.relative_to(skills).as_posix(): (
             p.read_bytes(),
             stat.S_IMODE(p.lstat().st_mode),
@@ -496,7 +508,12 @@ def test_preexisting_group_writable_legacy_install_stays_frozen_with_permissions
         for p in sorted(skills.rglob("*"))
         if p.is_file() and ".cpp-managed" not in p.parts
     }
-    assert any(mode in (0o664, 0o775) for _, mode, _ in before.values())
+    before_dirs = {
+        p.relative_to(skills).as_posix(): (stat.S_IMODE(p.lstat().st_mode), p.lstat().st_ino)
+        for p in sorted(skills.rglob("*"))
+        if p.is_dir() and ".cpp-managed" not in p.parts
+    }
+    assert any(mode in (0o664, 0o775) for _, mode, _ in before_files.values())
 
     refreshed = subprocess.run(
         [
@@ -518,7 +535,7 @@ def test_preexisting_group_writable_legacy_install_stays_frozen_with_permissions
     )
     assert refreshed.returncode == 4, refreshed.stdout + refreshed.stderr
     assert not (skills / ".cpp-managed/ownership.json").exists(), "must not auto-adopt legacy install"
-    after = {
+    after_files = {
         p.relative_to(skills).as_posix(): (
             p.read_bytes(),
             stat.S_IMODE(p.lstat().st_mode),
@@ -527,7 +544,13 @@ def test_preexisting_group_writable_legacy_install_stays_frozen_with_permissions
         for p in sorted(skills.rglob("*"))
         if p.is_file() and ".cpp-managed" not in p.parts
     }
-    assert after == before, "must not chmod or modify user files on frozen legacy install"
+    after_dirs = {
+        p.relative_to(skills).as_posix(): (stat.S_IMODE(p.lstat().st_mode), p.lstat().st_ino)
+        for p in sorted(skills.rglob("*"))
+        if p.is_dir() and ".cpp-managed" not in p.parts
+    }
+    assert after_files == before_files, "must not chmod or modify user files on frozen legacy install"
+    assert after_dirs == before_dirs, "must not chmod or modify user directories on frozen legacy install"
 
     payload = json.loads(refreshed.stdout)
     codex_row = next(r for r in payload["results"] if r["harness"] == "codex")
@@ -639,4 +662,264 @@ def test_install_preserves_restrictive_modes_on_unmanaged_skills(
     assert stat.S_IMODE((dest / "private/tool.sh").lstat().st_mode) == 0o700
     assert stat.S_IMODE((dest / "shared").lstat().st_mode) == 0o755
     assert stat.S_IMODE((dest / "shared/readme.txt").lstat().st_mode) == 0o644
+
+
+def test_write_normalizes_nested_missing_ancestors_under_0000(tmp_path: Path) -> None:
+    """Two missing ancestor levels above --output-root must not be created 0777 under umask 0000."""
+    repo = _make_minimal_codex_repo(tmp_path / "repo", init_git=True, working_umask=0o000)
+    parent_a = tmp_path / "missing-a"
+    parent_b = parent_a / "missing-b"
+    out = parent_b / "skills"
+    res = subprocess.run(
+        [
+            sys.executable,
+            str(repo / "scripts/codex-skill-sync.py"),
+            "--write",
+            "--output-root",
+            str(out),
+            "flow",
+        ],
+        cwd=tmp_path,
+        env=isolated_host_update_env(HOME=str(tmp_path / "home")),
+        capture_output=True,
+        text=True,
+        umask=0o000,
+        timeout=60,
+    )
+    assert res.returncode == 0, res.stdout + res.stderr
+    for anc in (parent_a, parent_b, out):
+        assert anc.is_dir()
+        assert (stat.S_IMODE(anc.lstat().st_mode) & 0o022) == 0, f"{anc} mode={oct(anc.lstat().st_mode)}"
+    file_modes, dir_modes = _mode_audit(out)
+    assert file_modes["flow-demo/scripts/run.sh"] == 0o755
+    assert file_modes["flow-demo/scripts/data.py"] == 0o644
+    assert all(m == 0o755 for m in dir_modes.values())
+
+
+def test_write_index_100644_overrides_0777_and_missing_git_falls_back(tmp_path: Path) -> None:
+    """Git index 100644 forces 0644 over 0777 working tree; missing git on PATH falls back cleanly."""
+    repo = _make_minimal_codex_repo(tmp_path / "repo", init_git=True, working_umask=0o000)
+    # Working-tree data.py has 0777 but git index is 100644: index must produce 0644.
+    (repo / "scripts/data.py").chmod(0o777)
+    out_with_git = tmp_path / "out-with-git"
+    res_git = subprocess.run(
+        [
+            sys.executable,
+            str(repo / "scripts/codex-skill-sync.py"),
+            "--write",
+            "--output-root",
+            str(out_with_git),
+            "flow",
+        ],
+        cwd=tmp_path,
+        env=isolated_host_update_env(HOME=str(tmp_path / "home")),
+        capture_output=True,
+        text=True,
+        umask=0o002,
+        timeout=60,
+    )
+    assert res_git.returncode == 0, res_git.stdout + res_git.stderr
+    assert stat.S_IMODE((out_with_git / "flow-demo/scripts/data.py").lstat().st_mode) == 0o644
+    assert stat.S_IMODE((out_with_git / "flow-demo/scripts/run.sh").lstat().st_mode) == 0o755
+
+    # Indexed repo with git absent from PATH: falls back to st_mode & 0o111, normalized.
+    (repo / "scripts/data.py").chmod(0o664)
+    (repo / "scripts/run.sh").chmod(0o775)
+    out_no_git = tmp_path / "out-no-git"
+    env_no_git = isolated_host_update_env(HOME=str(tmp_path / "home"), PATH="")
+    res_no_git = subprocess.run(
+        [
+            sys.executable,
+            str(repo / "scripts/codex-skill-sync.py"),
+            "--write",
+            "--output-root",
+            str(out_no_git),
+            "flow",
+        ],
+        cwd=tmp_path,
+        env=env_no_git,
+        capture_output=True,
+        text=True,
+        umask=0o002,
+        timeout=60,
+    )
+    assert res_no_git.returncode == 0, res_no_git.stdout + res_no_git.stderr
+    assert stat.S_IMODE((out_no_git / "flow-demo/scripts/data.py").lstat().st_mode) == 0o644
+    assert stat.S_IMODE((out_no_git / "flow-demo/scripts/run.sh").lstat().st_mode) == 0o755
+
+
+def test_write_works_in_linked_worktree_and_shallow_clone(tmp_path: Path) -> None:
+    """Git index 100755 derivation works in both linked worktrees (.git file) and depth-1 clones."""
+    origin = _make_minimal_codex_repo(tmp_path / "origin", init_git=True, working_umask=0o002)
+    worktree = tmp_path / "linked-wt"
+    _git(origin, "worktree", "add", "-q", "-b", "wt-branch", str(worktree), umask=0o002)
+    assert (worktree / ".git").is_file(), "linked worktree must use a .git file"
+    (worktree / "scripts/run.sh").chmod(0o664)
+
+    shallow = tmp_path / "shallow-clone"
+    _git(tmp_path, "clone", "-q", "--depth", "1", f"file://{origin}", str(shallow), umask=0o002)
+    (shallow / "scripts/run.sh").chmod(0o664)
+
+    for label, root in (("worktree", worktree), ("shallow", shallow)):
+        out = tmp_path / f"out-{label}"
+        res = subprocess.run(
+            [
+                sys.executable,
+                str(root / "scripts/codex-skill-sync.py"),
+                "--write",
+                "--output-root",
+                str(out),
+                "flow",
+            ],
+            cwd=tmp_path,
+            env=isolated_host_update_env(HOME=str(tmp_path / "home")),
+            capture_output=True,
+            text=True,
+            umask=0o002,
+            timeout=60,
+        )
+        assert res.returncode == 0, f"{label}: {res.stdout}{res.stderr}"
+        assert stat.S_IMODE((out / "flow-demo/scripts/run.sh").lstat().st_mode) == 0o755
+        assert stat.S_IMODE((out / "flow-demo/scripts/data.py").lstat().st_mode) == 0o644
+
+
+def test_install_merge_preserves_existing_0700_dir_and_normalizes_symlinked_resource(
+    synced_source_template: Path, tmp_path: Path
+) -> None:
+    """Merging a 0755 unmanaged source into an existing 0700 dest preserves 0700 and normalizes symlinked dirs."""
+    clone = _clone_under_umask(synced_source_template, tmp_path / "clone", 0o002)
+    script = str(clone / "scripts/codex-skill-sync.py")
+    home = tmp_path / "home"
+    home.mkdir()
+    out = tmp_path / "out"
+    env = isolated_host_update_env(HOME=str(home))
+
+    assert subprocess.run(
+        [sys.executable, script, "--write", "--output-root", str(out)],
+        cwd=clone,
+        env=env,
+        capture_output=True,
+        text=True,
+        umask=0o002,
+        timeout=60,
+    ).returncode == 0
+
+    # Pre-existing unmanaged 0700 personal skill with a destination-only 0644 file.
+    existing = home / ".codex/skills/personal-merge"
+    existing.mkdir(parents=True)
+    (existing / "SKILL.md").write_text("---\nname: personal-merge\ndescription: existing\n---\nMine.\n")
+    dest_only = existing / "dest-only.txt"
+    dest_only.write_text("private by parent 0700\n")
+    dest_only.chmod(0o644)
+    existing.chmod(0o700)
+
+    # Source unmanaged 0755 skill containing a symlinked resource directory with a 0664 file.
+    external_res = tmp_path / "external-res"
+    external_res.mkdir()
+    res_file = external_res / "guide.txt"
+    res_file.write_text("linked guide\n")
+    res_file.chmod(0o664)
+    src_skill = out / "personal-merge"
+    src_skill.mkdir()
+    (src_skill / "SKILL.md").write_text("---\nname: personal-merge\ndescription: updated\n---\nMine.\n")
+    (src_skill / "resources").symlink_to(external_res)
+    src_skill.chmod(0o755)
+
+    res = subprocess.run(
+        [sys.executable, script, "--output-root", str(out), "--install"],
+        cwd=clone,
+        env=env,
+        capture_output=True,
+        text=True,
+        umask=0o002,
+        timeout=120,
+    )
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert stat.S_IMODE(existing.lstat().st_mode) == 0o700, "merge must not widen existing 0700 dest dir"
+    assert (existing / "dest-only.txt").read_text() == "private by parent 0700\n"
+    copied = existing / "resources/guide.txt"
+    assert copied.is_file()
+    assert (stat.S_IMODE(copied.lstat().st_mode) & 0o022) == 0, "symlinked resource file must be normalized"
+
+
+def test_legacy_dir_only_drift_and_adopt_subset_suppresses_reinstall_hint(
+    synced_source_template: Path, tmp_path: Path
+) -> None:
+    """Directory-only 0775 legacy drift stays frozen; pending --adopt suppresses global reinstall hint."""
+    clone = _clone_under_umask(synced_source_template, tmp_path / "clone", 0o002)
+    home = tmp_path / "home"
+    home.mkdir()
+    env = isolated_host_update_env(HOME=str(home), defer_surfaces="")
+
+    assert subprocess.run(
+        [sys.executable, str(clone / "scripts/codex-skill-sync.py"), "--install"],
+        cwd=clone,
+        env=env,
+        capture_output=True,
+        text=True,
+        umask=0o002,
+        timeout=120,
+    ).returncode == 0
+
+    skills = home / ".codex/skills"
+    # 1. Directory-only mode drift: all files remain 0644/0755, only flow-auto/scripts is 0775.
+    target_dir = skills / "flow-auto/scripts"
+    target_dir.chmod(0o775)
+    before_dir = (stat.S_IMODE(target_dir.lstat().st_mode), target_dir.lstat().st_ino)
+
+    dir_only = subprocess.run(
+        [
+            sys.executable,
+            str(clone / "scripts/cpp-host-update.py"),
+            "refresh",
+            "--source-root",
+            str(clone),
+            "--home",
+            str(home),
+            "--json",
+        ],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        umask=0o002,
+        timeout=120,
+    )
+    assert dir_only.returncode == 4, dir_only.stdout + dir_only.stderr
+    assert not (skills / ".cpp-managed/ownership.json").exists(), "must not bootstrap over writable dir"
+    assert (stat.S_IMODE(target_dir.lstat().st_mode), target_dir.lstat().st_ino) == before_dir
+    codex_dir_row = next(r for r in json.loads(dir_only.stdout)["results"] if r["harness"] == "codex")
+    assert len(codex_dir_row["after"]["conflicts"]) == 1
+    assert codex_dir_row["after"]["conflicts"][0]["package"] == "flow-auto"
+    assert "permission" in codex_dir_row["after"]["conflicts"][0]["reason"].lower()
+
+    # 2. Byte-edited package passed to --adopt alongside unrequested mode-only package:
+    #    must NOT recommend unrestricted codex-skill-sync.py --install.
+    edited = skills / "flow-check/SKILL.md"
+    edited.write_bytes(edited.read_bytes() + b"\nlocal edit\n")
+    subset = subprocess.run(
+        [
+            sys.executable,
+            str(clone / "scripts/cpp-host-update.py"),
+            "refresh",
+            "--source-root",
+            str(clone),
+            "--home",
+            str(home),
+            "--adopt",
+            "codex:flow-check",
+            "--json",
+        ],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        umask=0o002,
+        timeout=120,
+    )
+    assert subset.returncode == 4, subset.stdout + subset.stderr
+    codex_subset = next(r for r in json.loads(subset.stdout)["results"] if r["harness"] == "codex")
+    assert "codex-skill-sync.py --install" not in codex_subset["remedy"], codex_subset["remedy"]
+    assert "--adopt codex:flow-auto" in codex_subset["remedy"], codex_subset["remedy"]
+
 

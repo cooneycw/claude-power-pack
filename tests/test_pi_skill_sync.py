@@ -56,13 +56,31 @@ def test_same_inputs_two_generators_and_changed_transform(tmp_path, monkeypatch,
     candidate = _codex_module("pi_candidate_generator", (ROOT / "scripts/codex-skill-sync.py").read_bytes())
     assert pinned.REPO_ROOT == candidate.REPO_ROOT == ROOT
     # Immutable historical generator copies source modes verbatim via
-    # shutil.copymode; feed it canonical 0644/0755 scripts while keeping the
+    # shutil.copymode; feed it canonical 0644/0755 scripts derived from the git
+    # index when available (falling back to st_mode & 0o111), while keeping the
     # current candidate pointed directly at ROOT under the parameterized mask.
+    git_exec_modes: dict[str, bool] = {}
+    if (ROOT / ".git").exists() and shutil.which("git") is not None:
+        listed = subprocess.run(
+            ["git", "-c", "core.fsmonitor=false", "-c", f"safe.directory={ROOT}",
+             "-C", str(ROOT), "ls-files", "-s", "-z", "--", "scripts"],
+            capture_output=True, text=True, check=False,
+        )
+        if listed.returncode == 0:
+            for entry in listed.stdout.split("\0"):
+                if not entry or "\t" not in entry:
+                    continue
+                meta, rel = entry.split("\t", 1)
+                parts = meta.split()
+                if len(parts) >= 3 and parts[2] == "0":
+                    git_exec_modes[rel] = parts[0] == "100755"
     pinned_scripts = tmp_path / "pinned-scripts"
     shutil.copytree(ROOT / "scripts", pinned_scripts, symlinks=True)
     for item in pinned_scripts.rglob("*"):
         if not item.is_symlink() and item.is_file():
-            item.chmod(0o755 if item.stat().st_mode & 0o111 else 0o644)
+            rel = "scripts/" + item.relative_to(pinned_scripts).as_posix()
+            is_exec = git_exec_modes[rel] if rel in git_exec_modes else bool(item.stat().st_mode & 0o111)
+            item.chmod(0o755 if is_exec else 0o644)
     monkeypatch.setattr(pinned, "SCRIPTS_ROOT", pinned_scripts)
     previous_mask = os.umask(mask)
     try:
