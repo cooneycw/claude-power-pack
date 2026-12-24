@@ -25,6 +25,14 @@ that removes it and shows the others still refuse a planted write:
                     A denied attempt (state ERROR) is evidence layer 1 worked and
                     does not refuse.
 
+CLI version (#2220, owner direction 2026-12-23): AGY_MEASURED_VERSIONS is EVIDENCE of
+what was live-measured, not a gate. Any well-formed version runs; an unmeasured one
+prints one AGY_RUN_WARNING line on stderr naming the measured set, and every packet
+records ``agy_version`` plus ``agy_version_measured`` so a consumer that needs a
+measured CLI can check it. A non-zero or malformed ``--version`` still refuses. The
+accepted risk: a release that changes deny-rule or sandbox semantics now runs; the
+snapshot, observation and stream layers still apply.
+
 The child environment is built from an ALLOWLIST (PATH, HOME, LANG, TERM, XDG_*),
 never a denylist, plus AGY_CLI_DISABLE_AUTO_UPDATE=true forced (caller values are
 ignored). CPP never reads, copies or moves agy's login: agy finds its own
@@ -44,6 +52,7 @@ import shutil
 import signal
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 from dataclasses import dataclass, field
@@ -396,6 +405,23 @@ def resolve_agy(requested: str | None, env: dict[str, str]) -> str:
     return str(Path(found).absolute())
 
 
+def warn(message: str) -> None:
+    """One AGY_RUN_WARNING line on stderr (#2220): never on stdout or in a packet,
+    which parsers read. Callers pass sanitized text and never raw CLI output."""
+    sys.stderr.write(f"AGY_RUN_WARNING: {message}\n")
+    sys.stderr.flush()
+
+
+def version_is_measured(version: object) -> bool:
+    """Whether a version is in the measured set: EVIDENCE of what was live-tested,
+    not a gate (#2220). An unmeasured version runs with a warning."""
+    return isinstance(version, str) and version in AGY_MEASURED_VERSIONS
+
+
+def is_version_token(version: object) -> bool:
+    return isinstance(version, str) and bool(_VERSION_TOKEN_RE.fullmatch(version))
+
+
 def measured_versions_label(versions: tuple[str, ...] | None = None) -> str:
     """Deterministic comma-separated label for refusal messages and probe guidance."""
     items = AGY_MEASURED_VERSIONS if versions is None else versions
@@ -455,10 +481,13 @@ def check_version(agy: str, env: dict[str, str], cwd: Path) -> str:
     if version in AGY_MEASURED_VERSIONS:
         return version
     if _VERSION_TOKEN_RE.fullmatch(version):
-        raise Refused(
+        # #2220 (owner direction 2026-12-23): the measured set is evidence, not a
+        # gate. A well-formed unmeasured version runs, named on stderr and recorded.
+        warn(
             f"agy version {version!r} is not in measured versions ({label}); "
-            "refusing an unmeasured CLI"
+            "running an unmeasured CLI (the measured set is evidence, not a gate)"
         )
+        return version
     raise Refused(
         "agy --version output is malformed or unrecognised "
         f"(expected one of measured versions: {label}; raw output omitted)"
@@ -1322,6 +1351,7 @@ def _judge(plan: Plan, proc: subprocess.CompletedProcess[str], root: Path, head:
         "schema": PACKET_SCHEMA,
         "command": plan.command,
         "agy_version": version,
+        "agy_version_measured": version_is_measured(version),
         "conversation_id": result.get("conversation_id"),
         "permission_mode": mode,
         "answer": result["response"],
@@ -1382,6 +1412,12 @@ def validate_packet(packet: dict) -> None:
         raise Refused("packet has no answer")
     if not re.fullmatch(r"[0-9a-f]{40,64}", str((packet.get("source") or {}).get("head"))):
         raise Refused("packet has no source head")
+    if "agy_version" in packet or "agy_version_measured" in packet:
+        # #2220: the version is recorded, and whether it was measured is bound to it.
+        if not is_version_token(packet.get("agy_version")):
+            raise Refused("packet agy_version must be a well-formed version")
+        if packet.get("agy_version_measured") is not version_is_measured(packet.get("agy_version")):
+            raise Refused("packet agy_version_measured disagrees with agy_version")
 
 
 def check_runtime_evidence_adapter() -> dict[str, Any]:
@@ -1430,6 +1466,7 @@ def collect_status(
         "pinned_version": AGY_MEASURED_VERSIONS[-1],
         "measured_versions": list(AGY_MEASURED_VERSIONS),
         "version_matches_pin": False,
+        "version_measured": False,
         "error": None,
     }
     auth_info: dict[str, Any] = {
@@ -1453,7 +1490,10 @@ def collect_status(
                 try:
                     version = check_version(resolved_agy, env, probe_dir)
                     cli_info["version"] = version
-                    cli_info["version_matches_pin"] = True
+                    # Evidence, not a gate (#2220): both flags say "in the
+                    # measured set"; readiness needs only a parsed version.
+                    cli_info["version_matches_pin"] = version_is_measured(version)
+                    cli_info["version_measured"] = version_is_measured(version)
                 except Refused as refusal:
                     cli_info["error"] = str(refusal)
                 try:
@@ -1472,6 +1512,7 @@ def collect_status(
         except OSError as exc:
             cli_info["version"] = None
             cli_info["version_matches_pin"] = False
+            cli_info["version_measured"] = False
             cli_info["error"] = f"status scratch directory unavailable ({type(exc).__name__})"
             auth_info["signed_in"] = False
             auth_info["state"] = "error"
@@ -1480,7 +1521,7 @@ def collect_status(
     adapter_info = check_runtime_evidence_adapter()
     ready = bool(
         cli_info["installed"]
-        and cli_info["version_matches_pin"]
+        and is_version_token(cli_info["version"])
         and auth_info["signed_in"]
         and adapter_info["available"]
     )
@@ -1510,8 +1551,11 @@ def validate_status_payload(payload: dict[str, Any]) -> None:
     cli = payload["cli"]
     auth = payload["auth"]
     adapter = payload["runtime_evidence_adapter"]
-    if type(cli.get("installed")) is not bool or type(cli.get("version_matches_pin")) is not bool:
+    if (type(cli.get("installed")) is not bool or type(cli.get("version_matches_pin")) is not bool
+            or type(cli.get("version_measured")) is not bool):
         raise Refused("status payload cli flags must be booleans")
+    if cli.get("version") is not None and not is_version_token(cli.get("version")):
+        raise Refused("status payload cli.version is malformed")
     if cli.get("pinned_version") != AGY_MEASURED_VERSIONS[-1]:
         raise Refused("status payload cli.pinned_version mismatch")
     if cli.get("measured_versions") != list(AGY_MEASURED_VERSIONS):
@@ -1519,6 +1563,8 @@ def validate_status_payload(payload: dict[str, Any]) -> None:
     expected_match = bool(cli["installed"] and cli.get("version") in AGY_MEASURED_VERSIONS)
     if cli["version_matches_pin"] != expected_match:
         raise Refused("status payload cli.version_matches_pin disagrees with installed/version")
+    if cli["version_measured"] != expected_match:
+        raise Refused("status payload cli.version_measured disagrees with installed/version")
     if type(auth.get("signed_in")) is not bool:
         raise Refused("status payload auth.signed_in must be boolean")
     auth_state = auth.get("state")
@@ -1542,7 +1588,8 @@ def validate_status_payload(payload: dict[str, Any]) -> None:
         if not {"agy_conversation_id", "agy_transcript"}.issubset(selectors_list):
             raise Refused("status payload available adapter missing required selector kinds")
     expected_ready = bool(
-        cli["installed"] and cli["version_matches_pin"] and auth["signed_in"] and adapter["available"]
+        cli["installed"] and is_version_token(cli.get("version"))
+        and auth["signed_in"] and adapter["available"]
     )
     if payload["ready"] != expected_ready:
         raise Refused("status payload ready disagrees with component readiness")
@@ -1554,11 +1601,16 @@ def format_status_text(payload: dict[str, Any]) -> str:
     cli = payload["cli"]
     auth = payload["auth"]
     adapter = payload["runtime_evidence_adapter"]
-    if cli["installed"] and cli["version_matches_pin"]:
-        lines.append(
-            f"[x] Antigravity CLI: {cli['version']} "
-            f"(measured set: {', '.join(cli['measured_versions'])})"
-        )
+    measured = ", ".join(cli["measured_versions"])
+    unmeasured = (
+        f"unmeasured version {cli['version']}; measured: {measured}"
+        if cli["installed"] and is_version_token(cli.get("version")) and not cli["version_measured"]
+        else None
+    )
+    if cli["installed"] and cli["version_measured"]:
+        lines.append(f"[x] Antigravity CLI: {cli['version']} (measured set: {measured})")
+    elif unmeasured is not None:
+        lines.append(f"[x] Antigravity CLI: {cli['version']} ({unmeasured})")
     elif cli["installed"]:
         lines.append(f"[ ] Antigravity CLI: {cli['error']}")
     else:
@@ -1572,7 +1624,8 @@ def format_status_text(payload: dict[str, Any]) -> str:
         lines.append(f"[x] Runtime-evidence adapter (#1886): available (runtime={adapter['runtime']}, roles={roles})")
     else:
         lines.append(f"[ ] Runtime-evidence adapter (#1886): {adapter['error'] or 'unavailable'}")
-    lines.append(f"AGY_STATUS: {payload['status']}")
+    suffix = f" ({unmeasured})" if payload["ready"] and unmeasured is not None else ""
+    lines.append(f"AGY_STATUS: {payload['status']}{suffix}")
     return "\n".join(lines)
 
 
@@ -1763,8 +1816,10 @@ def validate_exec_packet(packet: dict[str, Any]) -> None:
         raise Refused("not an agy-run exec packet")
     if packet.get("command") != "exec":
         raise Refused("exec packet command must be 'exec'")
-    if packet.get("agy_version") not in AGY_MEASURED_VERSIONS:
-        raise Refused("exec packet agy_version must be in measured versions")
+    if not is_version_token(packet.get("agy_version")):
+        raise Refused("exec packet agy_version must be a well-formed version")
+    if packet.get("agy_version_measured") is not version_is_measured(packet.get("agy_version")):
+        raise Refused("exec packet agy_version_measured disagrees with agy_version")
     if not isinstance(packet.get("cwd"), str) or not packet["cwd"].strip():
         raise Refused("exec packet missing cwd")
     if packet.get("requested_mode") not in _ALLOWED_PERMISSION_MODES:
@@ -2183,6 +2238,7 @@ def run_exec(
         "schema": EXEC_PACKET_SCHEMA,
         "command": "exec",
         "agy_version": version,
+        "agy_version_measured": version_is_measured(version),
         "conversation_id": result.get("conversation_id"),
         "cwd": str(cwd.resolve()),
         "requested_mode": plan.mode,

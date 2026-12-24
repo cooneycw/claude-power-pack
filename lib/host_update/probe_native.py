@@ -12,9 +12,11 @@ Registered: (ambient-session, version), (ambient-session, help),
 authorized request for them reports unknown.
 
 argv is the syntax measured on the live-measured agy versions in lib/agy_run.py
-(#2068, #2175, #2188; ``--help`` re-read 2026-12-22). ``version`` refuses any
-version outside ``AGY_MEASURED_VERSIONS``, and the other two check it first, so
-an unmeasured CLI never runs a turn.
+(#2068, #2175, #2188; ``--help`` re-read 2026-12-22). ``version`` follows agy-run
+(#2220): a well-formed version outside ``AGY_MEASURED_VERSIONS`` is reported with
+``measured: false`` and agy-run's stderr warning, not refused, because the measured
+set is evidence, not a gate. A non-zero or malformed ``--version`` still fails the
+probe, and the other two operations check it first.
 
 ``skill-run`` evidence: one headless, read-only turn in an empty scratch
 workspace (the deny rules and ``--sandbox`` from lib/agy_run.py; slash and
@@ -73,14 +75,16 @@ def _pinned(agy: str, env: dict[str, str], cwd: Path) -> str:
         return agy_run.check_version(agy, env, cwd)
     except agy_run.Refused:
         raise ProbeFailed(
-            f"agy --version did not report a measured version ({agy_run.measured_versions_label()})"
+            "agy --version did not report a well-formed version "
+            f"(measured: {agy_run.measured_versions_label()})"
         ) from None
 
 
 def version(binding: Binding) -> dict[str, Any]:
     env = _env()
     with tempfile.TemporaryDirectory(prefix="agy-probe-") as scratch:
-        return {"version": _pinned(_agy(env), env, Path(scratch))}
+        found = _pinned(_agy(env), env, Path(scratch))
+        return {"version": found, "measured": agy_run.version_is_measured(found)}
 
 
 def help_text(binding: Binding) -> dict[str, Any]:

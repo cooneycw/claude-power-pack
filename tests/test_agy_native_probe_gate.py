@@ -298,7 +298,7 @@ def test_failed_step_reports_failed_after_the_final_gate_line(tmp_path, capsys):
     label = agy_run.measured_versions_label()
 
     def failing(_binding):
-        raise ProbeFailed(f"agy --version did not report a measured version ({label})")
+        raise ProbeFailed(f"agy --version did not report a well-formed version (measured: {label})")
 
     argv = ["run", "--lane", "ambient-session", "--operation", "version", "--run", RUN,
             "--ruling", str(write(tmp_path, record()))]
@@ -306,10 +306,12 @@ def test_failed_step_reports_failed_after_the_final_gate_line(tmp_path, capsys):
     assert code == 1
     assert capsys.readouterr().out.splitlines() == [
         f"AGY_PROBE_GATE: authorized - fixture verifier ({REFERENCE})",
-        f"AGY_PROBE: failed - agy --version did not report a measured version ({label})"]
+        f"AGY_PROBE: failed - agy --version did not report a well-formed version (measured: {label})"]
 
 
-def test_real_native_version_callback_refuses_unpinned_agy_through_gate(tmp_path, monkeypatch, capsys):
+def test_real_native_version_callback_reports_unmeasured_agy_through_gate(tmp_path, monkeypatch, capsys):
+    """#2220 D2: the native probe follows agy-run, so an unmeasured CLI is reported
+    with measured: false rather than failed."""
     script = load_script()
     pin_run(script)
     from lib import agy_run
@@ -318,6 +320,7 @@ def test_real_native_version_callback_refuses_unpinned_agy_through_gate(tmp_path
     newest = agy_run.AGY_MEASURED_VERSIONS[-1]
     parts = newest.split("-", 1)[0].split("+", 1)[0].split(".")
     unmeasured = f"{parts[0]}.{parts[1]}.{int(parts[2]) + 1}"
+    assert unmeasured not in agy_run.AGY_MEASURED_VERSIONS
     label = agy_run.measured_versions_label()
 
     fake_bin = tmp_path / "bin"
@@ -335,11 +338,14 @@ def test_real_native_version_callback_refuses_unpinned_agy_through_gate(tmp_path
         callbacks={("ambient-session", "version"): probe_native.version},
         verifier=verified,
     )
-    assert code == 1
-    assert capsys.readouterr().out.splitlines() == [
+    assert code == 0
+    captured = capsys.readouterr()
+    facts = json.dumps({"measured": False, "version": unmeasured}, sort_keys=True)
+    assert captured.out.splitlines() == [
         f"AGY_PROBE_GATE: authorized - fixture verifier ({REFERENCE})",
-        f"AGY_PROBE: failed - agy --version did not report a measured version ({label})",
+        f"AGY_PROBE: ran version - {facts}",
     ]
+    assert f"is not in measured versions ({label})" in captured.err
 
 
 def test_head_moved_between_checks_refuses_at_invoke(tmp_path, capsys):
