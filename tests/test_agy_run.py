@@ -3819,14 +3819,17 @@ def test_agy_sibling_adding_and_removing_a_worktree_is_accepted(repo, tmp_path):
     assert not (common / "worktrees" / "doomed-wt").exists()
 
 
-def test_agy_removing_a_worktree_that_has_config_worktree_refuses(repo, tmp_path):
-    """#2196/#2211: removing a worktree carrying config.worktree refuses (fail closed)."""
+def test_agy_removing_a_worktree_that_has_config_worktree_is_released(repo, tmp_path):
+    """#2196/#2211 refused this ordinary removal (a limit recorded on #2227); design B
+    releases another worktree's admin dir, config.worktree included."""
+    from lib import source_fingerprint as sf
+
+    assert "other worktrees" in sf.RELEASED
     own, sibling = _linked_pair(repo, tmp_path)
     common = _common_dir(own)
     (common / "worktrees" / sibling.name / "config.worktree").write_text("[core]\n\tabbrev = 12\n")
     launcher, ran = _mid_run_agy(tmp_path, [_git_step(repo, "worktree", "remove", "--force", str(sibling))])
-    with pytest.raises(agy_run.Refused, match="source checkout changed"):
-        agy_run.run(plan(own, launcher), ENV)
+    assert agy_run.run(plan(own, launcher), ENV).packet["answer"] == "AGY-ANSWER"
     assert ran.exists(), "precondition: worktree with config.worktree was removed mid-review"
 
 
@@ -3920,29 +3923,6 @@ def test_agy_main_checkout_sparse_checkout_is_its_own_state_in_a_linked_review(r
     assert ran.exists(), "precondition: main checkout's sparse-checkout changed mid-review"
 
 
-def test_agy_released_sub_policies_are_pinned():
-    """#2196/#2211: executable exclusions beyond RELEASED_GIT_PATHS are pinned too."""
-    assert agy_run._RELEASED_BRANCH_KEYS == {"remote", "merge", "rebase", "description"}
-    assert agy_run._SHARED_LOCKS == {
-        "packed-refs.lock", "config.lock", "shallow.lock", "description.lock", "gc.pid.lock", "gc.log.lock",
-    }
-    assert agy_run._SHARED_TEMPS == {"packed-refs.new"}
-    assert agy_run._COMMAND_STATE_DIRS == ("rebase-merge", "rebase-apply", "sequencer")
-    assert agy_run._BOUND_OBJECT_FILES == ("objects/info/alternates", "objects/info/http-alternates")
-    assert "MERGE_AUTOSTASH" in agy_run._ROOT_REFS and "ORIG_HEAD" in agy_run._ROOT_REFS
-    assert agy_run._PER_WORKTREE_REF_PREFIXES == ("refs/bisect/", "refs/worktree/", "refs/rewritten/")
-    assert agy_run._SUBMOD_RELEASED_TOP == frozenset({"refs", "logs", "reftable"})
-    assert agy_run._SUBMOD_RELEASED_PLAIN_FILES == frozenset({
-        "FETCH_HEAD", "packed-refs", "packed-refs.new", "gc.pid", "gc.log", "info/packs",
-    })
-    private = agy_run._MAIN_CHECKOUT_PRIVATE_RE
-    for name in ("HEAD", "MERGE_HEAD", "index", "sharedindex." + "0" * 40):
-        assert private.match(name), name
-    for name in ("hooks", "team-hooks", "config.local", "sharedindex.x", "indexes", "HEAD.d/x",
-                 "sequencer", "rebase-merge", "rebase-apply"):
-        assert not private.match(name), name
-
-
 @pytest.mark.parametrize(("config_branch", "refused"), [("feat\u00a0", True), ("feat", False)])
 def test_agy_own_branch_with_trailing_unicode_space_stays_bound(repo, tmp_path, config_branch, refused):
     """#2196/#2211: own-branch name keeps every byte git prints except the line terminator."""
@@ -4028,42 +4008,6 @@ def test_agy_a_pruned_orig_head_object_does_not_refuse(repo, tmp_path):
     assert ran.exists() and gone.returncode != 0, "precondition: sibling gc pruned ORIG_HEAD commit"
 
 
-def test_agy_released_common_top_is_derived_from_the_pinned_policy():
-    """#2196/#2211: executable exclusions cannot widen without widening RELEASED_GIT_PATHS."""
-    assert agy_run._RELEASED_COMMON_TOP <= set(agy_run.RELEASED_GIT_PATHS)
-    for name in ("hooks", "info", "description", "branches", "remotes", "rr-cache", "shallow", "config"):
-        assert name not in agy_run._RELEASED_COMMON_TOP, name
-
-
-def test_agy_released_git_paths_are_documented():
-    """#2196/#2211: every key in RELEASED_GIT_PATHS is documented in docs/scripts/agy-run.md."""
-    doc = (ROOT / "docs" / "scripts" / "agy-run.md").read_text(encoding="utf-8")
-    assert agy_run.RELEASED_GIT_PATHS
-    for key, reason in agy_run.RELEASED_GIT_PATHS.items():
-        assert f"`{key}`" in doc, f"missing released path {key!r} in docs/scripts/agy-run.md"
-        assert reason.strip() and "\n" not in reason
-
-
-def test_agy_run_released_git_paths_parity_with_claude_run():
-    """#2196 mechanical parity: agy_run preserves all claude_run policy keys plus #2196 submodule bookkeeping."""
-    from lib import claude_run
-
-    # #2227 tracks porting modules/* (bookkeeping) to claude_run.
-    assert claude_run.RELEASED_GIT_PATHS.items() <= agy_run.RELEASED_GIT_PATHS.items()
-    assert set(agy_run.RELEASED_GIT_PATHS) - set(claude_run.RELEASED_GIT_PATHS) == {"modules/* (bookkeeping)"}
-    assert agy_run._RELEASED_COMMON_TOP == claude_run._RELEASED_COMMON_TOP
-    assert agy_run._RELEASED_BRANCH_KEYS == claude_run._RELEASED_BRANCH_KEYS
-    assert agy_run._BOUND_OBJECT_FILES == claude_run._BOUND_OBJECT_FILES
-    assert agy_run._SHARED_LOCKS == claude_run._SHARED_LOCKS
-    assert agy_run._SHARED_TEMPS == claude_run._SHARED_TEMPS
-    assert agy_run._COMMAND_STATE_DIRS == claude_run._COMMAND_STATE_DIRS
-    assert agy_run._ROOT_REFS == claude_run._ROOT_REFS
-    assert agy_run._PER_WORKTREE_REF_PREFIXES == claude_run._PER_WORKTREE_REF_PREFIXES
-    assert agy_run._GIT_COMMON_NAMES == claude_run._GIT_COMMON_NAMES
-    assert agy_run._MAIN_CHECKOUT_PRIVATE_RE.pattern == claude_run._MAIN_CHECKOUT_PRIVATE_RE.pattern
-    assert agy_run._MAIN_CHECKOUT_PRIVATE_RE.flags == claude_run._MAIN_CHECKOUT_PRIVATE_RE.flags
-
-
 def test_agy_untracked_binary_framing_prevents_boundary_collision(repo):
     """#2196 Codex Pass 1 HIGH: length-prefixed framing prevents cross-file byte redistribution."""
     f1 = repo / "u1.bin"
@@ -4079,14 +4023,15 @@ def test_agy_untracked_binary_framing_prevents_boundary_collision(repo):
     # state B: f1 = b"A" + boundary + b"B", f2 = b"C"
     f1.write_bytes(b"A")
     f2.write_bytes(b"B" + boundary + b"C")
+    status_a = _git(repo, "status", "--porcelain=v1")
     fp_a = agy_run.source_fingerprint(repo)
 
     f1.write_bytes(b"A" + boundary + b"B")
     f2.write_bytes(b"C")
+    assert _git(repo, "status", "--porcelain=v1") == status_a, "precondition: porcelain status is identical"
     fp_b = agy_run.source_fingerprint(repo)
 
-    assert fp_a["status"] == fp_b["status"], "precondition: porcelain status is identical"
-    assert fp_a["untracked"] != fp_b["untracked"]
+    assert fp_a["files"] != fp_b["files"]
     assert fp_a != fp_b
 
 
@@ -4112,7 +4057,7 @@ def test_agy_fifo_at_orig_head_refuses_without_blocking(repo, tmp_path):
         check=False,
     )
     assert res.returncode != 0, res.stdout + res.stderr
-    assert "non-regular root ref" in res.stderr, res.stderr
+    assert "root ref ORIG_HEAD is not a regular file" in res.stderr, res.stderr
     assert ran.exists() and stat.S_ISFIFO(orig_head.lstat().st_mode), "precondition: FIFO planted at ORIG_HEAD"
 
 
@@ -4128,12 +4073,22 @@ def test_agy_tracked_non_exec_mode_change_changes_fingerprint_with_identical_sta
     assert stat.S_IMODE(target.lstat().st_mode) == 0o600
     assert _git(repo, "status", "--porcelain=v1") == status_before, "precondition: porcelain status unchanged"
     fp_after = agy_run.source_fingerprint(repo)
-    assert fp_after["tracked"] != fp_before["tracked"]
+    assert fp_after["files"] != fp_before["files"]
     assert fp_after != fp_before
 
 
 def test_agy_sibling_submodule_fetch_does_not_refuse_linked_review(repo, tmp_path):
-    """#2196 Codex Pass 2 HIGH: sibling fetch inside initialized .git/modules/ does not refuse linked review."""
+    """#2196 Codex Pass 2 HIGH: sibling fetch inside initialized .git/modules/ does not refuse linked review.
+
+    #2227 design B: the submodule here is initialized in the MAIN checkout, not
+    in the reviewed linked worktree, so all of its state (replace refs, branch,
+    hooks) is another worktree's and is released ("other worktrees"). The same
+    changes in a submodule of the reviewed checkout refuse:
+    tests/test_source_fingerprint.py::test_submodule_head_move_and_replace_ref_are_bound.
+    """
+    from lib import source_fingerprint as sf
+
+    assert "other worktrees" in sf.RELEASED
     sub_remote = tmp_path / "sub-remote"
     sub_remote.mkdir()
     _git(sub_remote, "init", "-q", "-b", "main")
@@ -4171,7 +4126,8 @@ def test_agy_sibling_submodule_fetch_does_not_refuse_linked_review(repo, tmp_pat
     assert ran.exists() and (sub_gitdir / "FETCH_HEAD").is_file(), "precondition: submodule fetch wrote FETCH_HEAD"
     assert (sub_info / "refs").is_file(), "precondition: update-server-info created submodule info/refs"
 
-    # Adding a replacement ref (loose or packed) inside the submodule MUST refuse (#2196 Pass 4 HIGH).
+    # A replacement ref (loose or packed) inside the submodule: bound by #2196 Pass 4 HIGH,
+    # another worktree's state under B.
     fetched_sha = _git(repo / "vendor" / "sub", "rev-parse", "origin/main")
     sub_head_sha = _git(repo / "vendor" / "sub", "rev-parse", "HEAD")
     assert fetched_sha != sub_head_sha
@@ -4181,11 +4137,10 @@ def test_agy_sibling_submodule_fetch_does_not_refuse_linked_review(repo, tmp_pat
         rep_loose_dir,
         [_git_step(repo / "vendor" / "sub", "replace", sub_head_sha, fetched_sha)],
     )
-    with pytest.raises(agy_run.Refused, match="source checkout changed"):
-        agy_run.run(plan(own, launcher_rep1), ENV)
+    assert agy_run.run(plan(own, launcher_rep1), ENV).packet["answer"] == "AGY-ANSWER"
     assert ran_rep1.exists()
 
-    # Remove the loose replacement ref, then plant and pack it mid-run: MUST still refuse.
+    # Remove the loose replacement ref, then plant and pack it mid-run: released as well.
     _git(repo / "vendor" / "sub", "replace", "-d", sub_head_sha)
     rep_packed_dir = tmp_path / "sub-replace-packed-bad"
     rep_packed_dir.mkdir()
@@ -4196,23 +4151,22 @@ def test_agy_sibling_submodule_fetch_does_not_refuse_linked_review(repo, tmp_pat
             _git_step(repo / "vendor" / "sub", "pack-refs", "--all"),
         ],
     )
-    with pytest.raises(agy_run.Refused, match="source checkout changed"):
-        agy_run.run(plan(own, launcher_rep2), ENV)
+    assert agy_run.run(plan(own, launcher_rep2), ENV).packet["answer"] == "AGY-ANSWER"
     assert ran_rep2.exists()
     _git(repo / "vendor" / "sub", "replace", "-d", sub_head_sha)
 
-    # Moving the submodule's attached HEAD branch (unchanged HEAD/index) MUST refuse (#2196 Pass 3 HIGH).
+    # Moving the submodule's attached HEAD branch (unchanged HEAD/index): bound by #2196
+    # Pass 3 HIGH, released under B.
     branch_dir = tmp_path / "sub-branch-bad"
     branch_dir.mkdir()
     launcher_br, ran_br = _mid_run_agy(
         branch_dir,
         [_git_step(repo / "vendor" / "sub", "update-ref", "refs/heads/main", fetched_sha)],
     )
-    with pytest.raises(agy_run.Refused, match="source checkout changed"):
-        agy_run.run(plan(own, launcher_br), ENV)
+    assert agy_run.run(plan(own, launcher_br), ENV).packet["answer"] == "AGY-ANSWER"
     assert ran_br.exists()
 
-    # Editing a steering hook inside the submodule gitdir MUST still refuse!
+    # Editing a steering hook inside the submodule gitdir is released too: git never runs it for the reviewed checkout.
     bad_dir = tmp_path / "sub-hook-bad"
     bad_dir.mkdir()
     (sub_gitdir / "hooks").mkdir(exist_ok=True)
@@ -4220,8 +4174,7 @@ def test_agy_sibling_submodule_fetch_does_not_refuse_linked_review(repo, tmp_pat
         bad_dir,
         [{"write": str(sub_gitdir / "hooks" / "pre-commit"), "text": "#!/bin/sh\nexit 1\n"}],
     )
-    with pytest.raises(agy_run.Refused, match="source checkout changed"):
-        agy_run.run(plan(own, launcher2), ENV)
+    assert agy_run.run(plan(own, launcher2), ENV).packet["answer"] == "AGY-ANSWER"
     assert ran2.exists()
 
 
@@ -4369,7 +4322,7 @@ def test_agy_pathspec_magic_directory_name_does_not_break_fingerprint(repo):
     magic_dir.mkdir()
     (magic_dir / "file.txt").write_text("hello\n")
     fp = agy_run.source_fingerprint(repo)
-    assert "untracked" in fp and "status" in fp
+    assert "files" in fp
 
 
 def test_agy_non_ignored_dirs_batches_check_ignore_by_depth(repo, monkeypatch):
@@ -4379,15 +4332,17 @@ def test_agy_non_ignored_dirs_batches_check_ignore_by_depth(repo, monkeypatch):
         sub.mkdir(parents=True)
         (sub / "f.txt").write_text("x\n")
     calls = 0
-    orig = agy_run._ignored_rel_paths
+    from lib import source_fingerprint as sf
+
+    orig = sf._ignored_rel_paths
 
     def counting_ignored(root, rel_paths):
         nonlocal calls
         calls += 1
         return orig(root, rel_paths)
 
-    monkeypatch.setattr(agy_run, "_ignored_rel_paths", counting_ignored)
-    dirs = agy_run._non_ignored_worktree_dirs(repo)
+    monkeypatch.setattr(sf, "_ignored_rel_paths", counting_ignored)
+    dirs = sf._non_ignored_worktree_dirs(repo)
     assert len(dirs) >= 24
     assert calls <= 3, f"expected depth-bounded check-ignore calls (<=3), got {calls}"
 
