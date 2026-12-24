@@ -394,8 +394,9 @@ def inspect_home_ownership(home: Path) -> HomeOwnership:
             partial_refresh=True,
         )
         scope = Scope(policy, owner=adapter.harness)
+        ledger_present = scope.stat(policy.ledger_path) is not None
         records = read_ledger(scope)
-        if records:
+        if records or ledger_present:
             evidence.append("skills-ledger")
         legacy = adapter.legacy(scope, set(records))
         if legacy:
@@ -418,7 +419,24 @@ def inspect_home_ownership(home: Path) -> HomeOwnership:
         try:
             try:
                 owned_mcp = _read_ownership(cfg_fd)
-                if owned_mcp:
+                mcp_ledger_present = False
+                try:
+                    managed_fd = os.open(
+                        ".cpp-managed",
+                        os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0),
+                        dir_fd=cfg_fd,
+                    )
+                except FileNotFoundError:
+                    managed_fd = None
+                if managed_fd is not None:
+                    try:
+                        os.stat("mcp-ownership.json", dir_fd=managed_fd, follow_symlinks=False)
+                        mcp_ledger_present = True
+                    except FileNotFoundError:
+                        mcp_ledger_present = False
+                    finally:
+                        os.close(managed_fd)
+                if owned_mcp or mcp_ledger_present:
                     evidence.append("mcp-ledger")
             except (McpConfigUnknown, OSError) as exc:
                 unknowns.append(f"mcp-ledger: {exc}")
@@ -428,7 +446,7 @@ def inspect_home_ownership(home: Path) -> HomeOwnership:
                 unknowns.append(f"global-rules: {tgt_detail}")
             elif tgt_status == "ok" and tgt_text is not None:
                 first_line = tgt_text.partition("\n")[0]
-                if MARKER in first_line:
+                if MARKER in first_line or any(f"<!-- {MARKER}:" in ln for ln in tgt_text.splitlines()):
                     evidence.append("managed-gemini-md")
 
             ext_status, _ext_text, _ext_mode, ext_detail = _read_regular_at(cfg_fd, "GEMINI.local.md")

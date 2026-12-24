@@ -135,6 +135,16 @@ def _install_claude_helpers(checkout: Path, home: Path) -> None:
     assert proc.returncode == 0, proc.stderr
 
 
+def _load_receipt_validator():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("_test_cpp_install_receipt", RECEIPT_SCRIPT)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def _write_absent_agy_receipt(
     project_dir: Path,
     *,
@@ -144,13 +154,13 @@ def _write_absent_agy_receipt(
     agy_cli_outcome: str = "absent",
     include_probe: bool = True,
 ) -> Path:
-    """Write a schema-2 writer='2111' receipt with antigravity selected and probe-confirmed absent agy-cli."""
+    """Write a schema-2 writer='2111' receipt with antigravity selected and validated by cpp-install-receipt.py."""
     now = "2026-12-23T00:00:00Z"
     agy_cli_row: dict[str, object] = {
         "step": "agy-cli",
         "outcome": agy_cli_outcome,
         "recorded_at": now,
-        "exit_code": None,
+        "exit_code": 0 if agy_cli_outcome in {"installed", "already"} else None,
         "user_scope": [],
     }
     if agy_cli_outcome == "absent" and include_probe:
@@ -166,10 +176,20 @@ def _write_absent_agy_receipt(
         {"step": "permission-profile", "outcome": "installed", "recorded_at": now, "exit_code": 0,
          "user_scope": []},
         agy_cli_row,
-        {"step": "agy-skills", "outcome": agy_skills_outcome, "recorded_at": now, "exit_code": None,
-         "user_scope": ["agy-skills"]},
-        {"step": "agy-global-rules", "outcome": agy_rules_outcome, "recorded_at": now, "exit_code": None,
-         "user_scope": ["agy-global-rules"]},
+        {
+            "step": "agy-skills",
+            "outcome": agy_skills_outcome,
+            "recorded_at": now,
+            "exit_code": 0 if agy_skills_outcome in {"installed", "already"} else None,
+            "user_scope": ["agy-skills"],
+        },
+        {
+            "step": "agy-global-rules",
+            "outcome": agy_rules_outcome,
+            "recorded_at": now,
+            "exit_code": 0 if agy_rules_outcome in {"installed", "already"} else None,
+            "user_scope": ["agy-global-rules"],
+        },
     ]
     receipt = {
         "schema": 2,
@@ -196,6 +216,8 @@ def _write_absent_agy_receipt(
             "counts": {"allow": 10, "ask": 0, "deny": 0},
         },
     }
+    if include_probe or agy_cli_outcome != "absent":
+        _load_receipt_validator().validate(receipt)
     receipt_path = project_dir / ".claude" / "cpp-install.json"
     receipt_path.parent.mkdir(parents=True, exist_ok=True)
     receipt_path.write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -340,6 +362,9 @@ def test_step_8b_shared_home_skills_ledger_still_reports_drift(tmp_path: Path) -
 
     assert after == before, "status Step 8b must be strictly read-only on HOME"
     assert proc.returncode == 0, proc.stderr
+    agy_section = proc.stdout.split("antigravity skills", 1)[1].split("qwen skills", 1)[0]
+    assert "DRIFT (" in agy_section, agy_section
+    assert "best-practices" in agy_section, agy_section
     assert "INSTALL_DRIFT: drift" in proc.stdout, proc.stdout
 
 
@@ -420,6 +445,7 @@ def test_step_8b_shared_home_mcp_ledger_keeps_auto(tmp_path: Path) -> None:
             "--home", str(home),
         ],
         cwd=project,
+        env={"PATH": os.environ["PATH"], "HOME": str(home)},
         capture_output=True,
         text=True,
         check=False,
@@ -449,12 +475,31 @@ def test_step_8b_absent_agy_skills_only_managed_receipt_stays_yes(tmp_path: Path
     _write_absent_agy_receipt(project, agy_skills_outcome="installed")
 
     before = _snapshot_home(home)
+    sel = subprocess.run(
+        [
+            sys.executable, "-I", "-B",
+            str(checkout / "scripts" / "antigravity-skill-sync.py"),
+            "--drift-selection",
+            "--project-dir", str(project),
+            "--home", str(home),
+        ],
+        cwd=project,
+        env={"PATH": os.environ["PATH"], "HOME": str(home)},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
     proc = _run_step_8b(checkout, home, project)
     after = _snapshot_home(home)
 
     assert after == before, "status Step 8b must be strictly read-only on HOME"
+    assert sel.returncode == 0, sel.stdout + sel.stderr
+    assert "AGY_DRIFT_SELECTION: yes" in sel.stdout, sel.stdout
+    assert "antigravity selected or managed in project receipt" in sel.stdout, sel.stdout
     assert proc.returncode == 0, proc.stderr
-    assert "DRIFT (absent):" in proc.stdout, proc.stdout
+    agy_section = proc.stdout.split("antigravity skills", 1)[1].split("qwen skills", 1)[0]
+    assert "DRIFT (absent):" in agy_section, agy_section
     assert "INSTALL_DRIFT: drift" in proc.stdout, proc.stdout
 
 
@@ -595,15 +640,21 @@ def test_step_8b_unreadable_eacces_reports_unknown(tmp_path: Path, target: str) 
     project = tmp_path / f"proj-eacces-{target}"
     _write_absent_agy_receipt(project)
 
+    orig_mode = 0o700 if locked_path.is_dir() else 0o600
+    locked_path.chmod(orig_mode)
+    readable_before = _snapshot_home(home)
     locked_path.chmod(0o000)
     try:
-        before = _snapshot_home(home)
+        restricted_before = _snapshot_home(home)
         proc = _run_step_8b(checkout, home, project)
-        after = _snapshot_home(home)
+        restricted_after = _snapshot_home(home)
+        assert stat.S_IMODE(os.lstat(locked_path).st_mode) == 0o000
     finally:
-        locked_path.chmod(0o700 if locked_path.is_dir() else 0o600)
+        locked_path.chmod(orig_mode)
+    readable_after = _snapshot_home(home)
 
-    assert after == before, "status Step 8b must be strictly read-only on HOME"
+    assert restricted_after == restricted_before, "status Step 8b must not alter restricted HOME metadata"
+    assert readable_after == readable_before, "status Step 8b must be strictly read-only on HOME bytes"
     assert proc.returncode == 0, proc.stderr
     agy_section = proc.stdout.split("antigravity skills", 1)[1].split("qwen skills", 1)[0]
     assert "[!] Antigravity ownership: UNKNOWN" in proc.stdout, proc.stdout
@@ -713,6 +764,7 @@ def test_downstream_antigravity_skill_sync_host_check_unknown_never_collapses(tm
             "--json",
         ],
         cwd=tmp_path,
+        env={"PATH": os.environ["PATH"], "HOME": str(home)},
         capture_output=True,
         text=True,
         check=False,
@@ -903,4 +955,256 @@ def test_step_8b_symlink_and_fifo_project_receipt_fail_closed_to_unknown(
     assert "[!] Antigravity global rules: UNKNOWN" in proc.stdout, proc.stdout
     assert "[-] Antigravity global rules: not-applicable" not in proc.stdout, proc.stdout
     assert "Antigravity global rules: absent" not in proc.stdout, proc.stdout
+
+
+@requires_git
+@requires_bash
+def test_step_8b_symlink_receipt_to_qwen_project_does_not_leak_qwen_selection(tmp_path: Path) -> None:
+    """Symlinked .claude/cpp-install.json pointing at a Qwen-selected receipt must NOT select Qwen."""
+    checkout = _make_disposable_checkout(tmp_path)
+    home = tmp_path / "home-symlink-qwen"
+    (home / ".claude").mkdir(parents=True)
+    (home / ".claude" / "CLAUDE.md").write_text("# Shared Rules\n", encoding="utf-8")
+    _install_claude_helpers(checkout, home)
+
+    outside_receipt = tmp_path / "other-project-qwen.json"
+    outside_receipt.write_text(
+        json.dumps({"schema": 2, "selected": {"capabilities": ["commands", "qwen"], "requested": ["qwen"]}}),
+        encoding="utf-8",
+    )
+    project = tmp_path / "proj-symlink-qwen"
+    (project / ".claude").mkdir(parents=True)
+    (project / ".claude" / "cpp-install.json").symlink_to(outside_receipt)
+
+    before = _snapshot_home(home)
+    proc = _run_step_8b(checkout, home, project)
+    after = _snapshot_home(home)
+
+    assert after == before
+    assert proc.returncode == 0, proc.stderr
+    assert "[!] Antigravity ownership: UNKNOWN" in proc.stdout, proc.stdout
+    assert "[-] Qwen global rules: not-applicable" in proc.stdout, proc.stdout
+    qwen_section = proc.stdout.split("qwen skills", 1)[1].split("checkout provenance", 1)[0]
+    assert "not installed or unselected" in qwen_section, qwen_section
+
+
+@requires_git
+@requires_bash
+@pytest.mark.parametrize("bad_payload", ["{not-valid-json", "[]"])
+def test_step_8b_corrupt_json_receipt_fails_closed_to_unknown(tmp_path: Path, bad_payload: str) -> None:
+    """Corrupt or non-object .claude/cpp-install.json must fail closed to UNKNOWN (exit 4), never auto."""
+    checkout = _make_disposable_checkout(tmp_path)
+    home = tmp_path / "home-corrupt-receipt"
+    (home / ".claude").mkdir(parents=True)
+    (home / ".claude" / "CLAUDE.md").write_text("# Shared Rules\n", encoding="utf-8")
+    _install_claude_helpers(checkout, home)
+
+    project = tmp_path / "proj-corrupt-receipt"
+    (project / ".claude").mkdir(parents=True)
+    (project / ".claude" / "cpp-install.json").write_text(bad_payload, encoding="utf-8")
+
+    before = _snapshot_home(home)
+    sel = subprocess.run(
+        [
+            sys.executable, "-I", "-B",
+            str(checkout / "scripts" / "antigravity-skill-sync.py"),
+            "--drift-selection",
+            "--project-dir", str(project),
+            "--home", str(home),
+        ],
+        cwd=project,
+        env={"PATH": os.environ["PATH"], "HOME": str(home)},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    proc = _run_step_8b(checkout, home, project)
+    after = _snapshot_home(home)
+
+    assert after == before
+    assert sel.returncode == 4, sel.stdout + sel.stderr
+    assert "AGY_DRIFT_SELECTION: unknown" in sel.stdout, sel.stdout
+    assert proc.returncode == 0, proc.stderr
+    assert "[!] Antigravity ownership: UNKNOWN" in proc.stdout, proc.stdout
+    assert "[!] Antigravity global rules: UNKNOWN" in proc.stdout, proc.stdout
+
+
+@requires_git
+def test_drift_selection_receipt_state_matrix_through_installed_resolver(tmp_path: Path) -> None:
+    """Exercise missing, present-agy, and partial receipts directly through --drift-selection."""
+    checkout = _make_disposable_checkout(tmp_path)
+    home = tmp_path / "home-matrix"
+    home.mkdir()
+
+    def _run_sel(proj: Path) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [
+                sys.executable, "-I", "-B",
+                str(checkout / "scripts" / "antigravity-skill-sync.py"),
+                "--drift-selection",
+                "--project-dir", str(proj),
+                "--home", str(home),
+            ],
+            cwd=proj,
+            env={"PATH": os.environ["PATH"], "HOME": str(home)},
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+
+    before = _snapshot_home(home)
+    proj_none = tmp_path / "proj-none"
+    proj_none.mkdir()
+    r_none = _run_sel(proj_none)
+    assert r_none.returncode == 0 and "AGY_DRIFT_SELECTION: auto" in r_none.stdout, r_none.stdout
+
+    proj_present = tmp_path / "proj-present"
+    _write_absent_agy_receipt(
+        proj_present, agy_cli_outcome="installed", agy_skills_outcome="installed", agy_rules_outcome="installed"
+    )
+    r_present = _run_sel(proj_present)
+    assert r_present.returncode == 0 and "AGY_DRIFT_SELECTION: yes" in r_present.stdout, r_present.stdout
+    assert "antigravity selected or managed in project receipt" in r_present.stdout, r_present.stdout
+
+    proj_partial = tmp_path / "proj-partial"
+    (proj_partial / ".claude").mkdir(parents=True)
+    (proj_partial / ".claude" / "cpp-install.json").write_text(
+        json.dumps({"schema": 2, "selected": {"capabilities": ["commands", "antigravity"]}}),
+        encoding="utf-8",
+    )
+    r_partial = _run_sel(proj_partial)
+    assert r_partial.returncode == 0 and "AGY_DRIFT_SELECTION: yes" in r_partial.stdout, r_partial.stdout
+    assert "partial or unvalidated" in r_partial.stdout, r_partial.stdout
+    assert _snapshot_home(home) == before
+
+
+@requires_git
+@requires_bash
+def test_step_8b_displaced_managed_gemini_header_still_reports_drift(tmp_path: Path) -> None:
+    """Prepending a user comment before a CPP-managed GEMINI.md header must still trigger live rules check."""
+    from lib.antigravity_global_rules import render
+
+    checkout = _make_disposable_checkout(tmp_path)
+    home = tmp_path / "home-displaced-header"
+    (home / ".claude").mkdir(parents=True)
+    src = "# Shared Rules\n\nRule 1.\n"
+    (home / ".claude" / "CLAUDE.md").write_text(src, encoding="utf-8")
+    _install_claude_helpers(checkout, home)
+
+    cfg = home / ".gemini" / "config"
+    cfg.mkdir(parents=True)
+    (cfg / "GEMINI.md").write_text("# Prepended personal note\n\n" + render(src, None), encoding="utf-8")
+
+    project = tmp_path / "proj-displaced-header"
+    _write_absent_agy_receipt(project)
+
+    before = _snapshot_home(home)
+    proc = _run_step_8b(checkout, home, project)
+    after = _snapshot_home(home)
+
+    assert after == before
+    assert proc.returncode == 0, proc.stderr
+    assert "[!] Antigravity global rules: unmanaged" in proc.stdout, proc.stdout
+    assert "[-] Antigravity global rules: not-applicable" not in proc.stdout, proc.stdout
+
+
+@pytest.mark.parametrize("ledger_kind", ["empty-skills-ledger", "empty-mcp-ledger"])
+def test_inspect_home_ownership_treats_valid_empty_ledgers_as_owned(tmp_path: Path, ledger_kind: str) -> None:
+    """A valid initialized empty skills or MCP ledger counts as CPP ownership evidence, never none."""
+    from lib.host_update.antigravity import inspect_home_ownership
+
+    home = tmp_path / f"home-{ledger_kind}"
+    if ledger_kind == "empty-skills-ledger":
+        managed = home / ".gemini" / "config" / "skills" / ".cpp-managed"
+        managed.mkdir(parents=True)
+        (managed / "ownership.json").write_text(
+            json.dumps({"schema": 1, "producer": "claude-power-pack", "adapters": {"antigravity": {}}}) + "\n",
+            encoding="utf-8",
+        )
+        expected_tag = "skills-ledger"
+    else:
+        managed = home / ".gemini" / "config" / ".cpp-managed"
+        managed.mkdir(parents=True)
+        (managed / "mcp-ownership.json").write_text(
+            json.dumps({"schema": 1, "producer": "claude-power-pack", "harness": "antigravity", "entries": {}}) + "\n",
+            encoding="utf-8",
+        )
+        expected_tag = "mcp-ledger"
+
+    before = _snapshot_home(home)
+    result = inspect_home_ownership(home)
+    after = _snapshot_home(home)
+
+    assert after == before
+    assert result.state == "owned", result
+    assert expected_tag in result.evidence, result
+
+
+@requires_git
+@requires_bash
+def test_step_8b_respects_cpp_install_drift_home_distinct_from_home(tmp_path: Path) -> None:
+    """Two opposite throwaway homes prove Step 8b inspects CPP_INSTALL_DRIFT_HOME, leaving both untouched."""
+    from lib.antigravity_global_rules import render
+
+    checkout = _make_disposable_checkout(tmp_path)
+    home_clean = tmp_path / "home-clean"
+    home_dirty = tmp_path / "home-dirty"
+    for h in (home_clean, home_dirty):
+        (h / ".claude").mkdir(parents=True)
+        (h / ".claude" / "CLAUDE.md").write_text("# Shared Rules\n", encoding="utf-8")
+        _install_claude_helpers(checkout, h)
+    cfg = home_dirty / ".gemini" / "config"
+    cfg.mkdir(parents=True)
+    (cfg / "GEMINI.md").write_text(render("# Shared Rules\n", None) + "\n# damaged\n", encoding="utf-8")
+
+    project = tmp_path / "proj-two-homes"
+    _write_absent_agy_receipt(project)
+
+    before_clean = _snapshot_home(home_clean)
+    before_dirty = _snapshot_home(home_dirty)
+
+    proc_dirty = _run_step_8b(
+        checkout, home_clean, project, extra_env={"CPP_INSTALL_DRIFT_HOME": str(home_dirty)}
+    )
+    proc_clean = _run_step_8b(
+        checkout, home_dirty, project, extra_env={"CPP_INSTALL_DRIFT_HOME": str(home_clean)}
+    )
+
+    assert _snapshot_home(home_clean) == before_clean
+    assert _snapshot_home(home_dirty) == before_dirty
+    assert proc_dirty.returncode == 0, proc_dirty.stderr
+    assert "[!] Antigravity global rules: hand-edited" in proc_dirty.stdout, proc_dirty.stdout
+    assert proc_clean.returncode == 0, proc_clean.stderr
+    assert "[-] Antigravity global rules: not-applicable" in proc_clean.stdout, proc_clean.stdout
+
+
+@requires_git
+@requires_bash
+def test_step_8b_linked_worktree_cpp_root_cwd_and_ci_env(tmp_path: Path) -> None:
+    """Exercise Step 8b with a linked worktree CPP_DIR, invoked from CPP root with CI=true."""
+    from lib.disposable_git import isolated_git_environment
+
+    checkout = _make_disposable_checkout(tmp_path)
+    linked = tmp_path / "linked-cpp-wt"
+    subprocess.run(
+        ["git", "-C", str(checkout), "worktree", "add", "--quiet", "--detach", str(linked), "HEAD"],
+        env=isolated_git_environment(),
+        check=True,
+    )
+    home = tmp_path / "home-linked-ci"
+    (home / ".claude").mkdir(parents=True)
+    (home / ".claude" / "CLAUDE.md").write_text("# Shared Rules\n", encoding="utf-8")
+    _install_claude_helpers(linked, home)
+    _write_absent_agy_receipt(linked)
+
+    before = _snapshot_home(home)
+    proc = _run_step_8b(linked, home, linked, extra_env={"CI": "true"})
+    after = _snapshot_home(home)
+
+    assert after == before
+    assert proc.returncode == 0, proc.stderr
+    assert "INSTALL_DRIFT: ok" in proc.stdout, proc.stdout
+    assert "[-] Antigravity global rules: not-applicable" in proc.stdout, proc.stdout
 

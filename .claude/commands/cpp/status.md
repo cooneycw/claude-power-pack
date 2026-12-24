@@ -602,7 +602,20 @@ For the full readiness smoke test, run `/gemma:status`.
 
 ```bash
 AGY_SELECTED=auto; AGY_SEL_REASON=""; QWEN_SELECTED=auto
-_cap_sel() { [ -f ".claude/cpp-install.json" ] && python3 -I -B -c 'import json,sys;d=json.load(open(sys.argv[1],encoding="utf-8"));L=lambda o,k:o.get(k) if isinstance(o,dict) and isinstance(o.get(k),list) and all(isinstance(x,str) for x in o.get(k)) else [];s=d.get("selected") if isinstance(d,dict) else None;c=d.get("capabilities") if isinstance(d,dict) else None;v={x for a in (L(s,"capabilities"),L(s,"requested"),L(c,"resolved"),L(c,"requested")) for x in a};sys.exit(0 if sys.argv[2] in v else 1)' ".claude/cpp-install.json" "$1" 2>/dev/null; }
+_cap_sel() { python3 -I -B -c 'import json,os,stat,sys;NF=getattr(os,"O_NOFOLLOW",0)
+try:
+ df=os.open(".claude",os.O_RDONLY|os.O_DIRECTORY|NF)
+ try:fd=os.open("cpp-install.json",os.O_RDONLY|os.O_NONBLOCK|NF,dir_fd=df)
+ finally:os.close(df)
+ try:
+  st=os.fstat(fd);assert stat.S_ISREG(st.st_mode) and st.st_size<=1048576
+  with os.fdopen(fd,"rb",closefd=False) as f:raw=f.read(1048577)
+ finally:os.close(fd)
+ assert len(raw)<=1048576;d=json.loads(raw.decode())
+except Exception:sys.exit(1)
+L=lambda o,k:o.get(k) if isinstance(o,dict) and isinstance(o.get(k),list) and all(isinstance(x,str) for x in o.get(k)) else []
+s,c=(d.get("selected"),d.get("capabilities")) if isinstance(d,dict) else (None,None)
+sys.exit(0 if sys.argv[1] in {x for a in (L(s,"capabilities"),L(s,"requested"),L(c,"resolved"),L(c,"requested")) for x in a} else 1)' "$1" 2>/dev/null; }
 if [ -n "$CPP_DIR" ] && [ -f "$CPP_DIR/scripts/antigravity-skill-sync.py" ]; then
   AGY_SEL_OUT=$(python3 -I -B "$CPP_DIR/scripts/antigravity-skill-sync.py" --drift-selection --project-dir "$PWD" --home "${CPP_INSTALL_DRIFT_HOME:-$HOME}" 2>/dev/null)
   AGY_SEL_RC=$?

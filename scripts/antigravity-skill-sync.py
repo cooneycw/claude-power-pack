@@ -125,7 +125,10 @@ def _resolve_agy_drift_selection(project_dir: Path, home: Path) -> tuple[str, st
     try:
         raw = json.loads(raw_text)
     except ValueError:
-        return "auto", "project install receipt is not valid JSON", 0
+        return "unknown", "project install receipt is not valid JSON", 4
+
+    if not isinstance(raw, dict):
+        return "unknown", "project install receipt root is not a JSON object", 4
 
     if not _receipt_selects_antigravity(raw):
         return "auto", "antigravity not selected in project receipt", 0
