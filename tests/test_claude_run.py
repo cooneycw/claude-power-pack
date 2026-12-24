@@ -1731,11 +1731,22 @@ def _drift(capfd, raw: str) -> str:
                     if not line.strip() or json.loads(line).get("type") != "rate_limit_event")
     assert clean != raw, "precondition: the stream carried a rate_limit_event"
     clean_facts = claude_run.parse_stream(clean)
-    capfd.readouterr()
+    clean_out, clean_err = capfd.readouterr()
+    assert (clean_out, clean_err) == ("", ""), "the clean twin must be silent (#2220 pass 2)"
     assert facts == clean_facts
     lines = err.splitlines()
     assert lines and all(line.startswith("CLAUDE_RUN_WARNING: ") for line in lines), err
+    # One event, one diagnosis: a duplicated line is a defect, not more evidence (pass 2).
+    assert len(lines) == len(set(lines)), lines
     return " | ".join(lines)
+
+
+def _silent(capfd, raw: str) -> dict:
+    """#2220 Codex pass 2: a VALID stream parses with nothing on stdout or stderr."""
+    capfd.readouterr()
+    facts = claude_run.parse_stream(raw)
+    assert capfd.readouterr() == ("", ""), "a valid stream must not warn"
+    return facts
 
 
 def _rate_limit_stream(info):
@@ -1785,7 +1796,7 @@ def test_parse_stream_refuses_a_whitespace_rate_limit_uuid():
 def test_rate_limit_info_nests_silently_only_under_the_named_window_container(capfd):
     """#2105 pass 3/4: the same token leaf is accepted one window deep under unifiedWindows and
     refused one level deeper, so only the window shape separates the two."""
-    claude_run.parse_stream(_rate_limit_stream({"unifiedWindows": {"w": {"status": "allowed"}}}))
+    _silent(capfd, _rate_limit_stream({"unifiedWindows": {"w": {"status": "allowed"}}}))
     msg = _drift(capfd, _rate_limit_stream({"unifiedWindows": {"w": {"x": {"status": "allowed"}}}}))
     assert "rate_limit_info has an unrecognised shape (ignored)" in msg
 

@@ -391,6 +391,9 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp_str:
     # duplicate, no extra diagnostic, and none at all on stdout (#2220 Codex pass 1).
     warned = [line for line in result.stderr.splitlines() if "AGY_RUN_WARNING" in line]
     warning_ok = "AGY_RUN_WARNING" not in result.stdout and warned == list(expect_warning or [])
+    # ...and none in the serialized packet either (#2220 Codex pass 2).
+    if out.is_file():
+        warning_ok = warning_ok and "AGY_RUN_WARNING" not in out.read_text(encoding="utf-8", errors="replace")
 
     def _records_unmeasured(version, measured_flag):
         if expect_version is None:

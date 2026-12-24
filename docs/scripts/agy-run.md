@@ -152,8 +152,15 @@ to the set) so a consumer that needs a measured CLI can check it. The PACKET rec
 the version; a counter-model RECEIPT built on an agy conversation does not, because
 its evidence is agy's own transcript, which carries no CLI version (unlike the
 delegated `harness_version` that qwen-code and opencode streams report). A receipt
-consumer therefore cannot yet require a measured agy version (#2220, follow-up
-filed by the orchestrator). Non-zero or
+consumer therefore cannot yet require a measured agy version (#2220; tracked in
+#2230).
+
+`agy_version_measured` is validated against the measured set of the CODE doing
+the validating. A packet written for `1.6.3` with `agy_version_measured: false`
+stops validating once a later measurement adds `1.6.3` to the set: the flag
+records membership at write time, and validation recomputes it now. Packets
+are run evidence, not archives; revalidating historical packets across a
+remeasurement is not supported. Non-zero or
 malformed `--version` output still refuses, as do a missing login, a missing
 sandbox flag, an unparseable stream, an unknown event type, an unknown tool and
 an unknown step state. Every member of

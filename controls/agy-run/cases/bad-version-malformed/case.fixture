@@ -1,1 +1,1 @@
-{"case":"bad-version-malformed","scenario":{"version":"agy version unknown"},"refusal":"agy --version output is malformed or unrecognised (expected one of measured versions: @measured_set; raw output omitted)","forbid_refusal":["agy version unknown"],"witness":"no-model-run"}
+{"case":"bad-version-malformed","scenario":{"version":"agy version unknown"},"refusal":"agy --version output is malformed or unrecognised (expected a bare version token such as 1.2.3; raw output omitted)","forbid_refusal":["agy version unknown"],"witness":"no-model-run"}

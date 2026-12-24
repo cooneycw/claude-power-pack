@@ -476,7 +476,7 @@ def check_version(agy: str, env: dict[str, str], cwd: Path) -> str:
     if out.returncode != 0:
         raise Refused(
             "agy --version exited non-zero "
-            f"(expected one of measured versions: {label}; raw output omitted)"
+            f"(measured versions: {label}, evidence not a gate; raw output omitted)"
         )
     if version in AGY_MEASURED_VERSIONS:
         return version
@@ -488,9 +488,11 @@ def check_version(agy: str, env: dict[str, str], cwd: Path) -> str:
             "running an unmeasured CLI (the measured set is evidence, not a gate)"
         )
         return version
+    # #2220 Codex pass 2: name the required SYNTAX, never the measured set as the
+    # acceptable list - any well-formed version token runs.
     raise Refused(
         "agy --version output is malformed or unrecognised "
-        f"(expected one of measured versions: {label}; raw output omitted)"
+        "(expected a bare version token such as 1.2.3; raw output omitted)"
     )
 
 

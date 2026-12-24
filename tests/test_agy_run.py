@@ -2955,6 +2955,7 @@ def test_publish_exec_artifacts_stages_both_before_publishing_either(tmp_path, m
         "schema": agy_run.EXEC_PACKET_SCHEMA,
         "command": "exec",
         "agy_version": agy_run.AGY_MEASURED_VERSIONS[-1],
+        "agy_version_measured": True,
         "conversation_id": "conv-stage-1",
         "cwd": str(tmp_path),
         "requested_mode": "auto",
@@ -3369,7 +3370,9 @@ def test_2220_malformed_version_output_still_refuses(tmp_path, output):
     """Unparseable --version output still refuses: only a well-formed token runs."""
     fake = make_fake(tmp_path, version=output)
     assert not agy_run.is_version_token(output)
-    with pytest.raises(agy_run.Refused, match="malformed or unrecognised|failed|exited"):
+    with pytest.raises(agy_run.Refused,
+                       match=r"\Aagy --version output is malformed or unrecognised "
+                             r"\(expected a bare version token such as 1\.2\.3; raw output omitted\)\Z"):
         agy_run.check_version(str(fake), ENV, tmp_path)
 
 
@@ -3410,3 +3413,21 @@ def test_2220_exec_packet_requires_both_version_fields(tmp_path, drop):
     assert all(k not in stripped for k in drop), "precondition: the fields are gone"
     with pytest.raises(agy_run.Refused, match="agy_version"):
         agy_run.validate_exec_packet(stripped)
+
+
+@pytest.mark.parametrize(("version", "flag"), [(_UNMEASURED_2220, 0), (None, 1)],
+                         ids=["unmeasured-int-0", "measured-int-1"])
+def test_2220_exec_version_flag_must_be_a_strict_bool(tmp_path, version, flag):
+    """Codex pass 2: the exec validator, too, binds by identity - 0/1 never stand in for a bool."""
+    version = version or agy_run.AGY_MEASURED_VERSIONS[-1]
+    fake = make_fake(tmp_path, version=version)
+    work = tmp_path / "exec-work"
+    work.mkdir()
+    packet = agy_run.run_exec(
+        agy_run.ExecPlan(cwd=work, prompt_text="go", output=tmp_path / "exec.json", agy=str(fake)),
+        _fake_path_env(fake),
+    ).packet
+    agy_run.validate_exec_packet(packet)
+    assert packet["agy_version_measured"] == flag, "precondition: the int equals the honest flag"
+    with pytest.raises(agy_run.Refused, match="agy_version_measured disagrees"):
+        agy_run.validate_exec_packet(dict(packet, agy_version_measured=flag))

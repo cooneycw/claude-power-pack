@@ -159,6 +159,10 @@ with tempfile.TemporaryDirectory(prefix="claude-run-control-") as tmp:
                     == case["expect_tools"]
                 )
                 and warning_ok
+                # #2220 Codex pass 2: diagnostics and planted drift values stay out of
+                # the serialized packet itself, not only out of stdout.
+                and "CLAUDE_RUN_WARNING" not in out.read_text(encoding="utf-8")
+                and all(item not in out.read_text(encoding="utf-8") for item in forbidden_list)
             )
         except (claude_run.Refused, OSError, ValueError, RecursionError, TypeError):
             good_ok = False

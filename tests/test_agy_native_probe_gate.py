@@ -348,6 +348,43 @@ def test_real_native_version_callback_reports_unmeasured_agy_through_gate(tmp_pa
     assert f"is not in measured versions ({label})" in captured.err
 
 
+@pytest.mark.parametrize(("printed", "exit_code", "diagnostic"), [
+    ("@measured", 1, "agy --version exited non-zero"),
+    ("agy version PLANTED-RAW-OUTPUT", 0, "agy --version did not report a well-formed version"),
+], ids=["measured-version-nonzero-exit", "malformed-output"])
+def test_real_native_version_callback_names_each_failure_through_gate(
+        tmp_path, monkeypatch, capsys, printed, exit_code, diagnostic):
+    """#2220 Codex pass 2: the REAL callback, through the gate, keeps a failing run and
+    format drift apart, prints neither's raw output, and exits 1."""
+    script = load_script()
+    pin_run(script)
+    from lib import agy_run
+    from lib.host_update import probe_native
+
+    printed = printed.replace("@measured", agy_run.AGY_MEASURED_VERSIONS[-1])
+    label = agy_run.measured_versions_label()
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    fake_agy = fake_bin / "agy"
+    fake_agy.write_text(f"#!/bin/sh\necho '{printed}'\nexit {exit_code}\n", encoding="utf-8")
+    fake_agy.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}")
+    assert shutil.which("agy") == str(fake_agy)
+
+    argv = ["run", "--lane", "ambient-session", "--operation", "version", "--run", RUN,
+            "--ruling", str(write(tmp_path, record()))]
+    code = script.main(
+        argv, callbacks={("ambient-session", "version"): probe_native.version}, verifier=verified,
+    )
+    assert code == 1
+    captured = capsys.readouterr()
+    assert captured.out.splitlines() == [
+        f"AGY_PROBE_GATE: authorized - fixture verifier ({REFERENCE})",
+        f"AGY_PROBE: failed - {diagnostic} (measured: {label})",
+    ]
+    assert "PLANTED-RAW-OUTPUT" not in captured.out + captured.err
+
+
 def test_head_moved_between_checks_refuses_at_invoke(tmp_path, capsys):
     """Item 4: invoke re-reads the head; code that moved after the first check refuses."""
     script = load_script()
