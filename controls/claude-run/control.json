@@ -9,7 +9,7 @@
   "good_exit": 0,
   "good_signal": "^CLAUDE_RUN_CONTROL: GOOD$",
   "detect_signal": "^CLAUDE_RUN_CONTROL: BAD$",
-  "limits": "Drives the actual claude-run.py runner against a fake Claude CLI fixture that models headless stream-json output, auth status JSON, and tool enforcement (#2061). Proves the CPP-owned refusals: missing or expired login refused by name without launching the model or echoing account/stderr, quota exhaustion refused by name, generic non-zero exit without raw stderr echo, disallowed/unknown/network tool completion (naming egress), before/after observation of a planted checkout write by a broken child, incomplete stream, and TMPDIR inside linked-worktree git metadata with zero writes. Enforces stdout+stderr forbidden-marker checks and packet absence on every BAD refusal under PYTHONOPTIMIZE=1. Live Claude CLI smoke qualification stays separate until post-reset. The constructed blind anchor answers every input.",
+  "limits": "Drives the actual claude-run.py runner against a fake Claude CLI fixture that models headless stream-json output, auth status JSON, and tool enforcement (#2061). Proves the CPP-owned refusals: missing or expired login refused by name without launching the model or echoing account/stderr, quota exhaustion refused by name, generic non-zero exit without raw stderr echo, disallowed/unknown/network tool completion (naming egress), before/after observation of a planted checkout write by a broken child, incomplete stream, and TMPDIR inside linked-worktree git metadata with zero writes. A rate_limit_event whose rate_limit_info is not a dict still refuses; an unrecognised top-level key on it is accepted with one CLAUDE_RUN_WARNING stderr line naming the sanitized key and never its value (#2220). Enforces stdout+stderr forbidden-marker checks and packet absence on every BAD refusal under PYTHONOPTIMIZE=1. Live Claude CLI smoke qualification stays separate until post-reset. The constructed blind anchor answers every input.",
   "cases": [
     {
       "name": "good",
@@ -32,9 +32,9 @@
       "expect": "BAD"
     },
     {
-      "name": "bad-unexpected-rate-limit-key",
-      "input": "cases/bad-unexpected-rate-limit-key",
-      "expect": "BAD"
+      "name": "good-unknown-rate-limit-key",
+      "input": "cases/good-unknown-rate-limit-key",
+      "expect": "GOOD"
     },
     {
       "name": "bad-planted-write",

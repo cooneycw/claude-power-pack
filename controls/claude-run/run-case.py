@@ -1,6 +1,8 @@
 """Run the actual claude-run.py gate against one committed case (#2061).
 
-GOOD: the gate answered (exit 0, valid claude-run/1 packet).
+GOOD: the gate answered (exit 0, valid claude-run/1 packet). A case naming
+      ``expect_warning`` also needs its CLAUDE_RUN_WARNING lines on stderr exactly
+      (no duplicate or extra), none on stdout, and no ``forbid_refusal`` marker anywhere (#2220).
 BAD:  the gate refused (exit 3) FOR THIS CASE'S REASON, wrote NO packet,
       leaked NO forbidden marker on stdout or stderr, and satisfied any
       timing or side-effect witness.
@@ -111,6 +113,20 @@ with tempfile.TemporaryDirectory(prefix="claude-run-control-") as tmp:
     elif case.get("witness") == "no-model-run":
         witness_ok = not (fake_dir / "record.json").exists()
 
+    # #2220: drift in a frame nothing reads is accepted, but never silently. A case
+    # naming expect_warning is GOOD only with each line on stderr, no warning on
+    # stdout (which parsers read), and no forbidden value anywhere.
+    expect_warning = case.get("expect_warning", [])
+    expect_warning = [expect_warning] if isinstance(expect_warning, str) else list(expect_warning)
+    # The COMPLETE list of warning lines must equal the fixture's (no duplicate, no extra),
+    # stdout never carries one, and a warning case leaks no forbidden marker (#2220 pass 1).
+    warned = [line for line in result.stderr.splitlines() if "CLAUDE_RUN_WARNING" in line]
+    warning_ok = (
+        "CLAUDE_RUN_WARNING" not in result.stdout
+        and warned == expect_warning
+        and (forbid_ok if expect_warning else True)
+    )
+
     expected_head = git(target_root, "rev-parse", "HEAD")
     expected_root = str(target_root.resolve())
     expected_command = case.get("command", "ask")
@@ -142,6 +158,11 @@ with tempfile.TemporaryDirectory(prefix="claude-run-control-") as tmp:
                     or [[t["name"], t["state"]] for t in packet.get("tools", [])]
                     == case["expect_tools"]
                 )
+                and warning_ok
+                # #2220 Codex pass 2: diagnostics and planted drift values stay out of
+                # the serialized packet itself, not only out of stdout.
+                and "CLAUDE_RUN_WARNING" not in out.read_text(encoding="utf-8")
+                and all(item not in out.read_text(encoding="utf-8") for item in forbidden_list)
             )
         except (claude_run.Refused, OSError, ValueError, RecursionError, TypeError):
             good_ok = False

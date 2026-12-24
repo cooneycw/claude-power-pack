@@ -28,7 +28,7 @@ configure pre-execution blocks for writes, shell commands, MCP, and URL tools
 Undeniable tools (`search_web`, subagents, image generation) are refused only
 after completion, so network isolation and pre-execution egress blocking are not
 guaranteed. Runs also refuse changes, non-read/unknown tool completions, or
-unmeasured `agy` versions (`AGY_MEASURED_VERSIONS`).
+malformed `agy --version` output; unmeasured versions warn (#2220).
 
 On exit 0, relay the packet `answer` as "Antigravity (model unattested)". On
 exit 3, report `AGY_RUN: refused (...)` verbatim; a `search_web` refusal means

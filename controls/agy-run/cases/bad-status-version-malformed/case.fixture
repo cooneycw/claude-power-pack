@@ -1,0 +1,1 @@
+{"case":"bad-status-version-malformed","subcommand":"status","scenario":{"version":"agy version unknown"},"status_check":["\"version_matches_pin\": false","agy --version output is malformed or unrecognised"]}
