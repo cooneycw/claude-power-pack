@@ -94,8 +94,10 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
    This is a snapshot-integrity rule, not proof that agy wrote nothing: it
    cannot see a write to an existing ignored file, and a concurrent edit by the
    user refuses exactly as a child write would. Reads are path-safe, never
-   block, and every git call is bounded, exactly as
-   [claude-run](claude-run.md) layer 4 describes: it is the same code.
+   block, refuse git metadata that is not plain, pre-scan nested `.git`
+   pointers before git's discovery runs, and bound every git call, exactly as
+   [claude-run](claude-run.md) layer 4 describes, with its "what refuses, and
+   what to do" table and its threat boundary: it is the same code.
 
    **What the source fingerprint claims (#2227, design B).** Both runners call
    one implementation, `lib/source_fingerprint.py`, verified by digest before
@@ -116,29 +118,34 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
        outer repository's ignore rules decide whether the embedded directory is
        walked; the embedded repository's own ignore rules are not consulted. A
        nested repository git does not list as untracked (the outer repository
-       tracks files in it) is bound the same way.
+       tracks files in it) is bound the same way, and so are the contents of an
+       uninitialized submodule directory (one with no `.git`), which git's
+       discovery never lists.
      - `index` - the index (`ls-files -s`) and status.
-     - `head_state` - HEAD's commit, the symbolic ref git reports, the HEAD file
-       text and that branch's value.
+     - `head_state` - HEAD's commit, the symbolic ref git reports, the HEAD
+       file's bytes and that branch's value. A symlinked `HEAD` (the deprecated
+       `core.preferSymlinkRefs`) refuses as `not plain`.
      - `refs` - this checkout's root refs (`ORIG_HEAD`, `MERGE_HEAD` and the
        like) by stored value and exact name, and its per-worktree refs
        (`refs/bisect/`, `refs/worktree/`, `refs/rewritten/`).
      - `substitution` - `refs/replace/*` by value, `objects/info/alternates` and
-       `http-alternates`, `info/grafts`, `shallow`. One that is a symlink is
-       bound by its link text and, when the target is inside the repository, by
-       the target's bytes (git reads through the link). One reached through a
-       symlinked directory refuses, since its bytes cannot be bound.
+       `http-alternates`, `info/grafts`, `shallow`, each a plain file; one that
+       is a symlink, or is reached through a symlinked directory, refuses.
      - `config` - local and worktree-scope config with includes, as git
        evaluates it for this checkout (`config --list --show-scope`), minus
-       `branch.<other>.*`; `info/attributes`, `info/exclude` and
-       `info/sparse-checkout` (when `info/` itself is a symlinked directory,
-       these are bound by its link text only). The fingerprint needs git 2.31+
+       `branch.<other>.*`; the config files' shape (never their bytes, whose
+       released keys are filtered); and `info/attributes`, `info/exclude` and
+       `info/sparse-checkout`, which must be plain. The fingerprint needs git 2.31+
        (`rev-parse --path-format`); an older git refuses by name rather than
        guess.
      - `hooks` - the hooks directory git would run here
        (`rev-parse --git-path hooks`, so `core.hooksPath` and worktree config
-       count). A hook symlink is bound by its link text, plus its target's bytes
-       when the target is inside the repository, streamed at any size.
+       count), when it is inside the repository, as plain files. A hook
+       symlink is bound by its link text plus the bytes it names, streamed at
+       any size, only when the text is relative and, joined to the hooks
+       directory, lands in the working tree and in no git dir (rev 117 ruling
+       1; such a target is working-tree content anyway). Any other hook
+       symlink, and a symlinked hooks directory, refuses as `symlinked hook`.
      - `gitdir` - this checkout's own git-dir state: `config.worktree` (its
        entry shape; its values are in `config`, minus `branch.<other>.*`),
        `rebase-merge/`, `rebase-apply/`, `sequencer/`, its locks and the rest of
@@ -148,9 +155,11 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
        name is released in both layouts).
      - `submodules` - each submodule initialized in this checkout: its HEAD,
        status, config, hooks (from its git dir or its common dir) and object
-       substitution, recursively. A gitlink is established beneath the root
-       without following any component; one reached through a symlinked
-       ancestor is recorded by that ancestor and never looked into.
+       substitution, recursively. Each is verified before git's discovery runs:
+       its `.git` must stay inside the repository, git must report it as its own
+       top level, and its directory must be the same one after git ran. One
+       reached through a symlinked ancestor, or one git cannot confirm, refuses
+       as `submodule unverified`.
    - **Released** (the keys of `RELEASED`, each with its reason in the module):
      - `other refs` - other branches, tags, remotes, notes, stash,
        `packed-refs`, `reftable` and logs.
@@ -172,11 +181,11 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
        linked worktree of this repository placed inside the checkout (its
        `.git` and its admin dir's `gitdir` naming each other) is a sibling, so
        its files are released as `other worktrees`; its entry stays bound.
-     - `outside hook targets` - a hook symlink's target outside the repository
-       is bound by link text and never read; inside or outside is decided from
-       the link text alone, so the target's removal, recreation or change of
-       type is not detected. A symlinked object-substitution file follows the
-       same rule.
+     - `outside hooks directory` - a `core.hooksPath` naming a directory
+       outside the repository (a global `~/.githooks`, a shared directory,
+       `/dev/null`) is bound by its path only and never read, so a write there
+       is not detected (rev 117 ruling 2). Only a hooks directory inside the
+       repository must be plain.
    - **The named consequence:** a sandbox-escaped write that plants a sibling
      worktree's hook, rewrites another branch, or edits `rr-cache`, the LFS
      store or another checkout's state is NOT detected. Those steer another

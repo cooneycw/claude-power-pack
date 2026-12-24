@@ -38,63 +38,75 @@ claude-run.py validate    --input PACKET
    dirty checkouts.
 4. **Observation** (`observation`): before/after fingerprints of the source
    checkout and snapshot; any change refuses. Cleanup never follows a swapped
-   workspace symlink. The fingerprint reads safely (#2227): every checkout
-   path is opened one component at a time beneath the checkout root without
-   following links, so a symlinked or non-directory ancestor is recorded by
-   kind and by its full path prefix (so `a/a/file` tells the outer `a` from
-   the inner one), hashed once as the link or file it is, and never traversed,
-   and no byte outside the checkout is read. The root's own metadata comes from
-   its open descriptor, so search permission on its parent is enough (on
-   Linux; search-only traversal needs `O_PATH`, and elsewhere a traversed
-   directory must also be readable). The
-   directory walk lists directories through descriptors and never looks up a
-   symlink's target: a symlink is bound by its link text as the tracked or
-   untracked entry git lists, so its target vanishing, changing type or sitting
-   on a stalled mount does not move or block the fingerprint. The
-   nested-repository probe opens its directory beneath the root the same way,
-   and opens a `.git` file's `gitdir:` target only when it lies beneath
-   a descriptor already held (the root, its git dir or common dir), one
-   component at a time without following links; a target anywhere else is
-   never opened by the fingerprint's own reads. Git's own untracked discovery
-   (`status`, `ls-files --others`) may still read a nested `.git` pointer and
-   check its target, read-only and time-bounded, exactly as a user's
-   `git status` in that checkout does; a timeout refuses, never a partial
-   listing. The repository check reads only beneath those held
-   descriptors, as git's own check does (a valid `HEAD`, and `objects/` and
-   `refs/` in the common dir that `commondir` names); git is never asked to
-   resolve the pathname again, so a component swapped in between cannot steer
-   it. A target through any symlink, one that cannot be read, or one that is
-   not a repository means the directory is not treated as a nested
-   repository, never a refusal: its directories are walked and bound, and its
-   files are bound as git lists them. Every git-dir read (root refs, `HEAD`,
-   config and info files, hooks, the per-worktree state) walks the same way
-   from a held descriptor of the git dir, the common dir or a submodule's git
-   dir, so a git-dir subdirectory replaced by a symlink is bound by its link
-   text and never read through. The walks
-   open each directory beneath the root and close it at once, so a wide
-   checkout needs only a few descriptors. Every entry git lists (tracked or
-   untracked) and every directory the walk enumerates is classified with
-   lstat before anything opens it, and a file is read only after it is proven
-   a regular file (and still the same one once open), so a FIFO, socket or
-   device among them is recorded by type and mode and never opened. An
-   untracked special file is outside that population: git does not list it,
-   so it is not bound. A root ref (`HEAD`,
-   `ORIG_HEAD` and friends) is read whole, with no size cap (`FETCH_HEAD`
-   holds a line per fetched ref), and a file's bytes are streamed into a
-   frame whose length fstat gave. A root ref that is a symlink to a valid ref
-   name under `refs/` (`git check-ref-format`; git
-   still writes `HEAD` as one under the deprecated `core.preferSymlinkRefs`)
-   is bound by its link text and never followed; a symlink to anything else
-   refuses, because git would follow it to a target the fingerprint does not
-   read, and a FIFO, socket or device refuses rather than block. Every git
-   call the fingerprint makes is bounded by `GIT_TIMEOUT_SECONDS` (120 s, about
-   ten times the slowest call measured on a loaded host): a FIFO where git
-   itself expects a file (`CHERRY_PICK_HEAD`, the index, config) refuses with
-   "git did not answer within 120 s (git <command>)" instead of hanging the run. Every
-   checkout entry and every stored git-dir value is length-framed and names
-   its kind (absent, file or link), so two different file sets cannot hash
-   alike; git's own NUL-terminated listings (the index, status, config
-   entries) are hashed as git prints them.
+   workspace symlink. How the fingerprint reads (#2227, restructured after the
+   agy design review):
+   - **One reader.** Every filesystem read goes through one primitive in
+     `lib/source_fingerprint.py`, `_Tree`: a directory held open by
+     descriptor, read beneath one component at a time without following
+     links. A file is read only once lstat and fstat prove it the same regular
+     file, so a FIFO, socket or device is never opened and nothing blocks. A
+     test parses the module and fails on any filesystem call outside `_Tree`.
+     The root's own metadata comes from its open descriptor, so search
+     permission on its parent is enough (on Linux; search-only traversal needs
+     `O_PATH`, and elsewhere a traversed directory must also be readable).
+   - **Working tree: links by text.** Every entry git lists (tracked or
+     untracked) and every non-ignored directory is recorded by type and mode,
+     with its bytes or link text. A symlinked or non-directory ancestor is
+     recorded by its full path prefix (so `a/a/file` tells the outer `a` from
+     the inner one), hashed once as the link or file it is, and never
+     traversed. A symlink's target is never looked up, so its target
+     vanishing, changing type or sitting on a stalled mount does not move or
+     block the fingerprint. An untracked special file is outside that
+     population: git does not list it, so it is not bound.
+   - **Git metadata: plain, or refuse.** Bound git metadata (`HEAD` and the
+     root refs, config and info files, hooks, object substitution, this
+     checkout's own git-dir state) must be regular files and real
+     directories. A symlink, FIFO or other special file there refuses by name
+     with its remedy (the table below) instead of being bound by a rule per
+     location. Two ordinary setups are accepted: a symlinked `.git` at the
+     root is bound by its link text, with git's own answer as the git dir;
+     and a hook symlink whose link text lands in the working tree (see
+     `hooks`).
+   - **Pre-scan before git's discovery.** `git status` and
+     `ls-files --others` follow nested `.git` pointers themselves. Before
+     either runs, the fingerprint walks the same non-ignored directories git
+     will (never into an ignored directory or a nested repository) and
+     refuses a `.git` file, `.git` symlink or `commondir` that leads outside
+     the checkout and its git dirs, so git never follows one. Each initialized
+     submodule is verified the same way, and git must report it as its own top
+     level.
+   - **Git's environment.** Git runs with an allowlisted environment (`PATH`,
+     `HOME`, `LANG`, `LC_*`, `TZ`, `TMPDIR`, `USER`, `LOGNAME`,
+     `XDG_CONFIG_HOME`), so no ambient `GIT_DIR`, `GIT_CONFIG`,
+     `GIT_OBJECT_DIRECTORY` or other override changes what is measured. Every
+     git call is bounded by `GIT_TIMEOUT_SECONDS` (120 s, about ten times the
+     slowest call measured on a loaded host) and runs in its own process
+     group, killed whole on a timeout: a FIFO where git itself expects a file
+     (`CHERRY_PICK_HEAD`, the index, config) refuses with "git did not answer
+     within 120 s (git <command>)" instead of hanging the run.
+   - **Framing.** Every entry and stored value is length-framed and names its
+     kind, so two different file sets cannot hash alike; root refs and other
+     files are streamed with no size cap (`FETCH_HEAD` holds a line per
+     fetched ref). Git's own NUL-terminated listings (the index, status,
+     config entries) are hashed as git prints them.
+   - **Threat boundary.** Static traps planted before the run are refused,
+     and changes made during the run are detected afterwards. A concurrent
+     same-user process that swaps paths while a git subprocess runs is NOT
+     defended: git takes pathnames. The one check kept around git is that each
+     submodule directory is the same directory (device and inode) after git
+     ran as before.
+   - **What refuses, and what to do** (the keys of `REFUSES`; every refusal
+     names its remedy on the same line, after `Remedy:`):
+
+     | Refusal | When | What to do |
+     |---|---|---|
+     | `not plain` | a symlink, FIFO or other special file in bound git metadata | replace it with a regular file or a real directory, or remove it |
+     | `symlinked hook` | a hook symlink whose text is absolute, leaves the working tree or lands in a git dir, or a symlinked hooks directory | point `core.hooksPath` at a tracked directory instead |
+     | `outside pointer` | a `.git` file, `.git` symlink or `commondir` in the checkout that leads outside it | add that directory to `.gitignore`, or move its repository inside the checkout |
+     | `submodule unverified` | a submodule reached through a symlink, one git does not report as its own top level, or one whose git dir lies outside the repository | run `git -C <path> status` to see why, or `git submodule deinit <path>` |
+     | `submodule moved` | a submodule directory replaced while git ran | re-run once nothing else writes to the checkout |
+     | `unreadable` | a directory or file the fingerprint must read cannot be read | make it readable, or add it to `.gitignore` |
+     | `git` | git failed, did not answer within 120 s, or is older than 2.31 | run `git status` in the checkout to see why, replace any FIFO git reads, or upgrade git |
 
    **What the source fingerprint claims (#2227, design B).** Both runners call
    one implementation, `lib/source_fingerprint.py`, verified by digest before
@@ -115,29 +127,34 @@ claude-run.py validate    --input PACKET
        outer repository's ignore rules decide whether the embedded directory is
        walked; the embedded repository's own ignore rules are not consulted. A
        nested repository git does not list as untracked (the outer repository
-       tracks files in it) is bound the same way.
+       tracks files in it) is bound the same way, and so are the contents of an
+       uninitialized submodule directory (one with no `.git`), which git's
+       discovery never lists.
      - `index` - the index (`ls-files -s`) and status.
-     - `head_state` - HEAD's commit, the symbolic ref git reports, the HEAD file
-       text and that branch's value.
+     - `head_state` - HEAD's commit, the symbolic ref git reports, the HEAD
+       file's bytes and that branch's value. A symlinked `HEAD` (the deprecated
+       `core.preferSymlinkRefs`) refuses as `not plain`.
      - `refs` - this checkout's root refs (`ORIG_HEAD`, `MERGE_HEAD` and the
        like) by stored value and exact name, and its per-worktree refs
        (`refs/bisect/`, `refs/worktree/`, `refs/rewritten/`).
      - `substitution` - `refs/replace/*` by value, `objects/info/alternates` and
-       `http-alternates`, `info/grafts`, `shallow`. One that is a symlink is
-       bound by its link text and, when the target is inside the repository, by
-       the target's bytes (git reads through the link). One reached through a
-       symlinked directory refuses, since its bytes cannot be bound.
+       `http-alternates`, `info/grafts`, `shallow`, each a plain file; one that
+       is a symlink, or is reached through a symlinked directory, refuses.
      - `config` - local and worktree-scope config with includes, as git
        evaluates it for this checkout (`config --list --show-scope`), minus
-       `branch.<other>.*`; `info/attributes`, `info/exclude` and
-       `info/sparse-checkout` (when `info/` itself is a symlinked directory,
-       these are bound by its link text only). The fingerprint needs git 2.31+
+       `branch.<other>.*`; the config files' shape (never their bytes, whose
+       released keys are filtered); and `info/attributes`, `info/exclude` and
+       `info/sparse-checkout`, which must be plain. The fingerprint needs git 2.31+
        (`rev-parse --path-format`); an older git refuses by name rather than
        guess.
      - `hooks` - the hooks directory git would run here
        (`rev-parse --git-path hooks`, so `core.hooksPath` and worktree config
-       count). A hook symlink is bound by its link text, plus its target's bytes
-       when the target is inside the repository, streamed at any size.
+       count), when it is inside the repository, as plain files. A hook
+       symlink is bound by its link text plus the bytes it names, streamed at
+       any size, only when the text is relative and, joined to the hooks
+       directory, lands in the working tree and in no git dir (rev 117 ruling
+       1; such a target is working-tree content anyway). Any other hook
+       symlink, and a symlinked hooks directory, refuses as `symlinked hook`.
      - `gitdir` - this checkout's own git-dir state: `config.worktree` (its
        entry shape; its values are in `config`, minus `branch.<other>.*`),
        `rebase-merge/`, `rebase-apply/`, `sequencer/`, its locks and the rest of
@@ -147,9 +164,11 @@ claude-run.py validate    --input PACKET
        name is released in both layouts).
      - `submodules` - each submodule initialized in this checkout: its HEAD,
        status, config, hooks (from its git dir or its common dir) and object
-       substitution, recursively. A gitlink is established beneath the root
-       without following any component; one reached through a symlinked
-       ancestor is recorded by that ancestor and never looked into.
+       substitution, recursively. Each is verified before git's discovery runs:
+       its `.git` must stay inside the repository, git must report it as its own
+       top level, and its directory must be the same one after git ran. One
+       reached through a symlinked ancestor, or one git cannot confirm, refuses
+       as `submodule unverified`.
    - **Released** (the keys of `RELEASED`, each with its reason in the module):
      - `other refs` - other branches, tags, remotes, notes, stash,
        `packed-refs`, `reftable` and logs.
@@ -171,11 +190,11 @@ claude-run.py validate    --input PACKET
        linked worktree of this repository placed inside the checkout (its
        `.git` and its admin dir's `gitdir` naming each other) is a sibling, so
        its files are released as `other worktrees`; its entry stays bound.
-     - `outside hook targets` - a hook symlink's target outside the repository
-       is bound by link text and never read; inside or outside is decided from
-       the link text alone, so the target's removal, recreation or change of
-       type is not detected. A symlinked object-substitution file follows the
-       same rule.
+     - `outside hooks directory` - a `core.hooksPath` naming a directory
+       outside the repository (a global `~/.githooks`, a shared directory,
+       `/dev/null`) is bound by its path only and never read, so a write there
+       is not detected (rev 117 ruling 2). Only a hooks directory inside the
+       repository must be plain.
    - **The named consequence:** a sandbox-escaped write that plants a sibling
      worktree's hook, rewrites another branch, or edits `rr-cache`, the LFS
      store or another checkout's state is NOT detected. Those steer another

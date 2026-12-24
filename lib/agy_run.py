@@ -1307,7 +1307,12 @@ def _judge(plan: Plan, proc: subprocess.CompletedProcess[str], root: Path, head:
            extra: dict[str, bytes], omitted: list[str],
            *, early_auth_refusal: str | None = None,
            stdout_invalid_utf8: bool = False) -> RunResult:
-    after = source_fingerprint(root)
+    try:
+        after = source_fingerprint(root)
+    except Refused as exc:
+        # Fingerprintable before the run, not after it: the checkout changed (#2227).
+        raise Refused(f"the source checkout changed during the run and can no longer be fingerprinted: {exc}") \
+            from None
     problems = []
     if "observation" in plan.layers:
         if after != before:

@@ -2074,20 +2074,21 @@ def test_dot_git_fixture_file_does_not_hide_subdir_mode_change(repo, tmp_path):
     empty.chmod(0o755)
     assert stat.S_IMODE(empty.stat().st_mode) == 0o755
 
-    # Also verify a fake gitdir pointer pointing to a nonexistent path and a .git symlink do not prune.
+    # A fake gitdir pointer to a path outside the checkout, and a .git symlink, are
+    # pointers git follows itself: they refuse by name before git's discovery runs
+    # (#2227 rev 117 ruling 5, overruling "not nested, never a refusal").
     bogus_dir = repo / "bogus_gitdir"
     bogus_dir.mkdir()
     (bogus_dir / ".git").write_text("gitdir: /nonexistent/path/to/gitdir\n")
-    bogus_empty = bogus_dir / "empty"
-    bogus_empty.mkdir()
-    bogus_empty.chmod(0o755)
-
+    with pytest.raises(claude_run.Refused, match="leads outside it: bogus_gitdir/.git"):
+        claude_run.source_fingerprint(repo)
+    shutil.rmtree(bogus_dir)
     sym_dir = repo / "symlink_dot_git"
     sym_dir.mkdir()
     (sym_dir / ".git").symlink_to(tmp_path / "not-a-gitdir")
-    sym_empty = sym_dir / "empty"
-    sym_empty.mkdir()
-    sym_empty.chmod(0o755)
+    with pytest.raises(claude_run.Refused, match="leads outside it: symlink_dot_git/.git"):
+        claude_run.source_fingerprint(repo)
+    shutil.rmtree(sym_dir)
 
     # A real nested Git repo (with .git/HEAD) and a real gitdir: pointer file ARE pruned safely.
     nested_repo = repo / "real_nested_repo"
@@ -2110,15 +2111,6 @@ def test_dot_git_fixture_file_does_not_hide_subdir_mode_change(repo, tmp_path):
         assert after_fixture["files"] != before["files"]
 
         empty.chmod(0o755)
-        bogus_empty.chmod(0o700)
-        after_bogus = claude_run.source_fingerprint(repo)
-        assert after_bogus["files"] != before["files"]
-
-        bogus_empty.chmod(0o755)
-        sym_empty.chmod(0o700)
-        after_sym = claude_run.source_fingerprint(repo)
-        assert after_sym["files"] != before["files"]
-        sym_empty.chmod(0o755)
 
         # Bound now, not pruned: a mode change inside the real nested repository shows,
         nested_unreadable.chmod(0o700)
@@ -2133,8 +2125,6 @@ def test_dot_git_fixture_file_does_not_hide_subdir_mode_change(repo, tmp_path):
         nested_unreadable.chmod(0o755)
         gitdir_unreadable.chmod(0o755)
         empty.chmod(0o755)
-        bogus_empty.chmod(0o755)
-        sym_empty.chmod(0o755)
 
 
 def test_invalid_git_boundaries_do_not_prune_and_unreadable_metadata_fails_closed(repo, tmp_path):
@@ -2157,13 +2147,14 @@ def test_invalid_git_boundaries_do_not_prune_and_unreadable_metadata_fails_close
     e1.chmod(0o755)
     cases.append((no_space, e1))
 
+    # A trailing-space pointer names "<real_gitdir>   ", a path outside the checkout
+    # that git itself would look up: it refuses by name (#2227 rev 117 ruling 5).
     trailing_space = repo / "trailing_space_gitdir"
     trailing_space.mkdir()
     (trailing_space / ".git").write_text(f"gitdir: {real_gitdir}   \n")
-    e2 = trailing_space / "empty"
-    e2.mkdir()
-    e2.chmod(0o755)
-    cases.append((trailing_space, e2))
+    with pytest.raises(claude_run.Refused, match="leads outside it: trailing_space_gitdir/.git"):
+        claude_run.source_fingerprint(repo)
+    shutil.rmtree(trailing_space)
 
     dummy_head_dir = repo / "dummy_head_only"
     (dummy_head_dir / ".git").mkdir(parents=True)
@@ -2204,12 +2195,10 @@ def test_unreadable_git_boundary_metadata_fails_closed(repo, tmp_path):
     finally:
         bad_head.chmod(0o644)
 
-    # A .git FILE may name any directory, so its target's state never refuses
-    # the review (Codex #2227 pass 3 HIGH 2, ruled in rev 109): an unreadable
-    # target is "not a nested repository" and the directory is fingerprinted as
-    # ordinary content, which binds more, not less.
-    from lib import source_fingerprint as sf
-
+    # A .git FILE naming a directory outside the checkout refuses by name, whatever
+    # its target's state (#2227 rev 117 ruling 5 overruled rev 109's "not nested"):
+    # git follows the pointer itself. An unreadable target is never read, so the
+    # refusal names the pointer, not "unreadable".
     target_parent = tmp_path / "unreadable-target-parent"
     target_dir = target_parent / "gitdir"
     target_dir.mkdir(parents=True)
@@ -2222,13 +2211,9 @@ def test_unreadable_git_boundary_metadata_fails_closed(repo, tmp_path):
         try:
             with pytest.raises(PermissionError):
                 (target_dir / "HEAD").read_bytes()  # precondition: the target is unreadable
-            claude_run.source_fingerprint(repo)
-            root_fd = sf._open_dir(repo)
-            assert root_fd is not None
-            try:
-                assert sf._is_nested_git_repo(repo, root_fd, "ptr_to_unreadable") is False
-            finally:
-                os.close(root_fd)
+            with pytest.raises(claude_run.Refused, match="leads outside it: ptr_to_unreadable/.git") as caught:
+                claude_run.source_fingerprint(repo)
+            assert "contains an unreadable entry" not in str(caught.value)
         finally:
             locked.chmod(0o755 if locked.is_dir() else 0o644)
 
@@ -2698,7 +2683,8 @@ def test_linked_worktree_accepts_the_main_checkout_working_as_a_sibling(repo, tm
 
 
 def test_a_retargeted_config_symlink_refuses_even_with_identical_content(repo, tmp_path):
-    """#2211: a symlinked common config is bound by its link target, not only its mode."""
+    """#2211 bound a symlinked common config by its link target; under #2227 rev 117 a
+    symlinked config is metadata that is not plain, so the review refuses before launch."""
     own, sibling = _linked_pair(repo, tmp_path)
     common = _common_dir(own)
     first = tmp_path / "config-a"
@@ -2714,9 +2700,9 @@ def test_a_retargeted_config_symlink_refuses_even_with_identical_content(repo, t
     steps = json.loads(hook.read_text())
     steps.append({"retarget": str(common / "config"), "to": str(second)})
     hook.write_text(json.dumps(steps))
-    with pytest.raises(claude_run.Refused, match="source checkout changed"):
+    with pytest.raises(claude_run.Refused, match="not plain: config common dir config is a symlink"):
         claude_run.run(plan(own, launcher), ENV)
-    assert ran.exists() and os.readlink(common / "config") == str(second), "precondition: retargeted mid-review"
+    assert not ran.exists(), "the model never launched"
 
 
 def test_a_sibling_adding_and_removing_a_worktree_is_accepted(repo, tmp_path):

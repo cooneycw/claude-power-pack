@@ -1797,7 +1797,12 @@ def _judge(
     early_auth_refusal: str | None,
     stdout_invalid_utf8: bool,
 ) -> RunResult:
-    after = source_fingerprint(root)
+    try:
+        after = source_fingerprint(root)
+    except Refused as exc:
+        # Fingerprintable before the run, not after it: the checkout changed (#2227).
+        raise Refused(f"the source checkout changed during the run and can no longer be fingerprinted: {exc}") \
+            from None
     problems: list[str] = []
     if "observation" in plan.layers:
         if after != before:

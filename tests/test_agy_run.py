@@ -3791,7 +3791,8 @@ def test_agy_linked_worktree_accepts_the_main_checkout_working_as_a_sibling(repo
 
 
 def test_agy_retargeted_config_symlink_refuses_even_with_identical_content(repo, tmp_path):
-    """#2196/#2211: a symlinked common-dir config binds its link target too."""
+    """#2196/#2211 bound a symlinked common-dir config by its link target; under #2227
+    rev 117 a symlinked config is metadata that is not plain, so the review refuses before launch."""
     own, _sibling = _linked_pair(repo, tmp_path)
     common = _common_dir(own)
     cfg = common / "config"
@@ -3803,9 +3804,9 @@ def test_agy_retargeted_config_symlink_refuses_even_with_identical_content(repo,
     cfg.unlink()
     cfg.symlink_to(t1)
     launcher, ran = _mid_run_agy(tmp_path, [{"retarget": str(cfg), "to": str(t2)}])
-    with pytest.raises(agy_run.Refused, match="source checkout changed"):
+    with pytest.raises(agy_run.Refused, match="not plain: config common dir config is a symlink"):
         agy_run.run(plan(own, launcher), ENV)
-    assert ran.exists(), "precondition: config symlink was retargeted mid-review"
+    assert not ran.exists(), "the model never launched"
 
 
 def test_agy_sibling_adding_and_removing_a_worktree_is_accepted(repo, tmp_path):
@@ -4063,7 +4064,7 @@ def test_agy_fifo_at_orig_head_refuses_without_blocking(repo, tmp_path):
         check=False,
     )
     assert res.returncode != 0, res.stdout + res.stderr
-    assert "root ref ORIG_HEAD is not a regular file" in res.stderr, res.stderr
+    assert "not plain: refs git dir ORIG_HEAD is a FIFO, socket or device" in res.stderr, res.stderr
     assert ran.exists() and stat.S_ISFIFO(orig_head.lstat().st_mode), "precondition: FIFO planted at ORIG_HEAD"
 
 
@@ -4275,7 +4276,8 @@ def test_agy_tracked_dir_replaced_with_external_symlink_never_reads_outside_chec
 
 
 def test_agy_individual_hook_symlink_into_released_worktree_stays_bound(repo, tmp_path):
-    """#2196 Codex Pass 3 MEDIUM: symlinked individual hook file under .git/hooks/ stays bound."""
+    """#2196 Codex Pass 3 MEDIUM bound a hook symlinked into a sibling's admin dir; under #2227
+    rev 117 ruling 1 a hook link whose text is absolute refuses before launch."""
     own, sibling = _linked_pair(repo, tmp_path)
     common = _common_dir(own)
     sib_gitdir = Path(_git(sibling, "rev-parse", "--absolute-git-dir"))
@@ -4291,13 +4293,14 @@ def test_agy_individual_hook_symlink_into_released_worktree_stays_bound(repo, tm
         tmp_path,
         [{"write": str(target_hook), "text": "#!/bin/sh\necho pwned\n"}],
     )
-    with pytest.raises(agy_run.Refused, match="source checkout changed"):
+    with pytest.raises(agy_run.Refused, match="not plain: hooks common dir hooks/pre-commit is a symlink"):
         agy_run.run(plan(own, launcher), ENV)
-    assert ran.exists()
+    assert not ran.exists(), "the model never launched"
 
 
 def test_agy_default_hooks_symlink_into_released_worktree_stays_bound(repo, tmp_path):
-    """#2196 Codex Pass 2 MEDIUM: symlinked .git/hooks pointing into released worktree dir stays bound."""
+    """#2196 Codex Pass 2 MEDIUM bound a hooks directory symlinked into a sibling's admin dir;
+    under #2227 rev 117 a symlinked hooks directory refuses before launch."""
     own, sibling = _linked_pair(repo, tmp_path)
     common = _common_dir(own)
     sib_gitdir = Path(_git(sibling, "rev-parse", "--absolute-git-dir"))
@@ -4317,9 +4320,9 @@ def test_agy_default_hooks_symlink_into_released_worktree_stays_bound(repo, tmp_
         tmp_path,
         [{"write": str(hook_file), "text": "#!/bin/sh\necho tampered\n"}],
     )
-    with pytest.raises(agy_run.Refused, match="source checkout changed"):
+    with pytest.raises(agy_run.Refused, match="not plain: hooks common dir hooks is a symlink"):
         agy_run.run(plan(own, launcher), ENV)
-    assert ran.exists()
+    assert not ran.exists(), "the model never launched"
 
 
 def test_agy_pathspec_magic_directory_name_does_not_break_fingerprint(repo):

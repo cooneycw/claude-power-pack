@@ -8,6 +8,7 @@ component. Every case asserts the state it builds before fingerprinting.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
@@ -51,8 +52,14 @@ def _isolated_git_config(tmp_path: Path, monkeypatch) -> Path:
     """The fingerprint's own git calls inherit this process's environment: give them the
     same isolation the fixtures' git has, so a developer's global core.hooksPath is never
     the directory a test writes or removes (Codex #2227 single-PR pass 1)."""
-    global_config = tmp_path / "global.gitconfig"
+    home = tmp_path / "home"
+    (home / ".config").mkdir(parents=True)
+    global_config = home / ".gitconfig"
     global_config.write_text("")
+    # The fingerprint's git keeps only an allowlisted environment (rev 117 ruling 6), so
+    # GIT_CONFIG_GLOBAL never reaches it: HOME and XDG_CONFIG_HOME are what it reads.
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(global_config))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     monkeypatch.setenv("GIT_CONFIG_SYSTEM", os.devnull)
@@ -318,22 +325,23 @@ def test_own_worktree_hooks_path_is_bound(layout) -> None:
 
 
 def test_hook_symlink_target_inside_is_read_outside_is_not(tmp_path: Path) -> None:
+    """Rev 117 ruling 1: a hook link whose text lands in the working tree is bound by that
+    text and the bytes it names; an absolute link, even to the same file, refuses."""
     root = _repo(tmp_path / "r", {"tools/hook.sh": b"#!/bin/sh\necho one\n"})
-    outside = tmp_path / "outside-hook.sh"
-    outside.write_text("#!/bin/sh\necho outside one\n")
     hooks = sf._git_path(root, "hooks")
     assert hooks.is_relative_to(_common_dir(root))  # precondition: the fixture's own hooks
     hooks.mkdir(exist_ok=True)
-    (hooks / "pre-commit").symlink_to(root / "tools" / "hook.sh")
-    (hooks / "pre-push").symlink_to(outside)
-    assert (hooks / "pre-push").resolve() == outside.resolve()  # precondition
-
-    assert _changed(root, lambda: outside.write_text("#!/bin/sh\necho outside two\n")) == []
-    # An inside target is read: its edit shows as files and index (a tracked file)
-    # AND as hooks (the hook git would run changed).
+    (hooks / "pre-commit").symlink_to("../../tools/hook.sh")
+    assert (hooks / "pre-commit").resolve() == (root / "tools" / "hook.sh").resolve()  # precondition
+    # Its edit shows as files and index (a tracked file) AND as hooks (the hook git would run changed).
     assert _changed(root, lambda: (root / "tools" / "hook.sh").write_text("#!/bin/sh\necho two\n")) == [
         "files", "index", "hooks",
     ]
+    assert _changed(root, lambda: _replace_link(hooks / "pre-commit", "../../tools/hook.sh/../hook.sh")) == [
+        "hooks"]
+    (hooks / "pre-push").symlink_to(root / "tools" / "hook.sh")
+    with pytest.raises(sf.Refused, match=r"pre-push is a symlink.*core\.hooksPath"):
+        sf.source_fingerprint(root)
 
 
 def test_replace_ref_and_alternates_are_bound(layout) -> None:
@@ -440,29 +448,37 @@ def test_submodule_relative_hooks_path_resolves_like_git(with_submodule) -> None
 
 
 def test_submodule_git_file_redirect_is_bound(with_submodule, tmp_path: Path) -> None:
-    """#2196 pass 5 HIGH 2: a populated gitlink's .git file pointed at another git dir
-    at the same commit, with different hooks, changes what git runs there."""
+    """#2196 pass 5 HIGH 2: a populated gitlink's .git file pointed at another git dir at
+    the same commit, with different hooks, changes what git runs there. Inside the
+    repository that is bound; outside it refuses (rev 117)."""
     root, sub = with_submodule
     own_gitdir = Path(_git(sub, "rev-parse", "--absolute-git-dir"))
-    clone = tmp_path / "other-gitdir"
-    shutil.copytree(own_gitdir, clone, symlinks=True)
-    _git(tmp_path, "config", "--file", str(clone / "config"), "core.worktree", str(sub))
-    (clone / "hooks").mkdir(exist_ok=True)
-    (clone / "hooks" / "post-checkout").write_text("#!/bin/sh\nexit 0\n")
     original = (sub / ".git").read_text()
+    for clone, expect_refusal in ((own_gitdir.parent / "other-gitdir", False), (tmp_path / "other-gitdir", True)):
+        shutil.copytree(own_gitdir, clone, symlinks=True)
+        _git(tmp_path, "config", "--file", str(clone / "config"), "core.worktree", str(sub))
+        (clone / "hooks").mkdir(exist_ok=True)
+        (clone / "hooks" / "post-checkout").write_text("#!/bin/sh\nexit 0\n")
 
-    def act() -> None:
-        (sub / ".git").write_text(f"gitdir: {clone}\n")
+        def act(clone: Path = clone) -> None:
+            (sub / ".git").write_text(f"gitdir: {clone}\n")
 
-    changed = _changed(root, act)
-    assert _git(sub, "rev-parse", "--absolute-git-dir") == str(clone)  # precondition: git follows it
-    assert _git(sub, "rev-parse", "HEAD") == _git(root, "rev-parse", "HEAD:sub")  # same commit
-    assert changed == ["submodules"], changed
-    (sub / ".git").write_text(original)
+        if expect_refusal:
+            act()
+            assert _git(sub, "rev-parse", "--absolute-git-dir") == str(clone)  # precondition: git follows it
+            with pytest.raises(sf.Refused, match="leads outside it: sub/.git"):
+                sf.source_fingerprint(root)
+        else:
+            changed = _changed(root, act)
+            assert _git(sub, "rev-parse", "--absolute-git-dir") == str(clone)  # precondition: git follows it
+            assert _git(sub, "rev-parse", "HEAD") == _git(root, "rev-parse", "HEAD:sub")  # same commit
+            assert changed == ["submodules"], changed
+        (sub / ".git").write_text(original)
 
 
 def test_symlinked_alternates_target_inside_the_repository_is_bound(layout) -> None:
-    """#2196 pass 5 MEDIUM: a symlinked alternates file pointing into released logs/."""
+    """#2196 pass 5 MEDIUM bound a symlinked alternates file by its target; rev 117 refuses it
+    in both layouts, since a link in bound metadata is not plain."""
     root, _sibling = layout
     common = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-common-dir"))
     target = common / "logs" / "alternates-target"
@@ -472,7 +488,8 @@ def test_symlinked_alternates_target_inside_the_repository_is_bound(layout) -> N
     alternates.parent.mkdir(parents=True, exist_ok=True)
     alternates.symlink_to(target)
     assert alternates.read_text() == target.read_text()  # precondition: git reads through the link
-    assert _changed(root, lambda: target.write_text("/elsewhere/two/objects\n")) == ["object substitution"]
+    with pytest.raises(sf.Refused, match=r"not plain: substitution .*objects/info/alternates is a symlink"):
+        sf.source_fingerprint(root)
 
 
 def test_sibling_split_index_is_released(layout) -> None:
@@ -507,8 +524,9 @@ def test_a_hook_planted_in_a_siblings_submodule_git_dir_is_released(layout) -> N
     assert _changed(root, act) == []
 
 
-def test_a_hook_symlink_loop_is_fingerprinted_not_raised(tmp_path: Path) -> None:
-    """#2196 pass 5 MEDIUM: Path.resolve() raises RuntimeError on a loop under Python 3.11."""
+def test_a_hook_symlink_loop_is_refused_by_name(tmp_path: Path) -> None:
+    """#2196 pass 5 MEDIUM (a loop raised RuntimeError), then rev 117 ruling 1: a hook link
+    whose text lands in a git dir refuses, with the core.hooksPath remedy, and nothing resolves it."""
     root = _repo(tmp_path / "repo")
     hooks = sf._git_path(root, "hooks")
     assert hooks.is_relative_to(_common_dir(root))  # precondition: the fixture's own hooks
@@ -520,8 +538,8 @@ def test_a_hook_symlink_loop_is_fingerprinted_not_raised(tmp_path: Path) -> None
         pass
     else:  # pragma: no cover - precondition
         pytest.fail("precondition: the hook link loops")
-    first = sf.source_fingerprint(root)
-    assert sf.source_fingerprint(root) == first
+    with pytest.raises(sf.Refused, match=r"not plain: hooks .*pre-commit is a symlink.*core\.hooksPath"):
+        sf.source_fingerprint(root)
 
 
 # --- diagnostics and old git ------------------------------------------------
@@ -635,9 +653,13 @@ def test_bound_and_released_are_pinned_and_documented_for_both_runners() -> None
     assert set(sf.BOUND) == set(sf.COMPONENTS)
     assert set(sf.RELEASED) == {
         "other refs", "objects", "other worktrees", "branch.<other>.*", "intermediate HEAD hops",
-        "bookkeeping", "unknown common-dir names", "embedded .git", "outside hook targets",
+        "bookkeeping", "unknown common-dir names", "embedded .git", "outside hooks directory",
     }
-    for table in (sf.BOUND, sf.RELEASED):
+    assert set(sf.REFUSES) == {
+        "not plain", "symlinked hook", "outside pointer", "submodule unverified", "submodule moved",
+        "unreadable", "git",
+    }
+    for table in (sf.BOUND, sf.RELEASED, sf.REFUSES):
         for name, reason in table.items():
             assert reason.strip() and "\n" not in reason, name
     for doc_name in ("claude-run.md", "agy-run.md"):
@@ -645,6 +667,12 @@ def test_bound_and_released_are_pinned_and_documented_for_both_runners() -> None
         for name in (*sf.BOUND, *sf.RELEASED):
             assert f"`{name}`" in doc, f"docs/scripts/{doc_name} must name {name}"
         assert "this checkout's files, index, HEAD, config and hooks did not change" in doc
+    # The "what refuses and what to do" table lives once, in claude-run.md (agy-run.md defers to it).
+    doc = (ROOT / "docs" / "scripts" / "claude-run.md").read_text()
+    for name in sf.REFUSES:
+        assert f"| `{name}` |" in doc, f"docs/scripts/claude-run.md must have a refusal row for {name}"
+    flat = " ".join(doc.split())
+    assert "A concurrent same-user process that swaps paths while a git subprocess runs is NOT defended" in flat
 
 
 def test_both_runners_call_the_one_shared_fingerprint(monkeypatch) -> None:
@@ -713,8 +741,6 @@ def _run_reaped(argv: list[str], what: str) -> subprocess.CompletedProcess[str]:
         proc.wait()
     assert survivors == [], f"{what}: processes outlived the child: {survivors}"
     return subprocess.CompletedProcess(argv, proc.returncode, out, err)
-
-
 
 
 def _new_repo(root: Path, files: dict[str, bytes]) -> Path:
@@ -903,24 +929,23 @@ def tree(tmp_path: Path):
     os.close(fd)
 
 
-def _entry_digest(root_fd: int, rel: str) -> str:
+def _entry_digest(root: Path, rel: str) -> str:
     import hashlib
 
     digest = hashlib.sha256()
-    sf._hash_entry_beneath(digest, "L", root_fd, rel)
+    with sf._Tree.at(root, "checkout") as held:
+        held.worktree_entry(digest, "L", rel)
     return digest.hexdigest()
 
 
 def test_open_parent_beneath_reports_absence(tree) -> None:
-    _root, fd = tree
-    parent, outcome, name, depth = sf._open_parent_beneath_at(fd, [b"pkg", b"data.txt"])
-    assert (outcome, name, depth) == ("ok", b"data.txt", 1) and parent is not None
-    try:
-        assert sf._read_regular_at(parent, name) == b"inside\n"
-        assert sf._read_regular_at(parent, b"nope") is None
-    finally:
-        os.close(parent)
-    assert sf._open_parent_beneath_at(fd, [b"nope", b"data.txt"])[:2] == (None, "missing")
+    root, _fd = tree
+    with sf._Tree.at(root, "checkout") as held:
+        found = held.peek("pkg/data.txt", prefix=100)
+        assert (found.kind, found.data) == ("file", b"inside\n")
+        assert held.peek("pkg/nope").kind == "absent"
+        assert held.peek("nope/data.txt").kind == "absent"
+        assert held.read_plain("pkg/nope", "refs", limit=10) is None
 
 
 def test_open_parent_beneath_stops_at_a_symlinked_ancestor(tree, tmp_path: Path) -> None:
@@ -931,31 +956,30 @@ def test_open_parent_beneath_stops_at_a_symlinked_ancestor(tree, tmp_path: Path)
     os.rename(root / "pkg", root / "pkg.real")
     (root / "pkg").symlink_to(outside, target_is_directory=True)
     assert (root / "pkg" / "data.txt").read_bytes() == b"outside\n"  # precondition
-    parent, outcome, name, depth = sf._open_parent_beneath_at(fd, [b"pkg", b"data.txt"])
-    assert parent is not None
-    os.close(parent)
-    assert (outcome, name, depth) == ("ancestor-link", b"pkg", 0)
-    first = _entry_digest(fd, "pkg/data.txt")
+    with sf._Tree.at(root, "checkout") as held:
+        assert held.peek("pkg/data.txt", prefix=100)[:2] == ("ancestor-link", b"pkg")
+        with pytest.raises(sf.Refused, match="not plain: refs checkout pkg/data.txt is reached through a symlink"):
+            held.read_plain("pkg/data.txt", "refs", limit=100)
+    first = _entry_digest(root, "pkg/data.txt")
     (outside / "data.txt").write_bytes(b"outside, changed\n")
-    assert _entry_digest(fd, "pkg/data.txt") == first
+    assert _entry_digest(root, "pkg/data.txt") == first
 
 
 def test_read_regular_at_refuses_a_final_symlink(tree) -> None:
-    root, fd = tree
+    root, _fd = tree
     (root / "link").symlink_to(root / "pkg" / "data.txt")
-    with pytest.raises(sf._NotRegularFile):
-        sf._read_regular_at(fd, b"link")
+    with sf._Tree.at(root, "checkout") as held:
+        assert held.peek("link").kind == "link"
+        with pytest.raises(sf.Refused, match="not plain: refs checkout link is a symlink"):
+            held.read_plain("link", "refs", limit=100)
 
 
 def test_read_regular_limit_and_prefix(tree) -> None:
-    _root, fd = tree
-    pkg = os.open("pkg", os.O_RDONLY | os.O_DIRECTORY, dir_fd=fd)
-    try:
-        with pytest.raises(sf.Refused, match="larger than"):
-            sf._read_regular_at(pkg, b"data.txt", limit=3)
-        assert sf._read_regular_at(pkg, b"data.txt", prefix=2) == b"in"
-    finally:
-        os.close(pkg)
+    root, _fd = tree
+    with sf._Tree.at(root, "checkout") as held:
+        with pytest.raises(sf.Refused, match="larger than 3 bytes"):
+            held.read_plain("pkg/data.txt", "refs", limit=3)
+        assert held.peek("pkg/data.txt", prefix=2).data == b"in"
 
 
 def test_non_canonical_paths_refuse() -> None:
@@ -978,48 +1002,31 @@ def test_frame_length_prefix_separates_boundaries() -> None:
     assert stream([(b"a", b"x"), (b"b", b"y")]) != stream([(b"a", b"x" + b"\0" * 9 + b"b")])
 
 
-def test_symlinked_head_is_bound_by_link_text_not_refused(tmp_path: Path) -> None:
-    """Git still writes HEAD as a symlink under core.preferSymlinkRefs (#2227)."""
+def test_symlinked_head_refuses_by_name(tmp_path: Path) -> None:
+    """Git still reads a symlinked HEAD (core.preferSymlinkRefs, deprecated); rev 117 refuses
+    it as metadata that is not plain, rather than binding its link text."""
     root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
-    _git(root, "branch", "other")
     head = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-path", "HEAD"))
     head.unlink()
     head.symlink_to("refs/heads/main")
-    # Precondition: git accepts the symlinked HEAD and resolves it to main.
-    assert head.is_symlink()
-    assert _git(root, "symbolic-ref", "HEAD") == "refs/heads/main"
-
-    first = sf.source_fingerprint(root)
-    head.unlink()
-    head.symlink_to("refs/heads/other")
-    assert _git(root, "symbolic-ref", "HEAD") == "refs/heads/other"
-    second = sf.source_fingerprint(root)
-    assert first["head_state"] != second["head_state"], "the symlinked HEAD's target is part of the fingerprint"
+    assert head.is_symlink() and _git(root, "symbolic-ref", "HEAD") == "refs/heads/main"  # precondition
+    with pytest.raises(sf.Refused, match="not plain: head_state git dir HEAD is a symlink"):
+        sf.source_fingerprint(root)
 
 
-def test_symlinked_orig_head_to_a_non_ref_refuses_and_is_never_read(tmp_path: Path) -> None:
-    """Git follows a root-ref link whose text is not a ref name, so binding the
-    text alone would miss its target moving; it refuses, reading nothing behind it."""
+@pytest.mark.parametrize("text", ["refs/heads/other", "outside", "refs/heads/topic.lock"])
+def test_symlinked_orig_head_to_a_non_ref_refuses_and_is_never_read(tmp_path: Path, text: str) -> None:
+    """A root ref that is a symlink refuses whatever its text (rev 117), reading nothing behind it."""
     root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
+    _git(root, "branch", "other")
     outside = tmp_path / "outside-ref"
     outside.write_text("0" * 40 + "\n")
     orig = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-path", "ORIG_HEAD"))
-    orig.symlink_to(outside)
-    assert orig.is_symlink() and not os.readlink(orig).startswith("refs/")  # precondition
-    outcome = _fingerprint_or_refusal(root)
-    assert isinstance(outcome, str) and "symlink to something other than a ref" in outcome, outcome
-
-
-def test_symlinked_orig_head_to_a_ref_name_is_bound_by_text(tmp_path: Path) -> None:
-    root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
-    _git(root, "branch", "other")
-    orig = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-path", "ORIG_HEAD"))
-    orig.symlink_to("refs/heads/main")
+    orig.symlink_to(str(outside) if text == "outside" else text)
     assert orig.is_symlink()  # precondition
-    first = sf.source_fingerprint(root)
-    orig.unlink()
-    orig.symlink_to("refs/heads/other")
-    assert sf.source_fingerprint(root)["refs"] != first["refs"]
+    outcome = _fingerprint_or_refusal(root)
+    assert isinstance(outcome, str) and "not plain: refs git dir ORIG_HEAD is a symlink" in outcome, outcome
+    assert "0" * 40 not in outcome
 
 
 def test_large_fetch_head_is_fingerprinted_not_refused(tmp_path: Path) -> None:
@@ -1054,14 +1061,14 @@ def test_read_regular_at_never_opens_a_fifo(tmp_path: Path, monkeypatch) -> None
     assert not fifo.is_file()  # precondition
     opened: list[object] = []
     real_open = os.open
-    fd = real_open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
-    monkeypatch.setattr(sf.os, "open", lambda *a, **k: opened.append(a[0]) or real_open(*a, **k))
-    try:
-        with pytest.raises(sf._NotRegularFile):
-            sf._read_regular_at(fd, b"fifo")
-    finally:
-        monkeypatch.undo()
-        os.close(fd)
+    with sf._Tree.at(tmp_path, "checkout") as held:
+        monkeypatch.setattr(sf.os, "open", lambda *a, **k: opened.append(a[0]) or real_open(*a, **k))
+        try:
+            assert held.peek("fifo", prefix=10).kind == "special"
+            with pytest.raises(sf.Refused, match="is a FIFO, socket or device"):
+                held.read_plain("fifo", "refs", limit=10)
+        finally:
+            monkeypatch.undo()
     assert opened == []
 
 
@@ -1164,17 +1171,22 @@ def test_a_directory_symlinks_target_vanishing_does_not_move_the_fingerprint(tmp
     assert sf.source_fingerprint(root) == first
 
 
-def test_symlinked_orig_head_to_an_invalid_ref_name_refuses(tmp_path: Path) -> None:
-    """Codex #2227 pass 1 HIGH: git follows a refs/ link whose name is invalid, so text cannot bind it."""
-    root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
-    orig_head = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-path", "ORIG_HEAD"))
-    if orig_head.exists() or orig_head.is_symlink():
-        orig_head.unlink()
-    orig_head.symlink_to("refs/heads/topic.lock")
-    proc = subprocess.run(["git", "check-ref-format", "refs/heads/topic.lock"], check=False)
-    assert proc.returncode != 0  # precondition: git itself rejects the name
-    with pytest.raises(sf.Refused, match="symlink to something other than a ref"):
-        sf.source_fingerprint(root)
+def _prepared(root: Path):
+    """The checkout as source_fingerprint establishes it before git's discovery runs."""
+    stack = contextlib.ExitStack()
+    tree = stack.enter_context(sf._Tree.at(root, "checkout"))
+    return stack, sf._prepare(root, tree, (), stack, 1)
+
+
+def _dir_kind(root: Path, rel: str) -> str:
+    stack, checkout = _prepared(root)
+    with stack:
+        return sf._classify_dir(checkout, rel)
+
+
+def _replace_link(link: Path, text: str) -> None:
+    link.unlink()
+    link.symlink_to(text)
 
 
 def _inside_pointer(root: Path, rel: str) -> Path:
@@ -1195,25 +1207,22 @@ def test_nested_repository_probes_never_open_a_checkout_path_by_name(tmp_path: P
     nested = _new_repo(root / "vendor" / "nested", {"n.txt": b"n\n"})
     external = _inside_pointer(root, "vendor/pointer")  # a distinct pointer target, inside the repository
     opened: list[Path] = []
-    real_open_dir = sf._open_dir
+    real_at = sf._Tree.at.__func__
 
-    def recording(path: Path) -> int | None:
+    def recording(cls, path: Path, label: str):
         opened.append(Path(path))
-        return real_open_dir(path)
+        return real_at(cls, path, label)
 
-    monkeypatch.setattr(sf, "_open_dir", recording)
+    monkeypatch.setattr(sf._Tree, "at", classmethod(recording))
     sf.source_fingerprint(root)
+    assert opened  # precondition: the recorder saw the trusted opens
     # The checkout's own git dir is a location the run trusts; the working tree is not.
     in_tree = [p for p in opened if p != root and root in p.parents and root / ".git" not in (p, *p.parents)]
     assert in_tree == [], in_tree
     assert [p for p in opened if external in (p, *p.parents)] == []
-    root_fd = real_open_dir(root)
-    assert root_fd is not None
-    try:
-        assert sf._is_nested_git_repo(root, root_fd, "vendor/nested") is True  # precondition
-        assert sf._is_nested_git_repo(root, root_fd, "vendor/pointer") is True  # precondition
-    finally:
-        os.close(root_fd)
+    monkeypatch.undo()
+    assert _dir_kind(root, "vendor/nested") == "repo"  # precondition
+    assert _dir_kind(root, "vendor/pointer") == "repo"  # precondition
     assert nested.is_dir()
 
 
@@ -1221,13 +1230,11 @@ def test_streamed_file_hash_equals_the_framed_bytes(tmp_path: Path) -> None:
     import hashlib
 
     (tmp_path / "f").write_bytes(b"x" * (3 << 20) + b"tail")
-    fd = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        streamed = hashlib.sha256()
-        sf._hash_entry_at(streamed, fd, b"f")
-    finally:
-        os.close(fd)
+    streamed = hashlib.sha256()
+    with sf._Tree.at(tmp_path, "checkout") as held:
+        held.worktree_entry(streamed, "f", "f")
     framed = hashlib.sha256()
+    sf._frame(framed, b"ENTRY", b"f")
     sf._frame(framed, b"MODE", str(os.lstat(tmp_path / "f").st_mode).encode())
     sf._frame(framed, b"FILE", (tmp_path / "f").read_bytes())
     assert streamed.hexdigest() == framed.hexdigest()
@@ -1239,7 +1246,9 @@ def test_streamed_file_hash_equals_the_framed_bytes(tmp_path: Path) -> None:
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads mode-000 paths")
 @pytest.mark.parametrize("form", ["relative", "absolute"])
 def test_a_gitdir_pointer_through_a_checkout_symlink_is_never_followed(tmp_path: Path, form: str) -> None:
-    """HIGH: a nested .git file naming ../alias/meta, alias a checkout symlink to outside."""
+    """HIGH: a nested .git file naming ../alias/meta, alias a checkout symlink to outside.
+    Git would follow the link, so the pointer leads outside and refuses (rev 117 ruling 5),
+    without reading anything behind the link."""
     root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
     outside = tmp_path / "outside"
     (outside / "meta").mkdir(parents=True)
@@ -1252,13 +1261,9 @@ def test_a_gitdir_pointer_through_a_checkout_symlink_is_never_followed(tmp_path:
     (outside / "meta").chmod(0o000)  # any read through the link would refuse "unreadable"
     try:
         assert (vendor / "alias").is_symlink()  # precondition: the pointer's path crosses a checkout link
-        sf.source_fingerprint(root)
-        root_fd = sf._open_dir(root)
-        assert root_fd is not None
-        try:
-            assert sf._is_nested_git_repo(root, root_fd, "vendor/pointer") is False
-        finally:
-            os.close(root_fd)
+        with pytest.raises(sf.Refused, match="leads outside it") as caught:
+            sf.source_fingerprint(root)
+        assert "unreadable" not in str(caught.value)
     finally:
         (outside / "meta").chmod(0o755)
 
@@ -1281,12 +1286,8 @@ def test_a_replaced_ancestor_is_recorded_by_its_full_prefix(tmp_path: Path) -> N
         import hashlib
 
         digest = hashlib.sha256()
-        root_fd = sf._open_dir(root)
-        assert root_fd is not None
-        try:
-            sf._hash_entry_beneath(digest, "TRACKED:a/a/file", root_fd, "a/a/file")
-        finally:
-            os.close(root_fd)
+        with sf._Tree.at(root, "checkout") as tree:
+            tree.worktree_entry(digest, "TRACKED:a/a/file", "a/a/file")
         return digest.hexdigest()
 
     assert record(outer) != record(inner)
@@ -1300,19 +1301,19 @@ def test_a_directory_replaced_by_a_file_is_read_once(tmp_path: Path, monkeypatch
     shutil.rmtree(root / "pkg")
     (root / "pkg").write_bytes(b"replacement\n")
     reads: list[bytes] = []
-    real = sf._hash_entry_at
+    real = sf._Tree._read_at
 
-    def counting(digest, dir_fd, name):
+    def counting(self, dir_fd, name, before_st, rel, **kwargs):
         reads.append(name)
-        return real(digest, dir_fd, name)
+        return real(self, dir_fd, name, before_st, rel, **kwargs)
 
-    monkeypatch.setattr(sf, "_hash_entry_at", counting)
+    monkeypatch.setattr(sf._Tree, "_read_at", counting)
     after = sf.source_fingerprint(root)
     assert after["files"] != before["files"]
     # Once for the tracked descendants, once as the untracked file git lists.
     assert reads.count(b"pkg") <= 2, reads.count(b"pkg")
     (root / "pkg").write_bytes(b"different replacement\n")
-    monkeypatch.setattr(sf, "_hash_entry_at", real)
+    monkeypatch.setattr(sf._Tree, "_read_at", real)
     assert sf.source_fingerprint(root)["files"] != after["files"]
 
 
@@ -1388,8 +1389,9 @@ def test_the_directory_walk_never_lists_a_directory_by_path(tmp_path: Path, monk
         return real(arg)
 
     monkeypatch.setattr(sf.os, "scandir", recording)
-    dirs = sf._non_ignored_worktree_dirs(root)
-    assert dirs == ["d", "d/e"], dirs
+    stack, checkout = _prepared(root)
+    with stack:
+        assert checkout.dirs == ["d", "d/e"], checkout.dirs
     assert calls and all(isinstance(arg, int) for arg in calls), calls
 
 
@@ -1399,18 +1401,21 @@ def test_a_wide_checkout_fingerprints_under_a_low_descriptor_limit(tmp_path: Pat
     root = _new_repo(tmp_path / "repo", {f"d{i:03d}/s/f.txt": b"x\n" for i in range(300)})
     probe = textwrap.dedent(
         """
-        import resource, sys
+        import contextlib, resource, sys
         from pathlib import Path
         sys.path.insert(0, sys.argv[1])
-        from lib import source_fingerprint as claude_run
+        from lib import source_fingerprint as sf
         hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
         resource.setrlimit(resource.RLIMIT_NOFILE, (64, hard))
+        root = Path(sys.argv[2])
         try:
-            fp = claude_run.source_fingerprint(Path(sys.argv[2]))
-        except claude_run.Refused as exc:
+            fp = sf.source_fingerprint(root)
+        except sf.Refused as exc:
             print("REFUSED", exc)
         else:
-            print("FINGERPRINTED", len(claude_run._non_ignored_worktree_dirs(Path(sys.argv[2]))))
+            with contextlib.ExitStack() as stack:
+                tree = stack.enter_context(sf._Tree.at(root, "checkout"))
+                print("FINGERPRINTED", len(sf._prepare(root, tree, (), stack, 1).dirs))
         """
     )
     proc = subprocess.run(
@@ -1429,28 +1434,20 @@ def test_nested_repository_checks_never_ask_git_to_resolve_a_path(tmp_path: Path
     _new_repo(root / "vendor" / "nested", {"n.txt": b"n\n"})
     _inside_pointer(root, "vendor/pointer")
     calls: list[list[str]] = []
-    real, real_popen = sf.subprocess.run, sf.subprocess.Popen
-
-    def recording(argv, *args, **kwargs):
-        calls.append([str(a) for a in argv])
-        return real(argv, *args, **kwargs)
+    real_popen = sf.subprocess.Popen
 
     def recording_popen(argv, *args, **kwargs):
         calls.append([str(a) for a in argv])
         return real_popen(argv, *args, **kwargs)
 
-    monkeypatch.setattr(sf.subprocess, "run", recording)
-    monkeypatch.setattr(sf.subprocess, "Popen", recording_popen)
-    assert sf._git_bytes(root, "rev-parse", "HEAD") and calls  # precondition: the recorder sees git calls
-    calls.clear()
-    root_fd = sf._open_dir(root)
-    assert root_fd is not None
-    try:
-        assert sf._is_nested_git_repo(root, root_fd, "vendor/nested") is True
-        assert sf._is_nested_git_repo(root, root_fd, "vendor/pointer") is True
-        assert sf._is_nested_git_repo(root, root_fd, "vendor") is False
-    finally:
-        os.close(root_fd)
+    stack, checkout = _prepared(root)
+    with stack:
+        monkeypatch.setattr(sf.subprocess, "Popen", recording_popen)
+        assert sf._git_bytes(root, "rev-parse", "HEAD") and calls  # precondition: the recorder sees git
+        calls.clear()
+        assert sf._classify_dir(checkout, "vendor/nested") == "repo"
+        assert sf._classify_dir(checkout, "vendor/pointer") == "repo"
+        assert sf._classify_dir(checkout, "vendor") == "none"
     assert calls == [], calls
 
 
@@ -1460,19 +1457,19 @@ def test_a_nested_check_follows_a_commondir_beneath_its_descriptor(tmp_path: Pat
     _git(root, "worktree", "add", "-q", "-b", "inner", str(root / "inner"))
     assert (root / ".git" / "worktrees" / "inner" / "commondir").is_file()  # precondition
     assert not (root / ".git" / "worktrees" / "inner" / "objects").exists()  # precondition
-    root_fd = sf._open_dir(root)
-    assert root_fd is not None
-    try:
-        assert sf._is_nested_git_repo(root, root_fd, "inner") is True
-    finally:
-        os.close(root_fd)
+    stack, checkout = _prepared(root)
+    with stack:
+        assert sf._probe_gitdir(checkout.trees, checkout.common, "worktrees/inner") is True
+        assert sf._classify_dir(checkout, "inner") == "own"
 
 
 @pytest.mark.parametrize("readable", [True, False])
 def test_an_unrelated_external_pointer_target_is_not_nested_and_never_refuses(
     tmp_path: Path, readable: bool
 ) -> None:
-    """HIGH 2: a .git file may name any directory; a regular HEAD alone is not a repository."""
+    """HIGH 2 ruled "not nested, never a refusal" (rev 109); OVERRULED in rev 117 ruling 5:
+    git follows the pointer itself, so a pointer leaving the checkout refuses by name, and
+    an unreadable target reports the pointer, not "unreadable"."""
     root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
     outside = tmp_path / "outside"
     outside.mkdir()
@@ -1486,14 +1483,9 @@ def test_an_unrelated_external_pointer_target_is_not_nested_and_never_refuses(
             pytest.skip("root reads mode-000 files")
         (outside / "HEAD").chmod(0o000)
     try:
-        sf.source_fingerprint(root)
-        root_fd = sf._open_dir(root)
-        assert root_fd is not None
-        try:
-            assert sf._is_nested_git_repo(root, root_fd, "pointer") is False
-        finally:
-            os.close(root_fd)
-        assert "pointer" in sf._non_ignored_worktree_dirs(root)  # walked and bound as ordinary content
+        with pytest.raises(sf.Refused, match="leads outside it: pointer/.git") as caught:
+            sf.source_fingerprint(root)
+        assert "unreadable" not in str(caught.value)
     finally:
         (outside / "HEAD").chmod(0o644)
 
@@ -1502,26 +1494,22 @@ def test_an_unrelated_external_pointer_target_is_not_nested_and_never_refuses(
 def test_a_git_dir_subdirectory_replaced_by_a_link_is_never_read_through(
     tmp_path: Path, subdir: str, name: str
 ) -> None:
-    """HIGH 3: git-dir reads walk from the held git-dir descriptor without following links."""
+    """HIGH 3, then the agy design review (rev 117): a git-dir subdirectory replaced by a
+    link is not plain metadata, so it refuses by name; nothing behind it is read."""
     root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
     if subdir == "hooks":
         _git(root, "config", "--unset", "core.hooksPath")  # the disposable repo points hooks at /dev/null
     outside = tmp_path / "outside"
     outside.mkdir()
-    (outside / name).write_text("first\n")
+    (outside / name).write_text("first, a secret outside\n")
     git_dir = root / ".git"
     shutil.rmtree(git_dir / subdir, ignore_errors=True)
     (git_dir / subdir).symlink_to(outside, target_is_directory=True)
-    assert (git_dir / subdir / name).read_text() == "first\n"  # precondition: the path reads through
-    before = sf.source_fingerprint(root)
-    (outside / name).write_text("second, outside the repository\n")
-    after = sf.source_fingerprint(root)
-    assert after == before, sf.changed_components(before, after)
-    other = tmp_path / "other"
-    other.mkdir()
-    (git_dir / subdir).unlink()
-    (git_dir / subdir).symlink_to(other, target_is_directory=True)
-    assert sf.source_fingerprint(root) != before  # the link itself is bound by its text
+    assert (git_dir / subdir / name).read_text().startswith("first")  # precondition: the path reads through
+    refusal = r"not plain: (config|hooks|substitution) git dir .* a symlink.*Remedy:"
+    with pytest.raises(sf.Refused, match=refusal) as caught:
+        sf.source_fingerprint(root)
+    assert "secret" not in str(caught.value)
 
 
 def test_every_git_dir_read_is_anchored_while_fingerprinting(tmp_path: Path, monkeypatch) -> None:
@@ -1616,7 +1604,8 @@ def _opened_paths(monkeypatch) -> list[str]:
 
 @pytest.mark.skipif(not Path("/proc/self/fd").is_dir(), reason="maps descriptors to paths through /proc")
 def test_a_pointer_outside_the_repository_is_never_opened(tmp_path: Path, monkeypatch) -> None:
-    """HIGH 1: a .git file may name any directory; outside the repository it is not even opened."""
+    """HIGH 1, then rev 117 ruling 5: a .git file naming a directory outside the repository
+    refuses by name, and nothing there is opened."""
     root = _repo(tmp_path / "repo")
     external = _repo(tmp_path / "external")  # a real repository, outside the reviewed one
     (root / "pointer").mkdir()
@@ -1624,14 +1613,10 @@ def test_a_pointer_outside_the_repository_is_never_opened(tmp_path: Path, monkey
     (root / "pointer" / ".git").write_text(f"gitdir: {external / '.git'}\n")
     assert (external / ".git" / "HEAD").is_file()  # precondition: git itself would use it
     seen = _opened_paths(monkeypatch)
-    sf.source_fingerprint(root)
+    with pytest.raises(sf.Refused, match=r"leads outside it: pointer/\.git\. Remedy: add that directory"):
+        sf.source_fingerprint(root)
+    assert seen  # precondition: the recorder saw the module's own opens
     assert [p for p in seen if p == str(external) or p.startswith(f"{external}/")] == []
-    root_fd = sf._open_dir(root)
-    assert root_fd is not None
-    try:
-        assert sf._is_nested_git_repo(root, root_fd, "pointer") is False
-    finally:
-        os.close(root_fd)
 
 
 def test_reftable_still_binds_file_backed_operation_state(tmp_path: Path, monkeypatch) -> None:
@@ -1703,7 +1688,8 @@ def test_the_main_checkouts_own_state_is_still_bound(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("change", ["removed", "made-a-directory", "recreated"])
 def test_an_outside_hook_target_changing_is_released(tmp_path: Path, change: str) -> None:
-    """HIGH 5: an outside target is bound by the link text only, whatever happens to it."""
+    """HIGH 5, then rev 117 ruling 1: a hook link to a target outside the working tree is
+    not bound by text any more; it refuses, with the core.hooksPath remedy, whatever its target does."""
     root = _repo(tmp_path / "r")
     hooks = sf._git_path(root, "hooks")
     assert hooks.is_relative_to(_common_dir(root))  # precondition: the fixture's own hooks
@@ -1711,15 +1697,13 @@ def test_an_outside_hook_target_changing_is_released(tmp_path: Path, change: str
     outside = tmp_path / "outside-hook"
     outside.write_text("#!/bin/sh\nexit 0\n")
     (hooks / "pre-commit").symlink_to(outside)
-
-    def act() -> None:
-        outside.unlink()
-        if change == "made-a-directory":
-            outside.mkdir()
-        elif change == "recreated":
-            outside.write_text("#!/bin/sh\nexit 1\n")
-
-    assert _changed(root, act) == []
+    outside.unlink()
+    if change == "made-a-directory":
+        outside.mkdir()
+    elif change == "recreated":
+        outside.write_text("#!/bin/sh\nexit 1\n")
+    with pytest.raises(sf.Refused, match=r"hooks .*pre-commit is a symlink.*core\.hooksPath"):
+        sf.source_fingerprint(root)
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root lists mode-000 directories")
@@ -1758,14 +1742,21 @@ def test_a_non_utf8_checkout_parent_survives(tmp_path: Path) -> None:
 
 
 def test_a_large_symlinked_hook_target_is_streamed(tmp_path: Path) -> None:
-    """MEDIUM: a symlinked hook target over 16 MiB refused; the same file used directly did not."""
+    """MEDIUM: a symlinked hook target over 16 MiB refused; the same file used directly did not.
+    Under rev 117 ruling 1 the target is in the working tree (here an IGNORED file, which only
+    the hooks component sees), streamed with no cap."""
     root = _repo(tmp_path / "r")
+    (_common_dir(root) / "info").mkdir(exist_ok=True)
+    (_common_dir(root) / "info" / "exclude").write_text("tools/\n")
     hooks = sf._git_path(root, "hooks")
     assert hooks.is_relative_to(_common_dir(root))  # precondition: the fixture's own hooks
     hooks.mkdir(exist_ok=True)
-    big = _common_dir(root) / "hook-binary"
+    big = root / "tools" / "hook-binary"
+    big.parent.mkdir()
     big.write_bytes(b"\0" * (17 << 20))
-    (hooks / "pre-commit").symlink_to(big)
+    (hooks / "pre-commit").symlink_to("../../tools/hook-binary")
+    assert (hooks / "pre-commit").resolve() == big.resolve()  # precondition: git would run it
+    assert _git(root, "status", "--porcelain", "--untracked-files=all") == ""  # precondition: ignored
 
     def edit() -> None:
         with open(big, "r+b") as handle:
@@ -1935,33 +1926,34 @@ def test_a_real_fetch_in_a_linked_reviews_submodule_is_released(tmp_path: Path) 
 
 
 def test_a_symlinked_gitlink_ancestor_never_reaches_the_other_repository(tmp_path: Path, monkeypatch) -> None:
-    """H1: a replaced ancestor of a multi-component gitlink led git and the anchors outside."""
+    """H1: a replaced ancestor of a multi-component gitlink led git outside; now it refuses
+    by name, before any git call is pointed at the other repository."""
     upstream = _repo(tmp_path / "upstream", {"lib.txt": b"lib\n"})
     root = _repo(tmp_path / "super")
     _git(root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(upstream), "vendor/sub")
     _git(root, "commit", "-qm", "add sub")
-    assert sf._initialized_submodules(root) == ["vendor/sub"]  # precondition
     elsewhere = tmp_path / "elsewhere"
     _repo(elsewhere / "sub")
     shutil.rmtree(root / "vendor")
     (root / "vendor").symlink_to(elsewhere, target_is_directory=True)
     assert (root / "vendor" / "sub" / ".git").exists()  # precondition: a repository through the link
     asked: list[Path] = []
-    real = sf._git_dirs
+    real = sf._run_git
 
-    def recording(where: Path) -> tuple[Path, Path]:
+    def recording(where: Path, args, ok=(0,)):
         asked.append(where)
-        return real(where)
+        return real(where, args, ok)
 
-    monkeypatch.setattr(sf, "_git_dirs", recording)
-    assert sf._initialized_submodules(root) == []
-    sf.source_fingerprint(root)
-    assert [p for p in asked if "vendor" in p.parts] == []
+    monkeypatch.setattr(sf, "_run_git", recording)
+    with pytest.raises(sf.Refused, match="submodule vendor/sub could not be verified"):
+        sf.source_fingerprint(root)
+    assert asked  # precondition: the recorder saw the module's git calls
+    assert [p for p in asked if "vendor" in Path(p).parts] == []
 
 
 def test_an_outside_hook_target_is_never_resolved(tmp_path: Path, monkeypatch) -> None:
-    """H3: resolve() ran before the lexical decision, so an outside target that became a
-    link back inside started contributing bytes."""
+    """H3: resolve() ran before the lexical decision; now nothing resolves a hook link at all,
+    and one whose text leaves the working tree refuses."""
     root = _repo(tmp_path / "r")
     hooks = sf._git_path(root, "hooks")
     assert hooks.is_relative_to(_common_dir(root))  # precondition: the fixture's own hooks
@@ -1980,12 +1972,14 @@ def test_an_outside_hook_target_is_never_resolved(tmp_path: Path, monkeypatch) -
         return real_resolve(self, strict=strict)
 
     monkeypatch.setattr(Path, "resolve", recording)
-    assert _changed(root, lambda: inside_file.write_text("after\n")) == []
-    assert link not in resolved
+    with pytest.raises(sf.Refused, match=r"core\.hooksPath"):
+        sf.source_fingerprint(root)
+    assert resolved == []
 
 
 def test_a_substitution_file_behind_a_symlinked_directory_refuses(tmp_path: Path) -> None:
-    """H4: an ancestor link stopped the walk, so the file's bytes were never bound."""
+    """H4 (an ancestor link stopped the walk, so the bytes were never bound), then rev 117:
+    the linked directory is not plain metadata, so it refuses whether or not a file is behind it."""
     root = _repo(tmp_path / "r")
     common = _common_dir(root)
     info = common / "objects" / "info"
@@ -1993,10 +1987,11 @@ def test_a_substitution_file_behind_a_symlinked_directory_refuses(tmp_path: Path
     moved.parent.mkdir(exist_ok=True)
     info.rename(moved)
     info.symlink_to(moved, target_is_directory=True)
-    assert sf.source_fingerprint(root)  # no alternates behind the link: nothing to bind, no refusal
-    (moved / "alternates").write_text(str(_repo(tmp_path / "other") / ".git" / "objects") + "\n")
-    with pytest.raises(sf.Refused, match="behind a symlinked directory"):
-        sf.source_fingerprint(root)
+    other_objects = _repo(tmp_path / "other") / ".git" / "objects"
+    for _ in range(2):
+        with pytest.raises(sf.Refused, match=r"not plain: substitution .*objects/info/alternates is reached through"):
+            sf.source_fingerprint(root)
+        (moved / "alternates").write_text(f"{other_objects}\n")
 
 
 def test_a_nested_repository_in_a_tracked_subtree_stays_bound(tmp_path: Path) -> None:
@@ -2006,12 +2001,7 @@ def test_a_nested_repository_in_a_tracked_subtree_stays_bound(tmp_path: Path) ->
     empty = root / "pkg" / "empty"
     empty.mkdir()
     empty.chmod(0o755)
-    root_fd = sf._open_dir(root)
-    assert root_fd is not None
-    try:
-        assert sf._is_nested_git_repo(root, root_fd, "pkg")  # precondition: a verified nested repository
-    finally:
-        os.close(root_fd)
+    assert _dir_kind(root, "pkg") == "repo"  # precondition: a verified nested repository
 
     def act() -> None:
         empty.chmod(0o700)
@@ -2038,8 +2028,9 @@ def test_an_other_branch_key_in_config_worktree_is_released(layout) -> None:
         "config"]
 
 
-def test_a_linked_submodules_common_hooks_are_bound(tmp_path: Path) -> None:
-    """H7: a submodule that is a linked worktree runs its hooks from its COMMON dir."""
+def test_a_submodule_that_is_another_repositorys_worktree_refuses(tmp_path: Path) -> None:
+    """H7 (a linked submodule ran its hooks from an outside common dir), then rev 117: its
+    .git pointer leaves the checkout, so it refuses before git's discovery runs."""
     external = _repo(tmp_path / "external", {"lib.txt": b"lib\n"})
     root = _repo(tmp_path / "super")
     sha = _git(external, "rev-parse", "HEAD")
@@ -2048,20 +2039,9 @@ def test_a_linked_submodules_common_hooks_are_bound(tmp_path: Path) -> None:
     _git(root, "update-index", "--add", "--cacheinfo", f"160000,{sha},sub")
     _git(root, "add", ".gitmodules")
     _git(root, "commit", "-qm", "linked submodule")
-    sub = root / "sub"
-    assert sf._initialized_submodules(root) == ["sub"]  # precondition: an initialized submodule
-    hooks = Path(_git(sub, "rev-parse", "--path-format=absolute", "--git-path", "hooks"))
-    assert hooks.is_relative_to(external / ".git")  # precondition: the common dir's hooks
-    hooks.mkdir(exist_ok=True)
-    hook = hooks / "pre-commit"
-    hook.write_text("#!/bin/sh\nexit 0\n")
-    status = _git(sub, "status", "--porcelain=v1", "--untracked-files=all")
-
-    def act() -> None:
-        hook.write_text("#!/bin/sh\nexit 1\n")
-        assert _git(sub, "status", "--porcelain=v1", "--untracked-files=all") == status  # precondition
-
-    assert _changed(root, act) == ["submodules"]
+    assert (root / "sub" / ".git").read_text().startswith(f"gitdir: {external}")  # precondition: outside
+    with pytest.raises(sf.Refused, match="leads outside it: sub/.git"):
+        sf.source_fingerprint(root)
 
 
 def test_a_sibling_worktree_with_a_relative_back_link_is_released(tmp_path: Path) -> None:
@@ -2074,3 +2054,268 @@ def test_a_sibling_worktree_with_a_relative_back_link_is_released(tmp_path: Path
     back.write_text(os.path.relpath(inner / ".git", admin) + "\n")  # what --relative-paths writes
     assert not Path(back.read_text().strip()).is_absolute()  # precondition: a relative back link
     assert _changed(root, lambda: (inner / "README.md").write_text("a sibling's edit\n")) == []
+
+
+# --- structural rework (agy design review, rev 116/117) --------------------------
+# One reader, plain-or-refuse git metadata, a pre-scan before git's discovery and an
+# allowlisted git environment. The first two tests are gate conditions (rev 117).
+
+#: Calls that touch the filesystem by name or descriptor. Only ``_Tree`` may make them.
+_FS_CALLS = frozenset({
+    "resolve", "is_dir", "is_file", "is_symlink", "exists", "lexists", "stat", "lstat", "fstat",
+    "readlink", "realpath", "samefile", "open", "scandir", "listdir", "access", "walk",
+})
+
+
+def _filesystem_calls_outside_tree(source: str) -> list[str]:
+    """Every filesystem call in ``source`` that is not lexically inside ``class _Tree``."""
+    import ast
+
+    tree = ast.parse(source)
+    inside: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef) and node.name == "_Tree":
+            inside.update(id(child) for child in ast.walk(node))
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or id(node) in inside:
+            continue
+        func = node.func
+        name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+        if name in _FS_CALLS:
+            found.append(f"line {node.lineno}: {ast.unparse(func)}")
+    return found
+
+
+def test_nothing_outside_the_one_reader_touches_the_filesystem() -> None:
+    """Rev 117 gate: every read goes through _Tree, so no helper can fall back to a
+    pathname lookup that follows links (the agy review's third structural cause)."""
+    source = (ROOT / "lib" / "source_fingerprint.py").read_text()
+    assert "class _Tree" in source  # precondition: the primitive exists
+    assert _filesystem_calls_outside_tree(source) == []
+
+
+@pytest.mark.parametrize("planted", [
+    "os.stat(path)", "path.resolve()", "Path(path).is_dir()", "os.path.lexists(path)", "os.readlink(path)",
+    "os.open(path, 0)", "open(path)", "os.path.realpath(path)",
+])
+def test_the_one_reader_guard_fails_on_a_planted_call(planted: str) -> None:
+    """The guard is not vacuous: one forbidden call planted outside _Tree is found."""
+    source = (ROOT / "lib" / "source_fingerprint.py").read_text()
+    planted_source = source + f"\n\ndef _planted(path):\n    return {planted}\n"
+    found = _filesystem_calls_outside_tree(planted_source)
+    assert len(found) == 1 and found[0].startswith(f"line {planted_source.count(chr(10))}:"), found
+
+
+def test_every_refusal_names_its_remedy() -> None:
+    """Rev 117: a refusal is built only by _refusal, which appends "Remedy: ..." on the same line."""
+    import ast
+
+    tree = ast.parse((ROOT / "lib" / "source_fingerprint.py").read_text())
+    builders = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef):
+            for call in ast.walk(node):
+                if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id in (
+                        "Refused", "FingerprintRefused", "_Unreadable", "kind"):
+                    builders.append(node.name)
+    assert builders == ["_refusal"], builders
+    message = str(sf._refusal("a problem", "do this"))
+    assert message == "a problem. Remedy: do this" and "\n" not in message
+    assert str(sf._refusal("x", "y", sf._Unreadable)) == "x. Remedy: y"
+
+
+def test_ambient_git_overrides_never_reach_the_fingerprint(tmp_path: Path, monkeypatch) -> None:
+    """Codex pass 3 MEDIUM, rev 117 ruling 6: GIT_CONFIG once replaced the config measured,
+    and GIT_DIR or GIT_OBJECT_DIRECTORY would point git at another repository."""
+    root = _repo(tmp_path / "r")
+    other = _repo(tmp_path / "other")
+    (tmp_path / "unrelated.gitconfig").write_text("[core]\n\thooksPath = /elsewhere\n")
+    clean = sf.source_fingerprint(root)
+    for name, value in (("GIT_CONFIG", str(tmp_path / "unrelated.gitconfig")), ("GIT_DIR", str(other / ".git")),
+                        ("GIT_OBJECT_DIRECTORY", str(other / ".git" / "objects")),
+                        ("GIT_WORK_TREE", str(other)), ("GIT_INDEX_FILE", str(other / ".git" / "index"))):
+        monkeypatch.setenv(name, value)
+        assert name not in sf._git_env()
+        assert sf.source_fingerprint(root) == clean, name
+    assert set(sf._git_env()) <= sf._GIT_ENV_KEEP | {"GIT_OPTIONAL_LOCKS"} | {
+        key for key in os.environ if key.startswith("LC_")}
+    # And a local key still moves config, measured where git reads it.
+    assert _changed(root, lambda: _git(root, "config", "core.autocrlf", "input")) == ["config"]
+
+
+def test_a_pointer_leaving_the_checkout_refuses_before_git_discovers_anything(tmp_path: Path, monkeypatch) -> None:
+    """Codex pass 3 HIGH 2 (pass-2 H2 again): git status and ls-files --others follow a
+    nested pointer themselves, so the refusal must come first (rev 117 ruling 5)."""
+    root = _repo(tmp_path / "r")
+    external = _repo(tmp_path / "external")
+    (root / "pointer").mkdir()
+    (root / "pointer" / ".git").write_text(f"gitdir: {external / '.git'}\n")
+    argv_seen: list[list[str]] = []
+    real_popen = sf.subprocess.Popen
+
+    def recording(argv, *args, **kwargs):
+        argv_seen.append([str(a) for a in argv])
+        return real_popen(argv, *args, **kwargs)
+
+    monkeypatch.setattr(sf.subprocess, "Popen", recording)
+    with pytest.raises(sf.Refused, match="leads outside it: pointer/.git"):
+        sf.source_fingerprint(root)
+    assert argv_seen  # precondition: the recorder saw git calls
+    discovery = [argv for argv in argv_seen if "status" in argv or "--others" in argv]
+    assert discovery == [], discovery
+
+
+def test_an_ignored_pointer_is_never_scanned(tmp_path: Path) -> None:
+    """Rev 117 ruling 5: the pre-scan descends no further than git does."""
+    root = _repo(tmp_path / "r", {".gitignore": b"build/\n"})
+    external = _repo(tmp_path / "external")
+    (root / "build" / "pointer").mkdir(parents=True)
+    (root / "build" / "pointer" / ".git").write_text(f"gitdir: {external / '.git'}\n")
+    assert _git(root, "check-ignore", "build") == "build"  # precondition: ignored
+    assert sf.source_fingerprint(root)["head"]
+
+
+def test_a_nested_dot_git_symlink_refuses(tmp_path: Path) -> None:
+    """Git follows a .git symlink in an untracked directory, so it is a pointer too."""
+    root = _repo(tmp_path / "r")
+    external = _repo(tmp_path / "external")
+    (root / "vendored").mkdir()
+    (root / "vendored" / ".git").symlink_to(external / ".git", target_is_directory=True)
+    with pytest.raises(sf.Refused, match="leads outside it: vendored/.git"):
+        sf.source_fingerprint(root)
+
+
+@pytest.mark.parametrize("layout", ["main", "linked"], indirect=True)
+@pytest.mark.parametrize("name", ["config.worktree.backup", "config.worktree.local"])
+def test_an_unknown_config_worktree_name_is_released_in_both_layouts(layout, name: str) -> None:
+    """Codex pass 3 HIGH 3: a prefix match bound config.worktree.* in the main checkout only."""
+    root, _sibling = layout
+    common = _common_dir(root)
+    assert not (common / name).exists()  # precondition
+    assert _changed(root, lambda: (common / name).write_text("[core]\n\tbare = false\n")) == []
+
+
+@pytest.mark.parametrize("name", ["exclude", "attributes", "sparse-checkout"])
+def test_a_symlinked_info_file_refuses(tmp_path: Path, name: str) -> None:
+    """Codex pass 3 HIGH 4: a symlinked info file lost its effective contents; now it refuses."""
+    root = _repo(tmp_path / "r")
+    info = sf._git_path(root, f"info/{name}")
+    info.parent.mkdir(parents=True, exist_ok=True)
+    target = _common_dir(root) / "logs" / f"{name}-target"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("*.tmp\n")
+    if info.exists():
+        info.unlink()
+    info.symlink_to(target)
+    with pytest.raises(sf.Refused, match=rf"not plain: config git dir info/{name} is a symlink"):
+        sf.source_fingerprint(root)
+
+
+def test_a_symlinked_hooks_directory_refuses_without_resolving_it(tmp_path: Path, monkeypatch) -> None:
+    """Codex pass 3 HIGH 5: the hooks directory was resolved before the lexical decision."""
+    root = _repo(tmp_path / "r")
+    hooks = sf._git_path(root, "hooks")
+    shutil.rmtree(hooks, ignore_errors=True)
+    elsewhere = tmp_path / "elsewhere-hooks"
+    elsewhere.mkdir()
+    hooks.symlink_to(elsewhere, target_is_directory=True)
+    resolved: list[Path] = []
+    real_resolve = Path.resolve
+    monkeypatch.setattr(Path, "resolve", lambda self, strict=False: resolved.append(self) or real_resolve(self, strict))
+    with pytest.raises(sf.Refused, match=r"not plain: hooks git dir hooks is a symlink.*core\.hooksPath"):
+        sf.source_fingerprint(root)
+    assert resolved == []
+
+
+@pytest.mark.parametrize("hooks_path", ["/dev/null", "outside"])
+def test_a_hooks_path_outside_the_repository_is_released_by_path(tmp_path: Path, hooks_path: str) -> None:
+    """Rev 117 ruling 2: a global or shared hooks directory is bound by its path only."""
+    root = _repo(tmp_path / "r")
+    outside = tmp_path / "shared-hooks"
+    outside.mkdir()
+    (outside / "pre-commit").write_text("#!/bin/sh\nexit 0\n")
+    _git(root, "config", "core.hooksPath", str(outside) if hooks_path == "outside" else hooks_path)
+    assert _changed(root, lambda: (outside / "pre-commit").write_text("#!/bin/sh\nexit 1\n")) == []
+    assert _changed(root, lambda: _git(root, "config", "core.hooksPath", str(tmp_path / "other"))) == [
+        "config", "hooks"]
+
+
+def test_a_tracked_hooks_directory_is_bound_with_its_links(tmp_path: Path) -> None:
+    """The remedy every hook refusal names works: core.hooksPath at a tracked directory."""
+    root = _repo(tmp_path / "r", {"githooks/pre-commit": b"#!/bin/sh\nexit 0\n", "tools/check.sh": b"one\n"})
+    (root / "githooks" / "pre-push").symlink_to("../tools/check.sh")
+    _git(root, "add", "githooks/pre-push")
+    _git(root, "commit", "-qm", "hooks")
+    _git(root, "config", "core.hooksPath", "githooks")
+    assert sf._git_path(root, "hooks") == root / "githooks"  # precondition: git runs them from here
+    assert _changed(root, lambda: (root / "tools" / "check.sh").write_text("two\n")) == ["files", "index", "hooks"]
+
+
+def test_an_uninitialized_submodule_directory_is_bound(tmp_path: Path) -> None:
+    """Native final-round MEDIUM: files written into a gitlink directory with no .git were
+    bound by nothing, and git's discovery never lists them (rev 117 ruling 7)."""
+    upstream = _repo(tmp_path / "upstream", {"lib.txt": b"lib\n"})
+    root = _repo(tmp_path / "super")
+    _git(root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(upstream), "sub")
+    _git(root, "commit", "-qm", "add sub")
+    _git(root, "submodule", "deinit", "-q", "-f", "sub")
+    assert (root / "sub").is_dir() and not (root / "sub" / ".git").exists()  # precondition: uninitialized
+    status = _git(root, "status", "--porcelain", "--untracked-files=all")
+
+    def act() -> None:
+        (root / "sub" / "conftest.py").write_text("planted = True\n")
+        assert _git(root, "status", "--porcelain", "--untracked-files=all") == status  # precondition: unlisted
+
+    assert _changed(root, act) == ["submodules"]
+
+
+def test_a_submodule_git_cannot_confirm_refuses(with_submodule) -> None:
+    """Codex pass 3 MEDIUM: a failed probe silently dropped the submodule from the population."""
+    root, sub = with_submodule
+    store = Path(_git(sub, "rev-parse", "--absolute-git-dir"))
+    not_a_repo = store.parent / "not-a-repo"
+    not_a_repo.mkdir()
+    (sub / ".git").write_text(f"gitdir: {not_a_repo}\n")
+    _git(root, "config", "submodule.sub.ignore", "all")  # the superproject's status would hide it
+    with pytest.raises(sf.Refused, match="submodule sub could not be verified"):
+        sf.source_fingerprint(root)
+
+
+def test_a_submodule_replaced_while_git_runs_refuses(with_submodule, monkeypatch) -> None:
+    """Rev 117 threat boundary: each submodule directory must be the same one after git ran."""
+    root, sub = with_submodule
+    real = sf._head_state
+
+    def swapping(checkout):
+        result = real(checkout)
+        if checkout.path == sub:
+            sub.rename(sub.with_name("sub.old"))
+            shutil.copytree(sub.with_name("sub.old"), sub, symlinks=True)
+        return result
+
+    monkeypatch.setattr(sf, "_head_state", swapping)
+    with pytest.raises(sf.Refused, match="submodule sub changed while git ran"):
+        sf.source_fingerprint(root)
+
+
+def test_root_refs_are_streamed_never_buffered_whole(tmp_path: Path, monkeypatch) -> None:
+    """Codex pass 3 MEDIUM: every root ref's bytes were held in one list."""
+    root = _repo(tmp_path / "r")
+    fetch_head = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-path", "FETCH_HEAD"))
+    fetch_head.write_bytes(b"0" * 40 + b"\t\tbranch 'x' of somewhere\n" * (1 << 16))
+    reads: list[tuple[int | None, bool]] = []
+    real = sf._Tree._read_at
+
+    def recording(self, dir_fd, name, before, rel, *, prefix=None, digest=None):
+        reads.append((prefix, digest is not None))
+        return real(self, dir_fd, name, before, rel, prefix=prefix, digest=digest)
+
+    monkeypatch.setattr(sf._Tree, "_read_at", recording)
+    first = sf.source_fingerprint(root)
+    assert reads  # precondition: the recorder saw the reads
+    assert [r for r in reads if r[0] is None and not r[1]] == []  # no unbounded buffered read anywhere
+    monkeypatch.undo()
+    with open(fetch_head, "ab") as handle:
+        handle.write(b"x")
+    assert sf.source_fingerprint(root)["refs"] != first["refs"]
