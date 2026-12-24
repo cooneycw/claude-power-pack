@@ -2095,6 +2095,7 @@ def test_dot_git_fixture_file_does_not_hide_subdir_mode_change(repo, tmp_path):
     _git(nested_repo, "init", "-q", "-b", "main")
     nested_unreadable = nested_repo / "secret_dir"
     nested_unreadable.mkdir()
+    nested_unreadable.chmod(0o755)  # explicit: mkdir's mode is masked by the umask (Codex #2227)
 
     nested_gitdir = repo / "real_gitdir_pointer"
     nested_gitdir.mkdir()
@@ -2121,6 +2122,7 @@ def test_dot_git_fixture_file_does_not_hide_subdir_mode_change(repo, tmp_path):
 
         # Bound now, not pruned: a mode change inside the real nested repository shows,
         nested_unreadable.chmod(0o700)
+        assert stat.S_IMODE(nested_unreadable.stat().st_mode) == 0o700  # precondition: the mode moved
         assert claude_run.source_fingerprint(repo)["files"] != before["files"]
         # and an unreadable directory inside it fails closed (root reads it anyway).
         if os.geteuid() != 0:

@@ -1805,3 +1805,110 @@ def test_copied_install_refuses_destination_symlinks_without_external_writes(
     checked = _run("--check", home=home, source=plugin_source)
     assert checked.returncode == 1, checked.stdout + checked.stderr
     assert _verdict(checked) in ("missing", "stale"), checked.stdout + checked.stderr
+
+
+# --- the shared source fingerprint: one verifier, the loaders' grammar (#2227) ---
+
+
+def _sf_checkout(path: Path) -> Path:
+    """A checkout-shaped source (no bundle manifest), as in the tracked-modes test above."""
+    (path / "scripts").mkdir(parents=True)
+    (path / "lib").mkdir(parents=True)
+    (path / ".claude" / "commands").mkdir(parents=True)
+    (path / "CLAUDE.md").write_text("# CPP\n")
+    for name in HELPERS:
+        src = ROOT / "scripts" / name
+        dest = path / "scripts" / name
+        dest.write_bytes(src.read_bytes())
+        dest.chmod(0o755 if os.access(src, os.X_OK) else 0o644)
+    for paired in (
+        "claude_run.py", "claude_run.MANIFEST.sha256",
+        "agy_run.py", "agy_run.MANIFEST.sha256",
+        "source_fingerprint.py", "source_fingerprint.MANIFEST.sha256",
+        "qwen_run.py", "qwen_run.MANIFEST.sha256",
+    ):
+        (path / "lib" / paired).write_bytes((ROOT / "lib" / paired).read_bytes())
+    shutil.copytree(ROOT / "lib" / "counter_model", path / "lib" / "counter_model")
+    return path
+
+
+def _loader_accepts(lib_dir: Path) -> bool:
+    """What scripts/agy-run.py's own verifying loader says about the pair under ``lib_dir``."""
+    probe = (
+        "import importlib.util, sys\n"
+        f"sys.path.insert(0, {str(ROOT)!r})\n"
+        "import lib\n"
+        f"spec = importlib.util.spec_from_file_location('agy_run_cli', {str(ROOT / 'scripts' / 'agy-run.py')!r})\n"
+        "cli = importlib.util.module_from_spec(spec); spec.loader.exec_module(cli)\n"
+        "from pathlib import Path\n"
+        "try:\n"
+        f"    cli._load_verified_source_fingerprint(Path({str(lib_dir)!r}))\n"
+        "except ImportError as exc:\n"
+        "    print('REFUSED', exc)\n"
+        "else:\n"
+        "    print('LOADED')\n"
+    )
+    proc = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    return proc.stdout.startswith("LOADED")
+
+
+def test_a_plugin_source_with_an_edited_shared_module_installs_nothing(tmp_path: Path, plugin_source: Path):
+    """Codex #2227 single-PR pass 1: with no bundle manifest nothing compared the digest."""
+    lib = plugin_source.parent / "lib"
+    module = lib / "source_fingerprint.py"
+    module.write_bytes(module.read_bytes() + b"\n# injected\n")
+    assert not _loader_accepts(lib)  # precondition: the runners would refuse this pair
+    home = tmp_path / "home"
+    proc = _run(home=home, source=plugin_source)
+    assert _verdict(proc) == "tampered", proc.stdout + proc.stderr
+    assert "TAMPERED lib/source_fingerprint.py (lib/source_fingerprint.py digest mismatch" in proc.stderr
+    assert proc.returncode == 5
+    assert _installed(home) == []
+
+
+@pytest.mark.parametrize(
+    ("variant", "accepted"),
+    [("single-space", False), ("extra-bare-line", True), ("no-final-newline", True),
+     ("comment-line", True), ("two-rows", False)],
+)
+def test_the_installer_and_the_loaders_agree_on_the_manifest_grammar(
+    tmp_path: Path, plugin_source: Path, variant: str, accepted: bool
+):
+    """Codex #2227 single-PR pass 1: `read -r` accepted rows the loaders refuse."""
+    lib = plugin_source.parent / "lib"
+    manifest = lib / "source_fingerprint.MANIFEST.sha256"
+    row = next(ln for ln in manifest.read_text().splitlines() if ln.endswith("  source_fingerprint.py"))
+    digest = row.split()[0]
+    text = {
+        "single-space": f"{digest} source_fingerprint.py\n",
+        "extra-bare-line": f"\n{row}\n\n",
+        "no-final-newline": row,
+        "comment-line": f"# the shared fingerprint\n{row}\n",
+        "two-rows": f"{row}\n{row}\n",
+    }[variant]
+    manifest.write_text(text)
+    assert _loader_accepts(lib) is accepted  # the loader's verdict is the reference
+    home = tmp_path / "home"
+    proc = _run(home=home, source=plugin_source)
+    assert (_verdict(proc) == "installed") is accepted, proc.stdout + proc.stderr
+
+
+def test_check_verifies_the_shared_pair_under_every_installed_root(tmp_path: Path):
+    """Codex #2227 single-PR pass 1: --check stopped at the first runner's root."""
+    first = _sf_checkout(tmp_path / "cpp-a")
+    second = _sf_checkout(tmp_path / "cpp-b")
+    home = tmp_path / "home"
+    assert _run(home=home, source=first / "scripts").returncode == 0
+    assert _verdict(_run("--check", home=home, source=first / "scripts")) == "ok"  # precondition
+    installed = home / ".claude" / "scripts" / "agy-run.py"
+    assert installed.is_symlink()  # precondition: the checkout lane links its runners
+    installed.unlink()
+    installed.symlink_to(second / "scripts" / "agy-run.py")
+    stale = second / "lib" / "source_fingerprint.py"
+    stale.write_bytes(stale.read_bytes() + b"\n# drift\n")
+    assert not _loader_accepts(second / "lib")  # precondition: the second runner would refuse
+    check = _run("--check", home=home, source=first / "scripts")
+    assert _verdict(check) != "ok", check.stdout
+    assert "STALE lib/source_fingerprint.py (lib/source_fingerprint.py digest mismatch" in check.stdout
+    assert str(second) in check.stdout

@@ -43,13 +43,6 @@ COMPONENTS = (
     "files", "index", "head_state", "refs", "substitution", "config", "hooks", "gitdir", "submodules",
 )
 
-#: Top-level names git keeps in the COMMON dir (shared by every worktree). In the
-#: main checkout's git dir, anything else at the top level is the main checkout's own.
-_COMMON_NAMES = frozenset({
-    "branches", "common", "config", "description", "hooks", "info", "logs", "lost-found",
-    "objects", "refs", "remotes", "rr-cache", "shallow", "packed-refs", "worktrees",
-    "modules", "lfs", "reftable", "gc.pid", "gc.log",
-})
 #: Root refs (HEAD, ORIG_HEAD, MERGE_HEAD, BISECT_EXPECTED_REV, ...): all-caps names.
 _ROOT_REF_RE = re.compile(r"\A[A-Z][A-Z0-9_]*\Z")
 _SUBMODULE_DEPTH = 8
@@ -57,6 +50,10 @@ _SUBMODULE_DEPTH = 8
 _PER_WORKTREE_REF_DIRS = ("refs/bisect", "refs/worktree", "refs/rewritten")
 #: Suffixes git uses for a lock or temp file of a top-level git-dir name.
 _TEMP_SUFFIXES = (".lock", ".new")
+#: What the MAIN checkout owns at the top of the common dir (the same state a
+#: linked worktree keeps in its admin dir), its locks included. Every other
+#: non-root-ref name there is shared or unknown, and released (Codex #2227).
+_MAIN_OWNED_NAMES = frozenset({"index", "config.worktree", "rebase-merge", "rebase-apply", "sequencer"})
 
 
 #: What the fingerprint binds, by component, with why. A test pins both tables
@@ -84,7 +81,8 @@ BOUND: dict[str, str] = {
     ),
     "gitdir": (
         "this checkout's own git-dir state: config.worktree, rebase-merge, rebase-apply, sequencer and the "
-        "rest of its admin dir (main checkout: its per-worktree top-level names)"
+        "rest of its admin dir except modules/ (main checkout: index, config.worktree, rebase-merge, "
+        "rebase-apply, sequencer and split-index files, with their locks)"
     ),
     "submodules": (
         "each initialized submodule's HEAD, status, config, hooks and object substitution, recursively"
@@ -102,7 +100,7 @@ RELEASED: dict[str, str] = {
     "branch.<other>.*": "steers another branch only, including editor keys such as vscode-merge-base",
     "intermediate HEAD hops": "only the final ref and the commit are bound; the reviewed bytes are the same",
     "bookkeeping": (
-        "FETCH_HEAD of another checkout, rr-cache, lfs/, description, branches/, remotes/, gc.log, gc.pid, "
+        "FETCH_HEAD of another checkout, rr-cache, lfs/, description, branches/, remotes/, svn/, gc.log, gc.pid, "
         "locks, and a submodule's objects, refs, logs and FETCH_HEAD"
     ),
     "unknown common-dir names": (
@@ -430,6 +428,26 @@ class _Anchored:
             raise
         return self
 
+    def alias(self, path: Path) -> None:
+        """Also key a held directory by ``path`` when ``path`` names the very same directory.
+
+        ``<root>/.git`` may be a symlink to the git dir, and git's relative
+        ``--git-path`` answers go through it. Registered only when it is the same
+        inode as a directory already held, so every read still walks beneath
+        that trusted descriptor (native review of #2227).
+        """
+        try:
+            st = os.stat(path)
+        except OSError:
+            return
+        if not stat.S_ISDIR(st.st_mode):
+            return
+        for fd in self._fds:
+            held = os.fstat(fd)
+            if (held.st_dev, held.st_ino) == (st.st_dev, st.st_ino):
+                _ANCHORS.append((os.path.normpath(str(path)), fd))
+                return
+
     def __exit__(self, *_exc: object) -> None:
         _ANCHORS[:] = [(key, fd) for key, fd in _ANCHORS if fd not in self._fds]
         for fd in self._fds:
@@ -459,12 +477,14 @@ def _anchored(path: Path) -> tuple[int, str]:
     return found
 
 
-def _anchored_entries(path: Path, skip: Any = None) -> list[tuple[str, str]]:
+def _anchored_entries(path: Path, skip: Any = None, recursive: bool = True) -> list[tuple[str, str]]:
     """Every entry below an anchored directory as ``(rel, kind)``: D directory, L link, F anything else.
 
     Each directory is opened beneath its anchor without following links, listed
     and closed at once; a link is never followed or classified by its target.
-    ``skip(rel)`` prunes an entry (and a directory's whole subtree).
+    ``skip(rel)`` prunes an entry (and a directory's whole subtree). With
+    ``recursive=False`` only the top level is listed and no subdirectory is
+    opened, so an unreadable released directory cannot refuse the review.
     """
     anchor_fd, top_rel = _anchored(path)
     found: list[tuple[str, str]] = []
@@ -498,7 +518,8 @@ def _anchored_entries(path: Path, skip: Any = None) -> list[tuple[str, str]]:
                     raise Refused("source checkout contains unreadable git metadata") from None
                 rows.append((rel, kind))
             found.extend(sorted(rows, key=lambda row: (row[1] != "D", row[0])))
-            pending.extend(reversed(dirs))
+            if recursive:
+                pending.extend(reversed(dirs))
         finally:
             os.close(dir_fd)
     return found
@@ -612,36 +633,46 @@ def _ignored_rel_paths(root: Path, rel_paths: list[str]) -> set[str]:
     return {os.fsdecode(p).removeprefix("./").rstrip("/") for p in proc.stdout.split(b"\0") if p}
 
 
-def _open_gitdir_target(dir_fd: int, target: Path) -> int | None:
-    """Open a ``gitdir:`` target one component at a time without following links.
+def _open_gitdir_target(root: Path, root_fd: int, path: str) -> int | None:
+    """Open a ``gitdir:`` or ``commondir`` target only where the run already trusts the location.
 
-    Relative targets start at the nested directory's fd and absolute ones at
-    ``/``; ``..`` is the real parent. Any symlink, non-directory or absent
-    component gives None (Codex #2227 pass 2: a target through a checkout
-    symlink must not be read), and so does an unreadable one (pass 3: a
-    pointer may name any directory, so its state must never refuse the review).
+    The target (made absolute lexically) must lie beneath a held anchor (the
+    checkout root, its git dir or common dir) and is walked from that
+    descriptor one component at a time without following links. A target
+    anywhere else is never opened, stat'ed or read (Codex #2227: a pointer may
+    name any directory); like a target through a symlink, an absent or
+    unreadable one, it means "not a repository", never a refusal.
     """
-    if target.is_absolute():
+    norm = os.path.normpath(path)
+    found = _anchor_for(Path(norm))
+    if found is None:
+        for top in {os.path.normpath(str(root)), os.path.realpath(root)}:
+            if norm == top or norm.startswith(top.rstrip("/") + "/"):
+                found = (root_fd, "" if norm == top else norm[len(top.rstrip("/")) + 1:])
+                break
+    if found is None:
+        return None
+    anchor_fd, rel = found
+    if not rel:
+        return os.dup(anchor_fd)
+    try:
+        parent, outcome, name, _depth = _open_parent_beneath_at(anchor_fd, _rel_components(rel))
+    except Refused:
+        return None
+    if parent is None:
+        return None
+    try:
+        if outcome != "ok":
+            return None
         try:
-            fd = os.open("/", _PATH_FLAGS)
+            return os.open(name, _PATH_FLAGS, dir_fd=parent)
         except OSError:
             return None
-        parts = target.parts[1:]
-    else:
-        fd = os.dup(dir_fd)
-        parts = target.parts
-    for part in parts:
-        try:
-            nxt = os.open(os.fsencode(part), _PATH_FLAGS, dir_fd=fd)
-        except OSError:
-            os.close(fd)
-            return None  # absent, a link, not a directory or unreadable: not a repository
-        os.close(fd)
-        fd = nxt
-    return fd
+    finally:
+        os.close(parent)
 
 
-def _probe_head_at(git_fd: int, strict: bool = False) -> bool:
+def _probe_head_at(git_fd: int, git_path: str, root: Path, root_fd: int, strict: bool = False) -> bool:
     """True when the open directory is a git dir as git's own check sees it; never follows, blocks or refuses.
 
     Mirrors git's ``is_git_directory``: ``HEAD`` is a regular file holding a
@@ -680,7 +711,7 @@ def _probe_head_at(git_fd: int, strict: bool = False) -> bool:
             target = commondir.rstrip(b"\n")
             if not target or len(commondir) > 4096 or b"\0" in target or b"\n" in target:
                 return False
-            opened = _open_gitdir_target(git_fd, Path(os.fsdecode(target)))
+            opened = _open_gitdir_target(root, root_fd, os.path.join(git_path, os.fsdecode(target)))
             if opened is None:
                 return False
             common_fd = opened
@@ -707,10 +738,10 @@ def _is_nested_git_repo(root: Path, root_fd: int, rel: str) -> bool:
     Every path inside the checkout is opened beneath ``root_fd``, one component
     at a time without following links (#2227), so a directory swapped for a
     symlink mid-walk cannot steer the probe outside the checkout. A ``.git``
-    FILE's ``gitdir:`` target is walked the same way, from the nested directory
-    (relative) or from ``/`` (absolute): a path through any symlink means "not
-    a nested repository", so the directory is fingerprinted as ordinary
-    content (bound, never skipped). The repository check itself reads only
+    FILE's ``gitdir:`` target counts only beneath a held anchor and is walked
+    from it the same way (``_open_gitdir_target``): a target elsewhere, or
+    through any symlink, means "not a nested repository", so the directory is
+    fingerprinted as ordinary content (bound, never skipped). The repository check itself reads only
     beneath the held descriptors; git is never asked to resolve the pathname
     again (Codex #2227 pass 3: a component swapped between the probe and git's
     own resolution would steer it).
@@ -754,7 +785,7 @@ def _is_nested_git_repo(root: Path, root_fd: int, rel: str) -> bool:
                     return False
                 raise Refused("source checkout contains unreadable git metadata") from None
             try:
-                if not _probe_head_at(git_fd, strict=True):
+                if not _probe_head_at(git_fd, str(root / rel / ".git"), root, root_fd, strict=True):
                     return False
             finally:
                 os.close(git_fd)
@@ -775,15 +806,12 @@ def _is_nested_git_repo(root: Path, root_fd: int, rel: str) -> bool:
             raw_target = lines[0][len(b"gitdir: ") :]
             if not raw_target or b"\x00" in raw_target:
                 return False
-            try:
-                target_path = Path(os.fsdecode(raw_target))
-            except ValueError:
-                return False
-            target_fd = _open_gitdir_target(dir_fd, target_path)
+            target_path = os.path.join(str(root / rel), os.fsdecode(raw_target))
+            target_fd = _open_gitdir_target(root, root_fd, target_path)
             if target_fd is None:
                 return False
             try:
-                if not _probe_head_at(target_fd):
+                if not _probe_head_at(target_fd, os.path.normpath(target_path), root, root_fd):
                     return False
             finally:
                 os.close(target_fd)
@@ -885,13 +913,18 @@ def _git_path(root: Path, name: str) -> Path:
     ``--path-format=absolute`` resolves symlinks, which would follow a planted
     link out of the git dir; the relative answer is joined to the root instead.
     """
-    raw = Path(_git(root, "rev-parse", "--git-path", name).removesuffix("\n"))
+    raw = _git_path_bytes(root, "--git-path", name)
     return raw if raw.is_absolute() else root / raw
 
 
+def _git_path_bytes(root: Path, *args: str) -> Path:
+    """A path git prints, kept byte for byte (``os.fsdecode``): a non-UTF-8 directory name survives."""
+    return Path(os.fsdecode(_git_bytes(root, "rev-parse", *args).removesuffix(b"\n")))
+
+
 def _git_dirs(root: Path) -> tuple[Path, Path]:
-    git_dir = Path(_git(root, "rev-parse", "--absolute-git-dir").removesuffix("\n"))
-    common = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-common-dir").removesuffix("\n"))
+    git_dir = _git_path_bytes(root, "--absolute-git-dir")
+    common = _git_path_bytes(root, "--path-format=absolute", "--git-common-dir")
     return git_dir, common
 
 
@@ -975,13 +1008,21 @@ def _hash_inside_link_target(digest: Any, label: bytes, link: Path, inside: tupl
     Git follows the link, so its link text alone would miss a change at the
     target. A target outside the repository is bound by the link text the
     caller already hashed and is never read (#2227 ruling c: hooks, and the
-    object-substitution files under the same rule). A dangling link reads as
-    absent; a non-regular target never blocks.
+    object-substitution files under the same rule). Inside or outside is
+    decided from the target as written when it cannot be resolved, so an
+    outside target that disappears or changes type contributes nothing, as it
+    did while it existed (Codex #2227 single-PR pass 1). An inside target is
+    streamed with no size cap and never blocks.
     """
+    try:
+        lexical = Path(os.path.normpath(os.path.join(link.parent, os.readlink(link))))
+    except OSError:
+        return  # the link itself changed: its shape is bound by the caller
     try:
         target = link.resolve(strict=True)
     except (OSError, RuntimeError):  # RuntimeError: a symlink loop on Python 3.11
-        _frame(digest, label, b"absent")
+        if any(lexical.is_relative_to(top) for top in inside):
+            _frame(digest, label, b"absent")
         return
     if not any(target.is_relative_to(top) for top in inside):
         return
@@ -995,15 +1036,12 @@ def _hash_inside_link_target(digest: Any, label: bytes, link: Path, inside: tupl
         return
     try:
         if outcome != "ok":
-            data: bytes | None = b"<reached through a link>"  # resolved a moment ago: changed under us
-        else:
-            try:
-                data = _read_regular_at(fd, name, limit=16 << 20)
-            except _NotRegularFile:
-                data = b"<not a regular file>"
+            _frame(digest, label, b"<reached through a link>")  # resolved a moment ago: changed under us
+            return
+        _frame(digest, label, b"target")
+        _hash_entry_at(digest, fd, name)
     finally:
         os.close(fd)
-    _frame(digest, label, b"absent" if data is None else b"file\0" + data)
 
 
 def _hash_hooks(digest: Any, root: Path, inside: tuple[Path, ...]) -> None:
@@ -1035,24 +1073,26 @@ def _hash_hooks(digest: Any, root: Path, inside: tuple[Path, ...]) -> None:
 def _root_ref_values(root: Path, git_dir: Path) -> list[tuple[bytes, bytes]]:
     """Every root ref of this checkout by stored value (own operation state).
 
-    Files backend: every all-caps file at the top of this checkout's own git
-    dir, read raw. Reftable: every name ``for-each-ref --include-root-refs``
-    lists (git 2.46+), not a fixed list.
+    Every all-caps file at the top of this checkout's own git dir, read raw,
+    under either ref backend; under reftable also every name
+    ``for-each-ref --include-root-refs`` lists (git 2.46+), not a fixed list.
     """
+    values: list[tuple[bytes, bytes]] = []
     if _git(root, "rev-parse", "--show-ref-format").strip() == "reftable":
         proc = _run_git(root, ("for-each-ref", "--include-root-refs", "--format=%(refname) %(objectname)"),
                         ok=(0, 1, 129))
         if proc.returncode != 0:
             raise Refused("this git cannot list root refs exactly on a reftable repository; upgrade to 2.46+")
-        values = []
         for line in proc.stdout.splitlines():
             ref, _sep, oid = line.partition(b" ")
             if b"/" not in ref:
-                values.append((ref, oid))
-        return sorted(values)
-    return [
+                values.append((b"REFTABLE:" + ref, oid))
+    # The raw all-caps files too, whatever the ref backend: operation state such
+    # as MERGE_MSG, SQUASH_MSG or a multi-line FETCH_HEAD stays a file under
+    # reftable (Codex #2227 single-PR pass 1).
+    return sorted(values) + [
         (rel.encode(), _read_git_file(git_dir / rel, f"root ref {rel}"))
-        for rel, kind in _anchored_entries(git_dir, skip=lambda rel: "/" in rel)
+        for rel, kind in _anchored_entries(git_dir, recursive=False)
         if _ROOT_REF_RE.match(rel) and kind != "D"
     ]
 
@@ -1094,26 +1134,28 @@ def _substitution(digest: Any, root: Path, inside: tuple[Path, ...]) -> None:
 def _own_gitdir(digest: Any, git_dir: Path, common: Path) -> None:
     """This checkout's own git-dir state: config.worktree, rebase and sequencer state, index.
 
-    A linked worktree owns its admin dir (minus reflogs, reftable bookkeeping
-    and locks). The main checkout owns the top-level names in the common dir
-    that are not shared; root refs are in the ``refs`` component.
+    A linked worktree owns its admin dir, minus reflogs, reftable bookkeeping
+    and ``modules/`` (its submodules' stores: the ``submodules`` component binds
+    what a submodule owns, and their fetches are released bookkeeping). The
+    main checkout owns ``_MAIN_OWNED_NAMES`` (and its split-index files) at the
+    top of the common dir; everything else there is shared or unknown and
+    released. Root refs are in the ``refs`` component.
     """
     def released(rel: str) -> bool:
-        return rel.split("/", 1)[0] in ("logs", "reftable")
+        return rel.split("/", 1)[0] in ("logs", "reftable", "modules")
 
-    def shared(name: str) -> bool:
+    def owned(name: str) -> bool:
         stem = name
         for suffix in _TEMP_SUFFIXES:
             stem = stem.removesuffix(suffix)
-        return stem in _COMMON_NAMES
+        return stem in _MAIN_OWNED_NAMES or stem.startswith("sharedindex.")
 
     if git_dir != common:
         _hash_tree(digest, "GITDIR", git_dir, skip=lambda rel: released(rel) or _ROOT_REF_RE.match(rel) is not None)
         return
-    for name, _kind in _anchored_entries(common, skip=lambda rel: "/" in rel):
-        if shared(name) or _ROOT_REF_RE.match(name):
-            continue
-        _hash_tree(digest, f"OWN:{name}", common / name, skip=released)
+    for name, _kind in _anchored_entries(common, recursive=False):
+        if owned(name) and not _ROOT_REF_RE.match(name):
+            _hash_tree(digest, f"OWN:{name}", common / name, skip=released)
 
 
 def _head_state(root: Path, git_dir: Path) -> tuple[str, str, str | None, bytes]:
@@ -1211,7 +1253,8 @@ def _embedded_entries(root_fd: int, rel: str) -> list[str]:
 def source_fingerprint(root: Path) -> dict[str, Any]:
     """Fingerprint what this review owns (design B); see the module docstring."""
     git_dir, common = _git_dirs(root)
-    with _Anchored(root, git_dir, common):
+    with _Anchored(root, git_dir, common) as anchors:
+        anchors.alias(root / ".git")
         head, head_ref, own_branch, head_digest = _head_state(root, git_dir)
         status = _git_bytes(root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
         inside = (root, common, git_dir)

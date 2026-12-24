@@ -603,9 +603,9 @@ def test_parent_swapped_for_symlink_after_resolution_refuses(tmp_path, monkeypat
 
 # --- B2b-2b items 3 and 10: the real resolver in fixture-owned checkouts ---
 
-GATE_FILES = ("scripts/agy-native-probe.py", "lib/agy_run.py", "lib/host_update/__init__.py",
-              "lib/host_update/probe_authority.py", "lib/host_update/probe_ruling.py",
-              "lib/host_update/probe_native.py")
+GATE_FILES = ("scripts/agy-native-probe.py", "lib/agy_run.py", "lib/source_fingerprint.py",
+              "lib/host_update/__init__.py", "lib/host_update/probe_authority.py",
+              "lib/host_update/probe_ruling.py", "lib/host_update/probe_native.py")
 
 
 def _git(*args, cwd):
@@ -692,7 +692,8 @@ def _load_from(checkout: Path):
 
 
 @pytest.mark.parametrize("edit", ["lib/host_update/probe_authority.py", "lib/agy_run.py",
-                                  "scripts/agy-native-probe.py", "lib/host_update/probe_native.py"])
+                                  "scripts/agy-native-probe.py", "lib/host_update/probe_native.py",
+                                  "lib/source_fingerprint.py"])
 def test_run_refuses_when_gate_code_differs_from_head(gate_repo, edit, tmp_path, capsys):
     """Item 3: HEAD alone does not prove the executing gate files are HEAD's."""
     module = _load_from(gate_repo)

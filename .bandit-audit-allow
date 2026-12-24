@@ -102,6 +102,15 @@ finding lib/cicd/deploy/guardrails.py B108 1 #1113
 # docs/security/bandit-finding-dispositions.md.
 finding scripts/gh-pr-merge-coordination.py B108 2 #2209
 
+# B102 - the two read-only runners' verifying loaders execute the shared
+# lib/source_fingerprint.py from the bytes they just digest-checked against its
+# one-row manifest (#2227). Importing by path instead would re-read the file
+# after the check, so a swap in between would load unverified code; exec of the
+# verified bytes is the point. Recorded in
+# docs/security/bandit-finding-dispositions.md.
+finding scripts/agy-run.py B102 1 #2227
+finding scripts/claude-run.py B102 1 #2227
+
 # B310 - CLOSED, both sites (#1113). They carried `# noqa: S310` and a comment
 # asserting a fixed https host; the comment is now code. A scheme check alone
 # would NOT have cleared these - B310 is a call blacklist with no dataflow - so

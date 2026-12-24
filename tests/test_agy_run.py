@@ -989,13 +989,19 @@ def test_the_cli_writes_no_bytecode_beside_the_runner(tmp_path):
     (copy / "lib").mkdir()
     shutil.copy2(SCRIPT, copy / "scripts" / "agy-run.py")
     shutil.copy2(ROOT / "lib" / "agy_run.py", copy / "lib" / "agy_run.py")
+    # The verified shared module the loader imports first (#2227, native review).
+    for name in ("source_fingerprint.py", "source_fingerprint.MANIFEST.sha256"):
+        shutil.copy2(ROOT / "lib" / name, copy / "lib" / name)
     assert not (copy / "lib" / "__pycache__").exists(), "precondition: no cache yet"
     # The real invocation has neither: conftest redirects the cache for the suite.
     env = {k: v for k, v in os.environ.items()
            if k not in ("PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX")}
-    subprocess.run([sys.executable, str(copy / "scripts" / "agy-run.py"), "validate",
-                    "--input", str(tmp_path / "absent.json")], env=env,
-                   capture_output=True, check=False)
+    proc = subprocess.run([sys.executable, str(copy / "scripts" / "agy-run.py"), "validate",
+                           "--input", str(tmp_path / "absent.json")], env=env,
+                          capture_output=True, text=True, check=False)
+    # Precondition: the child imported the runner and reached input handling,
+    # so the absence of bytecode below is about a real import.
+    assert "unusable input" in proc.stderr, proc.stdout + proc.stderr  # the refusal is reported on stderr
     assert not (copy / "lib" / "__pycache__").exists()
 
 

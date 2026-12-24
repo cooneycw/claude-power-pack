@@ -64,7 +64,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-import lib.source_fingerprint as _source_fingerprint
 from lib.counter_model.adapter import (
     _MAX_JSON_DEPTH,
     AdapterRequest,
@@ -642,14 +641,28 @@ def check_login(claude: str, env: dict[str, str], cwd: Path) -> dict[str, str | 
     return {"projects_dir": projects_dir}
 
 
+def _shared_fingerprint() -> Any:
+    """The one shared fingerprint (#2227), imported on first use.
+
+    A by-file load of this module for its version constants or child env
+    (scripts/cpp-harness-probe.py) has no ``lib`` package on sys.path and must
+    not need one; the runner's own loader has already pinned the verified module
+    as ``lib.source_fingerprint``, so this import returns exactly those bytes.
+    """
+    import lib.source_fingerprint as module
+
+    return module
+
+
 def source_fingerprint(root: Path) -> dict[str, Any]:
     """This checkout's fingerprint, from the one shared implementation (#2227).
 
     See lib/source_fingerprint.py for what it binds and releases (design B).
     """
+    shared = _shared_fingerprint()
     try:
-        return _source_fingerprint.source_fingerprint(root)
-    except _source_fingerprint.FingerprintRefused as exc:
+        return shared.source_fingerprint(root)
+    except shared.FingerprintRefused as exc:
         raise Refused(str(exc)) from None
 
 
@@ -1788,7 +1801,7 @@ def _judge(
     problems: list[str] = []
     if "observation" in plan.layers:
         if after != before:
-            changed = ", ".join(_source_fingerprint.changed_components(before, after)) or "fingerprint"
+            changed = ", ".join(_shared_fingerprint().changed_components(before, after)) or "fingerprint"
             problems.append(f"the source checkout changed during the run ({changed})")
         if snap_after != snap_before:
             problems.append("the read-only snapshot changed during the run")

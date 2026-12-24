@@ -228,6 +228,20 @@ binding `<dir>/rpc`. Refactoring the literals to dodge Bandit would violate #962
 `sun_path` byte budget, tests long `$TMPDIR` fallback and symlink/owner/mode refusals,
 and confirms no lease or merge runs when no private socket directory is usable.
 
+#### `scripts/agy-run.py`, `scripts/claude-run.py` - exec of digest-verified bytes. **Accepted (#2227).**
+
+`_load_verified_source_fingerprint` reads `lib/source_fingerprint.py` once through a
+pinned, non-following descriptor. It checks the sha256 of those bytes against the single
+row of `lib/source_fingerprint.MANIFEST.sha256`, then runs `exec(compile(data, ...))` on
+the SAME bytes as `lib.source_fingerprint`. A path-based import (`spec_from_file_location`)
+would read the file a second time, after the check, so the check and the import could see
+different contents. Executing the verified buffer closes that window. The only input is a
+repository file whose digest has just matched, never caller or model text.
+
+`tests/test_source_fingerprint.py::test_each_loader_refuses_an_unverified_source_fingerprint`
+covers each refusal (edited module, edited manifest, extra row, missing manifest, symlink)
+for both runners, and `test_both_runners_call_the_one_shared_fingerprint` pins that both runners call that one module.
+
 **Expires if:** `AF_UNIX` socket staging no longer falls back outside `$TMPDIR`, or if
 any code in `scripts/gh-pr-merge-coordination.py` opens a predictable path directly in
 `/tmp` or `/var/tmp`.

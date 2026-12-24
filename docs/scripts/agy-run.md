@@ -133,10 +133,13 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
      - `hooks` - the hooks directory git would run here
        (`rev-parse --git-path hooks`, so `core.hooksPath` and worktree config
        count). A hook symlink is bound by its link text, plus its target's bytes
-       when the target is inside the repository.
+       when the target is inside the repository, streamed at any size.
      - `gitdir` - this checkout's own git-dir state: `config.worktree`,
        `rebase-merge/`, `rebase-apply/`, `sequencer/`, its locks and the rest of
-       its admin dir (for the main checkout, its per-worktree top-level names).
+       its admin dir except `modules/` (for the main checkout: `index`,
+       `config.worktree`, `rebase-merge/`, `rebase-apply/`, `sequencer/` and
+       split-index files, with their locks, and nothing else, so an unknown
+       name is released in both layouts).
      - `submodules` - each submodule initialized in this checkout: its HEAD,
        status, config, hooks and object substitution, recursively.
    - **Released** (the keys of `RELEASED`, each with its reason in the module):
@@ -150,15 +153,18 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
      - `branch.<other>.*` - config that steers another branch only.
      - `intermediate HEAD hops` - only the final ref and the commit are bound.
      - `bookkeeping` - another checkout's `FETCH_HEAD`, `rr-cache/`, `lfs/`,
-       `description`, `branches/`, `remotes/`, `gc.log`, `gc.pid`, shared locks,
-       and a submodule's objects, refs, logs and `FETCH_HEAD`.
+       `description`, `branches/`, `remotes/`, `svn/` (git-svn metadata),
+       `gc.log`, `gc.pid`, shared locks, and a submodule's objects, refs, logs
+       and `FETCH_HEAD`.
      - `unknown common-dir names` - a directory such as `team-hooks/` that git
        does not read unless configured; once `core.hooksPath` names it, it is
        this checkout's hooks directory and bound.
      - `embedded .git` - an untracked embedded repository's own store.
      - `outside hook targets` - a hook symlink's target outside the repository
-       is bound by link text and never read; a symlinked object-substitution
-       file follows the same rule.
+       is bound by link text and never read; inside or outside is decided from
+       the link text alone, so the target's removal, recreation or change of
+       type is not detected. A symlinked object-substitution file follows the
+       same rule.
    - **The named consequence:** a sandbox-escaped write that plants a sibling
      worktree's hook, rewrites another branch, or edits `rr-cache`, the LFS
      store or another checkout's state is NOT detected. Those steer another
@@ -170,6 +176,9 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
      the window of a sibling's `git worktree add`) now passes.
    - **Reftable:** root refs are read with `for-each-ref --include-root-refs`,
      which needs git 2.46+; an older git refuses on a reftable repository.
+     File-backed operation state beside it (`MERGE_MSG` and the like) is still
+     read as raw files. Live reftable coverage is NOT COVERED: CI runs git
+     2.39.5 and pretest50 2.43.0, so only the unit test exercises it.
 
    The fingerprint is compared only within one run; none is stored.
 5. **Stream** - the stream must be one whole conversation: one `init` first,

@@ -35,7 +35,7 @@ python3 scripts/agy-native-probe.py check --lane ambient-session --operation ski
 ```
 
 `check` (the default) only validates the record, offline. `run` validates,
-refuses unless this script, `lib/host_update/**` and `lib/agy_run.py` match
+refuses unless this script, `lib/host_update/**`, `lib/agy_run.py` and the `lib/source_fingerprint.py` it imports match
 HEAD (no uncommitted or untracked changes), then, immediately before the
 callback, re-reads the record, the clock and the head, verifies the cited
 comment through GitHub (below), and looks the callback up by (lane,

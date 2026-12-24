@@ -196,6 +196,62 @@ _needs_source_fingerprint() {
     [[ -f "$SOURCE_DIR/claude-run.py" || -f "$SOURCE_DIR/agy-run.py" ]]
 }
 
+# The loaders' exact manifest grammar (scripts/claude-run.py, scripts/agy-run.py):
+# blank and '#' lines are skipped, and exactly one row remains, the digest, TWO
+# spaces, the file name. The installer applies the same rule, so a bundle it
+# accepts is one the loaders load (Codex #2227 single-PR pass 1).
+SOURCE_FINGERPRINT_ROW_RE='^([0-9a-f]{64})  source_fingerprint\.py$'
+
+# Print the recorded digest of lib/source_fingerprint.py from MANIFEST, or a
+# reason on stderr and return 1 when the manifest breaks the loaders' grammar.
+_source_fingerprint_recorded() {
+    local manifest="$1" line rows=0 recorded=""
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line="${line%$'\r'}"
+        [[ "$line" =~ ^[[:space:]]*$ || "$line" == '#'* ]] && continue
+        rows=$((rows + 1))
+        if [[ "$line" =~ $SOURCE_FINGERPRINT_ROW_RE ]]; then
+            recorded="${BASH_REMATCH[1]}"
+        else
+            recorded=""
+            echo "row is not '<sha256>  source_fingerprint.py': $line" >&2
+        fi
+    done < "$manifest"
+    if [[ "$rows" -ne 1 || -z "$recorded" ]]; then
+        echo "lib/$SOURCE_FINGERPRINT_MANIFEST must hold exactly one source_fingerprint.py row (found $rows)" >&2
+        return 1
+    fi
+    printf '%s\n' "$recorded"
+}
+
+# Verify the pair under LIB_DIR as the loaders will: both regular files (not
+# symlinks), the manifest in the loaders' grammar, and the module's digest equal
+# to its one row. Prints the reason and returns 1 on any failure.
+_source_fingerprint_pair_error() {
+    local lib_dir="$1" recorded actual
+    local module="$lib_dir/$SOURCE_FINGERPRINT_LIB" manifest="$lib_dir/$SOURCE_FINGERPRINT_MANIFEST"
+    if [[ -L "$lib_dir" || -L "$module" || ! -f "$module" ]]; then
+        echo "lib/$SOURCE_FINGERPRINT_LIB missing or symlinked"
+        return 1
+    fi
+    if [[ -L "$manifest" || ! -f "$manifest" ]]; then
+        echo "lib/$SOURCE_FINGERPRINT_MANIFEST missing or symlinked"
+        return 1
+    fi
+    if ! recorded="$(_source_fingerprint_recorded "$manifest" 2>&1)"; then
+        echo "${recorded##*$'\n'}"
+        return 1
+    fi
+    if ! actual="$(_digest_of "$module")"; then
+        echo "could not compute a digest for lib/$SOURCE_FINGERPRINT_LIB"
+        return 1
+    fi
+    if [[ "$actual" != "$recorded" ]]; then
+        echo "lib/$SOURCE_FINGERPRINT_LIB digest mismatch (recorded ${recorded:0:12}, found ${actual:0:12})"
+        return 1
+    fi
+}
+
 MODE="install"
 FORCE=0
 for arg in "$@"; do
@@ -547,16 +603,19 @@ if [[ -f "$MANIFEST_PATH" ]]; then
                 echo "TAMPERED lib/$SOURCE_FINGERPRINT_MANIFEST (required paired digest manifest absent from bundle)" >&2
                 bad=$((bad + 1))
             else
-                while read -r sf_digest sf_name; do
-                    case "$sf_digest" in '#'*|'') continue ;; esac
-                    [[ -n "$sf_name" ]] || continue
+                while IFS= read -r sf_line || [[ -n "$sf_line" ]]; do
+                    sf_line="${sf_line%$'\r'}"
+                    [[ "$sf_line" =~ ^[[:space:]]*$ || "$sf_line" == '#'* ]] && continue
                     sf_rows=$((sf_rows + 1))
-                    if [[ "$sf_name" != "$SOURCE_FINGERPRINT_LIB" ]]; then
-                        echo "TAMPERED lib/$sf_name (unlisted module in lib/$SOURCE_FINGERPRINT_MANIFEST)" >&2
+                    if [[ "$sf_line" =~ $SOURCE_FINGERPRINT_ROW_RE ]]; then
+                        sf_expected="${BASH_REMATCH[1]}"
+                    elif [[ "$sf_line" =~ ^[0-9a-f]{64}\ \ ([^[:space:]]+)$ ]]; then
+                        echo "TAMPERED lib/${BASH_REMATCH[1]} (unlisted module in lib/$SOURCE_FINGERPRINT_MANIFEST)" >&2
                         bad=$((bad + 1))
-                        continue
+                    else
+                        sf_expected=""
+                        sf_rows=$((sf_rows + 1))  # a malformed row can never be the one valid row
                     fi
-                    sf_expected="$sf_digest"
                 done < "$sf_manifest"
             fi
             if [[ ! -f "$sf_lib" ]]; then
@@ -1157,26 +1216,33 @@ if [[ "$MODE" == "check" ]]; then
                 exit 2
             fi
         done
-        sfinst_root=""
+        # Every installed runner's root, deduplicated: two entry points may resolve
+        # to different checkouts, and each loads the pair beside it (Codex #2227).
+        sfinst_roots=()
         sfinst_unresolved=0
         for sf_helper in claude-run.py agy-run.py; do
             [[ -f "$SOURCE_DIR/$sf_helper" ]] || continue
             if [[ -e "$TARGET_DIR/$sf_helper" ]]; then
-                if ! sfinst_root="$(_resolve_installed_root "$TARGET_DIR/$sf_helper")"; then
-                    sfinst_root=""
+                if sf_one_root="$(_resolve_installed_root "$TARGET_DIR/$sf_helper")"; then
+                    sf_seen=0
+                    for sf_known in "${sfinst_roots[@]}"; do
+                        [[ "$sf_known" == "$sf_one_root" ]] && sf_seen=1
+                    done
+                    [[ "$sf_seen" -eq 1 ]] || sfinst_roots+=("$sf_one_root")
+                else
                     sfinst_unresolved=1
                 fi
-                break
             fi
         done
-        if [[ -z "$sfinst_root" && "$sfinst_unresolved" -eq 0 && "$SOURCE_KIND" != "checkout" ]]; then
-            sfinst_root="$HOME_DIR/.claude"
+        if [[ "${#sfinst_roots[@]}" -eq 0 && "$sfinst_unresolved" -eq 0 && "$SOURCE_KIND" != "checkout" ]]; then
+            sfinst_roots=("$HOME_DIR/.claude")
         fi
         if [[ "$sfinst_unresolved" -eq 1 ]]; then
             EXAMINED=$((EXAMINED + 1))
             echo "MISSING lib/$SOURCE_FINGERPRINT_LIB (could not resolve installed runner root)"
             missing=$((missing + 1))
-        elif [[ -n "$sfinst_root" ]]; then
+        fi
+        for sfinst_root in "${sfinst_roots[@]}"; do
             if [[ -L "$sfinst_root/lib" ]]; then
                 EXAMINED=$((EXAMINED + 1))
                 echo "STALE lib/$SOURCE_FINGERPRINT_LIB (symlinked lib directory)"
@@ -1198,8 +1264,15 @@ if [[ "$MODE" == "check" ]]; then
                         echo "OK lib/$sf_file"
                     fi
                 done
+                # The installed pair as its loader will check it, under each root.
+                if [[ -f "$sfinst_root/lib/$SOURCE_FINGERPRINT_LIB" && -f "$sfinst_root/lib/$SOURCE_FINGERPRINT_MANIFEST" ]] \
+                    && ! sf_err="$(_source_fingerprint_pair_error "$sfinst_root/lib")"; then
+                    EXAMINED=$((EXAMINED + 1))
+                    echo "STALE lib/$SOURCE_FINGERPRINT_LIB ($sf_err under $sfinst_root)"
+                    stale=$((stale + 1))
+                fi
             fi
-        fi
+        done
     fi
     # Paired lib/agy_run.py + manifest completeness for checkout and copied installs (#2064).
     if [[ -f "$SOURCE_DIR/agy-run.py" ]]; then
@@ -1436,6 +1509,17 @@ if _needs_source_fingerprint; then
             exit 2
         fi
     done
+    # The digest itself, for every source kind: with no bundle manifest (a
+    # checkout, a plugin) nothing above compared it (Codex #2227 single-PR pass 1).
+    if ! sf_err="$(_source_fingerprint_pair_error "$SOURCE_DIR/../lib")"; then
+        echo "TAMPERED lib/$SOURCE_FINGERPRINT_LIB ($sf_err)" >&2
+        echo "flow-helpers-install: the shared source fingerprint fails the loaders' check, so the runners" >&2
+        echo "  would refuse to start. REFUSING to install." >&2
+        REASON="source-fingerprint-unverified"
+        emit_provenance
+        echo "FLOW_HELPERS: tampered"
+        exit 5
+    fi
 fi
 # Verify paired lib/agy_run.py + manifest completeness BEFORE mutating the target (#2064).
 if [[ -f "$SOURCE_DIR/agy-run.py" ]]; then

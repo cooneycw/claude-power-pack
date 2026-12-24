@@ -62,9 +62,9 @@ NATIVE_CALLBACKS: Mapping[tuple[str, str], Callable[[Binding], Any]] = probe_nat
 # The files whose bytes ARE the gate and its native steps: run refuses unless
 # each one's bytes equal HEAD's blob for that path (item 3). Neighbouring
 # adapters in lib/host_update are deliberately not listed.
-GATE_PATHS = ("scripts/agy-native-probe.py", "lib/agy_run.py", "lib/host_update/__init__.py",
-              "lib/host_update/probe_authority.py", "lib/host_update/probe_ruling.py",
-              "lib/host_update/probe_native.py")
+GATE_PATHS = ("scripts/agy-native-probe.py", "lib/agy_run.py", "lib/source_fingerprint.py",
+              "lib/host_update/__init__.py", "lib/host_update/probe_authority.py",
+              "lib/host_update/probe_ruling.py", "lib/host_update/probe_native.py")
 
 
 def _git(*args: str) -> subprocess.CompletedProcess | None:
