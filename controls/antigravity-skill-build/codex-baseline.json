@@ -1789,11 +1789,11 @@
         420
       ],
       "candidate": [
-        "87c553b20584cb6bb16849d8c76784fba67a9b7615e2d3d95112e08143d546fb",
+        "ff26be0fc564468590976d29a260e395801111c0aea2e170fa8ab6b2bc81a428",
         420
       ],
-      "source_commit": "80355f5c76176b36a65bf4cae979ba2db1f5737d",
-      "reason": "Approved #2192/#2206 gate-tmp.sh sizing and python3 -I isolation mirrored into Codex skills after merging origin/main (499b9f8c, #2205 + #2148); checksum rows derived from a fresh umask 022 clone Make build."
+      "source_commit": "8723f9f0383d2fd230b87d3e4ebc56c8958ad332",
+      "reason": "issue #2213: umask 0002 mode normalization in scripts/codex-skill-sync.py and lib/host_update/host.py"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1822,11 +1822,11 @@
         493
       ],
       "candidate": [
-        "f459e5f68226ee88104cdd9693ca4ce12277a05abc9326d43b22c0da6b5003cd",
+        "197fb87d9fcaaabc05a86fecdb7a6ce78147f674cba4b53207fcee0f7c1f9fba",
         493
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "source_commit": "8723f9f0383d2fd230b87d3e4ebc56c8958ad332",
+      "reason": "issue #2213: umask 0002 mode normalization in scripts/codex-skill-sync.py and lib/host_update/host.py"
     },
     "flow-auto/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -1921,11 +1921,11 @@
     "flow-auto/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
       "candidate": [
-        "e0a527ceee631b331acacfdca860a756f646046e964f5847771b5986fbd36d4f",
+        "c32c4fc3ea74ba763e7711ae382a163cd0e683aa6819c37bd0787b704d183e95",
         493
       ],
-      "source_commit": "b89f9e10d018a3d4126f3232c346c4903af9aa29",
-      "reason": "Issue #2051 changes the merge helper and coordinator bundled by flow-auto and flow-merge. Checksums come from the same Make build."
+      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
+      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
     },
     "flow-auto/scripts/gh-pr-merge.sh": {
       "baseline": [
@@ -2539,11 +2539,11 @@
         420
       ],
       "candidate": [
-        "17abacb346f3f500c5e09adea7eda81f741d25015ce12e7e3ff4ae5aee4b29f8",
+        "6d74e2fbacaf6af0dafd00cd0d10469f2a7a90e2d94848017f300933359839f5",
         420
       ],
-      "source_commit": "80355f5c76176b36a65bf4cae979ba2db1f5737d",
-      "reason": "Approved #2192/#2206 gate-tmp.sh sizing and python3 -I isolation mirrored into Codex skills after merging origin/main (499b9f8c, #2205 + #2148); checksum rows derived from a fresh umask 022 clone Make build."
+      "source_commit": "8723f9f0383d2fd230b87d3e4ebc56c8958ad332",
+      "reason": "issue #2213: umask 0002 mode normalization in scripts/codex-skill-sync.py and lib/host_update/host.py"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2551,11 +2551,11 @@
         493
       ],
       "candidate": [
-        "f459e5f68226ee88104cdd9693ca4ce12277a05abc9326d43b22c0da6b5003cd",
+        "197fb87d9fcaaabc05a86fecdb7a6ce78147f674cba4b53207fcee0f7c1f9fba",
         493
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "source_commit": "8723f9f0383d2fd230b87d3e4ebc56c8958ad332",
+      "reason": "issue #2213: umask 0002 mode normalization in scripts/codex-skill-sync.py and lib/host_update/host.py"
     },
     "flow-finish/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2716,11 +2716,11 @@
         420
       ],
       "candidate": [
-        "f2cdc1edf79cfc8712905a2ac2b4b193d5b89ef208833b7957ce71400b7d9714",
+        "2ece3695f673bbc314741e67a46f63e2ffe27cc6e372b3067b764a4f8bba1865",
         420
       ],
-      "source_commit": "80355f5c76176b36a65bf4cae979ba2db1f5737d",
-      "reason": "Approved #2192/#2206 gate-tmp.sh sizing and python3 -I isolation mirrored into Codex skills after merging origin/main (499b9f8c, #2205 + #2148); checksum rows derived from a fresh umask 022 clone Make build."
+      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
+      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2779,11 +2779,11 @@
     "flow-merge/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
       "candidate": [
-        "e0a527ceee631b331acacfdca860a756f646046e964f5847771b5986fbd36d4f",
+        "c32c4fc3ea74ba763e7711ae382a163cd0e683aa6819c37bd0787b704d183e95",
         493
       ],
-      "source_commit": "b89f9e10d018a3d4126f3232c346c4903af9aa29",
-      "reason": "Issue #2051 changes the merge helper and coordinator bundled by flow-auto and flow-merge. Checksums come from the same Make build."
+      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
+      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
     },
     "flow-merge/scripts/gh-pr-merge.sh": {
       "baseline": [

@@ -66,6 +66,7 @@ dispositioned below**, down from the 11 #962 recorded.
 | `lib/cicd/smoke.py` | B602 | HIGH | **Accepted** - repository-committed config | 2026-09-20 |
 | `lib/cicd/steps.py` | B602 ×2 | HIGH | **Accepted** - repository-committed config | 2026-09-20 |
 | `lib/cicd/deploy/guardrails.py` | B108 | MEDIUM | **Hazard fixed, finding accepted** - shared path is load-bearing; the open is hardened | 2026-09-20 |
+| `scripts/gh-pr-merge-coordination.py` | B108 ×2 | MEDIUM | **Accepted** - fallback roots only (`mkdtemp` `0700` + lstat/uid/mode verified) | 2026-12-24 |
 | `scripts/pytest-parallel-differential.py` | B314 | MEDIUM | **Accepted** - self-produced XML | 2026-09-20 |
 
 Both `B310` findings were **closed**, not accepted - see the Closed section.
@@ -212,6 +213,24 @@ path itself so a future tidy-up fails there rather than in production.
 **Expires if:** the lock stops needing to exclude other users, or moves out of a
 world-writable directory - at which point the shared path is no longer load-bearing and
 the finding can be fixed rather than accepted.
+
+#### `scripts/gh-pr-merge-coordination.py` - short-path RPC socket fallback roots. **Accepted (#2209).**
+
+`_SHORT_TMP_CANDIDATES = ("/tmp", "/var/tmp")` supplies two short POSIX temp **roots**
+for `tempfile.TemporaryDirectory(prefix="cpp-merge-", dir=root)` when `$TMPDIR` is too
+long for the `AF_UNIX` `sun_path` limit (107 bytes on Linux, 103 on macOS). No
+predictable filename is opened directly in `/tmp` or `/var/tmp`: `mkdtemp` creates a
+fresh randomized `0700` subdirectory, and `_socket_address()` verifies `os.lstat`
+(`S_ISDIR`, non-symlink), `st_uid == os.geteuid()`, and `stat.S_IMODE == 0o700` before
+binding `<dir>/rpc`. Refactoring the literals to dodge Bandit would violate #962.
+
+`tests/test_gh_pr_merge_coordination.py` pins `_SHORT_TMP_CANDIDATES`, verifies the
+`sun_path` byte budget, tests long `$TMPDIR` fallback and symlink/owner/mode refusals,
+and confirms no lease or merge runs when no private socket directory is usable.
+
+**Expires if:** `AF_UNIX` socket staging no longer falls back outside `$TMPDIR`, or if
+any code in `scripts/gh-pr-merge-coordination.py` opens a predictable path directly in
+`/tmp` or `/var/tmp`.
 
 ---
 

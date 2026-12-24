@@ -199,23 +199,26 @@ def baseline():
 
 
 def assert_parity(pinned, candidate, output):
-    assert pinned.main(["--write", "--output-root", str(output / "pinned")]) == 0
+    # Immutable historical generator predates #2213 mode normalization and runs
+    # under 0o022; the current candidate runs under the caller's active umask
+    # and must match exact 0644/0755 modes without masking.
+    previous = os.umask(0o022)
+    try:
+        assert pinned.main(["--write", "--output-root", str(output / "pinned")]) == 0
+    finally:
+        os.umask(previous)
     assert candidate.main(["--write", "--output-root", str(output / "candidate")]) == 0
     left, right = inventory(output / "pinned"), inventory(output / "candidate")
     assert left and left == right, "Codex transform parity differs"
     return right
 
 
-def assert_attribution(data, actual, mask):
-    # Canonical inputs have Git's 0644/0755 modes. The independent generators
-    # above still compare exact output modes. Only this comparison to the
-    # historical 022 measurement removes the extra group-write bit from a
-    # 002-created file; it never normalizes the generator-to-generator oracle.
-    assert mask in (0o022, 0o002)
-    comparable = {p: [row[0], row[1] & ~0o020 if mask == 0o002 else row[1]]
-                  for p, row in actual.items()}
-    delta = {p: comparable.get(p) for p in comparable.keys() | data["members"].keys()
-             if comparable.get(p) != data["members"].get(p)}
+def assert_attribution(data, actual):
+    # Current builds normalize output modes to 0644/0755 independent of umask
+    # (#2213), so compare exact modes directly against the historical 022
+    # baseline with no group-write bit masking.
+    delta = {p: actual.get(p) for p in actual.keys() | data["members"].keys()
+             if actual.get(p) != data["members"].get(p)}
     attributed = data["attributed_input_delta"]
     assert delta == {p: row["candidate"] for p, row in attributed.items()}, json.dumps(delta, sort_keys=True)
     for path, row in attributed.items():
@@ -240,7 +243,7 @@ def test_two_generators_use_independent_parsers_and_identical_inputs(tmp_path, m
         actual = assert_parity(pinned, candidate, tmp_path)
         assert pinned._LINK_PARSER_CACHE and candidate._LINK_PARSER_CACHE
         assert set(pinned._LINK_PARSER_CACHE).isdisjoint(candidate._LINK_PARSER_CACHE)
-        assert_attribution(data, actual, mask)
+        assert_attribution(data, actual)
     finally:
         os.umask(previous)
 
@@ -255,22 +258,24 @@ def _assert_self_bundled_input_variation(tmp_path, mask):
     old_source = canonical_source(tmp_path / "old-inputs")
     new_source = canonical_source(tmp_path / "new-inputs")
     (old_source / "scripts/codex-skill-sync.py").write_bytes(frozen_bytes)
+    # Immutable historical generator runs under 0o022; current generator runs
+    # under the parameterized mask and must emit identical 0644/0755 modes.
     variants = (
-        ("before", frozen_path, old_source),
-        ("after", current_path, new_source),
-        ("frozen-on-after", frozen_path, new_source),
+        ("before", frozen_path, old_source, 0o022),
+        ("after", current_path, new_source, mask),
+        ("frozen-on-after", frozen_path, new_source, 0o022),
     )
     outputs, modules = [], []
-    previous = os.umask(mask)
-    try:
-        for label, code, inputs in variants:
+    for label, code, inputs, run_mask in variants:
+        previous = os.umask(run_mask)
+        try:
             module = load(code, f"self_bundle_{label}_{mask}", inputs)
             output = tmp_path / label
             assert module.main(["--write", "--output-root", str(output)]) == 0
             outputs.append(output)
             modules.append(module)
-    finally:
-        os.umask(previous)
+        finally:
+            os.umask(previous)
     before, after, frozen_after = [inventory(output) for output in outputs]
     assert len(data["members"]) == 404, "the historical population stays immutable"
     expected_members = set(data["members"])
@@ -371,7 +376,7 @@ def test_missing_baseline_is_an_error_not_a_skip(tmp_path, monkeypatch):
         baseline()
 
 
-@pytest.mark.parametrize("mode", [0o666, 0o755])
+@pytest.mark.parametrize("mode", [0o664, 0o666, 0o755])
 def test_changed_output_mode_is_detected(tmp_path, monkeypatch, mode):
     data = baseline()
     pinned = load(CONTROL / data["generator_path"], "agy_mode_pinned")
@@ -394,35 +399,36 @@ def test_changed_output_mode_is_detected(tmp_path, monkeypatch, mode):
         os.umask(previous)
 
 
-@pytest.mark.parametrize("mask", [0o022, 0o002])
-def test_nonempty_attribution_is_consumed_under_both_masks(mask):
+def test_nonempty_attribution_is_consumed():
     data = {"members": {"flow-auto/SKILL.md": ["a" * 64, 0o644]},
             "attributed_input_delta": {"flow-auto/SKILL.md": {
                 "baseline": ["a" * 64, 0o644], "candidate": ["b" * 64, 0o644],
                 "reason": "controlled source input change",
                 "source_commit": "c" * 40}}}
-    actual = {"flow-auto/SKILL.md": ["b" * 64, 0o644 if mask == 0o022 else 0o664]}
+    actual = {"flow-auto/SKILL.md": ["b" * 64, 0o644]}
     assert data["attributed_input_delta"] and actual["flow-auto/SKILL.md"][0] != "a" * 64
-    assert_attribution(data, actual, mask)
+    assert_attribution(data, actual)
 
 
-@pytest.mark.parametrize("mask", [0o022, 0o002])
-@pytest.mark.parametrize("fault", ["hash", "mode", "unexpected-world-write", "missing-delta",
-                                   "reason", "source-commit", "baseline-hash", "baseline-mode"])
-def test_wrong_attribution_is_detected_under_both_masks(mask, fault):
+@pytest.mark.parametrize("fault", ["hash", "mode", "unexpected-group-write", "unexpected-world-write",
+                                   "missing-delta", "reason", "source-commit", "baseline-hash", "baseline-mode"])
+def test_wrong_attribution_is_detected(fault):
     row = {"baseline": ["a" * 64, 0o644], "candidate": ["b" * 64, 0o644],
            "reason": "controlled source input change",
            "source_commit": "c" * 40}
     data = {"members": {"flow-auto/SKILL.md": ["a" * 64, 0o644]},
             "attributed_input_delta": {"flow-auto/SKILL.md": row}}
-    actual = {"flow-auto/SKILL.md": ["b" * 64, 0o644 if mask == 0o022 else 0o664]}
-    assert_attribution(data, actual, mask)
+    actual = {"flow-auto/SKILL.md": ["b" * 64, 0o644]}
+    assert_attribution(data, actual)
     if fault == "hash":
         row["candidate"][0] = "d" * 64
         assert row["candidate"][0] != actual["flow-auto/SKILL.md"][0]
     elif fault == "mode":
         row["candidate"][1] = 0o755
         assert row["candidate"][1] != actual["flow-auto/SKILL.md"][1]
+    elif fault == "unexpected-group-write":
+        actual["flow-auto/SKILL.md"][1] = 0o664
+        assert actual["flow-auto/SKILL.md"][1] & 0o020
     elif fault == "unexpected-world-write":
         actual["flow-auto/SKILL.md"][1] = 0o666
         assert actual["flow-auto/SKILL.md"][1] & 0o002
@@ -442,7 +448,7 @@ def test_wrong_attribution_is_detected_under_both_masks(mask, fault):
         row["source_commit"] = "short"
         assert len(row["source_commit"]) != 40
     with pytest.raises(AssertionError):
-        assert_attribution(data, actual, mask)
+        assert_attribution(data, actual)
 
 
 @pytest.mark.parametrize("field", ["commit", "generator_sha256", "parser_sha256"])
@@ -469,7 +475,7 @@ def test_unattributed_review_helper_input_is_refused(tmp_path):
     current_path = ROOT / "scripts/codex-skill-sync.py"
     clean = assert_parity(load(pinned_path, "review_clean_pinned", source),
                           load(current_path, "review_clean_current", source), tmp_path / "clean")
-    assert_attribution(data, clean, 0o022)
+    assert_attribution(data, clean)
     helper = source / "scripts/counter-model-receipt.py"
     original = helper.read_bytes()
     marker = (ROOT / "tests/fixtures/antigravity/unattributed-review-helper.txt").read_bytes()
@@ -479,4 +485,4 @@ def test_unattributed_review_helper_input_is_refused(tmp_path):
                             load(current_path, "review_bad_current", source), tmp_path / "changed")
     assert changed != clean
     with pytest.raises(AssertionError):
-        assert_attribution(data, changed, 0o022)
+        assert_attribution(data, changed)
