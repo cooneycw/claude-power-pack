@@ -290,12 +290,11 @@ partial-scan mode explicitly.
 | `.claude/commands/flow/deploy.md` | `smoke` | i | captured | PATH handoff before target execution/query boundary |
 | `.claude/commands/flow/deploy.md` | `verify` | i | captured | PATH handoff before target execution/query boundary |
 | `.claude/commands/flow/deploy.md` | `verify` | i | captured | PATH handoff before target execution/query boundary |
-| `.claude/commands/flow/doctor.md` | `(reference)` | ii | not required | reference to module/import root, no dispatched subcommand |
-| `.claude/commands/flow/doctor.md` | `detect` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/flow/doctor.md` | `detect` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `.claude/commands/flow/doctor.md` | `check` | i | captured | PATH handoff before target execution/query boundary |
-| `.claude/commands/flow/doctor.md` | `doctor-ci` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/flow/finish.md` | `flow-host` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/flow/merge.md` | `flow-host` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/flow/doctor.md` | `doctor-ci` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/flow/finish.md` | `flow-host` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/flow/merge.md` | `flow-host` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `.claude/commands/project/init.md` | `checks` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
 | `.claude/commands/project/init.md` | `detect` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
 | `.claude/commands/project/init.md` | `provider` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
@@ -362,14 +361,13 @@ partial-scan mode explicitly.
 | `codex/skills/flow-deploy/reference.md` | `smoke` | i | captured | PATH handoff before target execution/query boundary |
 | `codex/skills/flow-deploy/reference.md` | `verify` | i | captured | PATH handoff before target execution/query boundary |
 | `codex/skills/flow-deploy/reference.md` | `verify` | i | captured | PATH handoff before target execution/query boundary |
-| `codex/skills/flow-doctor/reference.md` | `(reference)` | ii | not required | reference to module/import root, no dispatched subcommand |
-| `codex/skills/flow-doctor/reference.md` | `detect` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/flow-doctor/reference.md` | `detect` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `codex/skills/flow-doctor/reference.md` | `check` | i | captured | PATH handoff before target execution/query boundary |
-| `codex/skills/flow-doctor/reference.md` | `doctor-ci` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `codex/skills/flow-finish/reference.md` | `flow-host` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/flow-doctor/reference.md` | `doctor-ci` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/flow-finish/reference.md` | `flow-host` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `codex/skills/flow-finish/scripts/flow-finish-gate.sh` | `(reference)` | ii | not required | reference to module/import root, no dispatched subcommand |
 | `codex/skills/flow-finish/scripts/flow-finish-gate.sh` | `dispatcher` | i | captured | PATH handoff before target execution/query boundary |
-| `codex/skills/flow-merge/reference.md` | `flow-host` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/flow-merge/reference.md` | `flow-host` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `codex/skills/flow-merge/scripts/flow-finish-gate.sh` | `(reference)` | ii | not required | reference to module/import root, no dispatched subcommand |
 | `codex/skills/flow-merge/scripts/flow-finish-gate.sh` | `dispatcher` | i | captured | PATH handoff before target execution/query boundary |
 | `codex/skills/project-init/reference.md` | `checks` | ii | not required | record/generation or fixed CPP probes; no target-configured step |

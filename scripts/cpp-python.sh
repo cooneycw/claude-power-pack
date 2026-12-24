@@ -10,7 +10,7 @@
 #   "$CPP_DIR/scripts/cpp-python.sh" -m lib.creds get "$@"
 #
 # Usage:
-#   cpp-python.sh [--system] [--uv-python VERSION] [--uv-env DIR]
+#   cpp-python.sh [--system | --existing-env] [--uv-python VERSION] [--uv-env DIR]
 #                 ( -m lib.<module> [args...] | -c CODE [args...] )
 #
 #   -m lib.<module>     run a CPP module (dotted identifiers under `lib` only)
@@ -19,6 +19,10 @@
 #                       the import path, not what the code does
 #   --system            use the system python3 (3.11+) instead of uv - the form
 #                       /cpp:init needs before uv is known to exist
+#   --existing-env      use CPP's environment as it stands: <root>/.venv/bin/python,
+#                       never uv. Nothing is created or synced, so a DIAGNOSTIC
+#                       can run without changing what it is diagnosing; refused
+#                       when that interpreter is absent
 #   --uv-python VERSION pass `--python VERSION --no-python-downloads` to uv
 #   --uv-env DIR        CPP's own uv environment directory (set AFTER the scrub)
 #
@@ -246,11 +250,16 @@ fi
 
 # --- Arguments ---------------------------------------------------------------
 cppl_system=0
+cppl_existing=0
 cppl_uv_python=""
 cppl_uv_env=""
 cppl_mode=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
+        --existing-env)
+            cppl_existing=1
+            shift
+            ;;
         --system)
             cppl_system=1
             shift
@@ -288,6 +297,12 @@ fi
 # worse Python parser.
 cppl_py_args=("$cppl_mode" "$@")
 
+if [ "$cppl_existing" -eq 1 ] && [ "$cppl_system" -eq 1 ]; then
+    refuse "--existing-env and --system name two different interpreters; give one"
+fi
+if [ "$cppl_existing" -eq 1 ] && { [ -n "$cppl_uv_python" ] || [ -n "$cppl_uv_env" ]; }; then
+    refuse "--existing-env does not use uv; --uv-python and --uv-env do not apply"
+fi
 if [ "$cppl_system" -eq 1 ] && { [ -n "$cppl_uv_python" ] || [ -n "$cppl_uv_env" ]; }; then
     refuse "--system does not use uv; --uv-python and --uv-env do not apply"
 fi
@@ -315,6 +330,21 @@ for cppl_name in "${cppl_caller_names[@]}"; do
         *) cppl_handoff+=("CPP_CALLER_${cppl_name}=" "CPP_CALLER_${cppl_name}_PRESENT=") ;;
     esac
 done
+
+if [ "$cppl_existing" -eq 1 ]; then
+    # CPP's environment exactly as it stands. uv is never started, so nothing is
+    # created, repaired or synced: a diagnostic must not change what it reports on.
+    # The interpreter is run by its path INSIDE the environment (a venv's python is
+    # normally a symlink to a base interpreter elsewhere, and following it would
+    # lose the environment); the root is CPP's own tree, which a consumer does not
+    # write, so that link is trusted as the rest of the root is.
+    cppl_python_bin="$cppl_root/.venv/bin/python"
+    if [ ! -f "$cppl_python_bin" ] || [ ! -x "$cppl_python_bin" ]; then
+        refuse "no CPP environment at $cppl_root/.venv (--existing-env never creates one)"
+    fi
+    exec "$cppl_env_bin" "${cppl_scrub[@]}" "${cppl_handoff[@]}" "PYTHONPATH=$cppl_root" \
+        "$cppl_python_bin" -P -B "${cppl_py_args[@]}"
+fi
 
 if [ "$cppl_system" -eq 1 ]; then
     cppl_python_bin="$(trusted_tool python3)" || refuse "no python3 outside the working tree on PATH"

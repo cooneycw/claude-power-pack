@@ -10,8 +10,8 @@ the broken shape (bare python3, PYTHONPATH inside lib/) is a red test, not
 plausible-looking prose. Execution is the assertion.
 
 Extraction remains section-scoped: exactly two approved executable commands,
-baseline with summary then plain verify. Both the legacy and CPP 3.11 isolated
-runner shapes are named explicitly. Empty, malformed, extra or reordered pairs
+baseline with summary then plain verify. The two launcher spellings (plain, and
+pinned to uv's Python 3.11) are named explicitly. Empty, malformed, extra or reordered pairs
 are refused rather than silently filtered out. Committed mutated documents below
 are negative controls for the extractor; the real documented pair still executes.
 
@@ -29,7 +29,12 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_cicd_verify_invocation import CPP_VERIFY, LEGACY_VERIFY, VERIFY_PREFIXES
+from tests.test_cicd_verify_invocation import (
+    ISOLATED_CPP_VERIFY,
+    LAUNCHER_CPP_VERIFY,
+    LAUNCHER_VERIFY_PREFIXES,
+    LEGACY_VERIFY,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 AUTO_MD = ROOT / ".claude" / "commands" / "flow" / "auto.md"
@@ -72,16 +77,18 @@ def extract_verify_invocations(text: str | None = None) -> list[str]:
         if "-m lib.cicd verify" in line and not line.lstrip().startswith("#")
     ]
     assert len(lines) == 2, f"expected EXACTLY the Step-7b verify pair, found {len(lines)}: {lines!r}"
-    assert lines[0] in [prefix + " --baseline --summary" for prefix in VERIFY_PREFIXES], "invalid baseline invocation"
-    assert lines[1] in VERIFY_PREFIXES, "invalid plain verify invocation or reordered pair"
+    assert lines[0] in [prefix + " --baseline --summary" for prefix in LAUNCHER_VERIFY_PREFIXES], (
+        "invalid baseline invocation"
+    )
+    assert lines[1] in LAUNCHER_VERIFY_PREFIXES, "invalid plain verify invocation or reordered pair"
     return lines
 
 
 def test_extraction_is_section_scoped_and_exact() -> None:
     lines = extract_verify_invocations()
     assert len(lines) == 2
-    assert lines[0] == CPP_VERIFY + " --baseline --summary"
-    assert lines[1] == CPP_VERIFY
+    assert lines[0] == LAUNCHER_CPP_VERIFY + " --baseline --summary"
+    assert lines[1] == LAUNCHER_CPP_VERIFY
 
 
 def _owned_document(lines):
@@ -92,7 +99,7 @@ def _owned_document(lines):
     )
 
 
-@pytest.mark.parametrize("prefix", VERIFY_PREFIXES)
+@pytest.mark.parametrize("prefix", LAUNCHER_VERIFY_PREFIXES)
 def test_owned_correct_pair_is_accepted(prefix):
     lines = [prefix + " --baseline --summary", prefix]
     assert extract_verify_invocations(_owned_document(lines)) == lines
@@ -105,28 +112,33 @@ def test_owned_correct_pair_is_accepted(prefix):
         "extra",
         "reordered",
         "bare-python",
-        "wrong-project",
-        "wrong-pythonpath",
-        "download",
-        "handoff",
+        "inline-shape",
+        "wrong-launcher",
+        "wrong-root",
+        "wrong-pin",
+        "foreign-option",
         "malformed",
     ],
 )
 def test_committed_document_mutations_are_refused(mutation):
-    lines = [CPP_VERIFY + " --baseline --summary", CPP_VERIFY]
+    lines = [LAUNCHER_CPP_VERIFY + " --baseline --summary", LAUNCHER_CPP_VERIFY]
     if mutation == "empty":
         lines = []
     elif mutation == "extra":
-        lines.append(CPP_VERIFY)
+        lines.append(LAUNCHER_CPP_VERIFY)
     elif mutation == "reordered":
         lines.reverse()
     else:
+        launcher = '"$CPP_DIR/scripts/cpp-python.sh" --uv-python 3.11'
         old, new = {
-            "bare-python": ('uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" python', "python3"),
-            "wrong-project": ('--project "$CPP_DIR"', '--project "$OTHER_PROJECT"'),
-            "wrong-pythonpath": ('PYTHONPATH="$CPP_DIR:', 'PYTHONPATH="$CPP_DIR/lib:'),
-            "download": ("--no-python-downloads ", ""),
-            "handoff": ("env -u UV_PROJECT_ENVIRONMENT ", ""),
+            # the system interpreter in place of the launcher
+            "bare-python": (launcher, "python3"),
+            # the #2148 inline shape: isolated, but not what the document writes any more (#2208)
+            "inline-shape": (LAUNCHER_CPP_VERIFY, ISOLATED_CPP_VERIFY),
+            "wrong-launcher": ("cpp-python.sh", "other-python.sh"),
+            "wrong-root": ('"$CPP_DIR/', '"$PWD/'),
+            "wrong-pin": ("--uv-python 3.11", "--uv-python 3.12"),
+            "foreign-option": (" -m lib.cicd", " --bogus -m lib.cicd"),
             "malformed": ("--baseline --summary", "--baseline --summary ; echo hidden"),
         }[mutation]
         assert old in lines[0]
@@ -204,7 +216,7 @@ def test_extractor_controls_distinguish_the_committed_blind_anchor():
     blind = runpy.run_path(str(ROOT / "tests/fixtures/step9_verify_contract/blind_extractor.py"))[
         "extract_verify_invocations"
     ]
-    good = _owned_document([CPP_VERIFY + " --baseline --summary", CPP_VERIFY])
+    good = _owned_document([LAUNCHER_CPP_VERIFY + " --baseline --summary", LAUNCHER_CPP_VERIFY])
     assert blind(good) == extract_verify_invocations(good)
     bad = _owned_document([])
     with pytest.raises(AssertionError):

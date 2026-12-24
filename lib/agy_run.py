@@ -73,6 +73,11 @@ from typing import Any, Callable
 # Ordered oldest-to-newest (newest last); every entry must be backed by a
 # committed docs/measurements/agy-run/*-live-<version>.md log (#2188).
 AGY_MEASURED_VERSIONS: tuple[str, ...] = ("1.6.2",)
+# Closed set of every AGY CLI version ever live-measured with a committed
+# docs/measurements/agy-run/*-live-<version>.md log on CPP main (#2230).
+# Used by live receipt validation so historical measured=true receipts for
+# retired measured versions stay valid without trusting files from a reviewed branch.
+AGY_HISTORICAL_MEASURED_VERSIONS: tuple[str, ...] = ("1.5.30", "1.6.2")
 PACKET_SCHEMA = "agy-run/1"
 EXEC_PACKET_SCHEMA = "agy-run-exec/1"
 STATUS_SCHEMA = "agy-run-status/1"
@@ -427,6 +432,13 @@ def version_is_measured(version: object) -> bool:
     """Whether a version is in the measured set: EVIDENCE of what was live-tested,
     not a gate (#2220). An unmeasured version runs with a warning."""
     return isinstance(version, str) and version in AGY_MEASURED_VERSIONS
+
+
+def version_was_ever_measured(version: object) -> bool:
+    """Whether a version is in the current or historical CPP measured sets (#2230)."""
+    return isinstance(version, str) and (
+        version in AGY_MEASURED_VERSIONS or version in AGY_HISTORICAL_MEASURED_VERSIONS
+    )
 
 
 def is_version_token(version: object) -> bool:

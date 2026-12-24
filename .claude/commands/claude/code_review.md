@@ -26,11 +26,11 @@ If that fails, stop and report it; never review without task context. Run:
 python3 ~/.claude/scripts/claude-run.py code-review --root REPOSITORY --base BASE --output /tmp/claude-review-UNIQUE.json < /tmp/claude-context-UNIQUE.md
 ```
 
-On exit 0, relay the packet's `answer` attributed to the packet's `model` and
-`cli_version`, then add labelled triage (agree, disagree with reason, or defer
-to the Nit Store). To record a counter-model receipt, pass the packet's
-`session_id` (and `claude_projects_dir` when set) to
-`~/.claude/scripts/counter-model-receipt.py write --scope diff-only --reviewer-session-id SESSION_ID`.
+On exit 0, relay the packet's `answer` attributed to `model` and `cli_version`,
+with labelled triage (agree, disagree with reason, or defer to Nit Store). To
+record a receipt, run
+`~/.claude/scripts/counter-model-receipt.py write --scope diff-only --review-base BASE --reviewer-claude-packet /tmp/claude-review-UNIQUE.json`
+(add `--claude-projects-dir` for custom roots).
 
 On exit 3, report the `CLAUDE_RUN: refused (...)` reason verbatim and claim no
 review. See `docs/scripts/claude-run.md`.

@@ -18,6 +18,7 @@ over their word budgets, and the owner chose one launcher over raising them.
 "$CPP_DIR/scripts/cpp-python.sh" -c 'from lib.cicd.detector import detect_framework; ...'
 "$CPP_DIR/scripts/cpp-python.sh" --system -c 'import sys; from lib.x import y; ...'
 "$CPP_DIR/scripts/cpp-python.sh" --uv-python 3.11 --uv-env "$RUNTIME/venv" -m lib.cicd host-ci
+"$CPP_DIR/scripts/cpp-python.sh" --existing-env -m lib.cicd doctor-ci --path "$PWD"
 ```
 
 Documents call it by checkout path. Like every executable directly under
@@ -77,6 +78,17 @@ caller's own command, which must run in the environment it was typed in and
 not in CPP's isolated one. It restores each name exactly (set when the caller
 had it, removed when not) and drops every `CPP_CALLER_*` and
 `CPP_RUNNER_TARGET_*` variable, so the command sees none of them.
+
+`--existing-env` exists so a DIAGNOSTIC can refuse to mutate. It runs
+`<root>/.venv/bin/python -P -B` by absolute path under the same scrub and pinned
+`PYTHONPATH`, and never starts uv, so nothing is created, repaired or synced:
+`/flow:doctor` reports on CPP's environment and must not change it. When that
+interpreter is absent or not executable the launcher refuses, and says the mode
+never creates one. The interpreter is run by its path inside the environment.
+A venv's `python` is normally a symbolic link to a base interpreter outside the
+root, so the link is followed by the kernel as usual and not rejected: refusing
+links would refuse every real environment, and the root is CPP's own tree,
+which a consumer does not write.
 
 ### How it finds the CPP root
 

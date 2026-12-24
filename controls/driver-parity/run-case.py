@@ -119,6 +119,18 @@ def materialize(root: Path, mode: str) -> None:
     elif mode == "mirror-entry-point":
         (mirror.parent / "reference.md").write_text(mirror.read_text())
         mirror.write_text("# An unrelated entry point.\n")
+    elif mode.startswith("mirror-checkout-"):
+        # #2208: the launcher at its exact checkout address is a checkout launch; any other
+        # helper at a checkout address, or a launcher line the launcher would refuse, is not.
+        line = {
+            "mirror-checkout-launcher": '"$CPP_DIR/scripts/cpp-python.sh" --uv-python 3.11 -m lib.cicd verify',
+            "mirror-checkout-launcher-code": '"${CPP_DIR}/scripts/cpp-python.sh" -c "import lib.cicd"',
+            "mirror-checkout-other-helper": '"$CPP_DIR/scripts/parity-other-helper.sh" check',
+            "mirror-checkout-launcher-foreign-option": '"$CPP_DIR/scripts/cpp-python.sh" --bogus -m lib.cicd verify',
+            "mirror-checkout-launcher-wrong-root": '"$PWD/scripts/cpp-python.sh" -m lib.cicd verify',
+            "mirror-checkout-launcher-not-a-module": '"$CPP_DIR/scripts/cpp-python.sh" -m os',
+        }[mode]
+        append(mirror, line)
     elif mode == "mirror-installed-paths":
         prefix = "${CPP_SKILL_DIR:-/dev/null}/scripts/"
         assert prefix in mirror.read_text()
