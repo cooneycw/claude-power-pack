@@ -675,6 +675,9 @@ def test_pre_child_rows_require_each_actual_driver_call(tmp_path: Path, driver: 
     ("'$CPP_DIR/scripts/cpp-python.sh' -m lib.cicd verify", False),
     ('"\\$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd verify', False),
     ('\\$CPP_DIR/scripts/cpp-python.sh -m lib.cicd verify', False),
+    # an apostrophe inside double quotes opens no single-quoted string
+    ('MSG="don\'t" "$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd verify', True),
+    ("X=\"it's\" '$CPP_DIR/scripts/cpp-python.sh' -m lib.cicd verify", False),
     ('"$CPP_DIR/scripts/cpp-python.sh" --existing-env --system -m lib.cicd verify', False),
 ])
 def test_checkout_launch_needs_a_path_the_shell_expands(line: str, credited: bool) -> None:

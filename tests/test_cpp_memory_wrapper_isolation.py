@@ -112,3 +112,31 @@ def test_an_interpreter_without_the_safe_path_flag_still_runs_cpps_ledger(tmp_pa
     assert ran.returncode == 0, ran.stdout + ran.stderr
     assert (tmp_path / "first-flag").read_text(encoding="utf-8").strip() == "-I"
     assert "backend" in json.loads(ran.stdout)
+
+
+def test_the_isolated_fallback_still_sees_the_users_own_site_packages(tmp_path: Path) -> None:
+    """-I drops the user site, where a `pip install --user` psycopg lives; the fallback adds it
+    back, so an older host does not silently fall to the local store. Measured with a marker
+    module in a throwaway user base, never the real one."""
+    home, consumer, _ = _consumer(tmp_path)
+    base = tmp_path / "userbase"
+    probe = subprocess.run(
+        [sys.executable, "-c", "import site; print(site.getusersitepackages())"],
+        env={**os.environ, "PYTHONUSERBASE": str(base)}, capture_output=True, text=True, check=True)
+    user_site = Path(probe.stdout.strip())
+    assert user_site.is_relative_to(base), user_site
+    user_site.mkdir(parents=True)
+    seen = tmp_path / "user-site-seen"
+    (user_site / "sitecustomize_marker.pth").write_text(
+        f"import pathlib; pathlib.Path({str(seen)!r}).write_text('seen')\n", encoding="utf-8")
+    old = tmp_path / "old-python"
+    old.write_text(
+        '#!/bin/bash\ncase "$1" in -P) exit 2 ;; esac\n'
+        f'exec env PYTHONUSERBASE="{base}" "{sys.executable}" "$@"\n', encoding="utf-8")
+    old.chmod(0o755)
+    env = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
+    env.update(HOME=str(home), CPP_MEMORIES_BACKEND="local", CPP_MEMORY_PYTHON=str(old))
+    ran = subprocess.run(["bash", str(WRAPPER), "ping"], cwd=consumer, env=env, capture_output=True, text=True,
+                         timeout=120, check=False)
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    assert seen.is_file(), "the isolated fallback did not add the user's site-packages back"

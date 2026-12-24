@@ -28,14 +28,15 @@ export PYTHONPATH="${REPO_ROOT}"
 
 # Start lib.cpp_memory with the given interpreter. -P (Python 3.11+) drops the working
 # directory from the import path. An older interpreter has no -P: it runs isolated (-I, which
-# also ignores PYTHONPATH and the user site), with the checkout put on the path by hand.
+# also ignores PYTHONPATH and the user site), with the checkout put on the path by hand and
+# the user's own site-packages added back, where a `pip install --user` psycopg lives.
 run_ledger() {
   local py="$1"
   shift
   if "$py" -P -c pass 2>/dev/null; then
     exec "$py" -P -m lib.cpp_memory "$@"
   fi
-  exec "$py" -I -c 'import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); runpy.run_module("lib.cpp_memory", run_name="__main__", alter_sys=True)' "$REPO_ROOT" "$@"
+  exec "$py" -I -c 'import runpy, site, sys; site.addsitedir(site.getusersitepackages()); sys.path.insert(0, sys.argv.pop(1)); runpy.run_module("lib.cpp_memory", run_name="__main__", alter_sys=True)' "$REPO_ROOT" "$@"
 }
 
 # Python selection order:

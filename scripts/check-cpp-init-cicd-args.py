@@ -42,10 +42,11 @@ INTERPRETER_FLAGS = re.compile(r"-[BdEiIOPqsSuvx]+")
 SAFE_PATH_FLAGS = frozenset("PI")
 #: A literal launch in running text or a Python string, with or without those flags.
 #: CPP's audited launcher (scripts/cpp-python.sh, issue #2233) and the options it takes
-#: before -m: `--system`, and `--uv-python` / `--uv-env` with one value each.
+#: before -m: `--system` or `--existing-env`, or `--uv-python` / `--uv-env` with one value
+#: each. It refuses both interpreter flags together, and a uv option beside either.
 LAUNCHER = "cpp-python.sh"
 LAUNCHER_VALUE_OPTIONS = frozenset({"--uv-python", "--uv-env"})
-LAUNCHER_FLAG_OPTIONS = frozenset({"--system"})
+LAUNCHER_FLAG_OPTIONS = frozenset({"--system", "--existing-env"})
 LAUNCH_TEXT = re.compile(
     r"\bpython[\d.]*(?:\s+-[BdEiIOPqsSuvx]+)*\s+-m\s+lib\.cicd\b"
     r"|cpp-python\.sh[\"']?(?:\s+--[a-z-]+(?:\s+[^-\s]\S*)?)*\s+-m\s+lib\.cicd\b")
@@ -357,13 +358,18 @@ def through_launcher(words, index):
     if index < 2 or words[index - 1] != "-m":
         return False
     cursor = index - 2
+    flags, values = set(), set()
     while cursor >= 1:
         if words[cursor] in LAUNCHER_FLAG_OPTIONS:
+            flags.add(words[cursor])
             cursor -= 1
         elif words[cursor - 1] in LAUNCHER_VALUE_OPTIONS:
+            values.add(words[cursor - 1])
             cursor -= 2
         else:
             break
+    if len(flags) > 1 or (flags and values):
+        return False  # a combination the launcher refuses starts nothing
     return cursor >= 0 and Path(words[cursor]).name == LAUNCHER
 
 

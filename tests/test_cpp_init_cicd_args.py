@@ -226,7 +226,7 @@ def test_a_direct_python_launch_in_the_document_is_a_finding(tmp_path, direct):
 
 @pytest.mark.parametrize("options", [
     "", " --system", ' --uv-python 3.11', ' --uv-env "$RUNTIME/venv"',
-    ' --uv-python 3.11 --uv-env "$RUNTIME/venv"', ' --system --uv-python 3.11',
+    ' --uv-python 3.11 --uv-env "$RUNTIME/venv"', ' --existing-env',
 ])
 def test_launcher_with_its_own_options_is_the_document_launcher(tmp_path, options):
     cases.populate(tmp_path, "good-basic")
@@ -240,6 +240,9 @@ def test_launcher_with_its_own_options_is_the_document_launcher(tmp_path, option
 
 @pytest.mark.parametrize("line, finding", [
     (LAUNCHER + " --bogus -m lib.cicd detect --json", "unrecognized lib.cicd launcher"),
+    # combinations the launcher itself refuses
+    (LAUNCHER + " --system --uv-python 3.11 -m lib.cicd detect --json", "unrecognized lib.cicd launcher"),
+    (LAUNCHER + " --existing-env --system -m lib.cicd detect --json", "unrecognized lib.cicd launcher"),
     (LAUNCHER + " --uv-python -m lib.cicd detect --json", "unrecognized lib.cicd launcher"),
     ("$CPP_DIR/scripts/other-python.sh -m lib.cicd detect --json", "unrecognized lib.cicd launcher"),
     (LAUNCHER + " -m lib.cicd detect --no-such-flag", "arguments rejected by real"),

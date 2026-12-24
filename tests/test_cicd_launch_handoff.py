@@ -68,20 +68,29 @@ LAUNCHER_VALUE_OPTIONS = frozenset({"--uv-python", "--uv-env"})
 
 def expanded_as_written(path: str, statement: str) -> bool:
     """Whether `statement` spells `path` so that the shell EXPANDS its variable, at EVERY place
-    it appears: bare, or inside one pair of double quotes, never behind a backslash and never
-    in single quotes. shlex has already dropped the quoting, so `'$CPP_DIR'/scripts/x`,
+    it appears: bare, or inside double quotes, never behind a backslash and never in single
+    quotes. shlex has already dropped the quoting, so `'$CPP_DIR'/scripts/x`,
     `'$CPP_DIR/scripts/x'` and `\\$CPP_DIR/scripts/x` would otherwise read as the launcher's
     token while naming a literal, relative path. Every occurrence must expand, so an expanding
-    copy in an unrelated assignment cannot vouch for a literal command word."""
+    copy in an unrelated assignment cannot vouch for a literal command word. The quoting is
+    followed as the shell follows it: an apostrophe inside double quotes opens nothing."""
     found = False
     for match in re.finditer(re.escape(path), statement):
-        before = statement[:match.start()]
-        if before.endswith('"'):
-            before = before[:-1]
-        if before.endswith(("\\", "'")) or statement[match.end():match.end() + 1] == "'":
-            return False
-        if before.count("'") % 2:
-            return False  # inside a single-quoted string
+        state, index = "", 0
+        while index < match.start():
+            char = statement[index]
+            if state == "'":
+                if char == "'":
+                    state = ""
+            elif char == "\\":
+                index += 1  # the next character is literal
+            elif char == "'" and not state:
+                state = "'"
+            elif char == '"':
+                state = "" if state else '"'
+            index += 1
+        if state == "'" or index > match.start():
+            return False  # single-quoted, or its `$` was the escaped character
         found = True
     return found
 
