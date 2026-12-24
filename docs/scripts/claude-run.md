@@ -51,8 +51,11 @@ claude-run.py validate    --input PACKET
    on a stalled mount does not move or block the fingerprint. The
    nested-repository probe opens its directory beneath the root the same way,
    and walks a `.git` file's `gitdir:` target one component at a time without
-   following links; a target through any symlink means the directory is not
-   treated as a nested repository and is fingerprinted as ordinary content. Every entry is classified with lstat
+   following links (search permission suffices). A target through any symlink
+   means the directory is not treated as a nested repository: its directories
+   are walked and bound, and its files are bound as git lists them. The walks
+   open each directory beneath the root and close it at once, so a wide
+   checkout needs only a few descriptors. Every checkout entry is classified with lstat
    before anything opens it, and a file is read only after it is proven a
    regular file (and still the same one once open), so a FIFO, socket or
    device is recorded by type and mode and never opened. A root ref (`HEAD`,
@@ -67,9 +70,11 @@ claude-run.py validate    --input PACKET
    call the fingerprint makes is bounded by `GIT_TIMEOUT_SECONDS` (120 s, about
    ten times the slowest call measured on a loaded host): a FIFO where git
    itself expects a file (`CHERRY_PICK_HEAD`, the index, config) refuses with
-   "git did not answer within 120 s (git <command>)" instead of hanging the run. Every field
-   is length-framed, and every stored value names its kind (absent, file or
-   link), so two different file sets cannot hash alike.
+   "git did not answer within 120 s (git <command>)" instead of hanging the run. Every
+   checkout entry and every stored git-dir value is length-framed and names
+   its kind (absent, file or link), so two different file sets cannot hash
+   alike; git's own NUL-terminated listings (the index, status, config
+   entries) are hashed as git prints them.
 
    **What the source fingerprint claims (#2227, design B).** Both runners call
    one implementation, `lib/source_fingerprint.py`, verified by digest before

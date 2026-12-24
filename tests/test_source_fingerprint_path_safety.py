@@ -249,14 +249,19 @@ def _entry_digest(root_fd: int, rel: str) -> str:
     return digest.hexdigest()
 
 
-def test_read_regular_beneath_reads_and_reports_absence(tree) -> None:
+def test_open_parent_beneath_reports_absence(tree) -> None:
     _root, fd = tree
-    assert sf._read_regular_beneath(fd, "pkg/data.txt") == b"inside\n"
-    assert sf._read_regular_beneath(fd, "pkg/nope") is None
-    assert sf._read_regular_beneath(fd, "nope/data.txt") is None
+    parent, outcome, name, depth = sf._open_parent_beneath_at(fd, [b"pkg", b"data.txt"])
+    assert (outcome, name, depth) == ("ok", b"data.txt", 1) and parent is not None
+    try:
+        assert sf._read_regular_at(parent, name) == b"inside\n"
+        assert sf._read_regular_at(parent, b"nope") is None
+    finally:
+        os.close(parent)
+    assert sf._open_parent_beneath_at(fd, [b"nope", b"data.txt"])[:2] == (None, "missing")
 
 
-def test_read_regular_beneath_refuses_a_symlinked_ancestor(tree, tmp_path: Path) -> None:
+def test_open_parent_beneath_stops_at_a_symlinked_ancestor(tree, tmp_path: Path) -> None:
     root, fd = tree
     outside = tmp_path / "outside"
     outside.mkdir()
@@ -264,36 +269,37 @@ def test_read_regular_beneath_refuses_a_symlinked_ancestor(tree, tmp_path: Path)
     os.rename(root / "pkg", root / "pkg.real")
     (root / "pkg").symlink_to(outside, target_is_directory=True)
     assert (root / "pkg" / "data.txt").read_bytes() == b"outside\n"  # precondition
-    with pytest.raises(sf._NotRegularFile, match="ancestor-link"):
-        sf._read_regular_beneath(fd, "pkg/data.txt")
+    parent, outcome, name, depth = sf._open_parent_beneath_at(fd, [b"pkg", b"data.txt"])
+    assert parent is not None
+    os.close(parent)
+    assert (outcome, name, depth) == ("ancestor-link", b"pkg", 0)
     first = _entry_digest(fd, "pkg/data.txt")
     (outside / "data.txt").write_bytes(b"outside, changed\n")
     assert _entry_digest(fd, "pkg/data.txt") == first
 
 
-def test_read_regular_beneath_refuses_a_final_symlink(tree, tmp_path: Path) -> None:
+def test_read_regular_at_refuses_a_final_symlink(tree) -> None:
     root, fd = tree
     (root / "link").symlink_to(root / "pkg" / "data.txt")
     with pytest.raises(sf._NotRegularFile):
-        sf._read_regular_beneath(fd, "link")
+        sf._read_regular_at(fd, b"link")
 
 
 def test_read_regular_limit_and_prefix(tree) -> None:
     _root, fd = tree
-    with pytest.raises(sf.FingerprintRefused, match="larger than"):
-        sf._read_regular_beneath(fd, "pkg/data.txt", limit=3)
     pkg = os.open("pkg", os.O_RDONLY | os.O_DIRECTORY, dir_fd=fd)
     try:
+        with pytest.raises(sf.Refused, match="larger than"):
+            sf._read_regular_at(pkg, b"data.txt", limit=3)
         assert sf._read_regular_at(pkg, b"data.txt", prefix=2) == b"in"
     finally:
         os.close(pkg)
 
 
-def test_non_canonical_paths_refuse(tree) -> None:
-    _root, fd = tree
+def test_non_canonical_paths_refuse() -> None:
     for rel in ("../x", "pkg/../../x", ""):
-        with pytest.raises(sf.FingerprintRefused):
-            sf._read_regular_beneath(fd, rel)
+        with pytest.raises(sf.Refused):
+            sf._rel_components(rel)
 
 
 def test_frame_length_prefix_separates_boundaries() -> None:
@@ -518,11 +524,7 @@ def test_nested_repository_probes_never_open_a_checkout_path_by_name(tmp_path: P
         opened.append(Path(path))
         return real_open_dir(path)
 
-    def no_path_probe(path: Path) -> bool:
-        raise AssertionError(f"a nested repository was probed by pathname: {path}")
-
     monkeypatch.setattr(sf, "_open_dir", recording)
-    monkeypatch.setattr(sf, "_probe_head", no_path_probe)
     sf.source_fingerprint(root)
     # The checkout's own git dir is a location the run trusts; the working tree is not.
     in_tree = [p for p in opened if p != root and root in p.parents and root / ".git" not in (p, *p.parents)]
@@ -627,6 +629,10 @@ def test_a_searchable_unreadable_parent_does_not_block_the_fingerprint(tmp_path:
     """MEDIUM: fingerprinting the root opened root.parent, which needs read permission."""
     parent = tmp_path / "parent"
     root = _new_repo(parent / "repo", {"a.txt": b"a\n"})
+    # A non-ignored linked worktree inside the checkout: its .git file holds an
+    # ABSOLUTE gitdir: through the search-only parent (native review MEDIUM).
+    _git(root, "worktree", "add", "-q", "-b", "inner", str(root / "inner"))
+    assert (root / "inner" / ".git").read_text().startswith(f"gitdir: {root}")  # precondition
     first = sf.source_fingerprint(root)
     parent.chmod(0o311)  # search, no listing
     try:
@@ -666,3 +672,30 @@ def test_the_directory_walk_never_lists_a_directory_by_path(tmp_path: Path, monk
     dirs = sf._non_ignored_worktree_dirs(root)
     assert dirs == ["d", "d/e"], dirs
     assert calls and all(isinstance(arg, int) for arg in calls), calls
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs a child process with its own rlimit")
+def test_a_wide_checkout_fingerprints_under_a_low_descriptor_limit(tmp_path: Path) -> None:
+    """Native review HIGH: the level walk held one descriptor per directory of two levels."""
+    root = _new_repo(tmp_path / "repo", {f"d{i:03d}/s/f.txt": b"x\n" for i in range(300)})
+    probe = textwrap.dedent(
+        """
+        import resource, sys
+        from pathlib import Path
+        sys.path.insert(0, sys.argv[1])
+        from lib import source_fingerprint as claude_run
+        hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
+        resource.setrlimit(resource.RLIMIT_NOFILE, (64, hard))
+        try:
+            fp = claude_run.source_fingerprint(Path(sys.argv[2]))
+        except claude_run.Refused as exc:
+            print("REFUSED", exc)
+        else:
+            print("FINGERPRINTED", len(claude_run._non_ignored_worktree_dirs(Path(sys.argv[2]))))
+        """
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", probe, str(ROOT), str(root)], capture_output=True, text=True, timeout=120,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == "FINGERPRINTED 600", proc.stdout
