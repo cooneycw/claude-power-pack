@@ -1746,9 +1746,63 @@ claim_address() {
 #
 # Fail-open per repo: a missing git, an absent path, or an unreadable repo is
 # skipped silently. `list` must never break because reconciliation could not run.
+# claim_accounted_for_by_entry C_PID C_SESSION C_HOST E_PID E_SESSION E_HOST E_AGY E_CODEX
+#   Returns 0 iff live registry entry E accounts for live flow-claim lock C
+#   (issue #2163). Evaluated per live entry rather than against flat
+#   known_pids/known_sessions lists so shared-server siblings (AGY
+#   conversations and Codex threads sharing one host PID) cannot hide each
+#   other, Codex roles account for their own claims via codex_thread, and
+#   the absent-session sentinel '-' never matches as a session ID.
+#
+#   1. Shared-server AGY (either side carries AGY identity): exact
+#      agy:<conversation-id> equality required; never falls back to PID.
+#   2. Shared-server Codex (entry carries codex_thread): exact session
+#      equality against codex_thread (or codex_legacy session); never falls
+#      back to PID.
+#   3. Dedicated-process identity (neither AGY nor Codex): exact session
+#      equality when both sides carry non-sentinel session IDs, else
+#      same-host PID equality.
+claim_accounted_for_by_entry() {
+  local c_pid="$1" c_sess="$2" c_host="$3"
+  local e_pid="$4" e_sess="$5" e_host="$6" e_agy="$7" e_codex="$8"
+  [ "$c_sess" = "-" ] && c_sess=""
+  [ "$e_sess" = "-" ] && e_sess=""
+  if [ -z "$e_agy" ]; then
+    case "$e_sess" in
+      agy:?*) e_agy="${e_sess#agy:}" ;;
+    esac
+  fi
+
+  case "$c_sess" in
+    agy:*)
+      [ -n "$e_agy" ] && [ "$c_sess" = "agy:$e_agy" ]
+      return $?
+      ;;
+  esac
+  if [ -n "$e_agy" ]; then
+    return 1
+  fi
+
+  if [ -n "$e_codex" ]; then
+    [ -n "$c_sess" ] || return 1
+    [ "$c_sess" = "$e_codex" ] && return 0
+    [ -n "$e_sess" ] && [ "$c_sess" = "$e_sess" ] && return 0
+    return 1
+  fi
+
+  if [ -n "$c_sess" ] && [ -n "$e_sess" ]; then
+    [ "$c_sess" = "$e_sess" ]
+    return $?
+  fi
+  [ -n "$c_pid" ] && [ "$c_pid" != "-" ] &&
+    [ "$c_pid" = "$e_pid" ] &&
+    [ -n "$c_host" ] && [ "$c_host" != "-" ] &&
+    [ "$c_host" = "$e_host" ]
+}
+
 collect_unregistered_claims() {
   local reg="$1" wave="$2" repos="$3"
-  local known_pids="" known_sessions="" rname e
+  local live_entries="" rname e
   command -v git >/dev/null 2>&1 || return 0
   # Only a LIVE entry ACCOUNTS FOR a live claim. A released or stale entry does
   # not: the session said it left the wave (or died) while something still holds
@@ -1758,16 +1812,15 @@ collect_unregistered_claims() {
   for rname in $(printf '%s' "$reg" | jq -r --arg w "$wave" '(.[$w].roles // {}) | keys[]'); do
     e="$(printf '%s' "$reg" | jq -c --arg w "$wave" --arg r "$rname" '.[$w].roles[$r]')"
     [ "$(liveness_of "$e")" = "live" ] || continue
-    known_pids="$known_pids
-$(printf '%s' "$e" | jq -r '(.pid // empty) | tostring')"
-    known_sessions="$known_sessions
-$(printf '%s' "$e" | jq -r '.session // empty')"
+    live_entries="$live_entries
+$(printf '%s' "$e" | jq -r --arg fs "$CLAIM_FS" '[(.pid // "" | tostring), (.session // ""), (.host // ""), (.agy_conversation // ""), (.codex_thread // "")] | join($fs)')"
   done
   printf '%s\n' "$repos" | sort -u | while IFS= read -r repo; do
     [ -n "$repo" ] || continue
     [ -d "$repo" ] || continue
     local cur_wt="" cur_branch="" line kv reason
     local c_issue c_pid c_session c_host addr
+    local accounted entry_rec e_pid e_sess e_host e_agy e_codex
     while IFS= read -r line; do
       case "$line" in
         "worktree "*)
@@ -1788,10 +1841,25 @@ $(printf '%s' "$e" | jq -r '.session // empty')"
           # A dead claim is worktree-remove's problem (#597 takes it over), not
           # roster noise - only a LIVE claim can be double-assigned.
           is_alive "$c_pid" "$c_host" || continue
-          # Accounted for by a registry entry? Match on pid OR session, the same
-          # ownership test `register` uses.
-          if [ -n "$c_pid" ] && printf '%s\n' "$known_pids" | grep -Fxq -- "$c_pid"; then continue; fi
-          if [ -n "$c_session" ] && printf '%s\n' "$known_sessions" | grep -Fxq -- "$c_session"; then continue; fi
+          # Accounted for by SOME live registry entry? Evaluated per entry so
+          # shared-server identities (AGY, Codex) require session equality and
+          # never hide a sibling via shared PID (#2163).
+          accounted=0
+          if [ -n "$live_entries" ]; then
+            while IFS= read -r entry_rec; do
+              [ -n "$entry_rec" ] || continue
+              IFS="$CLAIM_FS" read -r e_pid e_sess e_host e_agy e_codex <<EOF
+$entry_rec
+EOF
+              if claim_accounted_for_by_entry "$c_pid" "$c_session" "$c_host" "$e_pid" "$e_sess" "$e_host" "$e_agy" "$e_codex"; then
+                accounted=1
+                break
+              fi
+            done <<EOF
+$live_entries
+EOF
+          fi
+          [ "$accounted" -eq 1 ] && continue
           addr="$(claim_address "$c_pid")"
           # CLAIM_FS is interpolated into the FORMAT string, which is normally a
           # smell (a '%' in the variable would be read as a conversion). Safe
