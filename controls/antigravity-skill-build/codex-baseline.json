@@ -2167,19 +2167,19 @@
     "flow-doctor/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "01642563e9408b2017817d249e4ffab424b44636e1f2b4311706d90fcb770dc4",
+        "6f9f3c07f91c71d47c41b7e3c1dcb3deee8348e9e1982612ca48e40b500d64e5",
         420
       ],
-      "source_commit": "56b81db2b2282bd60c147928d1037287944a8d5e",
+      "source_commit": "73a4150c2e385a9ee34b38c164eb8877deb54931",
       "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
     },
     "flow-doctor/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "2a4e4de6f408e81e5217bdae72b65d5e31b0717acb739de3e567f364ad847eba",
+        "b4df606f3400d4321935dafeead91761a3430df3c66be66eb96f38a431ac8a91",
         420
       ],
-      "source_commit": "56b81db2b2282bd60c147928d1037287944a8d5e",
+      "source_commit": "73a4150c2e385a9ee34b38c164eb8877deb54931",
       "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
     },
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
@@ -2872,19 +2872,19 @@
     "flow-repair/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "01642563e9408b2017817d249e4ffab424b44636e1f2b4311706d90fcb770dc4",
+        "6f9f3c07f91c71d47c41b7e3c1dcb3deee8348e9e1982612ca48e40b500d64e5",
         420
       ],
-      "source_commit": "56b81db2b2282bd60c147928d1037287944a8d5e",
+      "source_commit": "73a4150c2e385a9ee34b38c164eb8877deb54931",
       "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
     },
     "flow-repair/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "2a4e4de6f408e81e5217bdae72b65d5e31b0717acb739de3e567f364ad847eba",
+        "b4df606f3400d4321935dafeead91761a3430df3c66be66eb96f38a431ac8a91",
         420
       ],
-      "source_commit": "56b81db2b2282bd60c147928d1037287944a8d5e",
+      "source_commit": "73a4150c2e385a9ee34b38c164eb8877deb54931",
       "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
     },
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
