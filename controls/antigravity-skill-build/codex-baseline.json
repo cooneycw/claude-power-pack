@@ -1789,11 +1789,11 @@
         420
       ],
       "candidate": [
-        "545fca3ff9947e57105bae6484215457d86f77778be95437e16d6d751d617874",
+        "e19d52c68bd56a9761a013e121a8f0bc8b46b9038b847930bd66b64bf77fc0c3",
         420
       ],
-      "source_commit": "b4cead1942336f20af5fd12785490fa242463d82",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+      "source_commit": "16d3d17ef805c1df657f4a4a4fb8059a16e371b4",
+      "reason": "issue #2228: bounded merge-coordinator child wait and flow-finish-gate EXIT signal shield"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1867,11 +1867,11 @@
         493
       ],
       "candidate": [
-        "8b8142d444959abc245dc76f1da398a3e5ca25339a1852013ccae5b6f918b17d",
+        "a125d84c722c853df3c5bdd01371b1c1098905716d99bae2e107c98e59c93532",
         493
       ],
-      "source_commit": "b4cead1942336f20af5fd12785490fa242463d82",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+      "source_commit": "16d3d17ef805c1df657f4a4a4fb8059a16e371b4",
+      "reason": "issue #2228: bounded merge-coordinator child wait and flow-finish-gate EXIT signal shield"
     },
     "flow-auto/scripts/flow-plan-record.py": {
       "baseline": [
@@ -2044,11 +2044,11 @@
         420
       ],
       "candidate": [
-        "afdcba47800ca5e9c3d1728941c0c3348db7c1f88ed34e97720cc66b198e002b",
+        "5ccb09cef6a4de07d1684da45a3495ea8830d0686d86e48c52e26f38f02cd26b",
         420
       ],
-      "source_commit": "b4cead1942336f20af5fd12785490fa242463d82",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+      "source_commit": "16d3d17ef805c1df657f4a4a4fb8059a16e371b4",
+      "reason": "issue #2228: bounded merge-coordinator child wait and flow-finish-gate EXIT signal shield"
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2077,11 +2077,11 @@
         493
       ],
       "candidate": [
-        "8b8142d444959abc245dc76f1da398a3e5ca25339a1852013ccae5b6f918b17d",
+        "a125d84c722c853df3c5bdd01371b1c1098905716d99bae2e107c98e59c93532",
         493
       ],
-      "source_commit": "b4cead1942336f20af5fd12785490fa242463d82",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+      "source_commit": "16d3d17ef805c1df657f4a4a4fb8059a16e371b4",
+      "reason": "issue #2228: bounded merge-coordinator child wait and flow-finish-gate EXIT signal shield"
     },
     "flow-check/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2539,11 +2539,11 @@
         420
       ],
       "candidate": [
-        "4d74939e65d527839b2f457d534452265ad3dc7578a770493c389698ad19e533",
+        "8311e32590e94797982ef8ba246caa75e2433e17ef40f5c267e405bde11340f3",
         420
       ],
-      "source_commit": "b4cead1942336f20af5fd12785490fa242463d82",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+      "source_commit": "16d3d17ef805c1df657f4a4a4fb8059a16e371b4",
+      "reason": "issue #2228: bounded merge-coordinator child wait and flow-finish-gate EXIT signal shield"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2584,11 +2584,11 @@
         493
       ],
       "candidate": [
-        "8b8142d444959abc245dc76f1da398a3e5ca25339a1852013ccae5b6f918b17d",
+        "a125d84c722c853df3c5bdd01371b1c1098905716d99bae2e107c98e59c93532",
         493
       ],
-      "source_commit": "b4cead1942336f20af5fd12785490fa242463d82",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+      "source_commit": "16d3d17ef805c1df657f4a4a4fb8059a16e371b4",
+      "reason": "issue #2228: bounded merge-coordinator child wait and flow-finish-gate EXIT signal shield"
     },
     "flow-finish/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2716,11 +2716,11 @@
         420
       ],
       "candidate": [
-        "f525f9cc802f48164327b2e8d521f70c6bb1d5623a3ee5e550d33c477ff77689",
+        "c9b888fb5bea535c197b7cd514481d224117570f4f8a074d68f5c38e7c4a39d2",
         420
       ],
-      "source_commit": "b4cead1942336f20af5fd12785490fa242463d82",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+      "source_commit": "16d3d17ef805c1df657f4a4a4fb8059a16e371b4",
+      "reason": "issue #2228: bounded merge-coordinator child wait and flow-finish-gate EXIT signal shield"
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2749,11 +2749,11 @@
         493
       ],
       "candidate": [
-        "8b8142d444959abc245dc76f1da398a3e5ca25339a1852013ccae5b6f918b17d",
+        "a125d84c722c853df3c5bdd01371b1c1098905716d99bae2e107c98e59c93532",
         493
       ],
-      "source_commit": "b4cead1942336f20af5fd12785490fa242463d82",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+      "source_commit": "16d3d17ef805c1df657f4a4a4fb8059a16e371b4",
+      "reason": "issue #2228: bounded merge-coordinator child wait and flow-finish-gate EXIT signal shield"
     },
     "flow-merge/scripts/flow-worktree-claim.sh": {
       "baseline": [
