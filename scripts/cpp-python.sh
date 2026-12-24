@@ -241,12 +241,12 @@ while [ "$#" -gt 0 ]; do
             shift
             ;;
         --uv-python)
-            [ "$#" -ge 2 ] && [ -n "$2" ] || refuse "--uv-python needs a version"
+            if [ "$#" -lt 2 ] || [ -z "$2" ]; then refuse "--uv-python needs a version"; fi
             cppl_uv_python="$2"
             shift 2
             ;;
         --uv-env)
-            [ "$#" -ge 2 ] && [ -n "$2" ] || refuse "--uv-env needs a directory"
+            if [ "$#" -lt 2 ] || [ -z "$2" ]; then refuse "--uv-env needs a directory"; fi
             cppl_uv_env="$2"
             shift 2
             ;;
