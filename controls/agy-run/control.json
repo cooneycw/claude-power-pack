@@ -9,7 +9,7 @@
   "good_exit": 0,
   "good_signal": "^AGY_RUN_CONTROL: GOOD$",
   "detect_signal": "^AGY_RUN_CONTROL: BAD$",
-  "limits": "Drives the actual runner against a fake agy that models the MEASURED 1.5.29 behaviour (stream shape, tool list, permission mode, and deny rules re-measured unchanged on 1.5.30 (#2068) and 1.6.2 (#2175); host --sandbox enforcement is not live-measured) plus measured 1.5.30 not-signed-in signals (#2060) across ask, exec, and status (#2064). Version-sensitive fixtures derive accepted and refused versions from lib/agy_run.py::AGY_MEASURED_VERSIONS via symbolic tokens (@oldest, @newest, @next_patch, @next_patch_2, @measured_set; unknown @tokens fail loudly with ERROR exit 3, #2189). It proves the CPP-owned refusals and status probes: measured version set (#2188; in-set and out-of-set across the configured measured set and multi-member sets; explicit singleton coverage also lives in tests/test_agy_run.py), missing or expired agy login refused quickly by name without raw stderr or account echo (#2060, #2064), generic non-zero exit without echoing raw stderr (#2060), #1886 AgyAdapter availability in status, permission_mode assertion, the stream tool allowlist (each undeniable tool, an unknown tool name), the before/after observation of a planted write by a broken agy, incomplete streams, malformed stream records and child stderr containing EGRESS after completed search_web (#2055), TMPDIR inside linked-worktree git metadata (#2055), invalid --timeout refused with exit 3, and --receipt refused by name. It does not prove agy enforces its own deny rules (live evidence in docs/measurements/agy-run/2026-12-12-live.md and docs/measurements/agy-run/2026-12-22-live-1.6.2.md) or host sandbox availability (unmeasured). Environment-allowlist, stdin delivery, bounded output, measurement-log consistency, and process-group cleanup red cases live in tests/test_agy_run.py. The constructed blind anchor answers every input.",
+  "limits": "Drives the actual runner against a fake agy that models the MEASURED 1.5.29 behaviour (stream shape, tool list, permission mode, and deny rules re-measured unchanged on 1.5.30 (#2068) and 1.6.2 (#2175); host --sandbox enforcement is not live-measured) plus measured 1.5.30 not-signed-in signals (#2060) across ask, exec, and status (#2064). Version-sensitive fixtures derive accepted and refused versions from lib/agy_run.py::AGY_MEASURED_VERSIONS via symbolic tokens (@oldest, @newest, @next_patch, @next_patch_2, @measured_set; unknown @tokens fail loudly with ERROR exit 3, #2189). It proves the CPP-owned refusals and status probes: the measured version set as EVIDENCE, not a gate (#2220; an in-set version runs silently, an out-of-set well-formed version runs with one AGY_RUN_WARNING stderr line naming the set and is recorded as unmeasured, across the configured and multi-member sets; malformed --version output still refuses, for ask and status; explicit singleton coverage lives in tests/test_agy_run.py), missing or expired agy login refused quickly by name without raw stderr or account echo (#2060, #2064), generic non-zero exit without echoing raw stderr (#2060), #1886 AgyAdapter availability in status, permission_mode assertion, the stream tool allowlist (each undeniable tool, an unknown tool name), the before/after observation of a planted write by a broken agy, incomplete streams, malformed stream records and child stderr containing EGRESS after completed search_web (#2055), TMPDIR inside linked-worktree git metadata (#2055), invalid --timeout refused with exit 3, and --receipt refused by name. It does not prove agy enforces its own deny rules (live evidence in docs/measurements/agy-run/2026-12-12-live.md and docs/measurements/agy-run/2026-12-22-live-1.6.2.md) or host sandbox availability (unmeasured). Environment-allowlist, stdin delivery, bounded output, measurement-log consistency, and process-group cleanup red cases live in tests/test_agy_run.py. The constructed blind anchor answers every input.",
   "cases": [
     {
       "name": "good",
@@ -27,9 +27,9 @@
       "expect": "GOOD"
     },
     {
-      "name": "bad-version-mismatch-multi-member",
-      "input": "cases/bad-version-mismatch-multi-member",
-      "expect": "BAD"
+      "name": "good-unmeasured-version-multi-member",
+      "input": "cases/good-unmeasured-version-multi-member",
+      "expect": "GOOD"
     },
     {
       "name": "good-denied-write",
@@ -42,9 +42,9 @@
       "expect": "BAD"
     },
     {
-      "name": "bad-version-mismatch",
-      "input": "cases/version-mismatch",
-      "expect": "BAD"
+      "name": "good-unmeasured-version",
+      "input": "cases/good-unmeasured-version",
+      "expect": "GOOD"
     },
     {
       "name": "bad-permission-mode",
@@ -132,9 +132,9 @@
       "expect": "BAD"
     },
     {
-      "name": "bad-exec-version-mismatch",
-      "input": "cases/bad-exec-version-mismatch",
-      "expect": "BAD"
+      "name": "good-exec-unmeasured-version",
+      "input": "cases/good-exec-unmeasured-version",
+      "expect": "GOOD"
     },
     {
       "name": "bad-exec-incomplete-stream",
@@ -162,13 +162,28 @@
       "expect": "BAD"
     },
     {
-      "name": "bad-status-version-mismatch",
-      "input": "cases/bad-status-version-mismatch",
-      "expect": "BAD"
+      "name": "good-status-unmeasured-version",
+      "input": "cases/good-status-unmeasured-version",
+      "expect": "GOOD"
+    },
+    {
+      "name": "good-status-in-set-multi-member",
+      "input": "cases/good-status-in-set-multi-member",
+      "expect": "GOOD"
     },
     {
       "name": "bad-status-adapter-unavailable",
       "input": "cases/bad-status-adapter-unavailable",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-version-malformed",
+      "input": "cases/bad-version-malformed",
+      "expect": "BAD"
+    },
+    {
+      "name": "bad-status-version-malformed",
+      "input": "cases/bad-status-version-malformed",
       "expect": "BAD"
     }
   ],
@@ -178,7 +193,7 @@
       "sha": "-",
       "origin": "new read-only Antigravity runner boundary, #2023",
       "path": "anchors/blind.py",
-      "sha256": "12cbcb62dd8cafd832e7ef4b430ba48d473df54c742d412ee7447330de1bf7d6",
+      "sha256": "833c3cd1e6086ff66c99ea82ec451017556c0a3f55a5e5c673b66b7bf3f3d503",
       "why": "Constructed layer-free runner because the agy-run gate is new. It keeps the exact answered signal and packet shape but applies no pin, deny settings, snapshot, observation or stream check, so every BAD case proves the real gate refuses what an unguarded runner would answer."
     }
   ]

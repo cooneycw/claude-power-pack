@@ -641,19 +641,26 @@ def test_real_historical_installer_population(source, tmp_path, install_home, re
         pytest.skip(f"historical installer {revision[:8]} unavailable; vendored stale case still runs: "
                     + available.stderr.strip())
     old = tmp_path / "historical-source"
-    git(tmp_path, "clone", "-q", "--shared", "--no-checkout", str(root), str(old))
-    git(old, "config", "core.hooksPath", "/dev/null")
-    git(old, "checkout", "-q", "--detach", revision)
-    assert git(old, "rev-parse", "HEAD") == revision
-    entry = old / "scripts/codex-skill-sync.py"
-    assert entry.read_bytes() == subprocess.check_output(["git", "-C", str(root), "show",
-                                                         revision + ":scripts/codex-skill-sync.py"],
-                                                         env=isolated_git_environment())
     home = install_home
     home.mkdir()
-    legacy = subprocess.run([sys.executable, str(entry), "--install"], cwd=old,
-                            env=isolated_host_update_env(HOME=str(home), defer_surfaces=""),
-                            capture_output=True, text=True, timeout=120)
+    # Immutable historical commits predate #2213 mode normalization; run the
+    # historical checkout and installer under 0o022 while keeping today's
+    # CodexAdapter and run_maintained under the ambient umask.
+    previous_umask = os.umask(0o022)
+    try:
+        git(tmp_path, "clone", "-q", "--shared", "--no-checkout", str(root), str(old))
+        git(old, "config", "core.hooksPath", "/dev/null")
+        git(old, "checkout", "-q", "--detach", revision)
+        assert git(old, "rev-parse", "HEAD") == revision
+        entry = old / "scripts/codex-skill-sync.py"
+        assert entry.read_bytes() == subprocess.check_output(["git", "-C", str(root), "show",
+                                                             revision + ":scripts/codex-skill-sync.py"],
+                                                             env=isolated_git_environment())
+        legacy = subprocess.run([sys.executable, str(entry), "--install"], cwd=old,
+                                env=isolated_host_update_env(HOME=str(home), defer_surfaces=""),
+                                capture_output=True, text=True, timeout=120)
+    finally:
+        os.umask(previous_umask)
     assert legacy.returncode == 0, legacy.stdout + legacy.stderr
     skills = home / ".codex/skills"
     assert not (skills / ".cpp-managed/ownership.json").exists()

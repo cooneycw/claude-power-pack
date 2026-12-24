@@ -1698,13 +1698,55 @@ def test_parse_stream_accepts_valid_rate_limit_event():
         ),
     ],
 )
-def test_parse_stream_refuses_malformed_or_smuggled_rate_limit_event(bad_event, secret_marker):
-    """#2105: malformed/mismatched/payload-bearing rate_limit_event fails closed without echoing raw info."""
+def test_parse_stream_handles_malformed_or_smuggled_rate_limit_event(capfd, bad_event, secret_marker):
+    """#2105, revised by #2220: a frame missing a REQUIRED key (a dict rate_limit_info, a
+    non-empty uuid) still fails closed; payload-shaped drift inside it is accepted with a
+    stderr warning. Neither path echoes the raw info."""
     raw = _stream(INIT, ASST_OK, bad_event, RES_OK)
-    with pytest.raises(claude_run.Refused) as exc:
-        claude_run.parse_stream(raw)
+    uuid_value = bad_event.get("uuid")
+    required_present = (isinstance(bad_event.get("rate_limit_info"), dict)
+                        and isinstance(uuid_value, str) and bool(uuid_value.strip())
+                        and bad_event.get("session_id") == INIT["session_id"])
+    if required_present:
+        msg = _drift(capfd, raw)
+    else:
+        with pytest.raises(claude_run.Refused) as exc:
+            claude_run.parse_stream(raw)
+        msg = str(exc.value)
     if secret_marker is not None:
-        assert secret_marker not in str(exc.value)
+        assert secret_marker not in msg
+
+
+def _drift(capfd, raw: str) -> str:
+    """#2220: parse a stream whose rate_limit_event drifted; it must be ACCEPTED, with every
+    stderr line a CLAUDE_RUN_WARNING and nothing on stdout. Returns the warnings, one line."""
+    capfd.readouterr()
+    facts = claude_run.parse_stream(raw)
+    out, err = capfd.readouterr()
+    assert facts["session_id"] == "11111111-2222-3333-4444-555555555555"
+    assert out == "", out
+    # Ignored metadata must not reach the answer, tools or any other fact (#2220 Codex
+    # pass 1): the same stream without the rate_limit_event yields identical facts.
+    clean = "".join(line + "\n" for line in raw.splitlines()
+                    if not line.strip() or json.loads(line).get("type") != "rate_limit_event")
+    assert clean != raw, "precondition: the stream carried a rate_limit_event"
+    clean_facts = claude_run.parse_stream(clean)
+    clean_out, clean_err = capfd.readouterr()
+    assert (clean_out, clean_err) == ("", ""), "the clean twin must be silent (#2220 pass 2)"
+    assert facts == clean_facts
+    lines = err.splitlines()
+    assert lines and all(line.startswith("CLAUDE_RUN_WARNING: ") for line in lines), err
+    # One event, one diagnosis: a duplicated line is a defect, not more evidence (pass 2).
+    assert len(lines) == len(set(lines)), lines
+    return " | ".join(lines)
+
+
+def _silent(capfd, raw: str) -> dict:
+    """#2220 Codex pass 2: a VALID stream parses with nothing on stdout or stderr."""
+    capfd.readouterr()
+    facts = claude_run.parse_stream(raw)
+    assert capfd.readouterr() == ("", ""), "a valid stream must not warn"
+    return facts
 
 
 def _rate_limit_stream(info):
@@ -1727,12 +1769,11 @@ def _rate_limit_stream(info):
         {"status": "allowed", "RL-SECRET key": 1},
     ],
 )
-def test_rate_limit_info_refuses_text_outside_named_status_keys(info):
+def test_rate_limit_info_warns_on_text_outside_named_status_keys(capfd, info):
     """#2105 pass 2: each case is otherwise valid metadata, so only the shape allowlist can refuse it."""
-    with pytest.raises(claude_run.Refused) as exc:
-        claude_run.parse_stream(_rate_limit_stream(info))
-    assert "malformed rate_limit_info" in str(exc.value)
-    assert "RL-SECRET" not in str(exc.value)
+    msg = _drift(capfd, _rate_limit_stream(info))
+    assert "rate_limit_info has an unrecognised shape (ignored)" in msg
+    assert "RL-SECRET" not in msg
 
 
 def test_parse_stream_refuses_an_unknown_event_type():
@@ -1752,13 +1793,12 @@ def test_parse_stream_refuses_a_whitespace_rate_limit_uuid():
         claude_run.parse_stream(raw)
 
 
-def test_rate_limit_info_nests_only_under_the_named_window_container():
+def test_rate_limit_info_nests_silently_only_under_the_named_window_container(capfd):
     """#2105 pass 3/4: the same token leaf is accepted one window deep under unifiedWindows and
     refused one level deeper, so only the window shape separates the two."""
-    claude_run.parse_stream(_rate_limit_stream({"unifiedWindows": {"w": {"status": "allowed"}}}))
-    with pytest.raises(claude_run.Refused) as exc:
-        claude_run.parse_stream(_rate_limit_stream({"unifiedWindows": {"w": {"x": {"status": "allowed"}}}}))
-    assert "malformed rate_limit_info" in str(exc.value)
+    _silent(capfd, _rate_limit_stream({"unifiedWindows": {"w": {"status": "allowed"}}}))
+    msg = _drift(capfd, _rate_limit_stream({"unifiedWindows": {"w": {"x": {"status": "allowed"}}}}))
+    assert "rate_limit_info has an unrecognised shape (ignored)" in msg
 
 
 @pytest.mark.parametrize("info", [
@@ -1769,12 +1809,11 @@ def test_rate_limit_info_nests_only_under_the_named_window_container():
     {"unifiedWindows": {"w": "allowed"}},
 ], ids=["tool-result-container", "message-container", "unnamed-container", "second-container",
         "window-not-a-dict"])
-def test_rate_limit_info_refuses_containers_outside_the_window_allowlist(info):
+def test_rate_limit_info_warns_on_containers_outside_the_window_allowlist(capfd, info):
     """#2105 pass 4 MEDIUM: an otherwise valid status token inside a payload-shaped container is
     refused, because only unifiedWindows.<window> may nest - no reserved key is named."""
-    with pytest.raises(claude_run.Refused) as exc:
-        claude_run.parse_stream(_rate_limit_stream(info))
-    assert "malformed rate_limit_info" in str(exc.value)
+    msg = _drift(capfd, _rate_limit_stream(info))
+    assert "rate_limit_info has an unrecognised shape (ignored)" in msg
 
 
 def test_rate_limit_info_accepts_the_live_2_1_322_shape():
@@ -1874,8 +1913,8 @@ def test_rate_limit_info_accepts_null_containers():
     ],
     ids=["single-safe-key", "multiple-safe-keys-sorted", "unsafe-key-collapsed", "oversized-key-collapsed"],
 )
-def test_rate_limit_event_refuses_unexpected_top_level_keys_with_sanitized_names(
-    extra_fields, expected_names, forbidden,
+def test_rate_limit_event_warns_on_unexpected_top_level_keys_with_sanitized_names(
+    capfd, extra_fields, expected_names, forbidden,
 ):
     """#2205: unexpected top-level keys are named through _safe_display_token without echoing values."""
     event = {
@@ -1885,10 +1924,8 @@ def test_rate_limit_event_refuses_unexpected_top_level_keys_with_sanitized_names
         "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
         **extra_fields,
     }
-    with pytest.raises(claude_run.Refused) as exc:
-        claude_run.parse_stream(_stream(INIT, ASST_OK, event, RES_OK))
-    msg = str(exc.value)
-    assert "claude rate_limit_event carries unexpected fields:" in msg
+    msg = _drift(capfd, _stream(INIT, ASST_OK, event, RES_OK))
+    assert "claude rate_limit_event carries unrecognised fields (ignored):" in msg
     assert expected_names in msg
     assert forbidden not in msg
     assert "\n" not in msg
@@ -1911,17 +1948,15 @@ def _live_2_1_356_event(**extra: object) -> dict[str, object]:
     }
 
 
-def test_an_unexpected_key_on_the_complete_2_1_356_event_is_still_refused():
+def test_an_unexpected_key_on_the_complete_2_1_356_event_still_warns(capfd):
     """Codex pass 1 (#2205): drift is refused even when written_at and usageScopes are present,
     so a regression that relaxes the allowlist whenever the new fields appear is caught."""
     genuine = claude_run.parse_stream(_stream(INIT, ASST_OK, _live_2_1_356_event(), RES_OK))
     assert genuine["session_id"] == "11111111-2222-3333-4444-555555555555", \
         "precondition: the complete 2.1.356 event without the extra key is accepted"
-    with pytest.raises(claude_run.Refused) as exc:
-        claude_run.parse_stream(_stream(INIT, ASST_OK, _live_2_1_356_event(extra_drift_key="RL-SECRET-VAL"),
+    msg = _drift(capfd, _stream(INIT, ASST_OK, _live_2_1_356_event(extra_drift_key="RL-SECRET-VAL"),
                                         RES_OK))
-    msg = str(exc.value)
-    assert "claude rate_limit_event carries unexpected fields: extra_drift_key" in msg
+    assert "claude rate_limit_event carries unrecognised fields (ignored): extra_drift_key" in msg
     assert "RL-SECRET" not in msg
 
 
@@ -1937,13 +1972,11 @@ def test_an_unexpected_key_on_the_complete_2_1_356_event_is_still_refused():
     ids=["containers-reverse-order", "containers-forward-order", "groups", "groups-beside-a-valid-one",
          "unsafe-groups-collapse"],
 )
-def test_every_unexpected_nested_name_is_named_together(info, expected):
+def test_every_unexpected_nested_name_is_named_together(capfd, info, expected):
     """Codex pass 1 (#2205): one live run names every addition, sorted, whatever the
     order the CLI emitted them in - not only the first one met."""
-    with pytest.raises(claude_run.Refused) as exc:
-        claude_run.parse_stream(_rate_limit_stream(info))
-    msg = str(exc.value)
-    assert "malformed rate_limit_info" in msg and expected in msg, msg
+    msg = _drift(capfd, _rate_limit_stream(info))
+    assert "rate_limit_info has an unrecognised shape (ignored)" in msg and expected in msg, msg
     assert "RL-SECRET" not in msg
 
 
@@ -1952,7 +1985,7 @@ def test_every_unexpected_nested_name_is_named_together(info, expected):
     [12345, None, True, {"ts": "2026-12-23T00:00:00Z"}, "", "   ", "2026-12-23", "RL-SECRET-NOT-RFC3339"],
     ids=["int", "null", "bool", "dict", "empty", "whitespace", "date-only", "non-rfc3339-secret"],
 )
-def test_rate_limit_event_refuses_malformed_written_at(bad_written_at):
+def test_rate_limit_event_warns_on_malformed_written_at(capfd, bad_written_at):
     """#2205: optional written_at must be a valid RFC3339 timestamp string when present."""
     event = {
         "type": "rate_limit_event",
@@ -1961,10 +1994,8 @@ def test_rate_limit_event_refuses_malformed_written_at(bad_written_at):
         "session_id": "11111111-2222-3333-4444-555555555555",
         "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
     }
-    with pytest.raises(claude_run.Refused) as exc:
-        claude_run.parse_stream(_stream(INIT, ASST_OK, event, RES_OK))
-    msg = str(exc.value)
-    assert "malformed written_at" in msg
+    msg = _drift(capfd, _stream(INIT, ASST_OK, event, RES_OK))
+    assert "unrecognised written_at (ignored)" in msg
     assert "RL-SECRET" not in msg
 
 
@@ -2015,12 +2046,10 @@ def test_rate_limit_event_refuses_malformed_written_at(bad_written_at):
         "scope-entry-nested-dict",
     ],
 )
-def test_rate_limit_info_usage_scopes_strict_allowlist(info, expected_diag):
+def test_rate_limit_info_usage_scopes_allowlist_warns(capfd, info, expected_diag):
     """#2205: usageScopes allows only others.<lowercase-hex-id>.<leaf>; invalid shapes refuse without leaking."""
-    with pytest.raises(claude_run.Refused) as exc:
-        claude_run.parse_stream(_rate_limit_stream(info))
-    msg = str(exc.value)
-    assert "malformed rate_limit_info" in msg
+    msg = _drift(capfd, _rate_limit_stream(info))
+    assert "rate_limit_info has an unrecognised shape (ignored)" in msg
     if expected_diag is not None:
         assert expected_diag in msg
     assert "RL-SECRET" not in msg
@@ -2188,14 +2217,13 @@ _NON_CONTAINER_KEYS = sorted({
 
 
 @pytest.mark.parametrize("key", _NON_CONTAINER_KEYS)
-def test_rate_limit_info_refuses_a_nested_container_under_any_other_key(key):
+def test_rate_limit_info_warns_on_a_nested_container_under_any_other_key(capfd, key):
     """A nested container under any key except the named window container is refused, with an
     otherwise valid status token inside; the same shape under unifiedWindows is accepted."""
     assert key != "unifiedWindows", "precondition: the probed key is not the allowed container"
     nested = {key: {"w": {"status": "allowed"}}}
-    with pytest.raises(claude_run.Refused) as exc:
-        claude_run.parse_stream(_rate_limit_stream(nested))
-    assert "malformed rate_limit_info" in str(exc.value)
+    msg = _drift(capfd, _rate_limit_stream(nested))
+    assert "rate_limit_info has an unrecognised shape (ignored)" in msg
     claude_run.parse_stream(_rate_limit_stream({"unifiedWindows": {"w": {"status": "allowed"}}}))
 
 
@@ -2205,12 +2233,11 @@ def test_rate_limit_info_refuses_a_nested_container_under_any_other_key(key):
     ({"unifiedWindows": {"seven_day": 1}},
      {"unifiedWindows": {"seven_day": {"utilization": 1}}}),
 ], ids=["invalid-window-name", "scalar-window"])
-def test_rate_limit_window_names_and_window_objects_are_validated(refused, accepted):
+def test_rate_limit_window_names_and_window_objects_are_validated(capfd, refused, accepted):
     """#2105 final-head pass LOW: a window name must be an identifier and a window must be an
     object of leaves; each refusal has an accepted twin that differs only in that property."""
-    with pytest.raises(claude_run.Refused) as exc:
-        claude_run.parse_stream(_rate_limit_stream(refused))
-    assert "malformed rate_limit_info" in str(exc.value)
+    msg = _drift(capfd, _rate_limit_stream(refused))
+    assert "rate_limit_info has an unrecognised shape (ignored)" in msg
     claude_run.parse_stream(_rate_limit_stream(accepted))
 
 
@@ -2886,3 +2913,126 @@ def test_a_pruned_orig_head_object_does_not_refuse(repo, tmp_path):
     assert claude_run.run(plan(own, launcher), ENV).packet["answer"] == "CLAUDE-ANSWER"
     gone = subprocess.run(["git", "-C", str(own), "cat-file", "-e", doomed], capture_output=True, check=False)
     assert ran.exists() and gone.returncode != 0, "precondition: the sibling's gc pruned the ORIG_HEAD commit"
+
+
+# --- #2220: drift in fields nothing reads is observable, not blocking -------------
+
+def _rate_limit_event_2220(**extra: object) -> dict[str, object]:
+    return {
+        "type": "rate_limit_event",
+        "rate_limit_info": {"status": "allowed"},
+        "session_id": "11111111-2222-3333-4444-555555555555",
+        "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        **extra,
+    }
+
+
+def _warnings_2220(err: str) -> list[str]:
+    return [line for line in err.splitlines() if line.startswith("CLAUDE_RUN_WARNING: ")]
+
+
+def test_2220_an_unknown_rate_limit_event_key_is_accepted_with_a_named_warning(capfd):
+    """#2220 acceptance 2: an extra unknown key is refused before, accepted after, with
+    one stderr line naming the sanitized key and never its value."""
+    event = _rate_limit_event_2220(future_field="RL-SECRET-VAL")
+    assert "future_field" not in claude_run.RATE_LIMIT_EVENT_ALLOWED_KEYS
+    facts = claude_run.parse_stream(_stream(INIT, ASST_OK, event, RES_OK))
+    out, err = capfd.readouterr()
+    assert facts["session_id"] == "11111111-2222-3333-4444-555555555555"
+    assert _warnings_2220(err) == [
+        "CLAUDE_RUN_WARNING: claude rate_limit_event carries unrecognised fields (ignored): future_field"
+    ]
+    assert "RL-SECRET-VAL" not in out + err
+    assert "CLAUDE_RUN_WARNING" not in out
+
+
+@pytest.mark.parametrize(
+    "info",
+    [
+        {"status": "allowed", "futureContainer": {"x": 1}},
+        {"status": "allowed", "usageScopes": {"future_group": {"abc123": {"utilization": 0}}}},
+        {"status": "allowed", "newTextKey": "RL-SECRET-VAL"},
+    ],
+    ids=["unknown-container", "unknown-usage-scope-group", "text-under-unlisted-key"],
+)
+def test_2220_unrecognised_rate_limit_info_shapes_warn_and_are_ignored(capfd, info):
+    facts = claude_run.parse_stream(_stream(INIT, ASST_OK, _rate_limit_event_2220(rate_limit_info=info), RES_OK))
+    out, err = capfd.readouterr()
+    assert facts["model"]
+    warnings = _warnings_2220(err)
+    assert len(warnings) == 1 and "rate_limit_info has an unrecognised shape (ignored)" in warnings[0]
+    assert "RL-SECRET-VAL" not in out + err
+
+
+def test_2220_a_malformed_optional_written_at_warns_and_is_ignored(capfd):
+    claude_run.parse_stream(_stream(INIT, ASST_OK, _rate_limit_event_2220(written_at="RL-SECRET-VAL"), RES_OK))
+    _out, err = capfd.readouterr()
+    assert _warnings_2220(err) == [
+        "CLAUDE_RUN_WARNING: claude rate_limit_event has an unrecognised written_at (ignored)"
+    ]
+    assert "RL-SECRET-VAL" not in err
+
+
+@pytest.mark.parametrize(
+    ("event", "match"),
+    [
+        ({k: v for k, v in _rate_limit_event_2220().items() if k != "uuid"}, "malformed uuid"),
+        (_rate_limit_event_2220(uuid=""), "malformed uuid"),
+        ({k: v for k, v in _rate_limit_event_2220().items() if k != "rate_limit_info"}, "malformed rate_limit_info"),
+        (_rate_limit_event_2220(rate_limit_info="RL-SECRET-VAL"), "malformed rate_limit_info"),
+    ],
+    ids=["missing-uuid", "empty-uuid", "missing-rate-limit-info", "non-dict-rate-limit-info"],
+)
+def test_2220_a_missing_or_malformed_required_key_still_refuses(event, match):
+    """#2220 acceptance 2: a missing REQUIRED key still refuses, naming no value."""
+    with pytest.raises(claude_run.Refused, match=match) as exc:
+        claude_run.parse_stream(_stream(INIT, ASST_OK, event, RES_OK))
+    assert "RL-SECRET-VAL" not in str(exc.value)
+
+
+def test_2220_an_unknown_event_type_still_refuses():
+    """D1 (orchestrator rev 60): a new event TYPE could carry tool activity, so it refuses."""
+    assert "future_event" not in claude_run.STREAM_TYPES
+    with pytest.raises(claude_run.Refused, match="unrecognised event"):
+        claude_run.parse_stream(_stream(INIT, ASST_OK, {"type": "future_event"}, RES_OK))
+
+
+def test_2220_live_claimed_usage_scope_group_warns_and_is_ignored(capfd):
+    """Live acceptance case (2026-12-24 ~11:25Z, orchestrator rev 68): the host Claude CLI began
+    emitting a new usageScopes group, "claimed", and every native review on main refused with
+    "malformed rate_limit_info (unexpected usageScopes group: claimed)". Since #2220 the frame is
+    accepted and the new group is named on stderr, never its contents."""
+    assert "claimed" not in claude_run.RATE_LIMIT_USAGE_SCOPE_GROUPS, "precondition: the group is unrecognised"
+    event = _live_2_1_356_event()
+    info = event["rate_limit_info"]
+    assert isinstance(info, dict)
+    info["usageScopes"] = {
+        "claimed": {"9a8b7c6d5e4f": {"at_limit": False, "resets_at": 1700000000, "utilization": 0,
+                                     "note": "RL-SECRET-CLAIMED"}},
+        "others": {"264d05e766ec": {"at_limit": False, "resets_at": 1700000000, "utilization": 0}},
+    }
+    msg = _drift(capfd, _stream(INIT, ASST_OK, event, RES_OK))
+    assert msg == ("CLAUDE_RUN_WARNING: claude rate_limit_info has an unrecognised shape (ignored): "
+                   "unexpected usageScopes group: claimed")
+    assert "RL-SECRET" not in msg
+
+
+def test_2220_repeated_drift_frames_warn_once_per_distinct_message(capfd):
+    """Native review LOW: two frames with the same drift (the live usageScopes.claimed
+    case) print ONE line, not one per frame; a different drift still gets its own."""
+    def frame(uuid, info):
+        return {"type": "rate_limit_event", "rate_limit_info": info,
+                "session_id": "11111111-2222-3333-4444-555555555555", "uuid": uuid}
+    claimed = {"status": "allowed", "usageScopes": {"claimed": {"status": "allowed"}}}
+    raw = _stream(INIT, frame("aaaaaaaa-bbbb-cccc-dddd-000000000001", claimed), ASST_OK,
+                  frame("aaaaaaaa-bbbb-cccc-dddd-000000000002", claimed),
+                  dict(frame("aaaaaaaa-bbbb-cccc-dddd-000000000003", {"status": "allowed"}),
+                       extra_drift_key="PLANTED"), RES_OK)
+    assert raw.count('"claimed"') == 2, "precondition: two frames carry the same drift"
+    msg = _drift(capfd, raw)
+    assert msg.split(" | ") == [
+        "CLAUDE_RUN_WARNING: claude rate_limit_info has an unrecognised shape (ignored): "
+        "unexpected usageScopes group: claimed",
+        "CLAUDE_RUN_WARNING: claude rate_limit_event carries unrecognised fields (ignored): extra_drift_key",
+    ]
+    assert "PLANTED" not in msg

@@ -1,0 +1,110 @@
+{
+  "branch": "issue-2220-agy-run-claude-run-warn-don-t-refuse-on-unmeasured",
+  "counts": {
+    "accepted": 12,
+    "deferred": 13,
+    "rejected": 1
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 1,
+      "edge-case": 0,
+      "plan-bookkeeping": 1,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 6,
+      "unstated": 0
+    },
+    "report_record": 53,
+    "scope": "selected_report"
+  },
+  "extra_passes_reason": "Pass 3 is the orchestrator-set cap for #2220 (security-class, owner priority): pass 2 had 0 HIGH but its fixes plus the live native review's 4 LOW fixes changed lib/agy_run.py and lib/claude_run.py, and the merge evidence must be a pass over the final reviewed head.",
+  "head": "bd0ec98d96c92dd120cd36eaa9146378cbf6cfd6",
+  "implementer": "claude/claude-opus-5-5",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "a0b45cae-7968-4734-8b07-056febf26b9c",
+    "sources": [
+      {
+        "bytes": 39106837,
+        "path": "-home-user-Projects/a0b45cae-7968-4734-8b07-056febf26b9c.jsonl",
+        "sha256": "8e6f29e0cdd2bb5c8ab70f431cb6c0a715a65d3d30a7b43ca35a194ed1198037"
+      }
+    ],
+    "transcript": "-home-user-Projects/a0b45cae-7968-4734-8b07-056febf26b9c.jsonl"
+  },
+  "issue": "2220",
+  "local_credentials": "absent",
+  "network": "unverified",
+  "passes": 3,
+  "recorded_at": "2026-12-24T15:02:28Z",
+  "red_cases": {
+    "already_covered": 0,
+    "proposed": 0
+  },
+  "required_review_skip_reason": "All three passes measured scope diff-only and network unverified (codex-review-run on this host). Pass 1 (9c09fc36, full branch): 1 HIGH + 7 MEDIUM + 1 LOW; HIGH and 4 MEDIUM fixed, 1 partial (implementer direction added), 1 rejected with evidence, 2 deferred. Pass 2 (fe97d023, full branch; range held a main merge): 0 HIGH, 7 MEDIUM + 2 LOW; 6 fixed, 3 deferred. Pass 3 (bd0ec98d, full branch, cap): 0 HIGH, 7 MEDIUM + 1 LOW, all deferred: 6 to Nit Store #1957 (comments 8037155960, 8037156324, 8037156713, 8037157147, 8037157551, 8037157999), lanes evidence and reader inventory to the PR body. A live native Claude review (claude-run code-review from the #2220 worktree at 09be947e, claude-fable-5-2) also ran as the security-class second reviewer: 0 HIGH, 4 LOW, 3 fixed at 3992dc7b, 1 (receipt version) tracked in #2230. Implementer: this Claude session only; the Codex reviewer differs.",
+  "reviewed_artifact": {
+    "base_sha": "7d91b89ba7ded85efea05ba6a59e2e710b2e1128",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "7d91b89ba7ded85efea05ba6a59e2e710b2e1128",
+    "method": "captured-patch",
+    "patch_sha256": "83597fa8a5cbba013b13589bf2fa95e1028df2641caff8de253553639db1fe30",
+    "report_record": 53,
+    "review_delta": false,
+    "target_head": "bd0ec98d96c92dd120cd36eaa9146378cbf6cfd6",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "e33659b18cf499818e39a8657db1cfde2fe091468c5b9356ce5ff96aba7af5e4",
+        "head": "bd0ec98d96c92dd120cd36eaa9146378cbf6cfd6",
+        "paths": 6728,
+        "tree": "41a62f5f08c2d4c506cdf06c9c0decb533b69505"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "e33659b18cf499818e39a8657db1cfde2fe091468c5b9356ce5ff96aba7af5e4",
+        "head": "bd0ec98d96c92dd120cd36eaa9146378cbf6cfd6",
+        "paths": 6728,
+        "tree": "41a62f5f08c2d4c506cdf06c9c0decb533b69505"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "e6c0fa45523e5b54514e32fb744f1ad3fa9c3cde294c3ead4a9fe2b0c504faad",
+        "network": "unverified",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "diff-only"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.5ppzv3",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/24/rollout-2026-12-24T09-57-10-01a2a88e-53b4-7530-827f-4ac76b262cc3.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 11259,
+        "path": "codex-review-stream.5ppzv3",
+        "sha256": "e6c0fa45523e5b54514e32fb744f1ad3fa9c3cde294c3ead4a9fe2b0c504faad"
+      },
+      {
+        "bytes": 656372,
+        "path": "2026/12/24/rollout-2026-12-24T09-57-10-01a2a88e-53b4-7530-827f-4ac76b262cc3.jsonl",
+        "sha256": "d842bb613fb453e435c504847b3e5d15e842b6ce0240e09290d8dac848ce95b6"
+      }
+    ],
+    "thread_id": "01a2a88e-53b4-7530-827f-4ac76b262cc3"
+  },
+  "schema": 5,
+  "scope": "diff-only",
+  "status": "ran"
+}

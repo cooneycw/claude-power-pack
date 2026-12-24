@@ -107,12 +107,11 @@
       "interpreter: inside the runner's `uv run` environment it is the venv's, which"
     ],
     ".claude/commands/secrets/help.md": [
-      "  PYTHONPATH=\"$HOME/Projects/claude-power-pack:$PYTHONPATH\"",
-      "  uv run --project \"$HOME/Projects/claude-power-pack\" python -m lib.creds <command> [options]"
+      "  \"$HOME/Projects/claude-power-pack/scripts/cpp-python.sh\" -m lib.creds <command> [options]"
     ],
     ".claude/commands/secrets/get.md": [
-      "allowed-tools: Bash(python:*), Bash(PYTHONPATH=*), Read(*.py), Read(*.env)",
-      "PYTHONPATH=\"${HOME}/Projects/claude-power-pack\" uv run --project \"${HOME}/Projects/claude-power-pack\" python -m lib.creds get \"$@\""
+      "allowed-tools: Bash(python:*), Bash(PYTHONPATH=*), Bash(\"${HOME}/Projects/claude-power-pack/scripts/cpp-python.sh\":*), Read(*.py), Read(*.env)",
+      "\"${HOME}/Projects/claude-power-pack/scripts/cpp-python.sh\" -m lib.creds get \"$@\""
     ]
   }
 }

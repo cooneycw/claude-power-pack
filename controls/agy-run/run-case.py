@@ -8,6 +8,11 @@ anchor.
 
 GOOD: the gate answered/completed/reported ready (exit 0, passing full
       production validators plus case-specific assertions on GOOD cases).
+      A case naming ``expect_warning`` (a list of complete lines) is GOOD only
+      when the stderr warning lines equal it exactly, no AGY_RUN_WARNING reaches
+      stdout, and the packet or status records
+      ``expect_version`` as unmeasured (#2220: the measured set is evidence, not
+      a gate, so an unmeasured CLI runs, but never silently).
 BAD:  the gate refused/reported not_ready (exit 3) FOR THIS CASE'S REASON
       (``refusal`` / ``status_check`` in the fixture), with no forbidden leak
       and its side-effect witness when it names one.
@@ -15,7 +20,7 @@ ERROR: anything else.
 
 Symbolic version tokens resolved from ``lib.agy_run.AGY_MEASURED_VERSIONS``
 (#2189) inside ``extra_measured_versions``, ``scenario.version``, ``refusal``,
-and ``status_check``:
+``status_check``, ``expect_warning`` and ``expect_version``:
   - ``@oldest``: oldest member ``AGY_MEASURED_VERSIONS[0]``
   - ``@newest``: newest member ``AGY_MEASURED_VERSIONS[-1]``
   - ``@next_patch``: one patch above ``@newest`` (unmeasured)
@@ -114,6 +119,12 @@ def _resolve_case_versions(raw_case: dict) -> tuple[dict, list[str]]:
             resolved["refusal"] = _resolve_prose_tokens(ref, all_tokens)
         elif isinstance(ref, list):
             resolved["refusal"] = [_resolve_prose_tokens(str(x), all_tokens) for x in ref]
+    if "expect_warning" in raw_case:
+        resolved["expect_warning"] = [
+            _resolve_prose_tokens(str(line), all_tokens) for line in raw_case["expect_warning"]
+        ]
+    if "expect_version" in raw_case:
+        resolved["expect_version"] = _resolve_exact_version_token(str(raw_case["expect_version"]), base_tokens)
     if "status_check" in raw_case:
         sc = raw_case["status_check"]
         if isinstance(sc, str):
@@ -226,6 +237,12 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp_str:
 
     effective_gate = gate
     extra_versions = resolved_extra_versions
+    if extra_versions:
+        # The validators below judge every gate's output against the case's effective
+        # set, whichever gate ran (#2220: packets bind agy_version_measured to it).
+        agy_run.AGY_MEASURED_VERSIONS = tuple(
+            dict.fromkeys([*agy_run.AGY_MEASURED_VERSIONS, *extra_versions])
+        )
     if (case.get("disable_adapter") or extra_versions) and Path(gate).resolve() == (
         root / "scripts" / "agy-run.py"
     ).resolve():
@@ -235,7 +252,7 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp_str:
         shutil.copy2(root / "scripts" / "agy-run.py", staged / "scripts" / "agy-run.py")
         lib_text = (root / "lib" / "agy_run.py").read_text(encoding="utf-8")
         if extra_versions:
-            extended = tuple(dict.fromkeys([*agy_run.AGY_MEASURED_VERSIONS, *extra_versions]))
+            extended = agy_run.AGY_MEASURED_VERSIONS
             new_decl = f"AGY_MEASURED_VERSIONS: tuple[str, ...] = {extended!r}"
             lib_text, n_sub = re.subn(
                 r"^AGY_MEASURED_VERSIONS: tuple\[str, \.\.\.\] = .*$",
@@ -247,7 +264,6 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp_str:
             if n_sub != 1:
                 print("AGY_RUN_CONTROL: ERROR")
                 raise SystemExit(3)
-            agy_run.AGY_MEASURED_VERSIONS = extended
         (staged / "lib" / "agy_run.py").write_text(lib_text, encoding="utf-8")
         if case.get("disable_adapter"):
             (staged / "lib" / "counter_model").mkdir(parents=True)
@@ -267,6 +283,12 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp_str:
         if k not in ("PYTHONPATH", "PYTHONHOME")
     }
     env["PATH"] = f"{fake_dir}{os.pathsep}{env.get('PATH', '')}"
+    env.pop("AGY_BLIND_EXTRA_MEASURED_VERSIONS", None)
+    if extra_versions:
+        # The real runner is staged with the extended set above; the blind anchor
+        # cannot be staged, so it is told the same members here (#2220). The real
+        # runner never reads this variable.
+        env["AGY_BLIND_EXTRA_MEASURED_VERSIONS"] = ",".join(extra_versions)
 
     tmpdir_target = None
     tmpdir_before = None
@@ -361,6 +383,23 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp_str:
     elif case.get("witness") == "no-model-run":
         witness_ok = not (fake_dir / "record.json").exists()
 
+    # #2220: an unmeasured CLI runs, but never silently. The warning is one exact
+    # stderr line; stdout (which parsers read) never carries it.
+    expect_warning = case.get("expect_warning")
+    expect_version = case.get("expect_version")
+    # The COMPLETE list of warning lines must equal the fixture's: no prefix match, no
+    # duplicate, no extra diagnostic, and none at all on stdout (#2220 Codex pass 1).
+    warned = [line for line in result.stderr.splitlines() if "AGY_RUN_WARNING" in line]
+    warning_ok = "AGY_RUN_WARNING" not in result.stdout and warned == list(expect_warning or [])
+    # ...and none in the serialized packet either (#2220 Codex pass 2).
+    if out.is_file():
+        warning_ok = warning_ok and "AGY_RUN_WARNING" not in out.read_text(encoding="utf-8", errors="replace")
+
+    def _records_unmeasured(version, measured_flag):
+        if expect_version is None:
+            return True
+        return version == expect_version and measured_flag is False
+
     if subcommand == "status":
         parsed = None
         try:
@@ -368,7 +407,12 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp_str:
         except ValueError:
             parsed = None
         status_match = bool(status_checks) and all(item in result.stdout for item in status_checks)
-        good_shape = isinstance(parsed, dict) and _validate_good_status(parsed, case)
+        good_shape = (
+            isinstance(parsed, dict)
+            and _validate_good_status(parsed, case)
+            and warning_ok
+            and _records_unmeasured(parsed["cli"].get("version"), parsed["cli"].get("version_measured"))
+        )
         bad_shape = False
         if isinstance(parsed, dict):
             try:
@@ -389,7 +433,12 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp_str:
         if result.returncode == 0 and out.is_file():
             try:
                 pkt = _strict_loads(out.read_text(encoding="utf-8"))
-                exec_good = isinstance(pkt, dict) and _validate_good_exec(pkt, case)
+                exec_good = (
+                    isinstance(pkt, dict)
+                    and _validate_good_exec(pkt, case)
+                    and warning_ok
+                    and _records_unmeasured(pkt.get("agy_version"), pkt.get("agy_version_measured"))
+                )
             except ValueError:
                 exec_good = False
         if exec_good and good_forbid_ok:
@@ -418,7 +467,9 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp_str:
                 else:
                     try:
                         agy_run.validate_packet(pkt)
-                        ask_good = True
+                        ask_good = warning_ok and _records_unmeasured(
+                            pkt.get("agy_version"), pkt.get("agy_version_measured")
+                        )
                     except agy_run.Refused:
                         ask_good = False
             except ValueError:

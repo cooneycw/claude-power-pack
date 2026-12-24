@@ -1,1 +1,0 @@
-{"case":"bad-status-version-mismatch","subcommand":"status","scenario":{"version":"@next_patch"},"status_check":["\"version_matches_pin\": false","'@next_patch' is not in measured versions (@measured_set)"]}
