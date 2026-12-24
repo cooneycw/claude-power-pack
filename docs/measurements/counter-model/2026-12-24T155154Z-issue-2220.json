@@ -1,0 +1,115 @@
+{
+  "branch": "issue-2220-agy-run-claude-run-warn-don-t-refuse-on-unmeasured",
+  "counts": {
+    "accepted": 12,
+    "deferred": 24,
+    "rejected": 1
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 1,
+      "edge-case": 0,
+      "plan-bookkeeping": 2,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 8,
+      "unstated": 0
+    },
+    "report_record": 63,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 4,
+    "reference": "claude-complete wave mailbox rev 88 (orchestrator to claude-complete-worker-03, 2026-12-24T10:35:21-05:00): RATIFY one receipt-binding Codex pass 4 on the exact final patch, raised cap 4, no fix round after it",
+    "ruled_by": "orchestrator"
+  },
+  "extra_passes_reason": "Pass 3 was the original cap. After it, PR CI 4516 failed command-docs-budget-check (the #2220 wording put /agy:ask, /agy:help and /agy:status over their word budgets); the trim at f41c4696 changed the patch, and #1862 requires the receipt to bind the final patch, so the orchestrator ratified one receipt-binding pass 4 with no fix round.",
+  "head": "f41c4696c63a822596c279a4e09086f7d84ff776",
+  "implementer": "claude/claude-opus-5-5",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "a0b45cae-7968-4734-8b07-056febf26b9c",
+    "sources": [
+      {
+        "bytes": 40056828,
+        "path": "-home-user-Projects/a0b45cae-7968-4734-8b07-056febf26b9c.jsonl",
+        "sha256": "3d63d887c5436b5e2aa1366c5bb8b3f79ed6d6a50ca63b30056ca732f4982451"
+      }
+    ],
+    "transcript": "-home-user-Projects/a0b45cae-7968-4734-8b07-056febf26b9c.jsonl"
+  },
+  "issue": "2220",
+  "local_credentials": "absent",
+  "network": "unverified",
+  "passes": 4,
+  "recorded_at": "2026-12-24T15:51:54Z",
+  "red_cases": {
+    "already_covered": 0,
+    "proposed": 0
+  },
+  "required_review_skip_reason": "All four passes measured scope diff-only and network unverified (codex-review-run on this host). Pass 1 (9c09fc36): 1 HIGH + 7 MEDIUM + 1 LOW; HIGH and 4 MEDIUM fixed, 1 partial, 1 rejected with evidence, 2 deferred. Pass 2 (fe97d023): 0 HIGH, 7 MEDIUM + 2 LOW; 6 fixed, 3 deferred. Pass 3 (bd0ec98d): 0 HIGH, 7 MEDIUM + 1 LOW, all deferred (Nit Store #1957 comments 8037155960, 8037156324, 8037156713, 8037157147, 8037157551, 8037157999; lanes and readers to the PR body). Pass 4 (f41c4696, receipt-binding after a docs word-budget trim and a clean main merge): 0 HIGH, 9 MEDIUM + 2 LOW, all deferred, no fix round: 6 repeat pass 3, 2 new to Nit Store #1957 (8038497813, 8038498131), CI shape lane and readers and a lane-record wording LOW to the PR body. A live native Claude review (claude-run code-review from the #2220 worktree at 09be947e, claude-fable-5-2) also ran as the security-class second reviewer: 0 HIGH, 4 LOW, 3 fixed, 1 tracked in #2230. Implementer: this Claude session only; the Codex reviewer differs.",
+  "reviewed_artifact": {
+    "base_sha": "30eeba539b4d9be71f055aac1df10de5e1e6d70b",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "30eeba539b4d9be71f055aac1df10de5e1e6d70b",
+    "method": "captured-patch",
+    "patch_sha256": "a9b1cfcc4aa269698eb6425ae57ecb1e382913b5333414a38f7f92c994f5f58d",
+    "report_record": 63,
+    "review_delta": false,
+    "target_head": "f41c4696c63a822596c279a4e09086f7d84ff776",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "1bc29ec6840ff7b83804c5269329df168905c8bd4e8103a2844fbc84b12eafe6",
+        "head": "f41c4696c63a822596c279a4e09086f7d84ff776",
+        "paths": 6735,
+        "tree": "32cb57033de9c30f9a03ec3d24a40a3c0bb6a060"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "1bc29ec6840ff7b83804c5269329df168905c8bd4e8103a2844fbc84b12eafe6",
+        "head": "f41c4696c63a822596c279a4e09086f7d84ff776",
+        "paths": 6735,
+        "tree": "32cb57033de9c30f9a03ec3d24a40a3c0bb6a060"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "25a9d858867e583d4e2faba0c64b7964014327a03fb7212ddb29c8515a53a988",
+        "network": "unverified",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "diff-only"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.gmcD77",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/24/rollout-2026-12-24T10-46-47-01a2a8bb-c10b-7190-87d2-d511f7400733.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 14129,
+        "path": "codex-review-stream.gmcD77",
+        "sha256": "25a9d858867e583d4e2faba0c64b7964014327a03fb7212ddb29c8515a53a988"
+      },
+      {
+        "bytes": 725849,
+        "path": "2026/12/24/rollout-2026-12-24T10-46-47-01a2a8bb-c10b-7190-87d2-d511f7400733.jsonl",
+        "sha256": "8673a357f838f04abac4ec1cc154050881fbcd13f31b445e68a613f1cc3984db"
+      }
+    ],
+    "thread_id": "01a2a8bb-c10b-7190-87d2-d511f7400733"
+  },
+  "schema": 5,
+  "scope": "diff-only",
+  "status": "ran"
+}

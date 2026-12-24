@@ -37,7 +37,8 @@ with open(os.path.join(state, "argv.jsonl"), "a") as log:
 args = sys.argv[1:]
 if args == ["--version"]:
     print(open(os.path.join(state, "version")).read().strip())
-    sys.exit(0)
+    exit_path = os.path.join(state, "version_exit")
+    sys.exit(int(open(exit_path).read()) if os.path.exists(exit_path) else 0)
 if args == ["--help"]:
     sys.stdout.write(open(os.path.join(state, "help")).read())
     sys.exit(int(open(os.path.join(state, "help_exit")).read()))
@@ -129,16 +130,38 @@ def fake(tmp_path, monkeypatch):
 
 def test_version_runs_exactly_agy_version(fake):
     newest = pn.agy_run.AGY_MEASURED_VERSIONS[-1]
-    assert pn.version(BINDING) == {"version": newest}
+    assert pn.version(BINDING) == {"version": newest, "measured": True}
     assert fake.argv() == [["--version"]]
 
 
-def test_unpinned_version_fails_and_runs_nothing_else(fake):
+def test_unmeasured_version_is_reported_not_failed(fake, capfd):
+    """#2220 D2: the probe follows agy-run; an unmeasured version runs, flagged."""
     next_ver = _bump_patch(pn.agy_run.AGY_MEASURED_VERSIONS[-1], 1)
-    expected_label = re.escape(pn.agy_run.measured_versions_label())
+    assert next_ver not in pn.agy_run.AGY_MEASURED_VERSIONS
     (fake.state / "version").write_text(f"{next_ver}\n")
+    assert pn.version(BINDING) == {"version": next_ver, "measured": False}
+    assert f"'{next_ver}' is not in measured versions" in capfd.readouterr().err
+    assert fake.argv() == [["--version"]]
+
+
+def test_nonzero_version_exit_is_named_apart_from_malformed_output(fake):
+    """#2220 Codex pass 1: a measured version printed by a failing --version is an
+    unsuccessful run, not format drift; both diagnostics stay closed text."""
+    newest = pn.agy_run.AGY_MEASURED_VERSIONS[-1]
+    (fake.state / "version").write_text(f"{newest}\n")
+    (fake.state / "version_exit").write_text("1")
+    label = re.escape(pn.agy_run.measured_versions_label())
+    with pytest.raises(pn.ProbeFailed, match=rf"\Aagy --version exited non-zero \(measured: {label}\)\Z"):
+        pn.version(BINDING)
+    assert fake.argv() == [["--version"]]
+
+
+def test_malformed_version_fails_and_runs_nothing_else(fake):
+    expected_label = re.escape(pn.agy_run.measured_versions_label())
+    (fake.state / "version").write_text("not-a-version\n")
     for step in (pn.version, pn.help_text, pn.skill_run):
-        with pytest.raises(pn.ProbeFailed, match=rf"did not report a measured version \({expected_label}\)"):
+        with pytest.raises(pn.ProbeFailed,
+                           match=rf"did not report a well-formed version \(measured: {expected_label}\)"):
             step(BINDING)
     assert fake.argv() == [["--version"], ["--version"], ["--version"]]
 
@@ -151,11 +174,10 @@ def test_multi_member_measured_set_accepts_each_member(fake, monkeypatch):
     monkeypatch.setattr(pn.agy_run, "AGY_MEASURED_VERSIONS", multi)
     for ver in multi:
         (fake.state / "version").write_text(f"{ver}\n")
-        assert pn.version(BINDING) == {"version": ver}
+        assert pn.version(BINDING) == {"version": ver, "measured": True}
     (fake.state / "version").write_text(f"{next2_ver}\n")
-    expected_label = re.escape(f"{newest}, {next_ver}")
-    with pytest.raises(pn.ProbeFailed, match=rf"did not report a measured version \({expected_label}\)"):
-        pn.version(BINDING)
+    assert next2_ver not in multi
+    assert pn.version(BINDING) == {"version": next2_ver, "measured": False}
 
 
 def test_help_hashes_and_checks_measured_subcommands(fake):
