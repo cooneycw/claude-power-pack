@@ -1666,11 +1666,11 @@
         420
       ],
       "candidate": [
-        "292402e685e0ecd1f1f9e39f5fc766aab63fd34e32b2ac020152afc11337fe90",
+        "c2e2da1f35fb688b15773053ff45ee066eabfe2cfe721d32f9826b127991fa2e",
         420
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-auto/docs/agents/closing-report-contract.md": {
       "baseline": [
@@ -1690,11 +1690,11 @@
         420
       ],
       "candidate": [
-        "31f61dd80d469f8d765f985bce1e83319c64db88b6799ace8c6b48516437be86",
+        "7e33d86fc10649300e9bf7e95e9345de3ade489ac77a909b811b58fe70d65296",
         420
       ],
-      "source_commit": "f4fb557a23f737f4b087b04a89ef326cff4695b7",
-      "reason": "#2197/#2198 counter-model verifier: shared receipt-identity check on both scopes, partial-scope patch recomputation and partial-pair materialization; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-auto/docs/agents/issue-contract.md": {
       "baseline": [
@@ -1708,6 +1708,24 @@
       "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
+    "flow-auto/lib/agy_run.py": {
+      "baseline": null,
+      "candidate": [
+        "b23948cb0f370ad9ac8d19b1e8499a25199ac82eda857b36175ff5f48d110948",
+        420
+      ],
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+    },
+    "flow-auto/lib/claude_run.py": {
+      "baseline": null,
+      "candidate": [
+        "6c80cd90089270da0bbd529c085b6e99527f1ee9e4a4e7b4ba4471fda31f98ca",
+        420
+      ],
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+    },
     "flow-auto/lib/copilot.py": {
       "baseline": null,
       "candidate": [
@@ -1720,47 +1738,47 @@
     "flow-auto/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        "f15ef6a7f730f654fe412570267902f11263bcd1fc9f58e2bdefeec51609a6bd",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-auto/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-auto/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        "0b0a6a00d36b9658371a83d8740a969bf68d7fe6b5ac609ac20f813babb71a65",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-auto/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        "a19c1df2d1d97b93a3ad9332c63e1ddec416a21c8a4c9be2ea242c78781b561c",
         420
       ],
-      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
-      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-auto/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        "578ee3a4bfb880c9b868b846505faeda6b9598bc61b4e653c5d13ff6013751e6",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-auto/lib/counter_model/codex.py": {
       "baseline": null,
@@ -1789,11 +1807,11 @@
         420
       ],
       "candidate": [
-        "761d6ec76a7ec9c6816600f1096316abf69f56ccc4fe4553b6f67e7488e2271e",
+        "fe54985ff4c565a84cec5964bb1f61e36ab9a5dc50672071a893267553445bea",
         420
       ],
-      "source_commit": "be35cf82243bed02659403c50f480401ad0f6e47",
-      "reason": "issue #2228: refresh codex-baseline for Pass 5 after shellcheck SC2317/SC2016 directives, line-262 cleanup, and origin/main merge"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1843,11 +1861,11 @@
         493
       ],
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -1945,11 +1963,11 @@
         420
       ],
       "candidate": [
-        "095f0ef3bed64324b0c114b61c23c8f40b9f99c82b42d8968da4107133bc6a21",
+        "43cfe6e0a883e91f9a8757d1e95419d37dbee4f21be8bb58aedb9912d6ab10c3",
         420
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-check/SKILL.md": {
       "baseline": [
@@ -1963,6 +1981,24 @@
       "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
       "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
     },
+    "flow-check/lib/agy_run.py": {
+      "baseline": null,
+      "candidate": [
+        "b23948cb0f370ad9ac8d19b1e8499a25199ac82eda857b36175ff5f48d110948",
+        420
+      ],
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+    },
+    "flow-check/lib/claude_run.py": {
+      "baseline": null,
+      "candidate": [
+        "6c80cd90089270da0bbd529c085b6e99527f1ee9e4a4e7b4ba4471fda31f98ca",
+        420
+      ],
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+    },
     "flow-check/lib/copilot.py": {
       "baseline": null,
       "candidate": [
@@ -1975,47 +2011,47 @@
     "flow-check/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        "f15ef6a7f730f654fe412570267902f11263bcd1fc9f58e2bdefeec51609a6bd",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-check/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-check/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        "0b0a6a00d36b9658371a83d8740a969bf68d7fe6b5ac609ac20f813babb71a65",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-check/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        "a19c1df2d1d97b93a3ad9332c63e1ddec416a21c8a4c9be2ea242c78781b561c",
         420
       ],
-      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
-      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-check/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        "578ee3a4bfb880c9b868b846505faeda6b9598bc61b4e653c5d13ff6013751e6",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-check/lib/counter_model/codex.py": {
       "baseline": null,
@@ -2044,11 +2080,11 @@
         420
       ],
       "candidate": [
-        "f2684c2c9988b420b527f10bb8fea62952b48dd9c31a2dcd40d13312d1bdbd20",
+        "053d77d65e2795173ed2751fba45afda5c701c2261d0e4001dba8945ce9663b4",
         420
       ],
-      "source_commit": "be35cf82243bed02659403c50f480401ad0f6e47",
-      "reason": "issue #2228: refresh codex-baseline for Pass 5 after shellcheck SC2317/SC2016 directives, line-262 cleanup, and origin/main merge"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2065,11 +2101,11 @@
         493
       ],
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2167,20 +2203,20 @@
     "flow-doctor/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "da1d94098dc225bbc1c1e7f9726159630b1abfb16974d4baa05d1a29e977bb49",
+        "499fe5e291f18dbea062d8a7f6f0058386fbf7070d073582d502f963e594ff0a",
         420
       ],
-      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
-      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-doctor/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "488927c91f8a301c29b873e4a533838b84693b852c8e17634ce6c3731c36aff0",
+        "b23948cb0f370ad9ac8d19b1e8499a25199ac82eda857b36175ff5f48d110948",
         420
       ],
-      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
-      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
@@ -2212,47 +2248,47 @@
     "flow-doctor/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        "f15ef6a7f730f654fe412570267902f11263bcd1fc9f58e2bdefeec51609a6bd",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-doctor/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-doctor/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        "0b0a6a00d36b9658371a83d8740a969bf68d7fe6b5ac609ac20f813babb71a65",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-doctor/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        "a19c1df2d1d97b93a3ad9332c63e1ddec416a21c8a4c9be2ea242c78781b561c",
         420
       ],
-      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
-      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-doctor/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        "578ee3a4bfb880c9b868b846505faeda6b9598bc61b4e653c5d13ff6013751e6",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-doctor/lib/counter_model/codex.py": {
       "baseline": null,
@@ -2299,11 +2335,11 @@
         420
       ],
       "candidate": [
-        "73df9473c6839e21123f859e7dd01b922ef77727da3b05c83ed6d770be3fbd19",
+        "95472a23c7b3d237b50adcee4db701c2d7c98eab284b2dcde239914a8440489b",
         420
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
@@ -2335,11 +2371,11 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2416,11 +2452,11 @@
         420
       ],
       "candidate": [
-        "2b2a11b9c65b999a482ce1f502f5baf3efbccc96adddc35eb76ba57bc71bba6f",
+        "54896dadb3515b9ebe66b8464cb571ce24f318b28298bac2b426dfd764e01086",
         420
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-finish/docs/agents/closing-report-contract.md": {
       "baseline": [
@@ -2440,11 +2476,11 @@
         420
       ],
       "candidate": [
-        "31f61dd80d469f8d765f985bce1e83319c64db88b6799ace8c6b48516437be86",
+        "7e33d86fc10649300e9bf7e95e9345de3ade489ac77a909b811b58fe70d65296",
         420
       ],
-      "source_commit": "f4fb557a23f737f4b087b04a89ef326cff4695b7",
-      "reason": "#2197/#2198 counter-model verifier: shared receipt-identity check on both scopes, partial-scope patch recomputation and partial-pair materialization; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-finish/docs/agents/issue-contract.md": {
       "baseline": [
@@ -2458,6 +2494,24 @@
       "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
+    "flow-finish/lib/agy_run.py": {
+      "baseline": null,
+      "candidate": [
+        "b23948cb0f370ad9ac8d19b1e8499a25199ac82eda857b36175ff5f48d110948",
+        420
+      ],
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+    },
+    "flow-finish/lib/claude_run.py": {
+      "baseline": null,
+      "candidate": [
+        "6c80cd90089270da0bbd529c085b6e99527f1ee9e4a4e7b4ba4471fda31f98ca",
+        420
+      ],
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+    },
     "flow-finish/lib/copilot.py": {
       "baseline": null,
       "candidate": [
@@ -2470,47 +2524,47 @@
     "flow-finish/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        "f15ef6a7f730f654fe412570267902f11263bcd1fc9f58e2bdefeec51609a6bd",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-finish/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-finish/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        "0b0a6a00d36b9658371a83d8740a969bf68d7fe6b5ac609ac20f813babb71a65",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-finish/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        "a19c1df2d1d97b93a3ad9332c63e1ddec416a21c8a4c9be2ea242c78781b561c",
         420
       ],
-      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
-      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-finish/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        "578ee3a4bfb880c9b868b846505faeda6b9598bc61b4e653c5d13ff6013751e6",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-finish/lib/counter_model/codex.py": {
       "baseline": null,
@@ -2539,11 +2593,11 @@
         420
       ],
       "candidate": [
-        "b3076cc4caf51b6ccca4ffb39acf80f7db28f94eacc3abc312bb5595dc88baa0",
+        "423447dc4a3384d2d1e9c6848a4a6ca24fa0d5a1b34336853394f190bb08c087",
         420
       ],
-      "source_commit": "be35cf82243bed02659403c50f480401ad0f6e47",
-      "reason": "issue #2228: refresh codex-baseline for Pass 5 after shellcheck SC2317/SC2016 directives, line-262 cleanup, and origin/main merge"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2572,11 +2626,11 @@
         493
       ],
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2605,11 +2659,11 @@
         420
       ],
       "candidate": [
-        "5d02b8a81878ceb1e65acdfe0ebadad23c0463289d60727d0b547a2b7ec398c1",
+        "5e401433037841c4e3723f777fb3d3e68ef87472cbf76205356f21f832350db7",
         420
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-merge/docs/agents/closing-report-contract.md": {
       "baseline": [
@@ -2635,6 +2689,24 @@
       "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
+    "flow-merge/lib/agy_run.py": {
+      "baseline": null,
+      "candidate": [
+        "b23948cb0f370ad9ac8d19b1e8499a25199ac82eda857b36175ff5f48d110948",
+        420
+      ],
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+    },
+    "flow-merge/lib/claude_run.py": {
+      "baseline": null,
+      "candidate": [
+        "6c80cd90089270da0bbd529c085b6e99527f1ee9e4a4e7b4ba4471fda31f98ca",
+        420
+      ],
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+    },
     "flow-merge/lib/copilot.py": {
       "baseline": null,
       "candidate": [
@@ -2647,47 +2719,47 @@
     "flow-merge/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        "f15ef6a7f730f654fe412570267902f11263bcd1fc9f58e2bdefeec51609a6bd",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-merge/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-merge/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        "0b0a6a00d36b9658371a83d8740a969bf68d7fe6b5ac609ac20f813babb71a65",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-merge/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        "a19c1df2d1d97b93a3ad9332c63e1ddec416a21c8a4c9be2ea242c78781b561c",
         420
       ],
-      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
-      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-merge/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        "578ee3a4bfb880c9b868b846505faeda6b9598bc61b4e653c5d13ff6013751e6",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-merge/lib/counter_model/codex.py": {
       "baseline": null,
@@ -2716,11 +2788,11 @@
         420
       ],
       "candidate": [
-        "ebb3cab3fd75720703cf68a7a73778c81592b849bc046edc731ec7c7e147acf4",
+        "55f266e6a63d92ef67d4e4bd84e4f73554f7eddaac401df4cf3eb85380b4c2d2",
         420
       ],
-      "source_commit": "be35cf82243bed02659403c50f480401ad0f6e47",
-      "reason": "issue #2228: refresh codex-baseline for Pass 5 after shellcheck SC2317/SC2016 directives, line-262 cleanup, and origin/main merge"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2737,11 +2809,11 @@
         493
       ],
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2872,20 +2944,20 @@
     "flow-repair/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "da1d94098dc225bbc1c1e7f9726159630b1abfb16974d4baa05d1a29e977bb49",
+        "499fe5e291f18dbea062d8a7f6f0058386fbf7070d073582d502f963e594ff0a",
         420
       ],
-      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
-      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-repair/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "488927c91f8a301c29b873e4a533838b84693b852c8e17634ce6c3731c36aff0",
+        "b23948cb0f370ad9ac8d19b1e8499a25199ac82eda857b36175ff5f48d110948",
         420
       ],
-      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
-      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
@@ -2917,47 +2989,47 @@
     "flow-repair/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        "f15ef6a7f730f654fe412570267902f11263bcd1fc9f58e2bdefeec51609a6bd",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-repair/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-repair/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        "0b0a6a00d36b9658371a83d8740a969bf68d7fe6b5ac609ac20f813babb71a65",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-repair/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        "a19c1df2d1d97b93a3ad9332c63e1ddec416a21c8a4c9be2ea242c78781b561c",
         420
       ],
-      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
-      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-repair/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        "578ee3a4bfb880c9b868b846505faeda6b9598bc61b4e653c5d13ff6013751e6",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-repair/lib/counter_model/codex.py": {
       "baseline": null,
@@ -3004,11 +3076,11 @@
         420
       ],
       "candidate": [
-        "59406a57b00a10bc0bbcc4db69f63efd86dd2b680b284ebbaeb6583d6431b299",
+        "eb59bc6372d8539c6c6fe8aa61b9878eaaf0e774e4ed0289828532bd0ec943d3",
         420
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
@@ -3058,11 +3130,11 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -3265,11 +3337,11 @@
         420
       ],
       "candidate": [
-        "6c7e4f389b32fb032c500681e40b87f10537086dc1c5c81b6fc393f07c471dd4",
+        "a90e477469cd02d49f5bed6eec86527bd6fe8d39e5ecb18cff5ffcba55291f0b",
         420
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "monthly-create/SKILL.md": {
       "baseline": [
@@ -3307,6 +3379,24 @@
       "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
+    "monthly-create/lib/agy_run.py": {
+      "baseline": null,
+      "candidate": [
+        "b23948cb0f370ad9ac8d19b1e8499a25199ac82eda857b36175ff5f48d110948",
+        420
+      ],
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+    },
+    "monthly-create/lib/claude_run.py": {
+      "baseline": null,
+      "candidate": [
+        "6c80cd90089270da0bbd529c085b6e99527f1ee9e4a4e7b4ba4471fda31f98ca",
+        420
+      ],
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+    },
     "monthly-create/lib/copilot.py": {
       "baseline": null,
       "candidate": [
@@ -3319,47 +3409,47 @@
     "monthly-create/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        "f15ef6a7f730f654fe412570267902f11263bcd1fc9f58e2bdefeec51609a6bd",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "monthly-create/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "monthly-create/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        "0b0a6a00d36b9658371a83d8740a969bf68d7fe6b5ac609ac20f813babb71a65",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "monthly-create/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        "a19c1df2d1d97b93a3ad9332c63e1ddec416a21c8a4c9be2ea242c78781b561c",
         420
       ],
-      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
-      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "monthly-create/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        "578ee3a4bfb880c9b868b846505faeda6b9598bc61b4e653c5d13ff6013751e6",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "monthly-create/lib/counter_model/codex.py": {
       "baseline": null,
@@ -3376,11 +3466,11 @@
         420
       ],
       "candidate": [
-        "a60bb9ee39b97b0bbd9a6d2d93de431c71a0382bcded18458095b2944a206114",
+        "072ecadf27985b825613fae05ffc42f7073d7bb581a14ef5af7b089716d450ef",
         420
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -3394,11 +3484,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [
