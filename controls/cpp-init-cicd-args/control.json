@@ -320,6 +320,24 @@
       "input": "cases/good-escaped-heredoc-substitution",
       "expect": "GOOD",
       "why": "Pass3 reproduced substitution finding or its literal/quoted/escaped counterpart."
+    },
+    {
+      "name": "bad-no-safe-path",
+      "input": "cases/bad-no-safe-path",
+      "expect": "BAD",
+      "why": "#2223: a lib.cicd launcher without -P or -I lets a consumer lib/cicd.py shadow CPP's module; valid arguments must not hide it."
+    },
+    {
+      "name": "bad-option-with-value",
+      "input": "cases/bad-option-with-value",
+      "expect": "BAD",
+      "why": "#2223: interpreter options between python and -m are accepted only when argument-free; an option taking a value is named as an unrecognized launcher."
+    },
+    {
+      "name": "good-interpreter-options",
+      "input": "cases/good-interpreter-options",
+      "expect": "GOOD",
+      "why": "#2223: clustered or separate argument-free flags carrying -P or -I before -m are a recognized, safe launcher."
     }
   ],
   "anchors": [

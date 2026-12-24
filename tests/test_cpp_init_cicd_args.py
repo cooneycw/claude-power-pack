@@ -99,8 +99,8 @@ def test_unreadable_document_is_not_clean(tmp_path, capsys):
 def test_dynamic_choice_uses_the_selected_subcommand(tmp_path, monkeypatch):
     cases.populate(tmp_path, "good-basic")
     document = tmp_path / checker.DOCUMENT
-    document.write_text(document.read_text().replace("python -m lib.cicd detect --json",
-                                                    'python -m lib.cicd detect --pick "$VALUE"'))
+    document.write_text(document.read_text().replace("python -P -m lib.cicd detect --json",
+                                                    'python -P -m lib.cicd detect --pick "$VALUE"'))
     real_factory = checker.create_parser
 
     def context_factory():
@@ -137,12 +137,12 @@ def test_repairing_an_unsupported_shape_stops_detection(tmp_path, scenario):
         assert text.count('"unterminated') == 1
         document.write_text(text.replace('"unterminated', '"unterminated"'))
     elif scenario == "bad-outside-shell":
-        assert "Run `python -m lib.cicd detect --json`." in text
-        document.write_text(text.split("Run `", 1)[0] + "```bash\npython -m lib.cicd detect --json\n```\n")
+        assert "Run `python -P -m lib.cicd detect --json`." in text
+        document.write_text(text.split("Run `", 1)[0] + "```bash\npython -P -m lib.cicd detect --json\n```\n")
     elif scenario == "bad-assigned-python":
         helper = tmp_path / "scripts/assigned.py"
-        assert 'cmd = "python -m lib.cicd detect --json"' in helper.read_text()
-        helper.write_text('import subprocess\nsubprocess.run("python -m lib.cicd detect --json", shell=True)\n')
+        assert 'cmd = "python -P -m lib.cicd detect --json"' in helper.read_text()
+        helper.write_text('import subprocess\nsubprocess.run("python -P -m lib.cicd detect --json", shell=True)\n')
     elif scenario == "bad-scriptdir-root":
         parent = tmp_path / "scripts/parent.sh"
         assert 'SCRIPT_DIR="$PWD/foreign"' in parent.read_text()
@@ -174,3 +174,29 @@ def test_quoting_the_reported_substitution_stops_detection(tmp_path, scenario):
     after = checker.scan(tmp_path)
     assert not after.findings
     assert after.parsed == len(after.invocations) == 5
+
+
+@pytest.mark.parametrize("launcher, finding", [
+    ("python " + "-m lib.cicd detect --json", "lacks -P (safe path)"),
+    ("python -B " + "-m lib.cicd detect --json", "lacks -P (safe path)"),
+    ("python -P -W error " + "-m lib.cicd detect --json", "unrecognized lib.cicd launcher"),
+    ("env -P " + "-m lib.cicd detect --json", "unrecognized lib.cicd launcher"),
+])
+def test_unsafe_or_unrecognized_launcher_is_named(tmp_path, launcher, finding):
+    """Issue #2223: accepting interpreter flags must not widen what counts as a launcher."""
+    cases.populate(tmp_path, "good-basic")
+    document = tmp_path / checker.DOCUMENT
+    document.write_text(document.read_text().replace("```bash\n", "```bash\n" + launcher + "\n", 1))
+    report = checker.scan(tmp_path)
+    assert len(report.findings) == 1 and finding in report.findings[0], report.findings
+
+
+@pytest.mark.parametrize("flags", ["-P", "-I", "-PB", "-B -P", "-I -B"])
+def test_safe_path_flag_forms_are_accepted(tmp_path, flags):
+    cases.populate(tmp_path, "good-basic")
+    document = tmp_path / checker.DOCUMENT
+    extra = "python3 " + flags + " -m lib.cicd detect --json"
+    document.write_text(document.read_text().replace("```bash\n", "```bash\n" + extra + "\n", 1))
+    report = checker.scan(tmp_path)
+    assert not report.findings, report.findings
+    assert len(report.invocations) == report.parsed == 6

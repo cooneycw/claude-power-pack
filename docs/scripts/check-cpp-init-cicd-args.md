@@ -23,6 +23,14 @@ unrecognized builders with an explicit module hint fail closed. Computed module
 names are outside this static population. The verdict names invocation and
 source-file counts rather than claiming arbitrary shell/Python analysis.
 
+Since #2223 a launcher must also keep the caller's working directory off the
+import path: argument-free interpreter flags may sit between `python` and `-m`,
+and one of them must be `-P` or `-I`. A launcher without either fails as
+`lib.cicd launcher lacks -P (safe path)`, because a consumer `lib/cicd.py` would
+otherwise run in place of CPP's. This names the launcher shape only; the
+`PYTHONPATH` pin and the `uv` environment scrubs are checked by
+`tests/test_flow_command_import_isolation.py`.
+
 `controls/cpp-init-cicd-args` commits an invented flag independent of the real
 `--generate-makefile` feature, helper and shell-boundary cases, empty/floor
 refusals, and valid counterparts. A repaired bad-flag case must become clean;

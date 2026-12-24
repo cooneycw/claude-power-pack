@@ -36,6 +36,12 @@ SCRIPT_DIRECTORY = re.compile(
 PARENT_DIRECTORY = re.compile(r'^\s*([A-Za-z_]\w*)="\$\(dirname\s+"\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))"\)"\s*$')
 SOURCE_ERROR = "\0CPP_SOURCE_ERROR:"
 PYTHON = re.compile(r"python(?:\d+(?:\.\d+)*)?")
+#: Argument-free interpreter flags that may sit between python and `-m` (issue #2223).
+INTERPRETER_FLAGS = re.compile(r"-[BdEiIOPqsSuvx]+")
+#: Either flag keeps the caller's cwd off sys.path: -P (safe path) or -I (isolated, implies -P).
+SAFE_PATH_FLAGS = frozenset("PI")
+#: A literal launch in running text or a Python string, with or without those flags.
+LAUNCH_TEXT = re.compile(r"\bpython[\d.]*(?:\s+-[BdEiIOPqsSuvx]+)*\s+-m\s+lib\.cicd\b")
 
 
 @dataclass
@@ -141,7 +147,7 @@ def shell_lines(text: str, markdown: bool):
             active = line.strip() in {"```bash", "```sh"}
             continue
         if not active:
-            if re.search(r"\bpython[\d.]*\s+-m\s+lib\.cicd\b", line):
+            if LAUNCH_TEXT.search(line):
                 yield number, line, False
             continue
         if not pending and (not line.strip() or line.lstrip().startswith("#")):
@@ -315,6 +321,25 @@ def inspect_statement(report: Report, path: str, number: int, statement: str, su
             segment.append(word)
 
 
+def interpreter_options(words, index):
+    """Flags between the interpreter and `-m lib.cicd` at `index`, or None when it is no launcher.
+
+    Only clusters of argument-free interpreter flags may sit between the two, so
+    `python -P -m lib.cicd` and `python -PB -m lib.cicd` are launchers while an
+    option that takes a value (`-W`, `-X`) or any other word is not (issue #2223).
+    """
+    if index < 2 or words[index - 1] != "-m":
+        return None
+    cursor = index - 2
+    flags = ""
+    while cursor >= 0 and INTERPRETER_FLAGS.fullmatch(words[cursor]):
+        flags += words[cursor][1:]
+        cursor -= 1
+    if cursor < 0 or not PYTHON.fullmatch(Path(words[cursor]).name):
+        return None
+    return flags
+
+
 def inspect_command(report, path, number, words):
     location = f"{path}:{number}"
     if not any(MODULE_HINT.search(word) for word in words):
@@ -329,16 +354,20 @@ def inspect_command(report, path, number, words):
     if not positions:
         report.findings.append(f"{location}: unrecognized lib.cicd invocation shape")
         return
-    launchers = [i for i in positions if i >= 2 and words[i - 1] == "-m"
-                 and PYTHON.fullmatch(Path(words[i - 2]).name)]
+    launchers = [i for i in positions if interpreter_options(words, i) is not None]
     if not launchers:
         report.findings.append(f"{location}: unrecognized lib.cicd launcher")
         return
     # Later occurrences are argv data; the real parser decides their validity.
     for index in launchers[:1]:
-        if index < 2 or words[index - 1] != "-m" or not PYTHON.fullmatch(Path(words[index - 2]).name):
+        options = interpreter_options(words, index)
+        if options is None:
             report.findings.append(f"{location}: unrecognized lib.cicd launcher")
             continue
+        if not SAFE_PATH_FLAGS & set(options):
+            # Without -P (or -I) `python -m` puts the caller's cwd first on sys.path, so a
+            # consumer lib/cicd.py runs instead of CPP's (issue #2223).
+            report.findings.append(f"{location}: lib.cicd launcher lacks -P (safe path)")
         tail = words[index + 1:]
         argv = []
         cursor = 0
@@ -406,7 +435,7 @@ def inspect_python(report, path, text):
                 else:
                     inspect_statement(report, path, argument.lineno, shlex.join(values), True)
             elif isinstance(argument, ast.Constant) and isinstance(argument.value, str):
-                if re.search(r"\bpython[\d.]*\s+-m\s+lib\.cicd\b", argument.value):
+                if LAUNCH_TEXT.search(argument.value):
                     handled.add(id(argument))
                     inspect_statement(report, path, argument.lineno, argument.value, True)
                 elif argument.value == MODULE and (
