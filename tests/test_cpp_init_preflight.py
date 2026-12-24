@@ -100,7 +100,8 @@ def test_init_repair_is_allowed_and_cpp_calls_are_process_selected():
             # the host runtime's own environment, with uv's cache and lock policy still set in the line.
             assert line.startswith(
                 'CPP_HOST_CI_REPORT=$(UV_CACHE_DIR="$CPP_HOST_RUNTIME/uv" UV_LOCKED=1 PYTHONDONTWRITEBYTECODE=1 '
-                '"$CPP_DIR/scripts/cpp-python.sh" --uv-python 3.11 --uv-env "$CPP_HOST_RUNTIME/venv" -m lib.cicd host-ci '
+                '"$CPP_DIR/scripts/cpp-python.sh" --uv-python 3.11 --uv-env "$CPP_HOST_RUNTIME/venv" '
+                "-m lib.cicd host-ci "
             ), line
             assert "PYTHONPATH=" not in line and "uv run" not in line
 
