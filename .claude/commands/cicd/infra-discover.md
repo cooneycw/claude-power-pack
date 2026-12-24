@@ -1,6 +1,6 @@
 ---
 description: Generate cloud resource discovery script for IaC import
-allowed-tools: Bash(PYTHONPATH=*), Bash(python3:*), Bash(bash:*), Bash(ls:*), Read, AskUserQuestion
+allowed-tools: Bash(PYTHONPATH=*), Bash("$CPP_DIR/scripts/cpp-python.sh":*), Bash(python3:*), Bash(bash:*), Bash(ls:*), Read, AskUserQuestion
 ---
 
 # /cicd:infra-discover - Cloud Resource Discovery
@@ -33,7 +33,7 @@ fi
 2. **Generate the discovery script:**
 
 ```bash
-PYTHONPATH="$CPP_DIR:$PYTHONPATH" uv run --project "$CPP_DIR" python -m lib.cicd infra-discover --path "$(pwd)" --cloud aws --write
+"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd infra-discover --path "$(pwd)" --cloud aws --write
 ```
 
 3. **Optionally run the script** if the user has CLI tools configured:

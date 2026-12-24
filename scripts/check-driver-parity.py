@@ -393,12 +393,23 @@ CHECKOUT_LAUNCHER_ADDRESSES = frozenset({"$CPP_DIR/scripts/cpp-python.sh", "${CP
 
 
 def expanded_as_written(path: str, statement: str) -> bool:
-    """Whether `statement` spells `path` so that the shell EXPANDS its variable: bare, or inside
-    one pair of double quotes. shlex has already dropped the quoting, and `'$CPP_DIR'/scripts/x`
-    or `'$CPP_DIR/scripts/x'` would otherwise read as the same token while naming a literal,
-    relative path that is not the launcher."""
-    quoted = re.escape(path)
-    return re.search(r'(?<![\w\'"/$-])(?:"' + quoted + r'"|' + quoted + r')(?![\w\'"/-])', statement) is not None
+    """Whether `statement` spells `path` so that the shell EXPANDS its variable, at EVERY place
+    it appears: bare, or inside one pair of double quotes, never behind a backslash and never
+    in single quotes. shlex has already dropped the quoting, so `'$CPP_DIR'/scripts/x`,
+    `'$CPP_DIR/scripts/x'` and `\\$CPP_DIR/scripts/x` would otherwise read as the launcher's
+    token while naming a literal, relative path. Every occurrence must expand, so an expanding
+    copy in an unrelated assignment cannot vouch for a literal command word."""
+    found = False
+    for match in re.finditer(re.escape(path), statement):
+        before = statement[:match.start()]
+        if before.endswith('"'):
+            before = before[:-1]
+        if before.endswith(("\\", "'")) or statement[match.end():match.end() + 1] == "'":
+            return False
+        if before.count("'") % 2:
+            return False  # inside a single-quoted string
+        found = True
+    return found
 
 
 def checkout_launch(value: str, address: str) -> bool:

@@ -52,21 +52,35 @@ requires_git = pytest.mark.skipif(shutil.which("git") is None, reason="needs git
 
 #: Documents (or whole directories of them) that must launch through the
 #: launcher. #2208 and #2223 widen this; nothing inside it is exempt.
+#: Every command document and every topic skill (#2223). No exemptions.
 SCOPE: tuple[str, ...] = (
-    ".claude/commands/flow",
-    ".claude/commands/secrets",
-    ".claude/commands/security/quick.md",
+    ".claude/commands",
+    ".claude/skills",
 )
 
 #: Launcher invocations per scoped document. An exact inventory, so a document
 #: that silently loses its launch is as visible as one that gains an unsafe one.
 EXPECTED_LAUNCHES: dict[str, int] = {
+    ".claude/commands/cicd/check.md": 1,
+    ".claude/commands/cicd/container.md": 3,
+    ".claude/commands/cicd/health.md": 1,
+    ".claude/commands/cicd/infra-discover.md": 1,
+    ".claude/commands/cicd/infra-init.md": 2,
+    ".claude/commands/cicd/infra-pipeline.md": 1,
+    ".claude/commands/cicd/init.md": 3,
+    ".claude/commands/cicd/pipeline.md": 3,
+    ".claude/commands/cicd/smoke.md": 1,
+    ".claude/commands/cicd/verify.md": 3,
+    ".claude/commands/cicd/woodpecker.md": 3,
+    ".claude/commands/cpp/init.md": 5,
+    ".claude/commands/cpp/status.md": 1,
     ".claude/commands/flow/auto.md": 2,
     ".claude/commands/flow/check.md": 1,
     ".claude/commands/flow/deploy.md": 7,
     ".claude/commands/flow/doctor.md": 4,
     ".claude/commands/flow/finish.md": 2,
     ".claude/commands/flow/merge.md": 1,
+    ".claude/commands/project/init.md": 2,
     ".claude/commands/secrets/delete.md": 2,
     ".claude/commands/secrets/get.md": 1,
     ".claude/commands/secrets/help.md": 1,
@@ -76,7 +90,13 @@ EXPECTED_LAUNCHES: dict[str, int] = {
     ".claude/commands/secrets/set.md": 2,
     ".claude/commands/secrets/ui.md": 2,
     ".claude/commands/secrets/validate.md": 1,
+    ".claude/commands/security/deep.md": 1,
+    ".claude/commands/security/explain.md": 1,
     ".claude/commands/security/quick.md": 1,
+    ".claude/commands/security/scan.md": 1,
+    ".claude/commands/self-improvement/deployment.md": 1,
+    ".claude/skills/cicd-verification/SKILL.md": 1,
+    ".claude/skills/secrets/SKILL.md": 3,
 }
 
 _FENCE = re.compile(r"^\s*(`{3,}|~{3,})\s*([A-Za-z0-9_-]*)")
@@ -100,7 +120,11 @@ _LAUNCH = re.compile(
     r"(?:^|[;&|(])[ \t]*(?:(?:if|then|else|elif|while|until|do|!)[ \t]+)*"
     r"(?:[A-Za-z_]\w*=(?:\"[^\"\n]*\"|\S*)[ \t]+|[A-Za-z_]\w*=\$\()*"
     r"\"?(?P<path>[^\s\"']*cpp-python\.sh)\"?(?:[ \t]+--(?:system|existing-env|uv-python[ \t]+\S+|uv-env[ \t]+\S+))*"
-    r"[ \t]+-(?:m[ \t]+lib\.|c\b)", re.MULTILINE)
+    r"[ \t]+-(?:m[ \t]+lib\.[A-Za-z_]|c[ \t]+[^\s;&|)])", re.MULTILINE)
+#: The launcher named with nothing to launch: `-c` and no code, `-m lib.` and no module.
+_EMPTY_LAUNCH = re.compile(
+    r"cpp-python\.sh\"?(?:[ \t]+--(?:system|existing-env|uv-python[ \t]+\S+|uv-env[ \t]+\S+))*"
+    r"[ \t]+-(?:c[ \t]*(?=$|[;&|)])|m[ \t]+lib\.(?![A-Za-z_]))", re.MULTILINE)
 
 
 #: The only spellings of the launcher's path a document may use: the installed
@@ -240,7 +264,8 @@ def prose_instructions(markdown: str) -> list[tuple[int, str]]:
             prose.append("")
             continue
         prose.append("" if marker else line)
-    text = "\n".join(prose)
+    # `\\`` is a literal backtick in Markdown, not a delimiter; blank it, keeping offsets.
+    text = "\n".join(prose).replace("\\`", "  ")
     for match in _CODE_SPAN.finditer(text):
         span = " ".join(match.group(1).split())  # a wrapped span reads as one line
         number = text.count("\n", 0, match.start()) + 1
@@ -254,6 +279,8 @@ def prose_instructions(markdown: str) -> list[tuple[int, str]]:
 def launcher_accepts(invocation: str) -> bool:
     """The launcher refuses --system with --existing-env, and --uv-python / --uv-env beside
     either. A document line that spells such a combination is not a working launch."""
+    # Only what follows the launcher's own path: an assignment before it may say anything.
+    invocation = invocation[invocation.index("cpp-python.sh"):]
     modes = [mode for mode in ("--system", "--existing-env") if re.search(rf"\s{mode}(?=\s)", invocation)]
     uv_options = re.search(r"\s--uv-(?:python|env)(?=\s)", invocation) is not None
     return len(modes) < 2 and not (modes and uv_options)
@@ -281,6 +308,10 @@ def scan(markdown: str, label: str) -> tuple[int, list[str]]:
             else:
                 findings.append(
                     f"{label}: block at line {line}: launcher called by an unrecognised path `{launch.group('path')}`")
+        for empty in _EMPTY_LAUNCH.finditer(text):
+            findings.append(
+                f"{label}: block at line {line}: the launcher is named with nothing to launch "
+                f"(`-c` without code, or `-m lib.` without a module): `{empty.group(0).strip()}`")
         for match in _DIRECT_MODULE.finditer(text):
             findings.append(f"{label}: block at line {line}: direct module launch `{match.group(0).strip()}...`")
         for match in _DIRECT_CODE.finditer(text):
@@ -478,12 +509,21 @@ def _codex_sync() -> Any:
     return module
 
 
+def _codex_mirrors(sync: Any, rel: str) -> bool:
+    path = ROOT / rel
+    family = path.relative_to(ROOT / ".claude" / "commands").parts[0]
+    return family in sync.FAMILIES and path.name not in sync.EXCLUDE.get(family, set())
+
+
 def test_codex_mirrors_keep_the_launcher_line_and_bundle_the_launcher() -> None:
     sync = _codex_sync()
     names = sync.generated_names(sync.FAMILIES)
     per_skill: dict[str, int] = {}
     findings: list[str] = []
+    expected = {rel: count for rel, count in EXPECTED_LAUNCHES.items() if rel.startswith(".claude/commands/")}
     for path in scoped_documents():
+        if not path.is_relative_to(ROOT / ".claude" / "commands"):
+            continue  # a topic skill is not a command mirror; its own copy is checked by skills-check
         family = path.relative_to(ROOT / ".claude" / "commands").parts[0]
         skill = f"{family}-{path.stem}"
         rel = path.relative_to(ROOT).as_posix()
@@ -505,7 +545,7 @@ def test_codex_mirrors_keep_the_launcher_line_and_bundle_the_launcher() -> None:
         if launches:
             per_skill[rel] = launches
     assert findings == []
-    assert per_skill == EXPECTED_LAUNCHES
+    assert per_skill == {rel: count for rel, count in expected.items() if _codex_mirrors(sync, rel)}
 
 
 @pytest.mark.skipif(shutil.which("bash") is None or shutil.which("uv") is None, reason="needs bash and uv")
@@ -655,14 +695,48 @@ def test_documents_that_launch_and_declare_allowed_tools_permit_the_launcher() -
         used = {launch.group("path") for _, block in shell_text(text) for launch in _LAUNCH.finditer(block)}
         assert used, f"{rel}: declares allowed-tools and is expected to launch, but no launcher line was found"
         for path in used:
-            assert f'Bash("{path}":*)' in tools, (
+            assert f'Bash("{path}":*)' in allowed_tool_entries(tools), (
                 f"{rel}: allowed-tools does not permit the launcher it calls ({path})")
     # The population is named, so no document can drop out of the check unnoticed.
     assert checked == {
+        ".claude/commands/cicd/check.md", ".claude/commands/cicd/container.md",
+        ".claude/commands/cicd/health.md", ".claude/commands/cicd/infra-discover.md",
+        ".claude/commands/cicd/infra-init.md", ".claude/commands/cicd/infra-pipeline.md",
+        ".claude/commands/cicd/init.md", ".claude/commands/cicd/pipeline.md",
+        ".claude/commands/cicd/smoke.md", ".claude/commands/cicd/verify.md",
+        ".claude/commands/cicd/woodpecker.md", ".claude/commands/cpp/init.md",
+        ".claude/commands/cpp/status.md",
         ".claude/commands/flow/check.md", ".claude/commands/flow/doctor.md",
+        ".claude/commands/project/init.md",
         ".claude/commands/secrets/get.md", ".claude/commands/secrets/validate.md",
-        ".claude/commands/security/quick.md",
+        ".claude/commands/security/deep.md", ".claude/commands/security/explain.md",
+        ".claude/commands/security/quick.md", ".claude/commands/security/scan.md",
     }, sorted(checked)
+
+
+def allowed_tool_entries(tools: str) -> set[str]:
+    """The declaration's entries as whole tokens, split on commas outside parentheses."""
+    entries: list[str] = []
+    depth, current = 0, ""
+    for char in tools:
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth = max(depth - 1, 0)
+        if char == "," and depth == 0:
+            entries.append(current.strip())
+            current = ""
+        else:
+            current += char
+    entries.append(current.strip())
+    return {entry for entry in entries if entry}
+
+
+def test_a_permission_for_another_tool_is_not_the_launcher_permission() -> None:
+    entry = 'Bash("$CPP_DIR/scripts/cpp-python.sh":*)'
+    assert entry in allowed_tool_entries(" Bash(git:*), " + entry + ", Read")
+    assert entry not in allowed_tool_entries(" Read, Other" + entry)
+    assert entry not in allowed_tool_entries(" Read, " + entry + "x")
 
 
 def allowed_tools_value(raw: str) -> str:
@@ -683,3 +757,31 @@ def test_a_permission_inside_a_yaml_comment_is_not_a_permission() -> None:
     assert entry in allowed_tools_value(" Bash(git:*), " + entry + ", Read")
     assert entry not in allowed_tools_value(" Bash(git:*) # " + entry)
     assert "Bash(grep:#*)" in allowed_tools_value(" Bash(grep:#*), Read  # trailing note")
+
+
+@pytest.mark.parametrize("body", [
+    'DETECTED=$("$CPP_DIR/scripts/cpp-python.sh" -c)',
+    '"$CPP_DIR/scripts/cpp-python.sh" -c',
+    '"$CPP_DIR/scripts/cpp-python.sh" --system -c ; echo done',
+    '"$CPP_DIR/scripts/cpp-python.sh" -m lib.',
+    '"$CPP_DIR/scripts/cpp-python.sh" -m lib. detect',
+])
+def test_the_launcher_named_with_nothing_to_launch_is_a_finding_not_a_launch(body: str) -> None:
+    launches, findings = scan(_doc(body), "empty.md")
+    assert launches == 0 and len(findings) == 1 and "nothing to launch" in findings[0], (launches, findings)
+
+
+def test_text_in_a_preceding_assignment_does_not_make_a_valid_launch_a_refusal() -> None:
+    body = 'NOTE="avoid --system here" "$CPP_DIR/scripts/cpp-python.sh" --uv-python 3.11 -m lib.cicd detect'
+    assert scan(_doc(body), "note.md") == (1, [])
+
+
+def test_an_escaped_backtick_does_not_pair_with_a_code_span() -> None:
+    sentence = "Type \\` first, then run `python -m lib.cicd flow-host`.\n"
+    launches, findings = scan(sentence, "escaped.md")
+    assert launches == 0 and len(findings) == 1 and "prose tells the reader" in findings[0], findings
+
+
+def test_a_multi_line_code_block_through_the_launcher_is_one_launch() -> None:
+    body = "RESULT=$(\"$CPP_DIR/scripts/cpp-python.sh\" --system -c '\nimport json\nprint(1)\n' \"$CPP_DIR\")"
+    assert scan(_doc(body), "block.md") == (1, [])

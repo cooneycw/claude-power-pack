@@ -59,8 +59,8 @@ provider.put_bundle(update, mode="merge")
 Run commands with secrets as environment variables (never in CLI args):
 
 ```bash
-PYTHONPATH="$HOME/Projects/claude-power-pack" uv run --project "$HOME/Projects/claude-power-pack" python -m lib.creds run -- make deploy
-PYTHONPATH="$HOME/Projects/claude-power-pack" uv run --project "$HOME/Projects/claude-power-pack" python -m lib.creds run -- ansible-playbook deploy.yaml
+"$HOME/Projects/claude-power-pack/scripts/cpp-python.sh" -m lib.creds run -- make deploy
+"$HOME/Projects/claude-power-pack/scripts/cpp-python.sh" -m lib.creds run -- ansible-playbook deploy.yaml
 ```
 
 ## Usage Patterns
@@ -98,7 +98,7 @@ safe = mask_output("password=secret123")  # "password=****"
 ## CLI Usage
 
 ```bash
-PYTHONPATH="$HOME/Projects/claude-power-pack:$PYTHONPATH" uv run --project "$HOME/Projects/claude-power-pack" python -m lib.creds <command> [options]
+"$HOME/Projects/claude-power-pack/scripts/cpp-python.sh" -m lib.creds <command> [options]
 ```
 
 ## Best Practices

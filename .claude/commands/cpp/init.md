@@ -1,6 +1,6 @@
 ---
 description: Interactive setup wizard for Claude Power Pack
-allowed-tools: Bash(mkdir:*), Bash(ln:*), Bash(ls:*), Bash(test:*), Bash(readlink:*), Bash(cat:*), Bash(cp:*), Bash(python3:*), Bash(PYTHONPATH=*), Bash(claude mcp list:*), Bash(claude mcp add:*), Bash(command -v:*), Bash(git:*), Bash(docker:*), Bash(make:*), Bash(sleep:*), Bash(grep:*), Bash(head:*), Bash(touch:*)
+allowed-tools: Bash(mkdir:*), Bash(ln:*), Bash(ls:*), Bash(test:*), Bash(readlink:*), Bash(cat:*), Bash(cp:*), Bash(python3:*), Bash(PYTHONPATH=*), Bash("$CPP_DIR/scripts/cpp-python.sh":*), Bash(claude mcp list:*), Bash(claude mcp add:*), Bash(command -v:*), Bash(git:*), Bash(docker:*), Bash(make:*), Bash(sleep:*), Bash(grep:*), Bash(head:*), Bash(touch:*)
 ---
 
 # Claude Power Pack Setup Wizard
@@ -1920,7 +1920,7 @@ Makefile, cicd config, workflow or container files are created by this tier.
 python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
   --capabilities "${CPP_CAPABILITIES_JSON-}" --section cicd || exit $?
 CPP_HOST_RUNTIME="$HOME/.cache/claude-power-pack/host-ci"
-CPP_HOST_CI_REPORT=$(PYTHONPATH="$CPP_DIR:$PYTHONPATH" env -u UV_PROJECT_ENVIRONMENT "CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-}" "CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT=${UV_PROJECT_ENVIRONMENT+x}" UV_PROJECT_ENVIRONMENT="$CPP_HOST_RUNTIME/venv" UV_CACHE_DIR="$CPP_HOST_RUNTIME/uv" UV_LOCKED=1 PYTHONDONTWRITEBYTECODE=1 uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" python -m lib.cicd host-ci --path "$PWD" --projects-root "$CPP_PROJECTS_ROOT" --write)
+CPP_HOST_CI_REPORT=$(UV_CACHE_DIR="$CPP_HOST_RUNTIME/uv" UV_LOCKED=1 PYTHONDONTWRITEBYTECODE=1 "$CPP_DIR/scripts/cpp-python.sh" --uv-python 3.11 --uv-env "$CPP_HOST_RUNTIME/venv" -m lib.cicd host-ci --path "$PWD" --projects-root "$CPP_PROJECTS_ROOT" --write)
 CPP_HOST_CI_STATUS=$?
 printf '%s\n' "$CPP_HOST_CI_REPORT"
 # Derive this observation from the actual write receipt, never from tier choice.
@@ -2332,7 +2332,7 @@ python3 "$CPP_DIR/scripts/cpp-install-receipt.py" section \
   --capabilities "${CPP_CAPABILITIES_JSON-}" --section qwen || exit $?
 # CPP_QWEN_EXEC_BEGIN
 QWEN_REV="${CPP_QWEN_REVISION:-$(git -C "$CPP_DIR" rev-parse --verify HEAD 2>/dev/null)}"
-QWEN_RULES_BEFORE=$(python3 -B -c 'import os, sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); from lib.qwen_global_rules import check_qwen_global_rules; d=tuple(filter(None,os.environ.get("CPP_DEFER_SURFACES","").split(":"))); print(check_qwen_global_rules(Path.home(), selected="yes", deferred=d).verdict)' "$CPP_DIR" 2>/dev/null || echo "")
+QWEN_RULES_BEFORE=$("$CPP_DIR/scripts/cpp-python.sh" --system -c 'import os, sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); from lib.qwen_global_rules import check_qwen_global_rules; d=tuple(filter(None,os.environ.get("CPP_DEFER_SURFACES","").split(":"))); print(check_qwen_global_rules(Path.home(), selected="yes", deferred=d).verdict)' "$CPP_DIR" 2>/dev/null || echo "")
 QWEN_ARGS=(refresh --source-root "$CPP_DIR" --home "$HOME" --revision "$QWEN_REV" --select qwen --only-selected --json)
 [ "${CPP_QWEN_RULES_ADOPT-}" = 1 ] && QWEN_ARGS+=(--adopt qwen:QWEN.md)
 if [ -n "${CPP_QWEN_ADOPT-}" ]; then
@@ -2340,7 +2340,7 @@ if [ -n "${CPP_QWEN_ADOPT-}" ]; then
 fi
 QWEN_OUT=$(python3 -B "$CPP_DIR/scripts/cpp-host-update.py" "${QWEN_ARGS[@]}" 2>/dev/null)
 QWEN_RC=$?
-STEP_RESULTS_JSON=$(python3 -B -c '
+STEP_RESULTS_JSON=$("$CPP_DIR/scripts/cpp-python.sh" --system -c '
 import json, os, sys
 from pathlib import Path
 cpp, rev = Path(sys.argv[1]).resolve(), sys.argv[6]
@@ -2621,7 +2621,7 @@ if [ "$AGY_CLI" = absent ]; then
   fi
 fi
 AGY_REV="${CPP_AGY_REVISION:-$(git -C "$CPP_DIR" rev-parse --verify HEAD 2>/dev/null)}"
-AGY_RULES_BEFORE=$(python3 -B -c 'import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); from lib.antigravity_global_rules import check; print(check(Path.home(), selected="yes").verdict)' "$CPP_DIR" 2>/dev/null || echo "")
+AGY_RULES_BEFORE=$("$CPP_DIR/scripts/cpp-python.sh" --system -c 'import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); from lib.antigravity_global_rules import check; print(check(Path.home(), selected="yes").verdict)' "$CPP_DIR" 2>/dev/null || echo "")
 AGY_ARGS=(refresh --source-root "$CPP_DIR" --home "$HOME" --revision "$AGY_REV" --select antigravity --only-selected --json)
 [ "${CPP_AGY_RULES_ADOPT-}" = 1 ] && AGY_ARGS+=(--adopt antigravity:GEMINI.md)
 if [ -n "${CPP_AGY_ADOPT-}" ]; then
@@ -2629,7 +2629,7 @@ if [ -n "${CPP_AGY_ADOPT-}" ]; then
 fi
 AGY_OUT=$(python3 -B "$CPP_DIR/scripts/cpp-host-update.py" "${AGY_ARGS[@]}" 2>/dev/null)
 AGY_RC=$?
-STEP_RESULTS_JSON=$(python3 -B -c '
+STEP_RESULTS_JSON=$("$CPP_DIR/scripts/cpp-python.sh" --system -c '
 import json, os, sys
 from pathlib import Path
 cpp, rev = Path(sys.argv[1]).resolve(), sys.argv[6]

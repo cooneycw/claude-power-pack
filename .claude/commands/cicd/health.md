@@ -1,6 +1,6 @@
 ---
 description: Run health checks against configured endpoints and processes
-allowed-tools: Bash(python3:*), Bash(PYTHONPATH=*), Bash(curl:*), Bash(ss:*), Bash(lsof:*), Bash(ls:*), Bash(test:*), Bash(cat:*), Read
+allowed-tools: Bash(python3:*), Bash(PYTHONPATH=*), Bash("$CPP_DIR/scripts/cpp-python.sh":*), Bash(curl:*), Bash(ss:*), Bash(lsof:*), Bash(ls:*), Bash(test:*), Bash(cat:*), Read
 ---
 
 # /cicd:health - Health Checks
@@ -57,7 +57,7 @@ If `.claude/cicd.yml` exists but has no `health:` section, the CLI will report "
 ## Step 3: Run Health Checks
 
 ```bash
-PYTHONPATH="$CPP_DIR:$PYTHONPATH" env "CPP_RUNNER_TARGET_PATH=${PATH-}" "CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}" uv run --project "$CPP_DIR" python -m lib.cicd health
+"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd health
 ```
 
 ---

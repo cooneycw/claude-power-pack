@@ -1,6 +1,6 @@
 ---
 description: Detect framework and generate/validate Makefile for CI/CD integration
-allowed-tools: Bash(python3:*), Bash(PYTHONPATH=*), Bash(ls:*), Bash(test:*), Bash(cat:*), Bash(grep:*), Bash(cp:*), Read, Write, AskUserQuestion
+allowed-tools: Bash(python3:*), Bash(PYTHONPATH=*), Bash("$CPP_DIR/scripts/cpp-python.sh":*), Bash(ls:*), Bash(test:*), Bash(cat:*), Bash(grep:*), Bash(cp:*), Read, Write, AskUserQuestion
 ---
 
 # /cicd:init - Framework Detection & Makefile Setup
@@ -34,7 +34,7 @@ echo "CPP source: $CPP_DIR"
 Run the framework detector:
 
 ```bash
-PYTHONPATH="$CPP_DIR:$PYTHONPATH" uv run --project "$CPP_DIR" python -m lib.cicd detect
+"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd detect
 ```
 
 Report the detection results to the user:
@@ -52,14 +52,14 @@ If framework is "Unknown", ask the user which framework to use via AskUserQuesti
 ```bash
 if [ -f "Makefile" ]; then
   echo "Existing Makefile found - running validation..."
-  PYTHONPATH="$CPP_DIR:$PYTHONPATH" env "CPP_RUNNER_TARGET_PATH=${PATH-}" "CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}" uv run --project "$CPP_DIR" python -m lib.cicd check
+  "$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd check
 else
   echo "No Makefile found - will generate one."
 fi
 ```
 
 ### If Makefile exists:
-1. Run `python3 -m lib.cicd check` to validate against CPP standards
+1. Run `"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd check` to validate against CPP standards
 2. Report the validation results (target coverage, missing targets, issues)
 3. If targets are missing, offer to append them:
    - Show what targets would be added
@@ -90,8 +90,8 @@ fi
 
 ## Step 4: Select, record and generate CI
 
-Read registered choices with `python -m lib.cicd provider --registry --json`.
-Read the repository selection with `python -m lib.cicd provider --path "$PWD" --json`.
+Read registered choices with `"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd provider --registry --json`.
+Read the repository selection with `"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd provider --path "$PWD" --json`.
 If unknown, ask using AskUserQuestion with `multiSelect: true` over the registry;
 require one or more explicit names. Today either `woodpecker`, `github-actions`,
 or both names may be selected; there is no assumed default or combined enum.
@@ -100,13 +100,13 @@ Reuse an existing valid selection unless the user asks to change it.
 Preview and record through the shared Python writer, preserving unrelated config:
 
 ```bash
-PYTHONPATH="$CPP_DIR:$PYTHONPATH" uv run --project "$CPP_DIR" python -m lib.cicd pipeline --path "$PWD" --providers "$CI_PROVIDERS" --record --protection --json
+"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd pipeline --path "$PWD" --providers "$CI_PROVIDERS" --record --protection --json
 ```
 
 Review all proposed `files`, including both providers' pipelines and
 `.claude/branch-protection.json`. Ask before overwriting any existing file.
 Write the reviewed proposal with the same command plus `--write`, then run
-`python -m lib.cicd checks --path "$PWD" --json`. Missing, unsupported or drifted
+`"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd checks --path "$PWD" --json`. Missing, unsupported or drifted
 evidence stops setup; existing Makefile/config files alone do not establish
 that CI is complete. This is the same setup used by `/project:init`.
 

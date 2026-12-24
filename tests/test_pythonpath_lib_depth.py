@@ -264,11 +264,9 @@ def test_no_bare_assignment_feeds_a_following_invocation(path: Path):
 
 
 def test_positive_control_the_correct_form_is_still_present():
-    """The correct #430 form with the #1801 handoff must exist verbatim -
-    if this stops matching, cicd/verify.md was edited or removed."""
+    """The correct form must exist verbatim - if this stops matching, cicd/verify.md was
+    edited or removed. Since #2223 that form is CPP's launcher, which pins PYTHONPATH to the
+    parent of lib/ itself (#430) and passes the #1801 handoff, so the document carries neither."""
     verify_text = (ROOT / ".claude" / "commands" / "cicd" / "verify.md").read_text(encoding="utf-8")
-    assert (
-        'PYTHONPATH="$CPP_DIR:$PYTHONPATH" env "CPP_RUNNER_TARGET_PATH=${PATH-}" '
-        '"CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}" uv run --project "$CPP_DIR" python -m lib.cicd verify'
-        in verify_text
-    )
+    assert verify_text.count('"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd verify') == 3
+    assert "PYTHONPATH=" not in verify_text.replace("Bash(PYTHONPATH=*)", "")

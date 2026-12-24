@@ -1,14 +1,14 @@
 ---
 description: Generate CI/CD workflows (GitHub Actions, or self-hosted Woodpecker via provider)
-allowed-tools: Bash(python3:*), Bash(PYTHONPATH=*), Bash(cat:*), Bash(ls:*), Bash(test:*), Bash(mkdir:*), Read, Write
+allowed-tools: Bash(python3:*), Bash(PYTHONPATH=*), Bash("$HOME/Projects/claude-power-pack/scripts/cpp-python.sh":*), Bash(cat:*), Bash(ls:*), Bash(test:*), Bash(mkdir:*), Read, Write
 ---
 
 # CI/CD Pipeline Generation
 
 Generate CI/CD workflows from your Makefile targets. Read the explicit project
-selection with `python -m lib.cicd provider --path <repo>`. Missing providers are
+selection with `"$HOME/Projects/claude-power-pack/scripts/cpp-python.sh" -m lib.cicd provider --path <repo>`. Missing providers are
 `unknown` and generation stops. Record one or more registered names with
-`python -m lib.cicd pipeline --providers woodpecker,github-actions --record`;
+`"$HOME/Projects/claude-power-pack/scripts/cpp-python.sh" -m lib.cicd pipeline --providers woodpecker,github-actions --record`;
 select only the providers the project uses. `--record` preserves unrelated YAML
 bytes and refuses a provider-line edit that would discard a comment, naming its
 line. A one-run `--providers` override is deliberate and is persisted only with
@@ -54,16 +54,16 @@ When a manifest is present, the generated pipeline YAML should:
 2. **Detect framework** using `lib/cicd`:
 
 ```bash
-PYTHONPATH="$PWD:$HOME/Projects/claude-power-pack:$PYTHONPATH" uv run --project "$HOME/Projects/claude-power-pack" python -m lib.cicd detect --quiet
+"$HOME/Projects/claude-power-pack/scripts/cpp-python.sh" -m lib.cicd detect --quiet
 ```
 
 3. **Generate pipeline** (dry run first):
 
 ```bash
-PYTHONPATH="$PWD:$HOME/Projects/claude-power-pack:$PYTHONPATH" uv run --project "$HOME/Projects/claude-power-pack" python -m lib.cicd pipeline
+"$HOME/Projects/claude-power-pack/scripts/cpp-python.sh" -m lib.cicd pipeline
 ```
 
-4. **Read or ask for providers** through `python -m lib.cicd provider --registry --json`
+4. **Read or ask for providers** through `"$HOME/Projects/claude-power-pack/scripts/cpp-python.sh" -m lib.cicd provider --registry --json`
    and `provider --path "$PWD" --json`. Reuse the recorded list, or ask a multi-select
    over the registry and record it with `pipeline --providers "$CI_PROVIDERS" --record`.
    Never instruct the user to hand-edit YAML as the selection mechanism.
@@ -74,13 +74,13 @@ PYTHONPATH="$PWD:$HOME/Projects/claude-power-pack:$PYTHONPATH" uv run --project 
 5. **Check for existing files** before writing:
    - Inspect every proposed `files` path, including `.github/workflows/ci.yml`,
      `.woodpecker.yml` and `.claude/branch-protection.json`; ask before overwriting any.
-   - Run `python -m lib.cicd checks --json` for recorded pipeline/protection consistency.
+   - Run `"$HOME/Projects/claude-power-pack/scripts/cpp-python.sh" -m lib.cicd checks --json` for recorded pipeline/protection consistency.
      Only supported CPP-generated shapes are assessed; unknown is never complete.
 
 6. **Write files** if approved:
 
 ```bash
-PYTHONPATH="$PWD:$HOME/Projects/claude-power-pack:$PYTHONPATH" uv run --project "$HOME/Projects/claude-power-pack" python -m lib.cicd pipeline --write
+"$HOME/Projects/claude-power-pack/scripts/cpp-python.sh" -m lib.cicd pipeline --write
 ```
 
 7. **Report results**:

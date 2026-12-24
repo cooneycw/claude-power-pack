@@ -1,6 +1,6 @@
 ---
 description: Scaffold IaC directory with tiered structure (foundation/platform/app)
-allowed-tools: Bash(PYTHONPATH=*), Bash(python3:*), Bash(ls:*), Bash(cat:*), Read, AskUserQuestion
+allowed-tools: Bash(PYTHONPATH=*), Bash("$CPP_DIR/scripts/cpp-python.sh":*), Bash(python3:*), Bash(ls:*), Bash(cat:*), Read, AskUserQuestion
 ---
 
 # /cicd:infra-init - Scaffold Infrastructure as Code
@@ -31,7 +31,7 @@ fi
 1. **Check for existing IaC** by running detection:
 
 ```bash
-PYTHONPATH="$CPP_DIR:$PYTHONPATH" uv run --project "$CPP_DIR" python -m lib.cicd infra-init --path "$(pwd)" --json
+"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd infra-init --path "$(pwd)" --json
 ```
 
 2. **If no `.claude/cicd.yml` exists**, ask the user for:
@@ -45,7 +45,7 @@ PYTHONPATH="$CPP_DIR:$PYTHONPATH" uv run --project "$CPP_DIR" python -m lib.cicd
 4. **Generate the scaffold:**
 
 ```bash
-PYTHONPATH="$CPP_DIR:$PYTHONPATH" uv run --project "$CPP_DIR" python -m lib.cicd infra-init --path "$(pwd)" --write
+"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd infra-init --path "$(pwd)" --write
 ```
 
 5. **Report what was created** and suggest next steps.

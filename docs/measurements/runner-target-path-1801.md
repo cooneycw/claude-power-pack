@@ -249,39 +249,39 @@ partial-scan mode explicitly.
 | Source | Subcommand | Class | Policy | Basis |
 | --- | --- | --- | --- | --- |
 | `.claude/commands/cicd/check.md` | `check` | i | captured | PATH handoff before target execution/query boundary |
-| `.claude/commands/cicd/container.md` | `detect` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/cicd/container.md` | `container` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/cicd/container.md` | `container` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/cicd/container.md` | `detect` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/cicd/container.md` | `container` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/cicd/container.md` | `container` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `.claude/commands/cicd/health.md` | `health` | i | captured | PATH handoff before target execution/query boundary |
-| `.claude/commands/cicd/infra-discover.md` | `infra-discover` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/cicd/infra-init.md` | `infra-init` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/cicd/infra-init.md` | `infra-init` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/cicd/infra-pipeline.md` | `provider` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/cicd/infra-pipeline.md` | `infra-pipeline` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/cicd/init.md` | `detect` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/cicd/infra-discover.md` | `infra-discover` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/cicd/infra-init.md` | `infra-init` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/cicd/infra-init.md` | `infra-init` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/cicd/infra-pipeline.md` | `provider` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/cicd/infra-pipeline.md` | `infra-pipeline` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/cicd/init.md` | `detect` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `.claude/commands/cicd/init.md` | `check` | i | captured | PATH handoff before target execution/query boundary |
-| `.claude/commands/cicd/init.md` | `check` | i | direct/no prepend | inline direct interpreter retains caller PATH; no uv boundary |
-| `.claude/commands/cicd/init.md` | `provider` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/cicd/init.md` | `provider` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/cicd/init.md` | `pipeline` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/cicd/init.md` | `checks` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/cicd/pipeline.md` | `provider` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/cicd/pipeline.md` | `pipeline` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/cicd/pipeline.md` | `detect` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/cicd/pipeline.md` | `pipeline` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/cicd/pipeline.md` | `provider` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/cicd/pipeline.md` | `checks` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/cicd/pipeline.md` | `pipeline` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/cicd/init.md` | `check` | i | captured | PATH handoff before target execution/query boundary |
+| `.claude/commands/cicd/init.md` | `provider` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/cicd/init.md` | `provider` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/cicd/init.md` | `pipeline` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/cicd/init.md` | `checks` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/cicd/pipeline.md` | `provider` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/cicd/pipeline.md` | `pipeline` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/cicd/pipeline.md` | `detect` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/cicd/pipeline.md` | `pipeline` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/cicd/pipeline.md` | `provider` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/cicd/pipeline.md` | `checks` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/cicd/pipeline.md` | `pipeline` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `.claude/commands/cicd/smoke.md` | `smoke` | i | captured | PATH handoff before target execution/query boundary |
 | `.claude/commands/cicd/verify.md` | `(reference)` | ii | not required | reference to module/import root, no dispatched subcommand |
 | `.claude/commands/cicd/verify.md` | `verify` | i | captured | PATH handoff before target execution/query boundary |
 | `.claude/commands/cicd/verify.md` | `verify` | i | captured | PATH handoff before target execution/query boundary |
 | `.claude/commands/cicd/verify.md` | `verify` | i | captured | PATH handoff before target execution/query boundary |
-| `.claude/commands/cicd/woodpecker.md` | `detect` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/cicd/woodpecker.md` | `pipeline` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/cicd/woodpecker.md` | `pipeline` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/cpp/init.md` | `host-ci` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/cpp/status.md` | `detect` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/cicd/woodpecker.md` | `detect` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/cicd/woodpecker.md` | `pipeline` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/cicd/woodpecker.md` | `pipeline` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/cpp/init.md` | `host-ci` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/cpp/status.md` | `detect` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `.claude/commands/flow/auto.md` | `verify` | i | captured | PATH handoff before target execution/query boundary |
 | `.claude/commands/flow/auto.md` | `verify` | i | captured | PATH handoff before target execution/query boundary |
 | `.claude/commands/flow/deploy.md` | `verify` | i | captured | PATH handoff before target execution/query boundary |
@@ -295,15 +295,19 @@ partial-scan mode explicitly.
 | `.claude/commands/flow/doctor.md` | `doctor-ci` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `.claude/commands/flow/finish.md` | `flow-host` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `.claude/commands/flow/merge.md` | `flow-host` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/project/init.md` | `checks` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/project/init.md` | `checks` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `.claude/commands/project/init.md` | `detect` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/project/init.md` | `provider` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/project/init.md` | `provider` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/project/init.md` | `pipeline` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/project/init.md` | `checks` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/project/init.md` | `provider` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/project/init.md` | `provider` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/project/init.md` | `pipeline` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/project/init.md` | `checks` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `scripts/bootstrap-check.sh` | `.bootstrap list` | ii | not required | lists configuration only |
 | `scripts/bootstrap-check.sh` | `.bootstrap check` | i | direct/no prepend | standalone original-PATH wrapper, no CPP uv activation |
 | `scripts/check-control-ci-deps.py` | `(reference)` | ii | not required | reference to module/import root, no dispatched subcommand |
+| `scripts/check-cpp-init-cicd-args.py` | `(reference)` | ii | not required | reference to module/import root, no dispatched subcommand |
+| `scripts/check-cpp-init-cicd-args.py` | `(reference)` | ii | not required | reference to module/import root, no dispatched subcommand |
+| `scripts/check-cpp-init-cicd-args.py` | `(reference)` | ii | not required | reference to module/import root, no dispatched subcommand |
+| `scripts/check-cpp-init-cicd-args.py` | `(reference)` | ii | not required | reference to module/import root, no dispatched subcommand |
 | `scripts/ci-provider-advisory.sh` | `provider` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
 | `scripts/ci-provider-advisory.sh` | `provider` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
 | `scripts/ci-provider-advisory.sh` | `provider` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
@@ -312,37 +316,37 @@ partial-scan mode explicitly.
 | `scripts/flow-finish-gate.sh` | `dispatcher` | i | captured | PATH handoff before target execution/query boundary |
 | `.claude/skills/cicd-verification/SKILL.md` | `<command>` | i | captured | PATH handoff before target execution/query boundary |
 | `codex/skills/cicd-check/reference.md` | `check` | i | captured | PATH handoff before target execution/query boundary |
-| `codex/skills/cicd-container/SKILL.md` | `detect` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `codex/skills/cicd-container/SKILL.md` | `container` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `codex/skills/cicd-container/SKILL.md` | `container` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/cicd-container/SKILL.md` | `detect` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/cicd-container/SKILL.md` | `container` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/cicd-container/SKILL.md` | `container` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `codex/skills/cicd-health/reference.md` | `health` | i | captured | PATH handoff before target execution/query boundary |
-| `codex/skills/cicd-infra-discover/SKILL.md` | `infra-discover` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `codex/skills/cicd-infra-init/SKILL.md` | `infra-init` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `codex/skills/cicd-infra-init/SKILL.md` | `infra-init` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `codex/skills/cicd-infra-pipeline/SKILL.md` | `provider` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `codex/skills/cicd-infra-pipeline/SKILL.md` | `infra-pipeline` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `codex/skills/cicd-init/reference.md` | `detect` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/cicd-infra-discover/SKILL.md` | `infra-discover` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/cicd-infra-init/SKILL.md` | `infra-init` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/cicd-infra-init/SKILL.md` | `infra-init` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/cicd-infra-pipeline/SKILL.md` | `provider` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/cicd-infra-pipeline/SKILL.md` | `infra-pipeline` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/cicd-init/reference.md` | `detect` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `codex/skills/cicd-init/reference.md` | `check` | i | captured | PATH handoff before target execution/query boundary |
-| `codex/skills/cicd-init/reference.md` | `check` | i | direct/no prepend | inline direct interpreter retains caller PATH; no uv boundary |
-| `codex/skills/cicd-init/reference.md` | `provider` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `codex/skills/cicd-init/reference.md` | `provider` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `codex/skills/cicd-init/reference.md` | `pipeline` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `codex/skills/cicd-init/reference.md` | `checks` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `codex/skills/cicd-pipeline/reference.md` | `provider` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `codex/skills/cicd-pipeline/reference.md` | `pipeline` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `codex/skills/cicd-pipeline/reference.md` | `detect` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `codex/skills/cicd-pipeline/reference.md` | `pipeline` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `codex/skills/cicd-pipeline/reference.md` | `provider` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `codex/skills/cicd-pipeline/reference.md` | `checks` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `codex/skills/cicd-pipeline/reference.md` | `pipeline` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/cicd-init/reference.md` | `check` | i | captured | PATH handoff before target execution/query boundary |
+| `codex/skills/cicd-init/reference.md` | `provider` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/cicd-init/reference.md` | `provider` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/cicd-init/reference.md` | `pipeline` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/cicd-init/reference.md` | `checks` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/cicd-pipeline/reference.md` | `provider` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/cicd-pipeline/reference.md` | `pipeline` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/cicd-pipeline/reference.md` | `detect` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/cicd-pipeline/reference.md` | `pipeline` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/cicd-pipeline/reference.md` | `provider` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/cicd-pipeline/reference.md` | `checks` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/cicd-pipeline/reference.md` | `pipeline` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `codex/skills/cicd-smoke/reference.md` | `smoke` | i | captured | PATH handoff before target execution/query boundary |
 | `codex/skills/cicd-verify/reference.md` | `(reference)` | ii | not required | reference to module/import root, no dispatched subcommand |
 | `codex/skills/cicd-verify/reference.md` | `verify` | i | captured | PATH handoff before target execution/query boundary |
 | `codex/skills/cicd-verify/reference.md` | `verify` | i | captured | PATH handoff before target execution/query boundary |
 | `codex/skills/cicd-verify/reference.md` | `verify` | i | captured | PATH handoff before target execution/query boundary |
-| `codex/skills/cicd-woodpecker/reference.md` | `detect` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `codex/skills/cicd-woodpecker/reference.md` | `pipeline` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `codex/skills/cicd-woodpecker/reference.md` | `pipeline` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/cicd-woodpecker/reference.md` | `detect` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/cicd-woodpecker/reference.md` | `pipeline` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/cicd-woodpecker/reference.md` | `pipeline` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `codex/skills/flow-auto/docs/reference/flow-auto-rationale.md` | `(reference)` | ii | not required | reference to module/import root, no dispatched subcommand |
 | `codex/skills/flow-auto/docs/reference/flow-auto-rationale.md` | `(reference)` | ii | not required | reference to module/import root, no dispatched subcommand |
 | `codex/skills/flow-auto/docs/reference/flow-auto-rationale.md` | `verify` | i | captured | PATH handoff before target execution/query boundary |
@@ -370,12 +374,12 @@ partial-scan mode explicitly.
 | `codex/skills/flow-merge/reference.md` | `flow-host` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `codex/skills/flow-merge/scripts/flow-finish-gate.sh` | `(reference)` | ii | not required | reference to module/import root, no dispatched subcommand |
 | `codex/skills/flow-merge/scripts/flow-finish-gate.sh` | `dispatcher` | i | captured | PATH handoff before target execution/query boundary |
-| `codex/skills/project-init/reference.md` | `checks` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/project-init/reference.md` | `checks` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `codex/skills/project-init/reference.md` | `detect` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `codex/skills/project-init/reference.md` | `provider` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `codex/skills/project-init/reference.md` | `provider` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `codex/skills/project-init/reference.md` | `pipeline` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
-| `codex/skills/project-init/reference.md` | `checks` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/project-init/reference.md` | `provider` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/project-init/reference.md` | `provider` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/project-init/reference.md` | `pipeline` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/project-init/reference.md` | `checks` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `docs/reference/flow-auto-rationale.md` | `(reference)` | ii | not required | reference to module/import root, no dispatched subcommand |
 | `docs/reference/flow-auto-rationale.md` | `(reference)` | ii | not required | reference to module/import root, no dispatched subcommand |
 | `docs/reference/flow-auto-rationale.md` | `verify` | i | captured | PATH handoff before target execution/query boundary |

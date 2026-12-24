@@ -67,12 +67,23 @@ LAUNCHER_VALUE_OPTIONS = frozenset({"--uv-python", "--uv-env"})
 
 
 def expanded_as_written(path: str, statement: str) -> bool:
-    """Whether `statement` spells `path` so that the shell EXPANDS its variable: bare, or inside
-    one pair of double quotes. shlex has already dropped the quoting, and `'$CPP_DIR'/scripts/x`
-    or `'$CPP_DIR/scripts/x'` would otherwise read as the same token while naming a literal,
-    relative path that is not the launcher."""
-    quoted = re.escape(path)
-    return re.search(r'(?<![\w\'"/$-])(?:"' + quoted + r'"|' + quoted + r')(?![\w\'"/-])', statement) is not None
+    """Whether `statement` spells `path` so that the shell EXPANDS its variable, at EVERY place
+    it appears: bare, or inside one pair of double quotes, never behind a backslash and never
+    in single quotes. shlex has already dropped the quoting, so `'$CPP_DIR'/scripts/x`,
+    `'$CPP_DIR/scripts/x'` and `\\$CPP_DIR/scripts/x` would otherwise read as the launcher's
+    token while naming a literal, relative path. Every occurrence must expand, so an expanding
+    copy in an unrelated assignment cannot vouch for a literal command word."""
+    found = False
+    for match in re.finditer(re.escape(path), statement):
+        before = statement[:match.start()]
+        if before.endswith('"'):
+            before = before[:-1]
+        if before.endswith(("\\", "'")) or statement[match.end():match.end() + 1] == "'":
+            return False
+        if before.count("'") % 2:
+            return False  # inside a single-quoted string
+        found = True
+    return found
 
 
 def through_launcher(tokens: list[str], statement: str = "") -> bool:
@@ -100,7 +111,8 @@ def through_launcher(tokens: list[str], statement: str = "") -> bool:
         return False
     if interpreters and set(options) & LAUNCHER_VALUE_OPTIONS:
         return False
-    word = tokens[cursor]
+    # In prose the launch sits in a code span: the opening backtick is Markdown, not shell.
+    word = tokens[cursor].removeprefix("`")
     # The command word may open a command substitution: `OUT=$(<launcher> ...` or `$(<launcher>`.
     opened = word.rpartition("$(")
     path, before = (opened[2], opened[0]) if opened[1] else (word, "")
@@ -110,7 +122,10 @@ def through_launcher(tokens: list[str], statement: str = "") -> bool:
         return False
     if before and not re.fullmatch(r"[A-Za-z_]\w*=", before):
         return False
-    # Nothing but variable assignments may stand before the launcher in its own command.
+    # Nothing but variable assignments may stand before the launcher in its own command. A code
+    # span in prose BEGINS the command at its backtick: the words before it are the sentence.
+    if tokens[cursor].startswith("`"):
+        return True
     return all(re.match(r"^[A-Za-z_]\w*=", token) for token in tokens[:cursor])
 
 
@@ -404,15 +419,7 @@ def inventory(root: Path, *, complete: bool = False) -> list[dict[str, object]]:
                 category = "i"
                 reason = "PATH handoff before target execution/query boundary"
                 if not handed:
-                    # One existing inline direct invocation. Its generated
-                    # copy is the same instruction; there is no uv prepend.
-                    direct = (str(path.relative_to(root)) in {
-                        ".claude/commands/cicd/init.md", "codex/skills/cicd-init/reference.md"}
-                        and line.strip() == "1. Run `python3 -m lib.cicd check` to validate against CPP standards")
-                    if direct:
-                        reason = "inline direct interpreter retains caller PATH; no uv boundary"
-                    else:
-                        error = "target execution/query launcher lacks exact PATH handoff"
+                    error = "target execution/query launcher lacks exact PATH handoff"
             elif command is None:
                 reason = "reference to module/import root, no dispatched subcommand"
             elif command not in OTHER:
@@ -923,6 +930,8 @@ def _launch_rows(tmp_path: Path, line: str) -> list[dict[str, object]]:
 
 @pytest.mark.parametrize("line", [
     '"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd run --plan deploy',
+    # the same launch as inline code in a sentence (cicd/init.md)
+    'Then run `"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd run --plan deploy` to finish.',
     '"${CPP_DIR}/scripts/cpp-python.sh" -m lib.cicd verify --baseline',
     '"$CPP_DIR/scripts/cpp-python.sh" --uv-python 3.11 -m lib.cicd verify',
     '"$CPP_DIR/scripts/cpp-python.sh" --uv-python 3.11 --uv-env "$RUNTIME/venv" -m lib.cicd check',
@@ -940,6 +949,8 @@ def test_a_target_launch_through_the_launcher_is_credited(tmp_path: Path, line: 
 @pytest.mark.parametrize("line", [
     # a path that merely looks like the launcher
     '"$CPP_DIR/scripts/not-cpp-python.sh" -m lib.cicd run --plan deploy',
+    'Then run `python3 -m lib.cicd run --plan deploy` to finish.',
+    "Then run `'$CPP_DIR/scripts/cpp-python.sh' -m lib.cicd run --plan deploy` to finish.",
     '"$CPP_DIR/script/cpp-python.sh" -m lib.cicd run --plan deploy',
     '"$PWD/scripts/cpp-python.sh" -m lib.cicd run --plan deploy',
     './scripts/cpp-python.sh -m lib.cicd run --plan deploy',
@@ -957,6 +968,9 @@ def test_a_target_launch_through_the_launcher_is_credited(tmp_path: Path, line: 
     # single quotes: the shell never expands $CPP_DIR, so this is not the launcher
     "'$CPP_DIR/scripts/cpp-python.sh' -m lib.cicd run --plan deploy",
     "'$CPP_DIR'/scripts/cpp-python.sh -m lib.cicd run --plan deploy",
+    "\\$CPP_DIR/scripts/cpp-python.sh -m lib.cicd run --plan deploy",
+    # an expanding copy elsewhere in the statement does not vouch for a literal command word
+    "NOTE=\"$CPP_DIR/scripts/cpp-python.sh\" '$CPP_DIR/scripts/cpp-python.sh' -m lib.cicd run --plan deploy",
     "\"\\$CPP_DIR/scripts/cpp-python.sh\" -m lib.cicd run --plan deploy",
 ])
 def test_a_launcher_lookalike_or_a_foreign_option_is_not_credited(tmp_path: Path, line: str) -> None:

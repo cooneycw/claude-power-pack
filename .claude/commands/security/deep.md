@@ -1,6 +1,6 @@
 ---
 description: Deep security scan (includes git history)
-allowed-tools: Bash(python3:*), Bash(PYTHONPATH=*), Read(*.py), Read(*.yml)
+allowed-tools: Bash(python3:*), Bash(PYTHONPATH=*), Bash("${HOME}/Projects/claude-power-pack/scripts/cpp-python.sh":*), Read(*.py), Read(*.yml)
 ---
 
 # Security Deep Scan
@@ -35,5 +35,5 @@ If secrets are found in git history:
 ## Run Command
 
 ```bash
-PYTHONPATH="${HOME}/Projects/claude-power-pack" uv run --project "${HOME}/Projects/claude-power-pack" python -m lib.security deep
+"${HOME}/Projects/claude-power-pack/scripts/cpp-python.sh" -m lib.security deep
 ```

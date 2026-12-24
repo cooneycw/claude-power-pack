@@ -332,7 +332,8 @@ def interpreter_options(words, index):
     """Flags between the interpreter and `-m lib.cicd` at `index`, or None when it is no launcher.
 
     Only clusters of argument-free interpreter flags may sit between the two, so
-    `python -P -m lib.cicd` and `python -PB -m lib.cicd` are launchers while an
+    `python -P -m lib.cicd` is a launcher,
+    and so is `python -PB -m lib.cicd`, while an
     option that takes a value (`-W`, `-X`) or any other word is not (issue #2223).
     """
     if index < 2 or words[index - 1] != "-m":
@@ -499,11 +500,19 @@ def helper_references(report, path, number, statement, bindings):
     try:
         words = tokens(statement)
     except ValueError:
-        # A launch line that cannot be tokenized was already named by inspect_statement;
-        # the launcher's own path in it must not turn one defect into two findings.
-        if "/scripts/" in statement and not MODULE_HINT.search(statement):
-            report.findings.append(f"{path}:{number}: unrecognized helper-reference quoting")
-        return
+        # A line that OPENS a multi-line `-c '...` block cannot be tokenized whole. Everything
+        # before the opening quote can: that is where the helper path is (issue #2223).
+        opened = re.search(r"""[ \t]-c[ \t]+['"][ \t]*$""", statement)
+        try:
+            words = tokens(statement[:opened.start()] + " -c") if opened else None
+        except ValueError:
+            words = None
+        if words is None:
+            # A launch line that cannot be tokenized was already named by inspect_statement;
+            # the launcher's own path in it must not turn one defect into two findings.
+            if "/scripts/" in statement and not MODULE_HINT.search(statement):
+                report.findings.append(f"{path}:{number}: unrecognized helper-reference quoting")
+            return
     for index, word in enumerate(words):
         prefix = words[:index]
         boundary = max((i for i, value in enumerate(prefix) if value.startswith(CONTROL)), default=-1)

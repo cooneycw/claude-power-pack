@@ -1,5 +1,5 @@
 ---
-allowed-tools: Bash(python3:*), Bash(PYTHONPATH=*), Bash(cat:*), Bash(ls:*), Bash(test:*), Read, Write
+allowed-tools: Bash(python3:*), Bash(PYTHONPATH=*), Bash("$HOME/Projects/claude-power-pack/scripts/cpp-python.sh":*), Bash(cat:*), Bash(ls:*), Bash(test:*), Read, Write
 ---
 
 # CI/CD Container Generation
@@ -11,13 +11,13 @@ Generate Dockerfile, docker-compose.yml, and .dockerignore for the current proje
 1. **Detect framework** using `lib/cicd`:
 
 ```bash
-PYTHONPATH="$PWD:$HOME/Projects/claude-power-pack:$PYTHONPATH" uv run --project "$HOME/Projects/claude-power-pack" python -m lib.cicd detect --quiet
+"$HOME/Projects/claude-power-pack/scripts/cpp-python.sh" -m lib.cicd detect --quiet
 ```
 
 2. **Generate container files** (dry run first):
 
 ```bash
-PYTHONPATH="$PWD:$HOME/Projects/claude-power-pack:$PYTHONPATH" uv run --project "$HOME/Projects/claude-power-pack" python -m lib.cicd container
+"$HOME/Projects/claude-power-pack/scripts/cpp-python.sh" -m lib.cicd container
 ```
 
 3. **Review output** with the user. Show what will be generated.
@@ -30,7 +30,7 @@ PYTHONPATH="$PWD:$HOME/Projects/claude-power-pack:$PYTHONPATH" uv run --project 
 5. **Write files** if approved:
 
 ```bash
-PYTHONPATH="$PWD:$HOME/Projects/claude-power-pack:$PYTHONPATH" uv run --project "$HOME/Projects/claude-power-pack" python -m lib.cicd container --write
+"$HOME/Projects/claude-power-pack/scripts/cpp-python.sh" -m lib.cicd container --write
 ```
 
 6. **Report results**:
