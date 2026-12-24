@@ -840,6 +840,15 @@ def _gate_step(
 # Test gates get their PYTEST_WORKERS cap through ShellStep, with step env then
 # host PYTEST_WORKERS then host CPP_TEST_WORKERS precedence (issue #640).
 
+#: NEGATIVE-CONTROL: controls/cicd-security-import-isolation
+# Safe-path (-P) keeps the consumer checkout's cwd off sys.path so a consumer
+# lib/security.py cannot shadow or force-skip CPP's scanner (#2148).
+# Runs exclusively under $CPP_RUNNER_PYTHON (CPP's own Python 3.11+ venv).
+_SECURITY_SKIP_IF = "! \"$CPP_RUNNER_PYTHON\" -P -c 'import lib.security' 2>/dev/null"
+_SECURITY_FINISH_COMMAND = "\"$CPP_RUNNER_PYTHON\" -P -m lib.security gate flow_finish"
+_SECURITY_DEPLOY_COMMAND = "\"$CPP_RUNNER_PYTHON\" -P -m lib.security gate flow_deploy"
+
+
 BUILTIN_PLANS: dict[str, list[StepDef]] = {
     "finish": [
         _gate_step("lint", "ruff check .", "ruff", 300),
@@ -852,11 +861,11 @@ BUILTIN_PLANS: dict[str, list[StepDef]] = {
         StepDef(
             id="security_scan",
             gate=True,
-            command="\"$CPP_RUNNER_PYTHON\" -m lib.security gate flow_finish",
+            command=_SECURITY_FINISH_COMMAND,
             description="Run security quick scan",
             timeout_seconds=120,
             max_attempts=1,
-            skip_if="! \"$CPP_RUNNER_PYTHON\" -c 'import lib.security' 2>/dev/null",
+            skip_if=_SECURITY_SKIP_IF,
             env={"PYTHONPATH": _CPP_ROOT},
         ),
         # `make verify`, the full pipeline CLAUDE.md names (#1147): a plan that
@@ -892,7 +901,7 @@ BUILTIN_PLANS: dict[str, list[StepDef]] = {
         # bootstrap.py so applicable advisories are not skipped by the plan.
         StepDef(
             id="bootstrap_check",
-            command="\"$CPP_RUNNER_PYTHON\" -m lib.cicd.bootstrap check",
+            command="\"$CPP_RUNNER_PYTHON\" -P -m lib.cicd.bootstrap check",
             description="Check bootstrap dependencies and built-in advisories",
             timeout_seconds=30,
             max_attempts=1,
@@ -939,11 +948,11 @@ BUILTIN_PLANS: dict[str, list[StepDef]] = {
             # would have caught that.
             id="deploy_security_scan",
             gate=True,
-            command="\"$CPP_RUNNER_PYTHON\" -m lib.security gate flow_deploy",
+            command=_SECURITY_DEPLOY_COMMAND,
             description="Run security scan before deploy",
             timeout_seconds=120,
             max_attempts=1,
-            skip_if="! \"$CPP_RUNNER_PYTHON\" -c 'import lib.security' 2>/dev/null",
+            skip_if=_SECURITY_SKIP_IF,
             env={"PYTHONPATH": _CPP_ROOT},
         ),
         StepDef(

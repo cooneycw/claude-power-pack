@@ -372,16 +372,21 @@ def test_agy_qualified_versions_formats_multi_member_set(monkeypatch, capsys):
     probe_mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(probe_mod)
     agy_run = probe_mod._agy_run()
-    monkeypatch.setattr(agy_run, "AGY_MEASURED_VERSIONS", ("1.6.2", "1.6.3"))
+    newest = agy_run.AGY_MEASURED_VERSIONS[-1]
+    parts = newest.split("-", 1)[0].split("+", 1)[0].split(".")
+    next_ver = f"{parts[0]}.{parts[1]}.{int(parts[2]) + 1}"
+    multi = (newest, next_ver)
+    multi_label = f"{newest}, {next_ver}"
+    monkeypatch.setattr(agy_run, "AGY_MEASURED_VERSIONS", multi)
     monkeypatch.setattr(probe_mod, "_agy_run", lambda: agy_run)
-    assert probe_mod.agy_measured_versions() == ("1.6.2", "1.6.3")
-    assert probe_mod.agy_qualified_versions() == "1.6.2, 1.6.3"
+    assert probe_mod.agy_measured_versions() == multi
+    assert probe_mod.agy_qualified_versions() == multi_label
 
     monkeypatch.setattr(probe_mod.shutil, "which", lambda _binary: None)
     assert probe_mod.detect("agy") == 0
     stdout = capsys.readouterr().out
     assert "HARNESS_PROBE: absent agy" in stdout.splitlines()
-    assert "CPP is qualified against agy 1.6.2, 1.6.3." in stdout.splitlines()
+    assert f"CPP is qualified against agy {multi_label}." in stdout.splitlines()
     assert "{version}" not in stdout
 
 

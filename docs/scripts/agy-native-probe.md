@@ -12,7 +12,7 @@ require a structured recorded owner ruling first, in both authentication lanes.
 
 | Operation | argv | Facts reported (sanitized) |
 |---|---|---|
-| `version` | `agy --version` | the version; anything but 1.6.2 fails |
+| `version` | `agy --version` | the version; anything outside `AGY_MEASURED_VERSIONS` in `lib/agy_run.py` (see `agy-run.py status`) fails |
 | `help` | `agy --version`, then `agy --help` | exit 0, sha256 of the text, the measured subcommands (login, logout, mcp, plugin, update) present |
 | `skill-run` | `agy --version`, then `agy -p <prompt> --output-format stream-json --print-timeout 300s --settings <deny rules> --sandbox` in an empty scratch workspace | the installed probe skill's sha256, the tool names used, and whether agy's answer equals the first body line of `~/.gemini/config/skills/code-quality/SKILL.md` |
 

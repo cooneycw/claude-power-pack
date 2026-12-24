@@ -1,6 +1,6 @@
 # Antigravity (AGY) Setup, Verification, and Recovery
 
-This guide documents CPP's **Option B** integration for Antigravity (`agy 1.5.30`, [ADR 0014](decisions/0014-antigravity-capability.md)): measured host paths, managed-copy packaging, ownership and explicit opt-in/adoption, host-local rule additions, `/cpp:init` / `/cpp:update` / `/cpp:status` workflows, verification with demonstrated failure inputs, failure recovery, uninstall, and honest parity limits.
+This guide documents CPP's **Option B** integration for Antigravity ([ADR 0014](decisions/0014-antigravity-capability.md); trusted CLI versions live in `lib/agy_run.py`, see `agy-run.py status`): measured host paths, managed-copy packaging, ownership and explicit opt-in/adoption, host-local rule additions, `/cpp:init` / `/cpp:update` / `/cpp:status` workflows, verification with demonstrated failure inputs, failure recovery, uninstall, and honest parity limits.
 
 ## 1. Measured Option B Paths and Packaging
 

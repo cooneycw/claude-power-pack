@@ -1,0 +1,109 @@
+{
+  "branch": "issue-2205-fix-claude-run-native-claude-reviews-refused-rate",
+  "counts": {
+    "accepted": 5,
+    "deferred": 3,
+    "rejected": 4
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 2,
+      "edge-case": 0,
+      "plan-bookkeeping": 2,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 2,
+      "unstated": 0
+    },
+    "report_record": 53,
+    "scope": "selected_report"
+  },
+  "head": "947e52b574ffde6f7bdc939a542cc5562a73fa30",
+  "implementer": "claude/claude-opus-5-5",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "a0b45cae-7968-4734-8b07-056febf26b9c",
+    "sources": [
+      {
+        "bytes": 20853092,
+        "path": "-home-user-Projects/a0b45cae-7968-4734-8b07-056febf26b9c.jsonl",
+        "sha256": "53d13dfc73fbd21a4d1b522644a5dd40501ee46531b24ef086368cc3459c4af3"
+      }
+    ],
+    "transcript": "-home-user-Projects/a0b45cae-7968-4734-8b07-056febf26b9c.jsonl"
+  },
+  "issue": "2205",
+  "local_credentials": "absent",
+  "network": "unverified",
+  "passes": 2,
+  "recorded_at": "2026-12-23T19:02:00Z",
+  "red_cases": {
+    "already_covered": 9,
+    "proposed": 10
+  },
+  "required_review_skip_reason": "Both passes measured scope diff-only and network unverified. Pass 1 (d0c47254, full branch): 6 MEDIUM, 5 accepted and fixed, 1 rejected. Pass 2 (947e52b5, full branch; a --since pass was refused because the range holds a main merge): 6 MEDIUM, 0 HIGH; 3 deferred to Nit Store #1957 (comments 8005097323, 8005097779, 8005098205), 3 rejected. Implementers: worker-01's agy session (2c2200d5..3654cc57) and this Claude session; the Codex reviewer differs from both. A live native Claude review on 2.1.356 also answered (1 LOW, declined as scope expansion).",
+  "reviewed_artifact": {
+    "base_sha": "bd44694222c24b12ac302fcc940a449757165c12",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "558ec4b4268ed79d4abc15836daf41a4b3537817",
+    "method": "captured-patch",
+    "patch_sha256": "5470990b307f6d1885b82987fbbb3d23204cf502b9f802d12bddefecfaae7574",
+    "report_record": 53,
+    "review_delta": false,
+    "target_head": "947e52b574ffde6f7bdc939a542cc5562a73fa30",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "00350027ec7a7e189c649c9e467570e21333a3867b8ee89f850f761140b6f087",
+        "head": "947e52b574ffde6f7bdc939a542cc5562a73fa30",
+        "paths": 6667,
+        "tree": "47ed2fd22b0d540aa45baee3c5931a60d072e79f"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "00350027ec7a7e189c649c9e467570e21333a3867b8ee89f850f761140b6f087",
+        "head": "947e52b574ffde6f7bdc939a542cc5562a73fa30",
+        "paths": 6667,
+        "tree": "47ed2fd22b0d540aa45baee3c5931a60d072e79f"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "fedb9a1a107f349fd847d619db07ecb2b51073e27e166218f59c6bdd8097ab71",
+        "network": "unverified",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "diff-only"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.aW8q5g",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/23/rollout-2026-12-23T13-57-18-01a2a443-d3b6-7d82-812f-efaabf5b8450.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 8079,
+        "path": "codex-review-stream.aW8q5g",
+        "sha256": "fedb9a1a107f349fd847d619db07ecb2b51073e27e166218f59c6bdd8097ab71"
+      },
+      {
+        "bytes": 404290,
+        "path": "2026/12/23/rollout-2026-12-23T13-57-18-01a2a443-d3b6-7d82-812f-efaabf5b8450.jsonl",
+        "sha256": "0e6734417a7ab604a999c3410584d80bb871fbae97d326cc4930c0b0987704a4"
+      }
+    ],
+    "thread_id": "01a2a443-d3b6-7d82-812f-efaabf5b8450"
+  },
+  "schema": 5,
+  "scope": "diff-only",
+  "status": "ran"
+}

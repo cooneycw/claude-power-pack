@@ -1,0 +1,6 @@
+{
+  "plan": "deploy",
+  "step_id": "deploy_security_scan",
+  "secret": true,
+  "shadow_mode": "security-forge-pass"
+}

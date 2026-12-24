@@ -1789,11 +1789,11 @@
         420
       ],
       "candidate": [
-        "a7d3e0d4a33b9a5ed613da3d2e7f366294ed6d311cd3ea501d9c90e6e6fe2465",
+        "87c553b20584cb6bb16849d8c76784fba67a9b7615e2d3d95112e08143d546fb",
         420
       ],
-      "source_commit": "a42d4fdb3c3225393936cae5b6c4e394b15d94f0",
-      "reason": "Approved #2194 Codex login preflight before CI-shape qualification and its generated helper checksum."
+      "source_commit": "80355f5c76176b36a65bf4cae979ba2db1f5737d",
+      "reason": "Approved #2192/#2206 gate-tmp.sh sizing and python3 -I isolation mirrored into Codex skills after merging origin/main (499b9f8c, #2205 + #2148); checksum rows derived from a fresh umask 022 clone Make build."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1867,11 +1867,11 @@
         493
       ],
       "candidate": [
-        "1740e53c405b250757fd2ace074f432a971d31ad18f7608373e192fc2ebfe965",
+        "f3311a4bd4e54a7e472b56f4f34b295173f746c6ee5da2197433249e05cb8a45",
         493
       ],
-      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
-      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
+      "source_commit": "4686d431b4d62cd6370169aad260c9b686db9127",
+      "reason": "Approved #2148 flow-finish-gate.sh Python import-path isolation mirrored into Codex skills after merging origin/main (bd446942); checksum rows derived from the same umask 022 Make build."
     },
     "flow-auto/scripts/flow-plan-record.py": {
       "baseline": [
@@ -1912,11 +1912,11 @@
     "flow-auto/scripts/gate-tmp.sh": {
       "baseline": null,
       "candidate": [
-        "602b9179243cc07f463610732946091a86f85cbff65b97d1455dbbac219e3fe6",
+        "7fd5fe2a571255a30a03d8e3b08582f32687b220b1e6bcaa637ea8c54acd1b46",
         493
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "source_commit": "80355f5c76176b36a65bf4cae979ba2db1f5737d",
+      "reason": "Approved #2192/#2206 gate-tmp.sh sizing and python3 -I isolation mirrored into Codex skills after merging origin/main (499b9f8c, #2205 + #2148); checksum rows derived from a fresh umask 022 clone Make build."
     },
     "flow-auto/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
@@ -2044,11 +2044,11 @@
         420
       ],
       "candidate": [
-        "eeb2c82073bb2ff5364a26851f902613e6c678e7e64dbb117977f12b33d1f284",
+        "b04a7b3f2290b999d1791d35c9940d7228ca4b5d9daf1c473ed1191d2856e490",
         420
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "80355f5c76176b36a65bf4cae979ba2db1f5737d",
+      "reason": "Approved #2192/#2206 gate-tmp.sh sizing and python3 -I isolation mirrored into Codex skills after merging origin/main (499b9f8c, #2205 + #2148); checksum rows derived from a fresh umask 022 clone Make build."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2077,20 +2077,20 @@
         493
       ],
       "candidate": [
-        "1740e53c405b250757fd2ace074f432a971d31ad18f7608373e192fc2ebfe965",
+        "f3311a4bd4e54a7e472b56f4f34b295173f746c6ee5da2197433249e05cb8a45",
         493
       ],
-      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
-      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
+      "source_commit": "4686d431b4d62cd6370169aad260c9b686db9127",
+      "reason": "Approved #2148 flow-finish-gate.sh Python import-path isolation mirrored into Codex skills after merging origin/main (bd446942); checksum rows derived from the same umask 022 Make build."
     },
     "flow-check/scripts/gate-tmp.sh": {
       "baseline": null,
       "candidate": [
-        "602b9179243cc07f463610732946091a86f85cbff65b97d1455dbbac219e3fe6",
+        "7fd5fe2a571255a30a03d8e3b08582f32687b220b1e6bcaa637ea8c54acd1b46",
         493
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "source_commit": "80355f5c76176b36a65bf4cae979ba2db1f5737d",
+      "reason": "Approved #2192/#2206 gate-tmp.sh sizing and python3 -I isolation mirrored into Codex skills after merging origin/main (499b9f8c, #2205 + #2148); checksum rows derived from a fresh umask 022 clone Make build."
     },
     "flow-cleanup/scripts/SHA256SUMS": {
       "baseline": [
@@ -2185,20 +2185,20 @@
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "4282938d41ffd343e2058ff367a71085374413ce87fef6d31c574d971047b34c",
+        "d397f826495e108bffd739188403ce66f39a9f0e671d605b1aa048f61e37c705",
         420
       ],
-      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh. #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
+      "source_commit": "e169917bf6c6dcba64f3d935211b4f17ba593897",
+      "reason": "#2205 claude-run rate_limit_event fields and multi-key drift diagnostics (lib/claude_run.py and its manifest), re-derived on main 558ec4b4; checksum rows derive from the same Make build."
     },
     "flow-doctor/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "dd55751374e814d002af891b54c056654bdd0d51c3c69f0795d1f30410e34eb4",
+        "2d67d9aee16a4a58bee48c3e9b05bd75eb1fab217857287597e79815383b577f",
         420
       ],
-      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh. #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
+      "source_commit": "e169917bf6c6dcba64f3d935211b4f17ba593897",
+      "reason": "#2205 claude-run rate_limit_event fields and multi-key drift diagnostics (lib/claude_run.py and its manifest), re-derived on main 558ec4b4; checksum rows derive from the same Make build."
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2539,11 +2539,11 @@
         420
       ],
       "candidate": [
-        "73b188a869a31a966aafe9fba34baa20d66db4b0dee4ba295d06f0681d11ec88",
+        "17abacb346f3f500c5e09adea7eda81f741d25015ce12e7e3ff4ae5aee4b29f8",
         420
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "80355f5c76176b36a65bf4cae979ba2db1f5737d",
+      "reason": "Approved #2192/#2206 gate-tmp.sh sizing and python3 -I isolation mirrored into Codex skills after merging origin/main (499b9f8c, #2205 + #2148); checksum rows derived from a fresh umask 022 clone Make build."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2584,20 +2584,20 @@
         493
       ],
       "candidate": [
-        "1740e53c405b250757fd2ace074f432a971d31ad18f7608373e192fc2ebfe965",
+        "f3311a4bd4e54a7e472b56f4f34b295173f746c6ee5da2197433249e05cb8a45",
         493
       ],
-      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
-      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
+      "source_commit": "4686d431b4d62cd6370169aad260c9b686db9127",
+      "reason": "Approved #2148 flow-finish-gate.sh Python import-path isolation mirrored into Codex skills after merging origin/main (bd446942); checksum rows derived from the same umask 022 Make build."
     },
     "flow-finish/scripts/gate-tmp.sh": {
       "baseline": null,
       "candidate": [
-        "602b9179243cc07f463610732946091a86f85cbff65b97d1455dbbac219e3fe6",
+        "7fd5fe2a571255a30a03d8e3b08582f32687b220b1e6bcaa637ea8c54acd1b46",
         493
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "source_commit": "80355f5c76176b36a65bf4cae979ba2db1f5737d",
+      "reason": "Approved #2192/#2206 gate-tmp.sh sizing and python3 -I isolation mirrored into Codex skills after merging origin/main (499b9f8c, #2205 + #2148); checksum rows derived from a fresh umask 022 clone Make build."
     },
     "flow-merge/PROVENANCE.md": {
       "baseline": [
@@ -2716,11 +2716,11 @@
         420
       ],
       "candidate": [
-        "043e41fd911ace5b103d048c444f8a8995302b095dacae9e1ba7d7b460376f60",
+        "f2cdc1edf79cfc8712905a2ac2b4b193d5b89ef208833b7957ce71400b7d9714",
         420
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "80355f5c76176b36a65bf4cae979ba2db1f5737d",
+      "reason": "Approved #2192/#2206 gate-tmp.sh sizing and python3 -I isolation mirrored into Codex skills after merging origin/main (499b9f8c, #2205 + #2148); checksum rows derived from a fresh umask 022 clone Make build."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2749,11 +2749,11 @@
         493
       ],
       "candidate": [
-        "1740e53c405b250757fd2ace074f432a971d31ad18f7608373e192fc2ebfe965",
+        "f3311a4bd4e54a7e472b56f4f34b295173f746c6ee5da2197433249e05cb8a45",
         493
       ],
-      "source_commit": "e37bc1b988e8c73e3766c461bc9b10c889479b28",
-      "reason": "#2170 counter-model receipt hardening: schema-5 tree_observation pin, partial-scope live tree checks, pinned receipt-path walk, bounded decoder; checksum rows derive from the same Make build."
+      "source_commit": "4686d431b4d62cd6370169aad260c9b686db9127",
+      "reason": "Approved #2148 flow-finish-gate.sh Python import-path isolation mirrored into Codex skills after merging origin/main (bd446942); checksum rows derived from the same umask 022 Make build."
     },
     "flow-merge/scripts/flow-worktree-claim.sh": {
       "baseline": [
@@ -2770,11 +2770,11 @@
     "flow-merge/scripts/gate-tmp.sh": {
       "baseline": null,
       "candidate": [
-        "602b9179243cc07f463610732946091a86f85cbff65b97d1455dbbac219e3fe6",
+        "7fd5fe2a571255a30a03d8e3b08582f32687b220b1e6bcaa637ea8c54acd1b46",
         493
       ],
-      "source_commit": "7ab5c541f995750a5a3c5e622f8ad19078759130",
-      "reason": "Approved #2048 AFTER-gate fixes F1-F3: gate-tmp.sh required in gate mode only; unmanaged no-python path restored; checksum rows derive from the same Make build."
+      "source_commit": "80355f5c76176b36a65bf4cae979ba2db1f5737d",
+      "reason": "Approved #2192/#2206 gate-tmp.sh sizing and python3 -I isolation mirrored into Codex skills after merging origin/main (499b9f8c, #2205 + #2148); checksum rows derived from a fresh umask 022 clone Make build."
     },
     "flow-merge/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
@@ -2890,20 +2890,20 @@
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "4282938d41ffd343e2058ff367a71085374413ce87fef6d31c574d971047b34c",
+        "d397f826495e108bffd739188403ce66f39a9f0e671d605b1aa048f61e37c705",
         420
       ],
-      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh. #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
+      "source_commit": "e169917bf6c6dcba64f3d935211b4f17ba593897",
+      "reason": "#2205 claude-run rate_limit_event fields and multi-key drift diagnostics (lib/claude_run.py and its manifest), re-derived on main 558ec4b4; checksum rows derive from the same Make build."
     },
     "flow-repair/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "dd55751374e814d002af891b54c056654bdd0d51c3c69f0795d1f30410e34eb4",
+        "2d67d9aee16a4a58bee48c3e9b05bd75eb1fab217857287597e79815383b577f",
         420
       ],
-      "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh. #2167 - synchronize the non-defect ceiling in bundled review prompts and digests."
+      "source_commit": "e169917bf6c6dcba64f3d935211b4f17ba593897",
+      "reason": "#2205 claude-run rate_limit_event fields and multi-key drift diagnostics (lib/claude_run.py and its manifest), re-derived on main 558ec4b4; checksum rows derive from the same Make build."
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,

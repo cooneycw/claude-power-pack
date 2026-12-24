@@ -1,0 +1,104 @@
+{
+  "branch": "issue-2192-finish-gate-cpp-s-own-gate-uses-34-gib-of-scratch",
+  "counts": {
+    "accepted": 3,
+    "deferred": 0,
+    "rejected": 3
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 1,
+      "edge-case": 0,
+      "plan-bookkeeping": 0,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 0,
+      "unstated": 0
+    },
+    "report_record": 108,
+    "scope": "selected_report"
+  },
+  "extra_passes_reason": "The required receipt rejected the previous patch because the newly generated Codex baseline attribution changed the reviewed file set.",
+  "head": "fa8c66c1c41c55682abbbe84955db956f9ce620c",
+  "implementer": "codex/gpt-6.3-astra",
+  "implementer_evidence": {
+    "kind": "thread_id",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/22/rollout-2026-12-22T11-33-12-01a29d86-e3a4-7562-9f77-d02797033e40.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 13789867,
+        "path": "2026/12/22/rollout-2026-12-22T11-33-12-01a29d86-e3a4-7562-9f77-d02797033e40.jsonl",
+        "sha256": "482c61e8003ac61b3a3d4ad4cc12dafd6870a15c8c5cf521e0134ab9b704caba"
+      }
+    ],
+    "thread_id": "01a29d86-e3a4-7562-9f77-d02797033e40"
+  },
+  "issue": "2192",
+  "local_credentials": "unknown",
+  "network": "unverified",
+  "passes": 3,
+  "recorded_at": "2026-12-23T19:31:57Z",
+  "red_cases": {
+    "already_covered": 0,
+    "proposed": 0
+  },
+  "required_review_skip_reason": "Native Claude reviewed the captured patch in a private clone without a shell HEAD probe or a verified network measurement. Wave approval revisions 58-60 confirmed this scope for #2192.",
+  "reviewed_artifact": {
+    "base_sha": "bd44694222c24b12ac302fcc940a449757165c12",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "bd44694222c24b12ac302fcc940a449757165c12",
+    "method": "captured-patch",
+    "patch_sha256": "1cb234b0cc8bcbaceea8d8f7426a1aafef643b6104c81d96ca00f50179d6045d",
+    "report_record": 108,
+    "review_delta": false,
+    "target_head": "fa8c66c1c41c55682abbbe84955db956f9ce620c",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "f86bed35765b986a7cc5ee1bb896f442511a84795c8127996499866338e1cf17",
+        "head": "fa8c66c1c41c55682abbbe84955db956f9ce620c",
+        "paths": 6677,
+        "tree": "0ea01981096dc383f1752a05bf72e0c9fd1e1a53"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "f86bed35765b986a7cc5ee1bb896f442511a84795c8127996499866338e1cf17",
+        "head": "fa8c66c1c41c55682abbbe84955db956f9ce620c",
+        "paths": 6677,
+        "tree": "0ea01981096dc383f1752a05bf72e0c9fd1e1a53"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": null,
+        "network": "unverified",
+        "network_source": "unverified",
+        "scope": "diff-only"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "claude/claude-opus-5-5",
+  "reviewer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "2d665781-c40d-4b0b-8094-893951605346",
+    "sources": [
+      {
+        "bytes": 524565,
+        "path": "-tmp-claude-run-3bfc8kos-workspace/2d665781-c40d-4b0b-8094-893951605346.jsonl",
+        "sha256": "7399f0a743b17af4febef5c96ac58a0b7f58255b54eb6d18e313354b56702eb0"
+      }
+    ],
+    "transcript": "-tmp-claude-run-3bfc8kos-workspace/2d665781-c40d-4b0b-8094-893951605346.jsonl"
+  },
+  "schema": 5,
+  "scope": "diff-only",
+  "status": "ran"
+}
