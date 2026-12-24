@@ -40,8 +40,10 @@ pytestmark = pytest.mark.skipif(
 )
 
 UV_STUB = """#!/usr/bin/env bash
-# Stand-in for `uv run ...` (issue #1759 tests). Records every call.
-printf '%s\\n' "$*" >> "$STUB_LOG"
+# Stand-in for `uv run ...` (issue #1759 tests). Records every call, one line each:
+# the launcher hands uv a multi-line shim among its arguments.
+ARGS="$*"
+printf '%s\\n' "${ARGS//$'\\n'/ }" >> "$STUB_LOG"
 case "$*" in
   *"lib.cicd run --plan deploy"*)
     echo runner >> "$STUB_CALLS"
@@ -135,6 +137,13 @@ def _run(
         (cpp / "lib" / "security").mkdir(parents=True)
         (cpp / "CLAUDE.md").write_text("stub checkout\n", encoding="utf-8")
         (cpp / "lib" / "security" / "__init__.py").write_text("", encoding="utf-8")
+        # #2208: the blocks call the launcher, so the stand-in checkout carries the real
+        # scripts/cpp-python.sh and the other markers by which it recognises a CPP root.
+        (cpp / "scripts").mkdir()
+        shutil.copy2(REPO / "scripts" / "cpp-python.sh", cpp / "scripts" / "cpp-python.sh")
+        (cpp / "lib" / "cicd").mkdir()
+        (cpp / "lib" / "cicd" / "__init__.py").write_text("", encoding="utf-8")
+        (cpp / "pyproject.toml").write_text('[project]\nname = "claude-power-pack"\nversion = "0"\n', encoding="utf-8")
     if gate_verdict == "auto":
         gate_verdict = "PASS" if gate_exit == 0 else "FAIL"
     stub = bin_dir / "uv"
@@ -220,7 +229,10 @@ def test_the_scan_runs_from_wherever_the_checkout_is(tmp_path: Path, elsewhere: 
     gate_call = next(line for line in result["uv"] if "lib.security gate flow_deploy" in line)
     where = "fixture-opt/claude-power-pack" if elsewhere == OPT else elsewhere
     assert f"/{where} " in gate_call + " ", gate_call
-    assert "Projects/claude-power-pack" not in gate_call
+    # The checkout uv was pointed at, not any mention of the name: through the launcher the
+    # call also carries the caller's own PATH, which may hold that string on a developer's host.
+    project = gate_call.split("--project ", 1)[1].split(" ", 1)[0]
+    assert project.endswith("/" + where) and not project.endswith("Projects/claude-power-pack"), project
     assert result["markers"] == ["marker-deploy-other"]
 
 

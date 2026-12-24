@@ -34,11 +34,24 @@ OPT = "opt"  # `cpp_at=OPT` puts the checkout at the fixture-owned /opt stand-in
 
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 
+#: One line per call, whatever the arguments hold: the launcher hands uv a multi-line shim.
 UV_STUB = """#!/usr/bin/env bash
-printf '%s\\n' "$*" >> "$STUB_LOG"
+ARGS="$*"
+printf '%s\\n' "${ARGS//$'\\n'/ }" >> "$STUB_LOG"
 [ -n "${STUB_GATE_VERDICT:-}" ] && echo "SECURITY_GATE: flow_finish $STUB_GATE_VERDICT (stub)"
 exit "${STUB_GATE_EXIT:-0}"
 """
+
+
+def launcher_root(checkout: Path) -> None:
+    """Make a fixture checkout one the block's launcher accepts (#2208): the real
+    scripts/cpp-python.sh, and the markers by which it recognises a CPP root."""
+    (checkout / "scripts").mkdir()
+    shutil.copy2(REPO / "scripts" / "cpp-python.sh", checkout / "scripts" / "cpp-python.sh")
+    (checkout / "lib" / "cicd").mkdir(parents=True, exist_ok=True)
+    (checkout / "lib" / "cicd" / "__init__.py").write_text("", encoding="utf-8")
+    (checkout / "CLAUDE.md").write_text("# fixture checkout\n", encoding="utf-8")
+    (checkout / "pyproject.toml").write_text('[project]\nname = "claude-power-pack"\nversion = "0"\n', encoding="utf-8")
 
 
 def _section() -> str:
@@ -63,6 +76,7 @@ def _run(tmp_path: Path, *, cpp_at: str | None, gate_exit: int = 0, verdict: str
         checkout = fixture_opt if cpp_at == OPT else home / cpp_at
         (checkout / "lib" / "security").mkdir(parents=True)
         (checkout / "lib" / "security" / "__init__.py").write_text("", encoding="utf-8")
+        launcher_root(checkout)
     else:
         for place in (home / LOCATIONS[0], fixture_opt, home / LOCATIONS[1]):
             assert not place.exists(), "negative-fixture precondition: no checkout at any place the block looks"
