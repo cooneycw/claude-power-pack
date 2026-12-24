@@ -1,0 +1,109 @@
+{
+  "branch": "issue-2209-bug-merge-coordination-rpc-socket-under-tmpdir-fai",
+  "counts": {
+    "accepted": 0,
+    "deferred": 4,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 0,
+      "edge-case": 2,
+      "plan-bookkeeping": 1,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 1,
+      "unstated": 0
+    },
+    "report_record": 114,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 4,
+    "reference": "outbox rev 102",
+    "ruled_by": "orchestrator"
+  },
+  "extra_passes_reason": "Fresh receipt-binding native Claude pass after merging origin/main (75a689cb) and recording the two B108 fallback-root sites in .bandit-audit-allow and docs/security/bandit-finding-dispositions.md (orchestrator rev 102).",
+  "head": "6bec62cd6ba95df55abc27b6193341f810c7b730",
+  "implementer": "agy/gemini-4-neon-high",
+  "implementer_evidence": {
+    "agy_conversation_id": "b0823154-fbd1-48ae-a20c-b962fd212474",
+    "kind": "agy_conversation_id",
+    "models": [
+      "agy/gemini-4-neon-high"
+    ],
+    "runtime": "agy",
+    "sources": [
+      {
+        "bytes": 19801141,
+        "path": "b0823154-fbd1-48ae-a20c-b962fd212474/.system_generated/logs/transcript_full.jsonl",
+        "sha256": "f12592c90bf6f85dd92d6ee3ae107fdc3a9879d1869c89472c268001002d0aa4"
+      }
+    ],
+    "transcript": "b0823154-fbd1-48ae-a20c-b962fd212474/.system_generated/logs/transcript_full.jsonl"
+  },
+  "issue": "2209",
+  "local_credentials": "unknown",
+  "network": "unverified",
+  "passes": 4,
+  "recorded_at": "2026-12-24T16:54:57Z",
+  "red_cases": {
+    "already_covered": 0,
+    "proposed": 0
+  },
+  "required_review_skip_reason": "Native Claude (claude/claude-fable-5-2) reviewed the captured patch in a private read-only snapshot without a shell HEAD probe or a verified network measurement. Wave ruling rev 102 ratified this fresh receipt-binding pass on the exact final patch (Codex-authored core + AGY B108 bandit disposition).",
+  "reviewed_artifact": {
+    "base_sha": "75a689cbabb41275431ee9d9eb69ad9af3b48760",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "75a689cbabb41275431ee9d9eb69ad9af3b48760",
+    "method": "captured-patch",
+    "patch_sha256": "dc7a74dc377e72f2c363bcb04ddfe95503e4bb9faf5f2030e64051136cd1c94b",
+    "report_record": 114,
+    "review_delta": false,
+    "target_head": "6bec62cd6ba95df55abc27b6193341f810c7b730",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "7d066fa3a544c269029c13867ab137c2003b63ef1fb5714e0ec3812fe8223355",
+        "head": "6bec62cd6ba95df55abc27b6193341f810c7b730",
+        "paths": 6740,
+        "tree": "117d04aba000b423bc3bc29c8d818d04466e038e"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "7d066fa3a544c269029c13867ab137c2003b63ef1fb5714e0ec3812fe8223355",
+        "head": "6bec62cd6ba95df55abc27b6193341f810c7b730",
+        "paths": 6740,
+        "tree": "117d04aba000b423bc3bc29c8d818d04466e038e"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": null,
+        "network": "unverified",
+        "network_source": "unverified",
+        "scope": "diff-only"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "claude/claude-fable-5-2",
+  "reviewer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-fable-5-2"
+    ],
+    "runtime": "claude",
+    "session_id": "30c62caf-c862-47b7-9924-932d6b81832f",
+    "sources": [
+      {
+        "bytes": 572200,
+        "path": "-tmp-claude-run-mbdvazok-workspace/30c62caf-c862-47b7-9924-932d6b81832f.jsonl",
+        "sha256": "56ab6561845febc4904bf7258db02e462960dda3fc77a4807f399e95e7ff9086"
+      }
+    ],
+    "transcript": "-tmp-claude-run-mbdvazok-workspace/30c62caf-c862-47b7-9924-932d6b81832f.jsonl"
+  },
+  "schema": 5,
+  "scope": "diff-only",
+  "status": "ran"
+}

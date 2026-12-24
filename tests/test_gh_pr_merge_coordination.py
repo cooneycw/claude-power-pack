@@ -176,16 +176,129 @@ def assert_barrier_order(calls):
     assert observed.count("begin-merge") == observed.count("record-merge") == observed.count("release") == 1
 
 
-def test_admission_merge_records_barrier_and_holds_until_main_ci(tmp_path):
+@pytest.fixture
+def coordinator_module():
+    spec = importlib.util.spec_from_file_location("merge_coordinator", COORDINATOR)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def socket_root(monkeypatch):
+    with tempfile.TemporaryDirectory(dir="/tmp") as root:
+        monkeypatch.setenv("TMPDIR", root)
+        yield Path(root)
+        assert not list(Path(root).glob("cpp-merge-*"))
+
+
+@pytest.mark.parametrize(("platform", "boundary"), [("linux", 84), ("darwin", 80)])
+def test_generated_socket_path_budget(coordinator_module, monkeypatch, socket_root, platform, boundary):
+    monkeypatch.setattr(sys, "platform", platform)
+    for size in (boundary, boundary + 1):
+        prefix = str(socket_root / "é")
+        root = Path(prefix + "x" * (size - len(os.fsencode(prefix))))
+        root.mkdir()
+        with tempfile.TemporaryDirectory(prefix="cpp-merge-", dir=root) as directory:
+            path = os.path.join(directory, "rpc")
+            assert len(os.fsencode(path)) == size + 23
+            if size == boundary:
+                assert coordinator_module._socket_address(directory) == path
+            else:
+                with pytest.raises(ValueError, match="socket path too long"):
+                    coordinator_module._socket_address(directory)
+
+
+def test_private_socket_rejects_unsafe_directory(coordinator_module, socket_root, monkeypatch):
+    target = socket_root / "target"
+    target.mkdir(mode=0o700)
+    link = socket_root / "link"
+    link.symlink_to(target)
+    with pytest.raises(ValueError, match="symlink"):
+        coordinator_module._socket_address(str(link))
+    target.chmod(0o755)
+    with pytest.raises(ValueError, match="0700"):
+        coordinator_module._socket_address(str(target))
+    target.chmod(0o700)
+    wrong_uid = os.geteuid() + 1
+    monkeypatch.setattr(os, "geteuid", lambda: wrong_uid)
+    with pytest.raises(ValueError, match="owner"):
+        coordinator_module._socket_address(str(target))
+
+
+def test_private_socket_order_and_cleanup(coordinator_module, socket_root, monkeypatch):
+    monkeypatch.chdir(socket_root)
+    Path("real").mkdir()
+    Path("short").symlink_to("real")
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: "short")
+    with coordinator_module._private_socket() as address:
+        private = Path(address).parent
+        assert private.parent == socket_root / "short"
+        assert private.stat().st_mode & 0o777 == 0o700
+    assert not private.exists()
+    long_root = socket_root / ("x" * 120)
+    long_root.mkdir()
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(long_root))
+    assert coordinator_module._SHORT_TMP_CANDIDATES == ("/tmp", "/var/tmp")
+    monkeypatch.setattr(coordinator_module, "_SHORT_TMP_CANDIDATES", ("missing", str(socket_root)))
+    with coordinator_module._private_socket() as address:
+        private = Path(address).parent
+        assert private.parent == socket_root
+        assert private.stat().st_mode & 0o777 == 0o700
+        assert not list(long_root.iterdir())
+        assert os.environ["TMPDIR"] == str(socket_root)
+    assert not private.exists()
+
+
+@pytest.mark.parametrize("bind_error", [True, False])
+def test_local_socket_refusal_precedes_lease(tmp_path, socket_root, monkeypatch, bind_error):
+    script = tmp_path / "gh-pr-merge.sh"
+    shutil.copyfile(merge.SCRIPT, script)
+    shutil.copyfile(COORDINATOR.with_name("coordination-admission.sh"), tmp_path / "coordination-admission.sh")
+    source = COORDINATOR.read_text()
+    if bind_error:
+        needle = "server = socketserver.UnixStreamServer(address, Handler)"
+        replacement = 'raise OSError("forced bind error")'
+        expected = "bind failed (forced bind error)"
+    else:
+        needle = "info = os.lstat(directory)"
+        replacement = "os.chmod(directory, 0o500)\n    " + needle
+        expected = "no usable private directory (mode is not 0700"
+    assert source.count(needle) == 1
+    (tmp_path / COORDINATOR.name).write_text(source.replace(needle, replacement))
+    monkeypatch.setattr(merge, "SCRIPT", script)
+    result, calls = invoke(tmp_path)
+    assert result.returncode == 75
+    assert f"GH_PR_MERGE_SOCKET: {expected}" in result.stderr
+    assert "GH_PR_MERGE_COORDINATION:" not in result.stderr
+    assert not actions(calls)
+
+
+def test_coordinated_merge_with_long_tmpdir(tmp_path, monkeypatch):
+    with tempfile.TemporaryDirectory(dir="/tmp") as short:
+        root = Path(short) / ("x" * (119 - len(os.fsencode(short))))
+        root.mkdir()
+        assert len(os.fsencode(root)) == 120
+        with tempfile.TemporaryFile(dir=root):
+            pass
+        monkeypatch.setenv("TMPDIR", str(root))
+        result, calls = invoke(tmp_path)
+        assert result.returncode == 0, result.stderr
+        assert_barrier_order(calls)
+
+
+def test_admission_merge_records_barrier_and_holds_until_main_ci(tmp_path, socket_root):
     result, calls = invoke(tmp_path)
     assert result.returncode == 0, result.stderr
     assert_barrier_order(calls)
 
 
 @pytest.mark.parametrize("scenario", ["unavailable", "begin-unavailable", "lost-before-merge"])
-def test_authority_unavailable_or_lost_never_merges(tmp_path, scenario):
+def test_authority_unavailable_or_lost_never_merges(tmp_path, scenario, socket_root):
     result, calls = invoke(tmp_path, scenario)
     assert result.returncode == 75, result.stderr
+    assert "GH_PR_MERGE_SOCKET:" not in result.stderr
     assert "merge" not in actions(calls)
 
 
@@ -449,7 +562,7 @@ def test_unexpected_run_exception_precedes_exit_marker(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGINT])
-def test_interrupt_stops_the_child_before_releasing_the_lease(tmp_path, signum):
+def test_interrupt_stops_the_child_before_releasing_the_lease(tmp_path, signum, socket_root):
     runner = tmp_path / "runner.py"
     active = tmp_path / "calls.log.active"
     assert not active.exists()
