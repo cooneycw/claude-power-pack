@@ -1,6 +1,6 @@
 ---
 description: Validate credentials without exposing them
-allowed-tools: Bash(python:*), Bash(PYTHONPATH=*), Bash(aws:*), Bash(psql:*)
+allowed-tools: Bash(python:*), Bash(PYTHONPATH=*), Bash("${HOME}/Projects/claude-power-pack/scripts/cpp-python.sh":*), Bash(aws:*), Bash(psql:*)
 ---
 
 # Validate Credentials
@@ -66,5 +66,5 @@ Test that credentials are configured and accessible without displaying actual va
 ## Run Command
 
 ```bash
-PYTHONPATH="${HOME}/Projects/claude-power-pack" uv run --project "${HOME}/Projects/claude-power-pack" python -m lib.creds validate "$@"
+"${HOME}/Projects/claude-power-pack/scripts/cpp-python.sh" -m lib.creds validate "$@"
 ```

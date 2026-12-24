@@ -256,6 +256,11 @@
       "consumer": "tests/test_gate_lib.py",
       "reason": "the shared argument and verdict module (#1126); its --check self-check is driven by controls/gate-lib through make negative-controls, and its refusals are driven directly by the test module named here"
     },
+    "cpp-python.sh": {
+      "class": "tested",
+      "consumer": "tests/test_cpp_python_launcher.py",
+      "reason": "the launcher command documents call for CPP module launches (#2233); nothing in the build runs it, and its launch forms, refusals, root resolution and hijack cases are driven directly by the test module named here"
+    },
     "gate-tmp.sh": {
       "class": "tested",
       "consumer": "tests/test_gate_tmp.py",
