@@ -182,7 +182,22 @@ is_cpp_root() {
     # and quoting are used; a `name` under any other table does not count.
     local header='^[[:space:]]*\[[[:space:]]*([^]]*[^][:space:]])[[:space:]]*\]'
     local key="^[[:space:]]*(name|\"name\"|'name')[[:space:]]*=[[:space:]]*[\"']claude-power-pack[\"']"
+    local multiline="" quote rest
     while IFS= read -r line || [ -n "$line" ]; do
+        # Lines inside a TOML multiline string are text, whatever they look like:
+        # a quoted example of `[project]` and `name = ...` is not a declaration.
+        if [ -n "$multiline" ]; then
+            case "$line" in *"$multiline"*) multiline="" ;; esac
+            continue
+        fi
+        for quote in '"""' "'''"; do
+            rest="${line#*"$quote"}"
+            if [ "$rest" != "$line" ]; then
+                case "$rest" in *"$quote"*) ;; *) multiline="$quote" ;; esac
+                break
+            fi
+        done
+        [ -z "$multiline" ] || continue
         if [[ "$line" =~ $header ]]; then
             table="${BASH_REMATCH[1]}"
         elif [ "$table" = "project" ] && [[ "$line" =~ $key ]]; then

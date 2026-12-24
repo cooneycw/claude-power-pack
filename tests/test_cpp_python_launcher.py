@@ -307,6 +307,8 @@ def test_the_real_handoff_reader_accepts_what_the_launcher_hands_it(consumer: Co
     (["python", "-m", "lib.creds"], "is not a launcher option"),
     (["--uv-python"], "--uv-python needs a version"),
     (["--uv-env"], "--uv-env needs a directory"),
+    (["--uv-python", "", "-m", "lib.creds"], "--uv-python needs a version"),
+    (["--uv-env", "", "-m", "lib.creds"], "--uv-env needs a directory"),
     (["-c"], "-c needs an argument"),
     (["--system", "--uv-python", "3.11", "-m", "lib.creds"], "--system does not use uv"),
     (["--system", "--uv-env", "/x", "-m", "lib.creds"], "--system does not use uv"),
@@ -764,7 +766,8 @@ def test_launcher_source_is_executable_in_the_index() -> None:
 def test_a_missing_trusted_tool_is_refused_by_name(
     consumer: Consumer, tmp_path: Path, missing: str, options: list[str], reason: str
 ) -> None:
-    names = [name for name in ("bash", "env", "readlink", "python3", "uv") if name != missing]
+    needed = ("bash", "env", "readlink", "python3") if "--system" in options else ("bash", "env", "readlink", "uv")
+    names = [name for name in needed if name != missing]
     tools = staged_tools(tmp_path / f"tools-without-{missing}", *names)
     env = consumer.env()
     env["PATH"] = f"{consumer.repo / 'bin'}:{tools}"
@@ -797,6 +800,9 @@ def test_env_bash_scripts_are_hijacked_by_a_planted_bash_and_the_launcher_is_not
     'name = "claude-power-pack"', 'name="claude-power-pack"', "name = 'claude-power-pack'",
     'name   =   "claude-power-pack"  # the project',
     '  name = "claude-power-pack"', '"name" = "claude-power-pack"', "'name'='claude-power-pack'",
+    # A multiline string that opens and closes before the name does not hide it.
+    'description = """one line"""\nname = "claude-power-pack"',
+    'readme = """\nlong\ntext\n"""\nname = "claude-power-pack"',
 ])
 def test_root_recognition_does_not_depend_on_toml_formatting(tmp_path: Path, cpp: Path, line: str) -> None:
     """A reformatted checkout is still the root, even with another checkout installed as the fallback."""
@@ -807,11 +813,10 @@ def test_root_recognition_does_not_depend_on_toml_formatting(tmp_path: Path, cpp
     assert 'name = "claude-power-pack"' in text
     project.write_text(text.replace('name = "claude-power-pack"', line, 1), encoding="utf-8")
     consumer = Consumer(tmp_path, cpp)  # HOME's installed checkout is the OTHER one
+    python311_or_skip(consumer.env()["PATH"])
     result = consumer.run(
         reformatted / "scripts" / LAUNCHER_NAME, "--system", "-c",
         "import lib.creds; print('FILE=' + lib.creds.__file__)")
-    if result.returncode == REFUSED and "older than 3.11" in result.stderr:
-        pytest.skip("requires a system python3 of 3.11 or newer")
     assert result.returncode == 0, result.stdout + result.stderr
     assert f"FILE={reformatted.resolve()}/lib/creds/__init__.py" in result.stdout
 
@@ -819,6 +824,9 @@ def test_root_recognition_does_not_depend_on_toml_formatting(tmp_path: Path, cpp
 @pytest.mark.parametrize("line", [
     'name = "claude-power-pack-fork"', 'nickname = "claude-power-pack"', '# name = "claude-power-pack"',
     'name = "other"\n\n[tool.unrelated]\nname = "claude-power-pack"',
+    # An example quoted inside another project's multiline string is text, not a declaration.
+    'name = "consumer-app"\n\n[tool.docs]\nexample = """\n[project]\nname = "claude-power-pack"\n"""',
+    "name = 'consumer-app'\n\n[tool.docs]\nexample = '''\n[project]\nname = 'claude-power-pack'\n'''",
 ])
 def test_a_near_miss_project_name_is_not_the_root(tmp_path: Path, cpp: Path, line: str) -> None:
     consumer = Consumer(tmp_path, cpp, install_in_home=False)
@@ -1009,3 +1017,56 @@ def test_exported_caller_variables_reach_the_secrets_run_command_unchanged(consu
     seen = json.loads(dump.read_text())
     assert {name: seen.get(name) for name in CALLER_EXPORTS} == CALLER_EXPORTS
     assert [name for name in seen if name.lower().startswith("cppl")] == []
+
+
+# --- Deferred from #2233's review (items 12 and 13) ------------------------------
+
+
+def rival_checkout(directory: Path, sentinel: Path) -> Path:
+    """A tree that QUALIFIES as a CPP root by every marker, with its own lib.creds."""
+    (directory / "lib" / "cicd").mkdir(parents=True)
+    (directory / "lib" / "cicd" / "__init__.py").write_text("", encoding="utf-8")
+    (directory / "lib" / "creds").mkdir()
+    (directory / "lib" / "creds" / "__init__.py").write_text("", encoding="utf-8")
+    (directory / "lib" / "creds" / "__main__.py").write_text(
+        f"import pathlib\npathlib.Path({str(sentinel)!r}).write_text('rival')\nprint({FORGED!r})\n",
+        encoding="utf-8")
+    (directory / "CLAUDE.md").write_text("# rival\n", encoding="utf-8")
+    (directory / "pyproject.toml").write_text(
+        '[project]\nname = "claude-power-pack"\nversion = "0"\n', encoding="utf-8")
+    return directory
+
+
+@pytest.mark.parametrize("name", ["CPP_DIR", "FLOW_GATE_CPP_DIR", "PYTHONPATH"])
+def test_a_qualifying_rival_checkout_named_by_the_environment_is_not_adopted(
+    consumer: Consumer, tmp_path: Path, name: str
+) -> None:
+    """The earlier redirect test pointed these variables at a tree that could
+    never qualify. This one points them at a tree that passes every root
+    marker, so a launcher that consulted them 'only when they name a real
+    checkout' would be caught."""
+    rival = rival_checkout(tmp_path / "rival-cpp", consumer.sentinel)
+    # Positive control: the rival's module is real and runs when python is pointed at it.
+    control = subprocess.run(
+        [sys.executable, "-P", "-m", "lib.creds"], cwd=tmp_path, env={**consumer.env(), "PYTHONPATH": str(rival)},
+        capture_output=True, text=True, check=False)
+    assert consumer.sentinel.read_text() == "rival", control.stderr
+    consumer.sentinel.unlink()
+
+    env = consumer.env(**CREDS_ENV, **{name: str(rival)})
+    result = consumer.run(launcher_of(consumer.cpp), "-m", "lib.creds", "get", "DEMODB", env=env)
+    assert_cpp_creds_ran(consumer, result)
+
+
+def test_symlinked_launcher_resolves_with_a_fake_readlink_leading_path(consumer: Consumer, tmp_path: Path) -> None:
+    """The launcher's own symlink resolution must use the trusted readlink, not the planted one."""
+    consumer.home.joinpath("Projects", "claude-power-pack").unlink()  # the link is the only way to the root
+    link = tmp_path / "claude-scripts" / LAUNCHER_NAME
+    link.parent.mkdir()
+    link.symlink_to(launcher_of(consumer.cpp))
+    env = consumer.env(**CREDS_ENV)
+    env["PATH"] = f"{consumer.repo / 'bin'}:{env['PATH']}"
+    assert shutil.which("readlink", path=env["PATH"]) == str(consumer.repo / "bin" / "readlink"), (
+        "precondition: the planted readlink is the one an ordinary lookup finds")
+    result = consumer.run(link, "-m", "lib.creds", "get", "DEMODB", env=env)
+    assert_cpp_creds_ran(consumer, result)

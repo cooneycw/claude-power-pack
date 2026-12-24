@@ -83,9 +83,10 @@ had it, removed when not) and drops every `CPP_CALLER_*` and
 From its own location first: it resolves its path through every symbolic link
 (at most 40 hops) and takes the parent of `scripts/`. That directory is the root
 only if it holds `lib/cicd/__init__.py`, `pyproject.toml` and `CLAUDE.md`, and
-`pyproject.toml`'s `[project]` table names the project `claude-power-pack` (any
-TOML indentation, spacing or quoting; a `name` under another table does not
-count). The name check is what stops a tree that merely has those three files
+`pyproject.toml`'s `[project]` table names the project `claude-power-pack`. The
+`name` key may be indented or quoted; a `name` under another table, before any
+table, or inside a multiline string does not count. A quoted table header
+(`["project"]`) is not recognised: no CPP checkout writes it that way. The name check is what stops a tree that merely has those three files
 from being adopted.
 
 When its own location is not a root - a copy outside a checkout, or the copy
