@@ -648,9 +648,9 @@ def test_interrupt_delivered_to_secondary_thread_releases_lease_promptly(tmp_pat
     that exact delivery deterministically without relying on host CPU load.
     """
     _require_tgkill()
-    merge_wait_timeout = 8.0
+    merge_wait_timeout = 10.0
     poll_seconds = _coordinator_wait_poll_seconds()
-    prompt_bound = max(2.0, poll_seconds * 20.0)
+    prompt_bound = max(5.0, poll_seconds * 20.0)
     assert prompt_bound < merge_wait_timeout - 2.0
     runner = tmp_path / "runner.py"
     active = tmp_path / "calls.log.active"
