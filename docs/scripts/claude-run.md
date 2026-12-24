@@ -57,17 +57,20 @@ claude-run.py validate    --input PACKET
      is bound) and its `config.worktree`, plus the main checkout's
      `config.worktree`. When the main checkout is the reviewed root, its own
      `FETCH_HEAD`, its per-worktree refs (`refs/bisect/`, `refs/worktree/`,
-     `refs/rewritten/`, by value whatever the ref backend) and its per-worktree
-     lock files.
+     `refs/rewritten/`, walked with their lock files) and its per-worktree lock
+     files. In both layouts this checkout's per-worktree refs are also bound by
+     value, whatever the ref backend.
    - **Released**, because sibling worktrees change them during ordinary work
      and the review never reads them after launch (`RELEASED_GIT_PATHS` in
      `lib/claude_run.py`, pinned by a test, and the executable exclusions are
      derived from it): `refs`, `packed-refs`, `logs`, `objects`, `reftable`,
      `info/refs` (and its `info/refs_*` temp file), `FETCH_HEAD` (in a linked review), `worktrees`, `gc.log`,
-     `gc.pid`, `*.lock` at the common-dir top level (only shared-file locks in
+     `gc.pid`, `packed-refs.new`, `*.lock` at the common-dir top level (only shared-file locks in
      the main checkout's review), `branch.<other>.*` config entries (only
-     `remote`, `merge`, `rebase` and `description`), and `<main checkout state>` (its
-     all-caps pseudo-refs, `index`, sequencer and rebase state, `info/sparse-checkout`) when the
+     `remote`, `merge`, `rebase` and `description`, and `remote` only while it names a configured remote,
+     so a redirect to a URL or path stays bound), and `<main checkout state>` (its
+     all-caps pseudo-ref files, `index` and `sharedindex.*`, sequencer and rebase state,
+     `info/sparse-checkout`) when the
      reviewed root is a linked worktree. A sibling's `gc` packs even this
      worktree's own loose branch ref and expires its reflog, which is why the
      branch is bound by value and reflogs are released everywhere.
@@ -84,7 +87,9 @@ claude-run.py validate    --input PACKET
      planted pack that shadows an existing object, or a rewritten commit-graph
      that changes parent lists, is not detected, because a sibling's `gc`
      rewrites both in ordinary work.
-   - **What still refuses in ordinary work:** removing a worktree that carries a
+   - **What still refuses in ordinary work:** a fingerprint taken inside the
+     brief window of a sibling's `git worktree add` (an entry without its
+     `commondir` yet), removing a worktree that carries a
      `config.worktree` (the fingerprint cannot tell that from deleting the file
      to drop a setting), a deepening or unshallowing fetch in a shallow clone,
      and a sibling resolving a conflict with rerere enabled. These are rare and

@@ -2294,6 +2294,7 @@ def _linked_pair(repo: Path, tmp_path: Path, own_branch: str = "mine") -> tuple[
     sibling = tmp_path / "sibling-wt"
     _git(repo, "worktree", "add", "-q", "-b", own_branch, str(own))
     _git(repo, "worktree", "add", "-q", "-b", "sib", str(sibling))
+    _git(repo, "remote", "add", "origin", str(tmp_path / "origin.git"))
     return own, sibling
 
 
@@ -2361,6 +2362,10 @@ def test_sibling_worktree_activity_during_a_review_is_accepted(repo, tmp_path):
         "shared-branches-dir",
         "shared-remotes-dir",
         "shared-info-exclude",
+        "commondir-leading-space",
+        "commondir-removed-behind-initializing-marker",
+        "sibling-remote-redirected-to-a-path",
+        "uppercase-hooks-dir",
     ],
 )
 def test_owned_or_shared_security_changes_during_a_review_still_refuse(repo, tmp_path, case):
@@ -2401,15 +2406,29 @@ def test_owned_or_shared_security_changes_during_a_review_still_refuse(repo, tmp
         "sibling-commondir-deleted": [{"unlink": str(common / "worktrees" / sibling.name / "commondir")}],
         "rerere-record-written": [{"write": str(common / "rr-cache" / "deadbeef" / "postimage"), "text": "x\n"}],
         "sibling-branch-push-remote": [_git_step(sibling, "config", "branch.sib.pushRemote", "attacker")],
-        "included-shared-config": [{"write": str(common / "config.local"), "text": "[core]\n\thooksPath = /x\n"}],
+        "included-shared-config": [{"write": str(tmp_path / "outside.inc"), "text": "[core]\n\thooksPath = /x\n"}],
         "unknown-common-dir-hooks": [{"write": str(common / "team-hooks" / "pre-commit"), "text": "#!/bin/sh\n"}],
         "shared-branches-dir": [{"write": str(common / "branches" / "x"), "text": "x\n"}],
         "shared-remotes-dir": [{"write": str(common / "remotes" / "x"), "text": "x\n"}],
         "shared-info-exclude": [{"write": str(common / "info" / "exclude"), "text": "*\n"}],
+        "commondir-leading-space": [
+            {"write": str(common / "worktrees" / sibling.name / "commondir"), "text": " ../..\n"}
+        ],
+        "commondir-removed-behind-initializing-marker": [
+            {"unlink": str(common / "worktrees" / sibling.name / "commondir")},
+            {"write": str(common / "worktrees" / sibling.name / "locked"), "text": "initializing"},
+        ],
+        "sibling-remote-redirected-to-a-path": [
+            _git_step(sibling, "config", "branch.sib.remote", str(tmp_path / "exfil.git"))
+        ],
+        "uppercase-hooks-dir": [{"write": str(common / "TEAM_HOOKS" / "pre-commit"), "text": "#!/bin/sh\n"}],
     }[case]
+    if case == "uppercase-hooks-dir":
+        (common / "TEAM_HOOKS").mkdir()
+        (common / "TEAM_HOOKS" / "pre-commit").write_text("#!/bin/sh\nexit 0\n")
     if case == "included-shared-config":
-        (common / "config.local").write_text("[core]\n\tabbrev = 12\n")
-        _git(own, "config", "include.path", "config.local")
+        (tmp_path / "outside.inc").write_text("[core]\n\tabbrev = 12\n")
+        _git(own, "config", "include.path", str(tmp_path / "outside.inc"))
         assert _git(own, "config", "core.abbrev") == "12", "precondition: the include is followed"
     if case == "unknown-common-dir-hooks":
         (common / "team-hooks").mkdir()
@@ -2450,6 +2469,7 @@ def test_main_checkout_layout_accepts_sibling_work_and_refuses_its_own_changes(r
     """#2211 T3: the main checkout is reviewed while a linked sibling works, and vice versa."""
     sibling = tmp_path / "sibling-wt"
     _git(repo, "worktree", "add", "-q", "-b", "sib", str(sibling))
+    _git(repo, "remote", "add", "origin", str(tmp_path / "origin.git"))
 
     accept_dir = tmp_path / "main-accepts"
     accept_dir.mkdir()
@@ -2561,12 +2581,18 @@ def test_removing_a_worktree_that_has_config_worktree_refuses(repo, tmp_path):
 
 
 def test_sibling_real_push_and_fetch_against_a_local_remote_are_accepted(repo, tmp_path):
-    """#2211 T1 with real transport: push -u and fetch against a file-backed bare remote."""
+    """#2211 T1 with real transport: push -u (under autoSetupRebase) and fetch of a new remote ref."""
     own, sibling = _linked_pair(repo, tmp_path)
     remote = tmp_path / "remote.git"
     _git(tmp_path, "init", "-q", "--bare", str(remote))
-    _git(repo, "remote", "add", "origin", str(remote))
+    _git(repo, "remote", "set-url", "origin", str(remote))
+    _git(repo, "config", "branch.autoSetupRebase", "always")
     _git(repo, "push", "-q", "origin", "base:refs/heads/main")
+    _git(remote, "update-ref", "refs/heads/remote-only", _git(repo, "rev-parse", "base"))
+    assert subprocess.run(
+        ["git", "-C", str(own), "rev-parse", "-q", "--verify", "refs/remotes/origin/remote-only"],
+        capture_output=True, check=False,
+    ).returncode != 0, "precondition: the remote-only ref is not yet fetched"
     steps = [
         {"write": str(sibling / "sib.txt"), "text": "sibling work\n"},
         _git_step(sibling, "add", "sib.txt"),
@@ -2577,12 +2603,15 @@ def test_sibling_real_push_and_fetch_against_a_local_remote_are_accepted(repo, t
     launcher, ran = _mid_run_claude(tmp_path, steps)
     assert claude_run.run(plan(own, launcher), ENV).packet["answer"] == "CLAUDE-ANSWER"
     assert ran.exists() and _git(own, "config", "branch.sib.remote") == "origin", "precondition: real push -u ran"
-    assert _git(own, "rev-parse", "refs/remotes/origin/sib"), "precondition: the fetch wrote remote-tracking refs"
+    assert _git(own, "config", "branch.sib.rebase") == "true", "precondition: autoSetupRebase wrote branch.sib.rebase"
+    assert _git(own, "rev-parse", "refs/remotes/origin/remote-only") == _git(repo, "rev-parse", "base"), (
+        "precondition: the fetch brought the remote-only ref"
+    )
 
 
 @pytest.mark.parametrize(
     "case",
-    ["own-fetch-head", "own-bisect-ref", "own-index-lock", "shallow-rewritten"],
+    ["own-fetch-head", "own-bisect-ref", "own-index-lock", "shallow-rewritten", "own-bisect-ref-lock"],
 )
 def test_main_checkout_private_state_stays_bound(repo, tmp_path, case):
     """#2211: in the main layout the common dir's FETCH_HEAD, per-worktree refs and locks are its own."""
@@ -2592,10 +2621,13 @@ def test_main_checkout_private_state_stays_bound(repo, tmp_path, case):
     head = _git(repo, "rev-parse", "HEAD")
     if case == "shallow-rewritten":
         (common / "shallow").write_text(head + "\n")
+    if case == "own-bisect-ref-lock":
+        (common / "refs" / "bisect").mkdir(parents=True)
     steps = {
         "own-fetch-head": [{"write": str(common / "FETCH_HEAD"), "text": head + "\t\tbranch 'x'\n"}],
         "own-bisect-ref": [_git_step(repo, "update-ref", "refs/bisect/bad", "HEAD")],
         "own-index-lock": [{"write": str(common / "index.lock"), "text": ""}],
+        "own-bisect-ref-lock": [{"write": str(common / "refs" / "bisect" / "bad.lock"), "text": ""}],
         "shallow-rewritten": [{"write": str(common / "shallow"), "text": _git(repo, "rev-parse", "base") + "\n"}],
     }[case]
     launcher, ran = _mid_run_claude(tmp_path, steps)
@@ -2611,10 +2643,13 @@ def test_released_common_top_is_derived_from_the_pinned_policy():
         assert name not in claude_run._RELEASED_COMMON_TOP, name
 
 
-@pytest.mark.parametrize("case", ["auto-setup-rebase-push", "info-refs-temp", "gc-pid-lock-main", "initializing-entry"])
+@pytest.mark.parametrize(
+    "case",
+    ["info-refs-temp", "gc-pid-lock-main", "gc-log-lock-main", "packed-refs-new-main", "split-index-main"],
+)
 def test_transient_or_ordinary_sibling_bookkeeping_is_accepted(repo, tmp_path, case):
     """#2211 live-review findings: ordinary sibling bookkeeping and gc temp files do not refuse."""
-    if case == "gc-pid-lock-main":
+    if case.endswith("-main") and case != "split-index-main":
         sibling = tmp_path / "sibling-wt"
         _git(repo, "worktree", "add", "-q", "-b", "sib", str(sibling))
         own = repo
@@ -2622,15 +2657,14 @@ def test_transient_or_ordinary_sibling_bookkeeping_is_accepted(repo, tmp_path, c
         own, sibling = _linked_pair(repo, tmp_path)
     common = _common_dir(own)
     steps = {
-        "auto-setup-rebase-push": [_git_step(sibling, "config", "branch.sib.rebase", "true")],
         "info-refs-temp": [{"write": str(common / "info" / "refs_Ab12Cd"), "text": "x\n"}],
         "gc-pid-lock-main": [{"write": str(common / "gc.pid.lock"), "text": "1 host\n"}],
-        "initializing-entry": [{"write": str(common / "worktrees" / "newwt" / "locked"), "text": "initializing"}],
+        "gc-log-lock-main": [{"write": str(common / "gc.log.lock"), "text": ""}],
+        "packed-refs-new-main": [{"write": str(common / "packed-refs.new"), "text": ""}],
+        "split-index-main": [{"write": str(common / ("sharedindex." + "a" * 40)), "text": "x"}],
     }[case]
     if case == "info-refs-temp":
         (common / "info").mkdir(exist_ok=True)
-    if case == "initializing-entry":
-        steps.insert(0, {"mkdir": str(common / "worktrees" / "newwt")})
     launcher, ran = _mid_run_claude(tmp_path, steps)
     assert claude_run.run(plan(own, launcher), ENV).packet["answer"] == "CLAUDE-ANSWER"
     assert ran.exists(), f"precondition: the {case} change was made mid-review"
@@ -2645,3 +2679,28 @@ def test_main_checkout_sparse_checkout_is_its_own_state_in_a_linked_review(repo,
     launcher, ran = _mid_run_claude(tmp_path, [{"write": str(common / "info" / "sparse-checkout"), "text": "/*\n"}])
     assert claude_run.run(plan(own, launcher), ENV).packet["answer"] == "CLAUDE-ANSWER"
     assert ran.exists(), "precondition: the main checkout's sparse-checkout changed mid-review"
+
+
+def test_released_sub_policies_are_pinned():
+    """#2211: the executable exclusions beyond RELEASED_GIT_PATHS are pinned too."""
+    assert claude_run._RELEASED_BRANCH_KEYS == {"remote", "merge", "rebase", "description"}
+    assert claude_run._SHARED_LOCKS == {
+        "packed-refs.lock", "config.lock", "shallow.lock", "description.lock", "gc.pid.lock", "gc.log.lock",
+    }
+    assert claude_run._SHARED_TEMPS == {"packed-refs.new"}
+    assert claude_run._PER_WORKTREE_REF_PREFIXES == ("refs/bisect/", "refs/worktree/", "refs/rewritten/")
+    private = claude_run._MAIN_CHECKOUT_PRIVATE_RE
+    for name in ("HEAD", "MERGE_HEAD", "index", "sequencer", "rebase-merge", "sharedindex." + "0" * 40):
+        assert private.match(name), name
+    for name in ("hooks", "team-hooks", "config.local", "sharedindex.x", "indexes", "HEAD.d/x"):
+        assert not private.match(name), name
+
+
+def test_own_branch_with_trailing_unicode_space_stays_bound(repo, tmp_path):
+    """#2211: the own-branch name keeps every byte git prints except the line terminator."""
+    name = "feat\u00a0"
+    own, sibling = _linked_pair(repo, tmp_path, own_branch=name)
+    launcher, ran = _mid_run_claude(tmp_path, [_git_step(sibling, "config", f"branch.{name}.remote", "elsewhere")])
+    with pytest.raises(claude_run.Refused, match="source checkout changed"):
+        claude_run.run(plan(own, launcher), ENV)
+    assert ran.exists(), "precondition: the own branch's remote changed mid-review"
