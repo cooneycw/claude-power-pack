@@ -1708,6 +1708,18 @@
       "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
+    "flow-auto/docs/scripts/flow-ci-status.md": {
+      "baseline": [
+        "d14bd7579fc0f8da974509b272064158712429db3bf034d4a2842500cf14ec6a",
+        420
+      ],
+      "candidate": [
+        "b8baf930d94aeef81e847f2a6f416234385b51ce05cefdb7275aae34d758e787",
+        420
+      ],
+      "source_commit": "77519251d75e229893fa1ef8c6ce05b1f68330f7",
+      "reason": "issue #2245: isolate lib.cicd.flow Python hops with -I in flow-ci-status, flow-pr-watch, and gh-pr-merge"
+    },
     "flow-auto/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
@@ -1807,11 +1819,11 @@
         420
       ],
       "candidate": [
-        "1fbc5435c07f21f8670fdaba3c733cc07ad95a81c25a9a3b9789a7ff52ae14f8",
+        "ed38408666c7ea886bedb9b4ca2819b1a8f3c5227a8a0de7031caa01c5b7b0bd",
         420
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "77519251d75e229893fa1ef8c6ce05b1f68330f7",
+      "reason": "issue #2245: isolate lib.cicd.flow Python hops with -I in flow-ci-status, flow-pr-watch, and gh-pr-merge"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1875,6 +1887,18 @@
       ],
       "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
       "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+    },
+    "flow-auto/scripts/flow-ci-status.sh": {
+      "baseline": [
+        "b318f8e5fea88c14635c8be84e664581873511c90c807b104ce55d0c9129dbc3",
+        493
+      ],
+      "candidate": [
+        "48373810deacc8070a6f3be0a541eb9de5c6b8cd3c45d1cb2492c40bb1a310b3",
+        493
+      ],
+      "source_commit": "77519251d75e229893fa1ef8c6ce05b1f68330f7",
+      "reason": "issue #2245: isolate lib.cicd.flow Python hops with -I in flow-ci-status, flow-pr-watch, and gh-pr-merge"
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -1960,11 +1984,11 @@
         493
       ],
       "candidate": [
-        "01f99f9720b05441f5269723c72df5c2b3affc0879314f4400f8cc89392f3179",
+        "8e4c6b96b9ca651673354d49be99209d888584568c741de2cac55224e828c61f",
         493
       ],
-      "source_commit": "b89f9e10d018a3d4126f3232c346c4903af9aa29",
-      "reason": "Issue #2051 changes the merge helper and coordinator bundled by flow-auto and flow-merge. Checksums come from the same Make build."
+      "source_commit": "77519251d75e229893fa1ef8c6ce05b1f68330f7",
+      "reason": "issue #2245: isolate lib.cicd.flow Python hops with -I in flow-ci-status, flow-pr-watch, and gh-pr-merge"
     },
     "flow-check/PROVENANCE.md": {
       "baseline": [
@@ -2875,11 +2899,11 @@
         420
       ],
       "candidate": [
-        "5136d314aaedb52e227fc4096af548be032d0615db7e80f2bfd3fc76321c5b46",
+        "1cc518cbb13fc10bccd2ea52f3cfeb539bbe690ae7dce9c10ad641c5f315164f",
         420
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "77519251d75e229893fa1ef8c6ce05b1f68330f7",
+      "reason": "issue #2245: isolate lib.cicd.flow Python hops with -I in flow-ci-status, flow-pr-watch, and gh-pr-merge"
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2910,6 +2934,18 @@
       ],
       "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
       "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+    },
+    "flow-merge/scripts/flow-ci-status.sh": {
+      "baseline": [
+        "b318f8e5fea88c14635c8be84e664581873511c90c807b104ce55d0c9129dbc3",
+        493
+      ],
+      "candidate": [
+        "48373810deacc8070a6f3be0a541eb9de5c6b8cd3c45d1cb2492c40bb1a310b3",
+        493
+      ],
+      "source_commit": "77519251d75e229893fa1ef8c6ce05b1f68330f7",
+      "reason": "issue #2245: isolate lib.cicd.flow Python hops with -I in flow-ci-status, flow-pr-watch, and gh-pr-merge"
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2959,11 +2995,11 @@
         493
       ],
       "candidate": [
-        "01f99f9720b05441f5269723c72df5c2b3affc0879314f4400f8cc89392f3179",
+        "8e4c6b96b9ca651673354d49be99209d888584568c741de2cac55224e828c61f",
         493
       ],
-      "source_commit": "b89f9e10d018a3d4126f3232c346c4903af9aa29",
-      "reason": "Issue #2051 changes the merge helper and coordinator bundled by flow-auto and flow-merge. Checksums come from the same Make build."
+      "source_commit": "77519251d75e229893fa1ef8c6ce05b1f68330f7",
+      "reason": "issue #2245: isolate lib.cicd.flow Python hops with -I in flow-ci-status, flow-pr-watch, and gh-pr-merge"
     },
     "flow-register/reference.md": {
       "baseline": [
@@ -3337,11 +3373,11 @@
         420
       ],
       "candidate": [
-        "c410a3cb3685b1f7939b70b8a034915dc80abde69e03f5282a314d374b86ac04",
+        "d9fa5354be901101fd11334846920ae276f218d0d0362bd9cec2b9af00de8bff",
         420
       ],
-      "source_commit": "fbfd4c0c9f1eea59043e08d76ad02393c3803b94",
-      "reason": "issue #2163: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} on origin/main 7d91b89b"
+      "source_commit": "77519251d75e229893fa1ef8c6ce05b1f68330f7",
+      "reason": "issue #2245: isolate lib.cicd.flow Python hops with -I in flow-ci-status, flow-pr-watch, and gh-pr-merge"
     },
     "flow-wave/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -3354,6 +3390,18 @@
       ],
       "source_commit": "cdbc4f1c7a9b9706c588ecb3f505af036dfbfbe2",
       "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
+    },
+    "flow-wave/scripts/flow-pr-watch.sh": {
+      "baseline": [
+        "7b7223dff7c4f7b2f3313a6256a11e330705af2b9d77228c6aa0bfc75da4bab1",
+        493
+      ],
+      "candidate": [
+        "39cc426ff47ea901d1912410e140b3c180f43969951594c09102ae2cd9ee0177",
+        493
+      ],
+      "source_commit": "77519251d75e229893fa1ef8c6ce05b1f68330f7",
+      "reason": "issue #2245: isolate lib.cicd.flow Python hops with -I in flow-ci-status, flow-pr-watch, and gh-pr-merge"
     },
     "flow-wave/scripts/flow-wave-mailbox.sh": {
       "baseline": [
