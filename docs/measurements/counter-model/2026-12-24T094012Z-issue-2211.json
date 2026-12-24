@@ -1,0 +1,115 @@
+{
+  "branch": "issue-2211-fix-claude-run-source-fingerprint-hashes-every-rep",
+  "counts": {
+    "accepted": 42,
+    "deferred": 6,
+    "rejected": 3
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 3,
+      "edge-case": 1,
+      "plan-bookkeeping": 0,
+      "security": 1,
+      "simplification": 0,
+      "test-adequacy": 1,
+      "unstated": 0
+    },
+    "report_record": 101,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 5,
+    "reference": "claude-complete mailbox rev 57 to claude-complete-worker-03, 2026-12-24T09:23Z (RATIFY #2211 option a: receipt-binding pass 5); pass 4 authorized at rev 56",
+    "ruled_by": "orchestrator (claude-complete wave)"
+  },
+  "extra_passes_reason": "CRITICAL/HIGH findings remained after passes 2-4 (HIGHs 4, 2, 3, each a released path that should be bound); pass 5 is receipt-binding only, with no fix round, so the receipt binds to the reviewed patch (#1862)",
+  "head": "499c14b0eee4c0de0a879ba35060498888969a2b",
+  "implementer": "claude/claude-opus-5-5",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "a0b45cae-7968-4734-8b07-056febf26b9c",
+    "sources": [
+      {
+        "bytes": 30489649,
+        "path": "-home-user-Projects/a0b45cae-7968-4734-8b07-056febf26b9c.jsonl",
+        "sha256": "14082c5ad33e9e783fed2539ea7ba18a5606ff0215820be084255c48490cbec6"
+      }
+    ],
+    "transcript": "-home-user-Projects/a0b45cae-7968-4734-8b07-056febf26b9c.jsonl"
+  },
+  "issue": "2211",
+  "local_credentials": "absent",
+  "network": "unverified",
+  "passes": 5,
+  "recorded_at": "2026-12-24T09:40:12Z",
+  "red_cases": {
+    "already_covered": 27,
+    "proposed": 38
+  },
+  "required_review_skip_reason": "codex-review-run measured diff-only scope and an unverified network on every pass; the reviewer read the supplied patch of the exact final head, with no repository execution",
+  "reviewed_artifact": {
+    "base_sha": "4bd8aafa99731bbee6b7411480e3abbca315bbdb",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "4bd8aafa99731bbee6b7411480e3abbca315bbdb",
+    "method": "captured-patch",
+    "patch_sha256": "530f9e6d9df5e7e8bfb6ad649ccf95e59cbdecd6423bcc9a905cd9985e28f891",
+    "report_record": 101,
+    "review_delta": false,
+    "target_head": "499c14b0eee4c0de0a879ba35060498888969a2b",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "a68c4a0473867b4036cd8e1acf7d3f57b73209bc07e218480ef2ad9e25dabb58",
+        "head": "499c14b0eee4c0de0a879ba35060498888969a2b",
+        "paths": 6715,
+        "tree": "ea821f23b8979d76070069ea5f1dc9dc1053b1ce"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "a68c4a0473867b4036cd8e1acf7d3f57b73209bc07e218480ef2ad9e25dabb58",
+        "head": "499c14b0eee4c0de0a879ba35060498888969a2b",
+        "paths": 6715,
+        "tree": "ea821f23b8979d76070069ea5f1dc9dc1053b1ce"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "0117b490cc88a857c1990708dac127ac9bf303b0d001f23ff600d284c2d92f04",
+        "network": "unverified",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "diff-only"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.SVSECx",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/24/rollout-2026-12-24T04-32-26-01a2a765-0a32-7442-ae9d-9f6203d0b1d3.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 11453,
+        "path": "codex-review-stream.SVSECx",
+        "sha256": "0117b490cc88a857c1990708dac127ac9bf303b0d001f23ff600d284c2d92f04"
+      },
+      {
+        "bytes": 690586,
+        "path": "2026/12/24/rollout-2026-12-24T04-32-26-01a2a765-0a32-7442-ae9d-9f6203d0b1d3.jsonl",
+        "sha256": "803dd5b03cb94c7fab51f5e7f2fb1210e21b7f448fcde080a07367049df153ad"
+      }
+    ],
+    "thread_id": "01a2a765-0a32-7442-ae9d-9f6203d0b1d3"
+  },
+  "schema": 5,
+  "scope": "diff-only",
+  "status": "ran"
+}
