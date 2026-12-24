@@ -92,42 +92,53 @@ inside_tree() {
     return 1
 }
 
-# The first executable NAME on PATH that is not in an empty, relative or
-# in-tree entry. Prints its absolute path; non-zero when there is none.
+# The caller's PATH, as inherited. Bash gives itself a default search path when
+# it starts without one, so `${PATH+x}` cannot tell "the caller had a PATH" from
+# "bash made one up": an inherited PATH is exported, the made-up one is not.
+CALLER_PATH=""
+CALLER_PATH_PRESENT=""
+case "$(declare -p PATH 2>/dev/null)" in
+    'declare -x '*)
+        CALLER_PATH="$PATH"
+        CALLER_PATH_PRESENT="x"
+        ;;
+esac
+
+# The PATH entries this launcher trusts, in order: absolute, readable, and not
+# inside the working tree. Computed once; tool lookup and the PATH handed to uv
+# both read it, so the two can never disagree about what is trusted.
+TRUSTED_DIRS=()
+_rest="${PATH-}"
+while [ -n "$_rest" ]; do
+    _entry="${_rest%%:*}"
+    if [ "$_rest" = "$_entry" ]; then _rest=""; else _rest="${_rest#*:}"; fi
+    case "$_entry" in
+        /*) ;;
+        *) continue ;;
+    esac
+    _real="$(physical_dir "$_entry")" || continue
+    [ -n "$_real" ] || continue
+    inside_tree "$_real" && continue
+    TRUSTED_DIRS+=("$_real")
+done
+
+# The first executable NAME in a trusted directory, as an absolute path.
 trusted_tool() {
-    local name="$1" entry real rest="${PATH-}"
-    while [ -n "$rest" ]; do
-        entry="${rest%%:*}"
-        if [ "$rest" = "$entry" ]; then rest=""; else rest="${rest#*:}"; fi
-        case "$entry" in
-            /*) ;;
-            *) continue ;;
-        esac
-        real="$(physical_dir "$entry")" || continue
-        [ -n "$real" ] || continue
-        inside_tree "$real" && continue
-        if [ -f "$real/$name" ] && [ -x "$real/$name" ]; then
-            printf '%s' "$real/$name"
+    local dir
+    for dir in "${TRUSTED_DIRS[@]+"${TRUSTED_DIRS[@]}"}"; do
+        if [ -f "$dir/$1" ] && [ -x "$dir/$1" ]; then
+            printf '%s' "$dir/$1"
             return 0
         fi
     done
     return 1
 }
 
-# PATH with the untrusted entries removed, order kept: what uv itself is given.
+# The trusted directories as a PATH value: what uv itself is given.
 trusted_path() {
-    local entry real out="" rest="${PATH-}"
-    while [ -n "$rest" ]; do
-        entry="${rest%%:*}"
-        if [ "$rest" = "$entry" ]; then rest=""; else rest="${rest#*:}"; fi
-        case "$entry" in
-            /*) ;;
-            *) continue ;;
-        esac
-        real="$(physical_dir "$entry")" || continue
-        [ -n "$real" ] || continue
-        inside_tree "$real" && continue
-        out="${out:+$out:}$real"
+    local dir out=""
+    for dir in "${TRUSTED_DIRS[@]+"${TRUSTED_DIRS[@]}"}"; do
+        out="${out:+$out:}$dir"
     done
     printf '%s' "$out"
 }
@@ -233,8 +244,9 @@ done
 if [ "$MODE" = "-m" ]; then
     [[ "$1" =~ ^lib(\.[A-Za-z_][A-Za-z0-9_]*)+$ ]] || refuse "'$1' is not a CPP module (lib.<name>)"
 else
-    # `import lib.x`, `import json, lib.x` and `from lib.x import y`.
-    _import_re='(^|[;[:space:]])(import[[:space:]]+([A-Za-z0-9_.]+[[:space:]]*,[[:space:]]*)*lib([.,;[:space:]]|$)|from[[:space:]]+lib[.[:space:]])'
+    # `import lib.x`, `import json, lib.x`, `import json as j, lib.x` and `from lib.x import y`.
+    _name='[A-Za-z0-9_.]+([[:space:]]+as[[:space:]]+[A-Za-z0-9_]+)?'
+    _import_re="(^|[;[:space:]])(import[[:space:]]+(${_name}[[:space:]]*,[[:space:]]*)*lib([.,;[:space:]]|\$)|from[[:space:]]+lib[.[:space:]])"
     [[ "$1" =~ $_import_re ]] || refuse "the -c code does not import from lib; this is not a general Python runner"
 fi
 
@@ -245,16 +257,24 @@ fi
 # --- Launch ------------------------------------------------------------------
 SCRUB=(-u UV_PROJECT_ENVIRONMENT -u VIRTUAL_ENV -u UV_PROJECT -u UV_WORKING_DIR
     -u UV_WORKING_DIRECTORY -u UV_CONFIG_FILE -u PYTHONHOME)
-HANDOFF=("CPP_RUNNER_TARGET_PATH=${PATH-}"
-    "CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}"
+HANDOFF=("CPP_RUNNER_TARGET_PATH=$CALLER_PATH"
+    "CPP_RUNNER_TARGET_PATH_PRESENT=$CALLER_PATH_PRESENT"
     "CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-}"
     "CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT=${UV_PROJECT_ENVIRONMENT+x}")
 
 if [ "$SYSTEM" -eq 1 ]; then
     PYTHON_BIN="$(trusted_tool python3)" || refuse "no python3 outside the working tree on PATH"
     # -I: this probe must not import anything from the working directory either.
-    "$PYTHON_BIN" -I -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null \
-        || refuse "python3 at $PYTHON_BIN is older than 3.11, which has no -P (safe path); CPP needs Python 3.11+"
+    # It reports the version, so an interpreter that cannot run at all (a version
+    # manager's shim with nothing selected, say) is not misreported as an old one.
+    _version="$("$PYTHON_BIN" -I -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null)"
+    _probe_status=$?
+    if [ "$_probe_status" -ne 0 ] || ! [[ "$_version" =~ ^[0-9]+\.[0-9]+$ ]]; then
+        refuse "python3 at $PYTHON_BIN could not be run (probe exit $_probe_status); it is not a usable interpreter"
+    fi
+    if [ "${_version%%.*}" -lt 3 ] || { [ "${_version%%.*}" -eq 3 ] && [ "${_version#*.}" -lt 11 ]; }; then
+        refuse "python3 at $PYTHON_BIN is $_version, older than 3.11, which has no -P (safe path); CPP needs Python 3.11+"
+    fi
     exec "$ENV_BIN" "${SCRUB[@]}" "${HANDOFF[@]}" "PYTHONPATH=$ROOT" \
         "$PYTHON_BIN" -P -B "$MODE" "$@"
 fi
@@ -274,11 +294,14 @@ EXTRA_ENV=()
 # bin directory, exactly where `uv run` would have put it) and starts the
 # environment's interpreter by absolute path.
 # shellcheck disable=SC2016  # the shim's variables expand in the shim, not here
-SHIM='caller_path=$1; shift
+SHIM='caller_path=$1; caller_path_present=$2; shift 2
 [ -n "${VIRTUAL_ENV:-}" ] && [ -x "$VIRTUAL_ENV/bin/python" ] || {
     printf "cpp-python: refused - uv did not provide a project environment\n" >&2; exit 64; }
-PATH="$VIRTUAL_ENV/bin:$caller_path" exec "$VIRTUAL_ENV/bin/python" -P "$@"'
+# No trailing colon when the caller had no PATH: an empty entry means the cwd.
+if [ -n "$caller_path_present" ]; then PATH="$VIRTUAL_ENV/bin:$caller_path"; else PATH="$VIRTUAL_ENV/bin"; fi
+export PATH
+exec "$VIRTUAL_ENV/bin/python" -P "$@"'
 
 exec "$ENV_BIN" "${SCRUB[@]}" "${HANDOFF[@]}" "PYTHONPATH=$ROOT" "${EXTRA_ENV[@]+"${EXTRA_ENV[@]}"}" \
     "PATH=$(trusted_path)" \
-    "$UV_BIN" "${UV_ARGS[@]}" "$BASH_BIN" -c "$SHIM" cpp-python "${PATH-}" "$MODE" "$@"
+    "$UV_BIN" "${UV_ARGS[@]}" "$BASH_BIN" -c "$SHIM" cpp-python "$CALLER_PATH" "$CALLER_PATH_PRESENT" "$MODE" "$@"

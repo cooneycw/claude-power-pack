@@ -37,7 +37,10 @@ scrub. The launcher `exec`s, so its exit status is the module's.
 The caller's `PATH` and `UV_PROJECT_ENVIRONMENT` are handed to `lib.cicd` as
 `CPP_RUNNER_TARGET_PATH`, `CPP_RUNNER_TARGET_PATH_PRESENT`,
 `CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT` and
-`CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT`, always. `lib/cicd/__main__.py`
+`CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT`, always. "The caller's
+`PATH`" means the one it inherited: bash invents a search path when it starts
+without one, and the launcher does not pass that off as the caller's (the
+handoff then says absent, which `lib.cicd` refuses by name). `lib/cicd/__main__.py`
 is their only reader; `lib.creds` and `lib.security` do not read them. The
 module's own `PATH` is the caller's behind the CPP environment's `bin`
 directory, so `lib.creds run -- <command>` still finds the consumer's tools.
@@ -83,9 +86,11 @@ this boundary.
 
 Exit 64, one line on standard error beginning `cpp-python: refused -`, and
 nothing is launched: no `-m` or `-c`; a module that is not `lib.<name>`; `-c`
-code with no `import lib` or `from lib` statement (a shape check that keeps this
+code with no `import lib` or `from lib` statement, aliases and comma lists
+included (a shape check that keeps this
 from being a general Python runner - it is not a sandbox); any other leading
-option; `--system` with a `python3` older than 3.11, which has no `-P`; no
+option; `--system` with a `python3` older than 3.11, which has no `-P`, or one
+that cannot be run at all (reported as such, not as old); no
 trusted `uv`, `python3`, `env` or `readlink`; no CPP checkout found.
 
 ### Generated copies

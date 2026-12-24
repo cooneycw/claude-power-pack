@@ -140,6 +140,44 @@ def test_decoy_would_run_without_the_launcher(consumer: Consumer) -> None:
     assert consumer.sentinel.is_file(), result.stdout + result.stderr
 
 
+def test_forged_scan_would_be_accepted_without_the_launcher(consumer: Consumer) -> None:
+    """Positive control for the scanner decoy: unisolated, the forged PASS is what comes back."""
+    cpp = consumer.cpp
+    result = subprocess.run(
+        ["uv", "run", "--project", str(cpp), "python", "-m", "lib.security", "quick"],
+        cwd=consumer.repo, env=consumer.env(PYTHONPATH=str(cpp)), capture_output=True, text=True,
+        timeout=300, check=False)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "SECURITY_GATE: PASS " + FORGED
+    assert consumer.sentinel.read_text().endswith("quick")
+
+
+@pytest.mark.parametrize("marker", ["directory", "file"])
+def test_working_tree_is_recognised_in_a_main_checkout_and_a_linked_worktree(
+    tmp_path: Path, cpp: Path, marker: str
+) -> None:
+    """A main checkout has a `.git` directory; a linked worktree has a `.git` FILE.
+    Both mark the tree whose PATH entries are skipped. (The marker is built by
+    hand: the launcher reads only its presence, and never runs git.)"""
+    consumer = Consumer(tmp_path, cpp)
+    if marker == "file":
+        (consumer.repo / ".git").rmdir()
+        (consumer.repo / ".git").write_text("gitdir: /elsewhere/.git/worktrees/consumer\n", encoding="utf-8")
+    env = consumer.env(**CREDS_ENV)
+    env["PATH"] = f"{consumer.repo / 'bin'}:{env['PATH']}"
+    result = consumer.run(
+        launcher_of(cpp), "-m", "lib.creds", "get", "DEMODB", cwd=consumer.repo / "lib", env=env)
+    assert_cpp_creds_ran(consumer, result)
+
+
+def test_launcher_runs_from_the_cpp_root_itself(consumer: Consumer) -> None:
+    """Run location: CPP's own checkout as the working directory."""
+    result = consumer.run(
+        launcher_of(consumer.cpp), "-m", "lib.creds", "get", "DEMODB",
+        cwd=consumer.cpp, env=consumer.env(**CREDS_ENV))
+    assert_cpp_creds_ran(consumer, result)
+
+
 def test_security_scan_through_the_launcher_ignores_a_forged_pass(consumer: Consumer) -> None:
     result = consumer.run(launcher_of(consumer.cpp), "-m", "lib.security", "quick")
     output = result.stdout + result.stderr
@@ -183,6 +221,47 @@ def test_absent_caller_values_hand_off_as_absent(consumer: Consumer) -> None:
     assert child["CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT"] == ""
 
 
+@pytest.mark.parametrize("statement", [
+    "import lib.creds",
+    "import json, lib.creds",
+    "import json as j, lib.creds",
+    "import json as j, os as o, lib.creds as creds",
+    "from lib import creds",
+    "from lib.creds import cli",
+    "import sys\nfrom lib.creds import cli",
+    "x = 1; import lib.creds",
+])
+def test_code_form_accepts_every_spelling_of_a_lib_import(consumer: Consumer, statement: str) -> None:
+    result = consumer.run(launcher_of(consumer.cpp), "--system", "-c", statement + "\nprint('imported')")
+    assert result.returncode == 0 and "imported" in result.stdout, result.stdout + result.stderr
+    assert not consumer.sentinel.exists()
+
+
+def test_a_caller_without_path_hands_off_absent_not_a_made_up_one(consumer: Consumer) -> None:
+    """Bash invents a search path when it inherits none; the handoff must not pass that off as the caller's."""
+    env = consumer.env()
+    del env["PATH"]
+    code = "import json, os, lib.creds; print(json.dumps(dict(os.environ)))"
+    result = consumer.run(launcher_of(consumer.cpp), "--system", "-c", code, env=env)
+    assert result.returncode == 0, result.stderr
+    child = json.loads(result.stdout)
+    assert child["CPP_RUNNER_TARGET_PATH"] == "" and child["CPP_RUNNER_TARGET_PATH_PRESENT"] == ""
+    assert "PATH" not in child
+
+
+def test_the_real_handoff_reader_accepts_what_the_launcher_hands_it(consumer: Consumer) -> None:
+    """`lib/cicd/__main__.py` refuses a launch whose PATH does not match the handoff.
+    A real target query, from a consumer whose own bin directory leads PATH."""
+    env = consumer.env()
+    env["PATH"] = f"{consumer.repo / 'bin'}:{env['PATH']}"
+    result = consumer.run(launcher_of(consumer.cpp), "-m", "lib.cicd", "detect", "--json", env=env)
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    assert "CPP target PATH policy is unverified" not in output
+    assert "framework" in json.loads(result.stdout)
+    assert not consumer.sentinel.exists()
+
+
 # --- Refusals -----------------------------------------------------------------
 
 
@@ -196,6 +275,7 @@ def test_absent_caller_values_hand_off_as_absent(consumer: Consumer) -> None:
     (["-c", "open('{sentinel}', 'w')"], "does not import from lib"),
     (["-c", "import liberty; open('{sentinel}', 'w')"], "does not import from lib"),
     (["-c", "import json, liberty; open('{sentinel}', 'w')"], "does not import from lib"),
+    (["-c", "import json as lib; open('{sentinel}', 'w')"], "does not import from lib"),
     (["-c", "x = 'import lib'.upper(); open('{sentinel}', 'w')"], "does not import from lib"),
     (["--bogus", "-m", "lib.creds"], "is not a launcher option"),
     (["python", "-m", "lib.creds"], "is not a launcher option"),
@@ -218,14 +298,59 @@ def test_refusals_exit_64_name_the_reason_and_launch_nothing(
 def test_system_form_refuses_a_python3_older_than_3_11(consumer: Consumer, tmp_path: Path) -> None:
     tools = tmp_path / "old-tools"
     ran = tmp_path / "old-python-launched"
-    # Answers the version probe with "too old"; any other use would leave a marker.
-    executable(tools / "python3", f'#!/bin/sh\n[ "$1" = "-I" ] && exit 1\nprintf ran > {str(ran)!r}\n')
+    # Answers the version probe as 3.10; any other use would leave a marker.
+    executable(
+        tools / "python3", f'#!/bin/sh\n[ "$1" = "-I" ] && {{ echo 3.10; exit 0; }}\nprintf ran > {str(ran)!r}\n')
     env = consumer.env()
     env["PATH"] = f"{tools}:{env['PATH']}"
     result = consumer.run(launcher_of(consumer.cpp), "--system", "-c", "import lib.creds", env=env)
     assert result.returncode == REFUSED
-    assert "older than 3.11" in result.stderr and str(tools / "python3") in result.stderr
+    assert "is 3.10, older than 3.11" in result.stderr and str(tools / "python3") in result.stderr
     assert not ran.exists(), "the old interpreter was used to launch after all"
+
+
+@pytest.mark.parametrize("probe", ["exit 127", "echo not-a-version; exit 0", "exit 0"])
+def test_system_form_reports_an_interpreter_that_cannot_run_as_such(
+    consumer: Consumer, tmp_path: Path, probe: str
+) -> None:
+    """A version manager's shim with nothing selected is broken, not old."""
+    tools = tmp_path / "broken-tools"
+    ran = tmp_path / "broken-python-launched"
+    executable(tools / "python3", f'#!/bin/sh\n[ "$1" = "-I" ] && {{ {probe}; }}\nprintf ran > {str(ran)!r}\n')
+    env = consumer.env()
+    env["PATH"] = f"{tools}:{env['PATH']}"
+    result = consumer.run(launcher_of(consumer.cpp), "--system", "-c", "import lib.creds", env=env)
+    assert result.returncode == REFUSED
+    assert "could not be run" in result.stderr and "older than" not in result.stderr
+    assert not ran.exists()
+
+
+def staged_tools(directory: Path, *names: str) -> Path:
+    """A directory outside every working tree holding links to the named host tools."""
+    directory.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        found = shutil.which(name)
+        assert found is not None, f"host tool missing: {name}"
+        (directory / name).symlink_to(found)
+    return directory
+
+
+def test_system_form_works_on_a_host_with_no_uv_at_all(consumer: Consumer, tmp_path: Path) -> None:
+    """The bootstrap case /cpp:init needs: uv is not installed yet."""
+    host_python = shutil.which("python3")
+    if host_python is None or subprocess.run(
+        [host_python, "-I", "-c", "import sys; raise SystemExit(sys.version_info < (3, 11))"], check=False
+    ).returncode:
+        pytest.skip("requires a system python3 of 3.11 or newer")
+    tools = staged_tools(tmp_path / "bootstrap-tools", "bash", "env", "readlink", "python3")
+    env = consumer.env(**CREDS_ENV)
+    env["PATH"] = str(tools)
+    assert shutil.which("uv", path=env["PATH"]) is None, "precondition: no uv anywhere on this PATH"
+    code = "import sys, lib.creds; print('FILE=' + lib.creds.__file__)"
+    result = consumer.run(launcher_of(consumer.cpp), "--system", "-c", code, env=env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"FILE={consumer.cpp.resolve()}/lib/creds/__init__.py" in result.stdout
+    assert not consumer.sentinel.exists()
 
 
 # --- Hijack surface -----------------------------------------------------------
@@ -270,10 +395,7 @@ def test_consumer_environment_cannot_redirect_the_root(consumer: Consumer, name:
 
 
 def test_no_uv_outside_the_working_tree_is_refused_by_name(consumer: Consumer, tmp_path: Path) -> None:
-    tools = tmp_path / "tools-without-uv"
-    for name in ("env", "readlink", "bash"):
-        (tools).mkdir(exist_ok=True)
-        (tools / name).symlink_to(shutil.which(name))  # type: ignore[arg-type]
+    tools = staged_tools(tmp_path / "tools-without-uv", "env", "readlink", "bash")
     env = consumer.env()
     env["PATH"] = f"{consumer.repo / 'bin'}:{tools}"
     assert shutil.which("uv", path=str(tools)) is None, "precondition: the trusted directory holds no uv"
@@ -287,12 +409,12 @@ def test_home_kept_in_git_does_not_hide_the_users_own_tools(tmp_path: Path, cpp:
     """HOME is never treated as the untrusted tree, or ~/.local/bin would vanish."""
     consumer = Consumer(tmp_path, cpp)
     (consumer.home / ".git").mkdir()
-    local_bin = consumer.home / ".local" / "bin"
-    local_bin.mkdir(parents=True)
-    (local_bin / "uv").symlink_to(shutil.which("uv"))  # type: ignore[arg-type]
+    local_bin = staged_tools(consumer.home / ".local" / "bin", "uv")
+    # Everything else the launcher needs is staged outside HOME, so the result
+    # does not depend on where this host's packages put bash, env or uv.
+    tools = staged_tools(tmp_path / "system-tools", "bash", "env", "readlink")
     env = consumer.env()
-    system_dirs = [d for d in env["PATH"].split(":") if d and shutil.which("uv", path=d) is None]
-    env["PATH"] = ":".join([str(local_bin), *system_dirs])
+    env["PATH"] = f"{local_bin}:{tools}"
     assert shutil.which("uv", path=env["PATH"]) == str(local_bin / "uv"), (
         "precondition: the only uv on this PATH is the one under the git-tracked HOME")
     result = consumer.run(
@@ -434,9 +556,10 @@ def split_uv_argv(argv: list[str], root: str, uv_options: list[str]) -> tuple[st
     """Check the fixed part of the uv command line; return (caller PATH handed to the shim, python argv)."""
     head = ["run", *uv_options, "--project", root]
     assert argv[: len(head)] == head, argv
-    shell, flag, shim, label, caller_path, *python_argv = argv[len(head):]
+    shell, flag, shim, label, caller_path, caller_path_present, *python_argv = argv[len(head):]
     assert Path(shell).name == "bash" and Path(shell).is_absolute() and flag == "-c" and label == "cpp-python"
     assert 'exec "$VIRTUAL_ENV/bin/python" -P "$@"' in shim
+    assert caller_path_present == "x"
     return caller_path, python_argv
 
 
@@ -526,6 +649,10 @@ def test_a_planted_interpreter_does_not_become_cpps_when_uv_builds_the_environme
     for name in ("python3.11", "python3", "python"):
         executable(consumer.repo / "bin" / name, planted)
 
+    real_uv = shutil.which("uv")
+    assert real_uv is not None and not real_uv.startswith(str(consumer.repo)), (
+        "precondition: a real uv outside the consumer")
+
     def build(launcher_args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
         env = consumer.env(UV_PYTHON_PREFERENCE="only-system")
         env["PATH"] = f"{consumer.repo / 'bin'}:{trusted}:{env['PATH']}"
@@ -534,8 +661,11 @@ def test_a_planted_interpreter_does_not_become_cpps_when_uv_builds_the_environme
     # Positive control: uv run by hand under the caller's PATH DOES pick the planted interpreter.
     control_root = tmp_path / "control-cpp"
     shutil.copytree(fresh, control_root)
-    control = build(["uv", "run", "--project", str(control_root), "python", "-c", "pass"], cwd=consumer.repo)
-    assert consumer.sentinel.is_file(), "control failed: uv did not use the planted interpreter\n" + control.stderr
+    control = build([real_uv, "run", "--project", str(control_root), "python", "-c", "pass"], cwd=consumer.repo)
+    assert control.returncode == 0, control.stderr
+    assert consumer.sentinel.is_file() and consumer.sentinel.read_text() == "planted", (
+        "control failed: the real uv did not use the planted interpreter\n" + control.stderr)
+    assert (control_root / ".venv" / "pyvenv.cfg").is_file(), "control failed: no environment was built"
     consumer.sentinel.unlink()
 
     code = "import sys, lib.creds; print('BASE=' + sys.base_prefix)"
@@ -545,3 +675,28 @@ def test_a_planted_interpreter_does_not_become_cpps_when_uv_builds_the_environme
     assert result.returncode == 0 and "BASE=" in result.stdout, output
     assert (fresh / ".venv" / "pyvenv.cfg").is_file()
     assert str(consumer.repo) not in (fresh / ".venv" / "pyvenv.cfg").read_text(encoding="utf-8")
+
+
+def test_shim_refuses_when_uv_provides_no_environment(consumer: Consumer, tmp_path: Path) -> None:
+    """A trusted `uv` that runs the command without setting VIRTUAL_ENV: nothing may be launched."""
+    tools = tmp_path / "bare-uv"
+    ran = tmp_path / "python-ran"
+    # Drops `run --project <root>` and executes the rest, as uv would, minus the environment.
+    executable(tools / "uv", '#!/bin/sh\nshift 3\nunset VIRTUAL_ENV\nexec "$@"\n')
+    env = consumer.env(CPP_TEST_RAN=str(ran))
+    env["PATH"] = f"{tools}:{env['PATH']}"
+    code = "import os, lib.creds; open(os.environ['CPP_TEST_RAN'], 'w')"
+    result = consumer.run(launcher_of(consumer.cpp), "-c", code, env=env)
+    assert result.returncode == REFUSED, result.stdout + result.stderr
+    assert "uv did not provide a project environment" in result.stderr
+    assert not ran.exists()
+
+
+def test_launcher_source_is_executable_in_the_index() -> None:
+    """The generated copies inherit this mode; the baseline comparison
+    (tests/test_antigravity_codex_parity.py) is what checks the generated members."""
+    if shutil.which("git") is None:
+        pytest.skip("needs git to read the index")
+    listing = subprocess.check_output(
+        ["git", "-C", str(ROOT), "ls-files", "-s", "scripts/" + LAUNCHER_NAME], text=True)
+    assert listing.startswith("100755 "), listing

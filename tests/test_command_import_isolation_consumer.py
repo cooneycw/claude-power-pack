@@ -127,6 +127,24 @@ def test_decoy_modules_do_shadow_an_unisolated_launch(tmp_path: Path, owned_cpp_
     assert FORGED_VALUE in result.stdout
 
 
+def test_decoy_scanner_does_forge_a_pass_for_an_unisolated_launch(tmp_path: Path, owned_cpp_checkout: Path) -> None:
+    """Positive control for the scanner decoy: the line main had returns the forged PASS."""
+    home, consumer, sentinel = build_consumer(tmp_path, owned_cpp_checkout)
+    cpp = home / "Projects" / "claude-power-pack"
+    block = f'PYTHONPATH="{cpp}" uv run --project "{cpp}" python ' + "-m lib.security quick\n"
+    result = run_block(block, consumer, child_env(home, None))
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == FORGED_PASS
+    assert sentinel.read_text(encoding="utf-8") == "security quick"
+
+
+def test_run_command_block_reader_refuses_two_blocks(tmp_path: Path) -> None:
+    doubled = tmp_path / "doubled.md"
+    doubled.write_text("# doc\n\n## Run Command\n\n```bash\ntrue\n```\n\n```bash\nfalse\n```\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match="expected one bash block"):
+        run_command_block(doubled)
+
+
 @pytest.mark.parametrize("caller_pythonpath", ["unset", "consumer"])
 def test_secrets_get_does_not_run_a_consumer_lib_creds(
     tmp_path: Path, owned_cpp_checkout: Path, caller_pythonpath: str

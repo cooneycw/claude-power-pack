@@ -79,8 +79,17 @@ _FLAGS = r"(?:\s+-[A-Za-z]+)*?"
 _DIRECT_MODULE = re.compile(rf"(?<![\w.-]){_INTERPRETER}\"?{_FLAGS}\s+-[A-Za-z]*m\s*lib\.")
 #: `python -c`, `python -B -c`, `python -Bc`, then the code that follows.
 _DIRECT_CODE = re.compile(rf"(?<![\w.-]){_INTERPRETER}\"?{_FLAGS}\s+-[A-Za-z]*c(?=[\s'\"])")
-_LIB_IMPORT = re.compile(r"(?:^|[;\s])(?:import\s+(?:[\w.]+\s*,\s*)*lib(?:[.,;\s]|$)|from\s+lib[.\s])", re.MULTILINE)
-_LAUNCH = re.compile(r"cpp-python\.sh\"?(?:\s+--(?:system|uv-python\s+\S+|uv-env\s+\S+))*\s+-(?:m\s+lib\.|c\b)")
+_LIB_IMPORT = re.compile(
+    r"(?:^|[;\s])(?:import\s+(?:[\w.]+(?:\s+as\s+\w+)?\s*,\s*)*lib(?:[.,;\s]|$)|from\s+lib[.\s])", re.MULTILINE)
+#: The launcher as the COMMAND WORD of a statement: at the start of a line, or
+#: after `;`, `&`, `|`, `(` or `$(`, with only shell keywords and variable
+#: assignments before it.
+#: A launcher line quoted inside an `echo` is text, not a launch, and is not counted.
+_LAUNCH = re.compile(
+    r"(?:^|[;&|(])[ \t]*(?:(?:if|then|else|elif|while|until|do|!)[ \t]+)*"
+    r"(?:[A-Za-z_]\w*=(?:\"[^\"\n]*\"|\S*)[ \t]+|[A-Za-z_]\w*=\$\()*"
+    r"\"?[^\s\"']*cpp-python\.sh\"?(?:[ \t]+--(?:system|uv-python[ \t]+\S+|uv-env[ \t]+\S+))*"
+    r"[ \t]+-(?:m[ \t]+lib\.|c\b)", re.MULTILINE)
 
 
 def shell_text(markdown: str) -> list[tuple[int, str]]:
@@ -163,6 +172,7 @@ def _doc(body: str) -> str:
     "python3 -B -c 'import sys; from lib.qwen_global_rules import check'",
     'uv run python -c "\nfrom lib.cicd.detector import detect_framework\nprint(1)\n"',
     "python -Bc 'import json, lib.creds'",
+    "python3 -c 'import json as j, lib.creds'",
 ])
 def test_scan_reports_every_direct_launch_shape(body: str) -> None:
     launches, findings = scan(_doc(body), "bad.md")
@@ -179,6 +189,13 @@ def test_scan_reports_every_direct_launch_shape(body: str) -> None:
     ("python3 -c 'import json, sys; print(json.load(sys.stdin))'", 0),
     ('git commit -m "lib.cicd: tidy"', 0),
     ("python3 scripts/check.py -m lib.cicd", 0),
+    ('echo "$CPP_DIR/scripts/cpp-python.sh" -m lib.creds list', 0),
+    ('echo \'run "$CPP_DIR/scripts/cpp-python.sh" -m lib.creds list\'', 0),
+    ('RESULT=$("$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd detect --json)', 1),
+    ('if "$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd check; then :; fi', 1),
+    ('if ! "$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd check; then exit 1; fi', 1),
+    ('UV_LOCKED=1 UV_CACHE_DIR="$R/uv" "$CPP_DIR/scripts/cpp-python.sh" --uv-python 3.11 -m lib.cicd host-ci', 1),
+    ('true && "$C/scripts/cpp-python.sh" -m lib.creds list; "$C/scripts/cpp-python.sh" -c \'import lib.x\'', 2),
 ])
 def test_scan_accepts_launcher_lines_and_unrelated_commands(body: str, launches: int) -> None:
     assert scan(_doc(body), "good.md") == (launches, [])
@@ -264,6 +281,22 @@ def test_codex_mirrors_keep_the_launcher_line_and_bundle_the_launcher() -> None:
     assert per_skill == EXPECTED_LAUNCHES
 
 
+@pytest.mark.skipif(shutil.which("bash") is None or shutil.which("uv") is None, reason="needs bash and uv")
+def test_codex_secrets_get_mirror_runs_cpp_not_the_consumer(tmp_path: Path, owned_cpp_checkout: Path) -> None:
+    """A count proves nothing about a command working: run the generated block."""
+    sync = _codex_sync()
+    files = sync.generate_skill(
+        ROOT / ".claude/commands/secrets/get.md", "secrets", sync.generated_names(sync.FAMILIES))
+    home, consumer, sentinel = build_consumer(tmp_path, owned_cpp_checkout)
+    env = child_env(home, None, {
+        "DEMODB_HOST": "db.invalid", "DEMODB_USER": "demo",
+        "DEMODB_PASSWORD": "not-" + "real", "DEMODB_DATABASE": "d"})
+    result = run_block(run_command_block_text(files["SKILL.md"]), consumer, env, "DEMODB")
+    output = result.stdout + result.stderr
+    assert not sentinel.exists(), output
+    assert result.returncode == 0 and "Host: db.invalid" in result.stdout and "Password: ****" in result.stdout, output
+
+
 class _Overlay:
     """The HEAD snapshot with named paths replaced by given bytes.
 
@@ -276,8 +309,9 @@ class _Overlay:
         self._overrides = dict(overrides)
         self.files = dict(base.files)
         for path in self._overrides:
-            mode = 0o100755 if path.endswith(".sh") else 0o100644
-            self.files[path] = (mode, "overlay")
+            # The mode the file really has on disk, never one assumed from its name.
+            executable = bool((ROOT / path).stat().st_mode & 0o100) if (ROOT / path).is_file() else False
+            self.files[path] = (0o100755 if executable else 0o100644, "overlay")
 
     def read(self, path: str) -> ExpectedMember:
         if path in self._overrides:
@@ -328,18 +362,18 @@ def run_command_block_text(markdown: str) -> str:
 @requires_git
 def test_agy_package_carries_a_launcher_line_verbatim() -> None:
     """AGY packages none of the documents converted here, so this feeds its REAL
-    builder one packaged document (`flow/check.md`) with its `lib.security` line
-    rewritten to the launcher - a stand-in INPUT, real builder, real output. The
-    first really converted AGY documents arrive with #2208 and #2223."""
+    builder one packaged document with a launcher block APPENDED - a controlled
+    input that does not depend on what else that document contains or on when
+    #2208 converts it. Real builder, real output; the first really converted AGY
+    documents arrive with #2208 and #2223."""
     source = ".claude/commands/flow/check.md"
+    launcher_line = '"$CPP_DIR/scripts/cpp-python.sh" -m lib.security gate launcher_probe_2233'
     original = (ROOT / source).read_text(encoding="utf-8")
-    direct = [line for line in original.splitlines() if re.search(r"python\S* (?:-P )?-m lib\.security gate", line)]
-    assert len(direct) == 1, "precondition: flow/check.md holds exactly one direct lib.security launch"
-    launcher_line = direct[0][: len(direct[0]) - len(direct[0].lstrip())] + (
-        '"$CPP_DIR/scripts/cpp-python.sh" -m lib.security gate flow_finish')
-    snapshot, commit = _snapshot({source: original.replace(direct[0], launcher_line).encode("utf-8")})
+    assert launcher_line not in original, "precondition: the probe line is not already in the document"
+    probe = f"\n## Launcher probe\n\n```bash\n{launcher_line}\n```\n"
+    snapshot, commit = _snapshot({source: (original + probe).encode("utf-8")})
 
     text = _package_markdown(agy_commands.build_commands(snapshot, commit, link_parser()), "flow-check")
-    assert launcher_line.strip() in text, "the AGY skill does not carry the launcher line verbatim"
-    launches, findings = scan(text, "agy/flow-check")
-    assert launches == 1 and findings == [], findings
+    carried = [line for line in text.splitlines() if "launcher_probe_2233" in line]
+    assert carried == [launcher_line], carried
+    assert scan(f"```bash\n{carried[0]}\n```\n", "agy/flow-check probe") == (1, [])
