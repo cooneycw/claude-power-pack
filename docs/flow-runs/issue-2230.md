@@ -59,8 +59,9 @@ section; nothing earlier is edited, and every check reads only its own run.
 | CI environment | will test - CI unset and CI=true |
 
 ### Readers
+- Reader: `lib/counter_model/adapter.py` (`verify_adapter_result` verifies all `sources`/`observed_paths` bytes/sha256 and grounds served models in `sources[-1]` transcript while packet stays at `sources[0]`)
 - Reader: `scripts/counter-model-receipt.py` (`write`, `validate`, `render`, `enrolment`)
 - Reader: `scripts/flow-finish-gate.sh` (`--enrolment-only`)
 - Reader: `scripts/flow-helpers-install.sh` (`lib/counter_model/MANIFEST.sha256` verification)
-- Reader: `tests/test_counter_model_adapter.py`, `tests/test_counter_model_agy.py`, `tests/test_counter_model_agy_unmeasured.py`, `tests/test_counter_model_schema_versions.py`, `tests/test_counter_model_review.py`, `tests/test_counter_model_delta_base.py`
+- Reader: `tests/test_counter_model_packet_version.py`, `tests/test_counter_model_adapter.py`, `tests/test_counter_model_agy.py`, `tests/test_counter_model_agy_unmeasured.py`, `tests/test_counter_model_schema_versions.py`, `tests/test_counter_model_review.py`, `tests/test_counter_model_delta_base.py`
 - Reader: `controls/counter-model-*` (all 15 controls), `controls/pinned-enrolment*`, `controls/flow-helpers-install`, `controls/antigravity-skill-build`

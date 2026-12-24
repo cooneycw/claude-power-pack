@@ -2055,26 +2055,52 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
     if agy_pkt is not None and claude_pkt is not None:
         raise EvidenceRefused(f"{role} cannot combine AGY and Claude run packets")
     expected_head: str | None = None
+    expected_patch_sha: str | None = None
     if agy_pkt is not None or claude_pkt is not None:
         explicit_head = getattr(args, "head", None)
         derived_head, _ = _derive_head(explicit_head)
         expected_head = derived_head if isinstance(derived_head, str) and derived_head.strip() else None
-    pre_pkt_source: dict[str, Any] | None = None
+        if role == "reviewer" and expected_head is not None:
+            review_base = getattr(args, "review_base", None) or "origin/main"
+            if agy_pkt is not None:
+                try:
+                    import lib.agy_run as agy_run
+                    expected_patch_sha = hashlib.sha256(
+                        agy_run.review_patch(Path.cwd(), review_base, expected_head)
+                    ).hexdigest()
+                except Exception as exc:
+                    raise EvidenceUnknown(
+                        f"cannot compute AGY review patch digest for {review_base}..{expected_head}: {exc}"
+                    ) from exc
+            elif claude_pkt is not None:
+                try:
+                    _, canonical_patch = _git_artifact(
+                        review_base, expected_head, require_default_branch=False
+                    )
+                    expected_patch_sha = hashlib.sha256(canonical_patch).hexdigest()
+                except Exception as exc:
+                    raise EvidenceUnknown(
+                        f"cannot compute Claude review patch digest for {review_base}..{expected_head}: {exc}"
+                    ) from exc
+    trusted_claude_root = Path(getattr(args, "claude_projects_dir", None) or _default_claude_projects_dir())
+    preloaded_packet: tuple[dict[str, Any], dict[str, Any]] | None = None
     if agy_pkt is not None and not selected:
-        pre_pkt_source, pre_bound = _load_bound_agy_packet(
+        preloaded_packet = _load_bound_agy_packet(
             Path(agy_pkt),
             role=role,
             expected_head=expected_head,
+            expected_patch_sha256=expected_patch_sha,
         )
-        selected = [("agy_conversation_id", pre_bound["conversation_id"])]
+        selected = [("agy_conversation_id", preloaded_packet[1]["conversation_id"])]
     elif claude_pkt is not None and not selected:
-        pre_pkt_source, pre_bound = _load_bound_claude_packet(
+        preloaded_packet = _load_bound_claude_packet(
             Path(claude_pkt),
             role=role,
             expected_head=expected_head,
-            expected_projects_dir=getattr(args, "claude_projects_dir", None),
+            expected_patch_sha256=expected_patch_sha,
+            expected_projects_dir=trusted_claude_root,
         )
-        selected = [("session_id", pre_bound["session_id"])]
+        selected = [("session_id", preloaded_packet[1]["session_id"])]
     if not selected and role == "implementer":
         runtime, ident, error = _implementer_source(args)
         if error:
@@ -2135,10 +2161,16 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
         if agy_pkt is not None:
             options["agy_packet"] = agy_pkt
             options["expected_head"] = expected_head
+            options["expected_patch_sha256"] = expected_patch_sha
+            if preloaded_packet is not None:
+                options["_preloaded_packet"] = preloaded_packet
         if claude_pkt is not None:
             options["claude_packet"] = claude_pkt
             options["expected_head"] = expected_head
-            options["explicit_claude_projects_dir"] = getattr(args, "claude_projects_dir", None)
+            options["expected_patch_sha256"] = expected_patch_sha
+            options["claude_projects_dir"] = trusted_claude_root
+            if preloaded_packet is not None:
+                options["_preloaded_packet"] = preloaded_packet
         if role == "implementer" and getattr(args, "implementer_flow_run", None):
             options["flow_args"] = args
         result: AdapterResult = registry.derive(
@@ -2153,15 +2185,6 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
                 snapshot_fn=_snapshot,
             ),
         )
-        if pre_pkt_source is not None:
-            if (
-                not result.sources
-                or result.sources[0].get("sha256") != pre_pkt_source["sha256"]
-                or result.sources[0].get("bytes") != pre_pkt_source["bytes"]
-            ):
-                raise EvidenceRefused(
-                    f"{role} run packet changed during derivation; refusing inconsistent evidence"
-                )
         return list(result.models), result.evidence, result.records
     if runtime == "qwen-code":
         root = args.qwen_projects_dir or Path.home() / ".qwen" / "projects"
@@ -5100,7 +5123,11 @@ def validate(
             )
         impl_ev_raw = receipt.get("implementer_evidence")
         if isinstance(impl_ev_raw, dict) and (_PACKET_EVIDENCE_KEYS & set(impl_ev_raw)):
-            if not (receipt.get("status") == "skipped" and impl_ev_raw.get("runtime") == "agy"):
+            if not (
+                receipt.get("status") == "skipped"
+                and receipt.get("schema") in (SCHEMA, SCHEMA_IMPLEMENTER_SET)
+                and impl_ev_raw.get("runtime") == "agy"
+            ):
                 bad.append(
                     f"{source}: packet-bound implementer_evidence fields require schema {SCHEMA_ADAPTERS}"
                 )
@@ -6409,7 +6436,47 @@ def _verify_receipt_against_packets(
                         f"{source}: {role} Claude packet source.head {pkt_head!r} "
                         f"disagrees with receipt head {receipt['head']!r}"
                     )
+            artifact = receipt.get("reviewed_artifact")
+            if isinstance(artifact, dict) and isinstance(artifact.get("patch_sha256"), str):
+                pkt_patch = (bound["packet"].get("source") or {}).get("patch_sha256")
+                if pkt_patch != artifact["patch_sha256"]:
+                    bad.append(
+                        f"{source}: {role} Claude packet source.patch_sha256 {pkt_patch!r} "
+                        f"disagrees with receipt reviewed_artifact.patch_sha256 {artifact['patch_sha256']!r}"
+                    )
     return bad
+
+
+def _packet_verification_coverage(
+    receipt: object,
+    *,
+    reviewer_agy_packet: Path | None = None,
+    implementer_agy_packet: Path | None = None,
+    reviewer_claude_packet: Path | None = None,
+) -> tuple[list[str], list[str]]:
+    """Report (verified, unchecked) packet-bound roles on a single receipt (#2230)."""
+    if not isinstance(receipt, dict):
+        return [], []
+    verified: list[str] = []
+    unchecked: list[str] = []
+    supplied = {
+        ("reviewer", "agy"): reviewer_agy_packet is not None,
+        ("implementer", "agy"): implementer_agy_packet is not None,
+        ("reviewer", "claude"): reviewer_claude_packet is not None,
+    }
+    for role in ("implementer", "reviewer"):
+        ev = receipt.get(f"{role}_evidence")
+        if not isinstance(ev, dict):
+            continue
+        if not (_PACKET_EVIDENCE_KEYS & set(ev)):
+            continue
+        runtime = str(ev.get("runtime") or "unknown")
+        label = f"{role}:{runtime}"
+        if supplied.get((role, runtime), False):
+            verified.append(label)
+        else:
+            unchecked.append(label)
+    return verified, unchecked
 
 
 def cmd_validate(args: argparse.Namespace) -> int:
@@ -6446,6 +6513,12 @@ def cmd_validate(args: argparse.Namespace) -> int:
 
     problems: list[str] = []
     archival_count = 0
+    packet_verified: list[str] = []
+    packet_unchecked: list[str] = []
+    any_packet_flag = any(
+        getattr(args, flag, None) is not None
+        for flag in ("reviewer_agy_packet", "implementer_agy_packet", "reviewer_claude_packet")
+    )
     for path, data in entries:
         try:
             if isinstance(data, Exception):
@@ -6465,17 +6538,28 @@ def cmd_validate(args: argparse.Namespace) -> int:
         problems.extend(
             validate(receipt, str(path), required=args.required, repo_root=repo_root, archival=archival)
         )
-        problems.extend(
-            _verify_receipt_against_packets(
-                receipt,
-                str(path),
-                reviewer_agy_packet=getattr(args, "reviewer_agy_packet", None),
-                implementer_agy_packet=getattr(args, "implementer_agy_packet", None),
-                reviewer_claude_packet=getattr(args, "reviewer_claude_packet", None),
-            )
+        pkt_problems = _verify_receipt_against_packets(
+            receipt,
+            str(path),
+            reviewer_agy_packet=getattr(args, "reviewer_agy_packet", None),
+            implementer_agy_packet=getattr(args, "implementer_agy_packet", None),
+            reviewer_claude_packet=getattr(args, "reviewer_claude_packet", None),
         )
+        problems.extend(pkt_problems)
+        ver_roles, unchk_roles = _packet_verification_coverage(
+            receipt,
+            reviewer_agy_packet=getattr(args, "reviewer_agy_packet", None),
+            implementer_agy_packet=getattr(args, "implementer_agy_packet", None),
+            reviewer_claude_packet=getattr(args, "reviewer_claude_packet", None),
+        )
+        if not pkt_problems:
+            packet_verified.extend(ver_roles)
+        packet_unchecked.extend(unchk_roles)
 
     print(f"COUNTER_MODEL_EXAMINED: {len(paths)}")
+    if any_packet_flag or packet_verified or packet_unchecked:
+        print(f"COUNTER_MODEL_PACKET_VERIFIED: {', '.join(packet_verified) if packet_verified else 'none'}")
+        print(f"COUNTER_MODEL_PACKET_UNCHECKED: {', '.join(packet_unchecked) if packet_unchecked else 'none'}")
     if args.required and archival_count > 0:
         print(f"COUNTER_MODEL_ARCHIVAL_EXAMINED: {archival_count}")
         print(f"COUNTER_MODEL_LIVE_EXAMINED: {len(paths) - archival_count}")

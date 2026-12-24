@@ -28,6 +28,7 @@ def load_bound_claude_packet(
     role: str,
     expected_session_id: str | None = None,
     expected_head: str | None = None,
+    expected_patch_sha256: str | None = None,
     expected_projects_dir: Path | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Read, validate, and cross-check a Claude code-review packet (claude-run/1; #2230)."""
@@ -65,11 +66,20 @@ def load_bound_claude_packet(
             f"Claude packet session_id {session_id!r} disagrees with selector {expected_session_id!r}"
         )
 
+    pkt_source = packet.get("source") or {}
     if expected_head is not None:
-        packet_head = (packet.get("source") or {}).get("head")
+        packet_head = pkt_source.get("head")
         if packet_head != expected_head:
             raise EvidenceRefused(
                 f"Claude packet source.head {packet_head!r} disagrees with reviewed head {expected_head!r}"
+            )
+
+    if expected_patch_sha256 is not None:
+        packet_patch_sha = pkt_source.get("patch_sha256")
+        if packet_patch_sha != expected_patch_sha256:
+            raise EvidenceRefused(
+                f"Claude packet source.patch_sha256 {packet_patch_sha!r} disagrees with "
+                f"reviewed patch {expected_patch_sha256!r}"
             )
 
     projects_dir_raw = str(packet["claude_projects_dir"]).strip()
@@ -77,7 +87,7 @@ def load_bound_claude_packet(
     if expected_projects_dir is not None and Path(expected_projects_dir).resolve() != projects_dir.resolve():
         raise EvidenceRefused(
             f"Claude packet claude_projects_dir {projects_dir_raw!r} disagrees with "
-            f"--claude-projects-dir {str(expected_projects_dir)!r}"
+            f"trusted projects root {str(expected_projects_dir)!r}"
         )
 
     cli_version = str(packet["cli_version"]).strip()
@@ -214,6 +224,7 @@ class ClaudeAdapter:
         if not isinstance(session_id, str) or not session_id.strip():
             raise EvidenceUnknown("Claude evidence requires a non-empty session_id")
 
+        trusted_root = Path(request.options.get("claude_projects_dir") or default_claude_projects_dir())
         pre_sources = list(request.pre_sources)
         pre_observed_paths = list(request.pre_observed_paths)
         packet_bound: dict[str, Any] | None = None
@@ -222,20 +233,31 @@ class ClaudeAdapter:
         packet_opt = request.options.get("claude_packet")
         if packet_opt is not None:
             packet_path = Path(packet_opt)
-            explicit_projects = request.options.get("explicit_claude_projects_dir")
-            packet_source, packet_bound = load_bound_claude_packet(
-                packet_path,
-                role=request.role,
-                expected_session_id=session_id,
-                expected_head=request.options.get("expected_head"),
-                expected_projects_dir=Path(explicit_projects) if explicit_projects is not None else None,
-            )
+            preloaded = request.options.get("_preloaded_packet")
+            if isinstance(preloaded, tuple) and len(preloaded) == 2:
+                packet_source, packet_bound = preloaded
+                if packet_bound.get("session_id") != session_id:
+                    raise EvidenceRefused(
+                        f"Claude packet session_id {packet_bound.get('session_id')!r} "
+                        f"disagrees with selector {session_id!r}"
+                    )
+                if Path(packet_bound["claude_projects_dir"]).resolve() != trusted_root.resolve():
+                    raise EvidenceRefused(
+                        f"Claude packet claude_projects_dir {str(packet_bound['claude_projects_dir'])!r} "
+                        f"disagrees with trusted projects root {str(trusted_root)!r}"
+                    )
+            else:
+                packet_source, packet_bound = load_bound_claude_packet(
+                    packet_path,
+                    role=request.role,
+                    expected_session_id=session_id,
+                    expected_head=request.options.get("expected_head"),
+                    expected_patch_sha256=request.options.get("expected_patch_sha256"),
+                    expected_projects_dir=trusted_root,
+                )
 
-        root = (
-            request.options.get("claude_projects_dir")
-            or (packet_bound["claude_projects_dir"] if packet_bound is not None else None)
-            or default_claude_projects_dir()
-        )
+        # Always search the trusted projects root established independently of packet contents (#2230).
+        root = trusted_root
         path = select_one(
             [p for p in Path(root).rglob("*.jsonl") if p.stem == session_id],
             f"Claude transcript for {session_id!r}",

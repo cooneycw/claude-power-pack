@@ -10,6 +10,7 @@ closed with nonzero exit and emit no receipt.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -201,13 +202,35 @@ def _write_review_tree(repo: Path, dest: Path) -> Path:
     return dest
 
 
+def _agy_review_patch_sha256(repo: Path, head: str, base: str = "origin/main") -> str:
+    merge_base = _git(repo, "merge-base", base, head).strip()
+    proc = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "diff",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--ignore-submodules=none",
+            f"{merge_base}..{head}",
+        ],
+        capture_output=True,
+        check=True,
+    )
+    return hashlib.sha256(proc.stdout).hexdigest()
+
+
 def _write_agy_packet(
     dest: Path,
     *,
+    repo: Path,
     conv_id: str,
     head: str,
     version: str = "9.9.9",
     measured: bool = False,
+    patch_sha256: str | None = None,
 ) -> Path:
     packet = {
         "schema": "agy-run/1",
@@ -223,10 +246,10 @@ def _write_agy_packet(
         "model": None,
         "receipt": "refused: Antigravity provenance is unattested",
         "source": {
-            "root": "/tmp/fixture",
+            "root": str(repo),
             "head": head,
             "base": "origin/main",
-            "patch_sha256": "a" * 64,
+            "patch_sha256": patch_sha256 or _agy_review_patch_sha256(repo, head),
             "omitted": [],
         },
     }
@@ -315,21 +338,37 @@ def main() -> int:
             _write_codex_rollout(sessions_dir, "codex-impl-1", "gpt-6.3-astra")
             _write_agy_conversation(brain_dir, "agy-rev-pkt", _agy_review_records("gemini-4-neon-high", head))
             packet_for_validate = _write_agy_packet(
-                tmp / "agy-review-packet.json", conv_id="agy-rev-pkt", head=head, version="9.9.9", measured=False
+                tmp / "agy-review-packet.json",
+                repo=repo,
+                conv_id="agy-rev-pkt",
+                head=head,
+                version="9.9.9",
+                measured=False,
             )
             extra = ["--implementer-thread-id", "codex-impl-1", "--reviewer-agy-packet", str(packet_for_validate)]
         elif case == "bad-agy-packet-forged-measured":
             _write_codex_rollout(sessions_dir, "codex-impl-1", "gpt-6.3-astra")
             _write_agy_conversation(brain_dir, "agy-rev-forged", _agy_review_records("gemini-4-neon-high", head))
             forged_pkt = _write_agy_packet(
-                tmp / "agy-forged.json", conv_id="agy-rev-forged", head=head, version="9.9.9", measured=True
+                tmp / "agy-forged.json",
+                repo=repo,
+                conv_id="agy-rev-forged",
+                head=head,
+                version="9.9.9",
+                measured=True,
             )
             extra = ["--implementer-thread-id", "codex-impl-1", "--reviewer-agy-packet", str(forged_pkt)]
         elif case == "bad-agy-packet-head-mismatch":
             _write_codex_rollout(sessions_dir, "codex-impl-1", "gpt-6.3-astra")
             _write_agy_conversation(brain_dir, "agy-rev-badhead", _agy_review_records("gemini-4-neon-high", head))
             badhead_pkt = _write_agy_packet(
-                tmp / "agy-badhead.json", conv_id="agy-rev-badhead", head="0" * 40, version="9.9.9", measured=False
+                tmp / "agy-badhead.json",
+                repo=repo,
+                conv_id="agy-rev-badhead",
+                head="0" * 40,
+                version="9.9.9",
+                measured=False,
+                patch_sha256=_agy_review_patch_sha256(repo, head),
             )
             extra = ["--implementer-thread-id", "codex-impl-1", "--reviewer-agy-packet", str(badhead_pkt)]
         elif case == "bad-user-input-spoof":

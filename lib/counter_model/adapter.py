@@ -138,18 +138,70 @@ def snapshot_jsonl(path: Path, root: Path | None = None) -> tuple[dict[str, Any]
     )
 
 
+def _open_regular_no_symlinks(path: Path, label: str) -> int:
+    """Open a file without following any symlink along any path component (fail closed)."""
+    if not hasattr(os, "O_NOFOLLOW"):
+        raise EvidenceUnknown(
+            f"platform lacks O_NOFOLLOW; cannot safely read {label} without following symlinks"
+        )
+    cloexec = getattr(os, "O_CLOEXEC", 0)
+    nonblock = getattr(os, "O_NONBLOCK", 0)
+    dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | cloexec
+    file_flags = os.O_RDONLY | os.O_NOFOLLOW | nonblock | cloexec
+
+    raw_parts = path.parts
+    if not raw_parts:
+        raise EvidenceUnknown(f"invalid empty {label} path")
+    if path.is_absolute():
+        anchor = raw_parts[0]
+        parts = [p for p in raw_parts[1:] if p not in ("", ".")]
+    else:
+        anchor = "."
+        parts = [p for p in raw_parts if p not in ("", ".")]
+    if not parts:
+        raise EvidenceUnknown(f"{label} path {path} does not name a file")
+    if any(p == ".." for p in parts):
+        raise EvidenceRefused(f"{label} path {str(path)!r} must not contain '..'")
+
+    try:
+        dir_fd = os.open(anchor, os.O_RDONLY | os.O_DIRECTORY | cloexec)
+    except OSError as exc:
+        raise EvidenceUnknown(f"cannot open root directory for {label} {path}: {exc}") from exc
+    try:
+        for part in parts[:-1]:
+            try:
+                next_fd = os.open(part, dir_flags, dir_fd=dir_fd)
+            except OSError as exc:
+                is_link = exc.errno == errno.ELOOP
+                if not is_link and exc.errno == errno.ENOTDIR:
+                    try:
+                        is_link = stat.S_ISLNK(os.lstat(part, dir_fd=dir_fd).st_mode)
+                    except OSError:
+                        is_link = False
+                if is_link:
+                    raise EvidenceRefused(
+                        f"{label} path component {part!r} must not be a symlink"
+                    ) from None
+                raise EvidenceUnknown(f"cannot traverse {label} {path}: {exc}") from exc
+            os.close(dir_fd)
+            dir_fd = next_fd
+        final_name = parts[-1]
+        try:
+            return os.open(final_name, file_flags, dir_fd=dir_fd)
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise EvidenceRefused(f"{label} {final_name!r} must not be a symlink") from None
+            raise EvidenceUnknown(f"cannot read {label} {path}: {exc}") from exc
+    finally:
+        os.close(dir_fd)
+
+
 def snapshot_json_object(
     path: Path,
     label: str = "evidence",
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Single-read, no-symlink snapshot of a regular UTF-8 JSON object file (#2230)."""
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    try:
-        fd = os.open(path, flags)
-    except OSError as exc:
-        if exc.errno == errno.ELOOP:
-            raise EvidenceRefused(f"{label} {path.name!r} must not be a symlink") from None
-        raise EvidenceUnknown(f"cannot read {label} {path}: {exc}") from exc
+    fd = _open_regular_no_symlinks(path, label)
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):

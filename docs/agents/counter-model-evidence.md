@@ -321,15 +321,21 @@ directly to the run packet without a schema version bump:
   `--reviewer-claude-packet <file>` (`claude-run/1`, `command == "code-review"`,
   `provenance == "session-persisted"`) to `counter-model-receipt.py write`.
 - Packet flags work standalone (auto-resolving `agy_conversation_id` or
-  `session_id` and `claude_projects_dir` from the validated packet) or paired
-  with the matching selector flag (`--*-agy-conversation-id` or
-  `--reviewer-session-id`). Pairing with a different runtime selector refuses.
-- The writer loads the packet in a single non-symlink read, validates it via
+  `session_id` from the validated packet) or paired with the matching selector
+  flag (`--*-agy-conversation-id` or `--reviewer-session-id`). Pairing with a
+  different runtime selector refuses. For Claude, the projects search root is
+  always established independently of packet contents (`--claude-projects-dir`
+  or the default `~/.claude/projects`) and cross-checked against the packet's
+  `claude_projects_dir` so an untrusted packet cannot redirect transcript
+  discovery.
+- The writer loads the packet in a single read via full-path no-symlink
+  traversal (`O_NOFOLLOW` on every path component), validates it via
   `lib/agy_run.py` or `lib/claude_run.py`, cross-checks conversation/session
-  identity, role/command, Claude `model`, and `source.head`, records
-  `run_packet`, `cli_version`, and (AGY only, strict boolean)
-  `cli_version_measured`, and prepends the packet's sha256/bytes as
-  `sources[0]` while keeping the runtime transcript last (`sources[-1]`).
+  identity, role/command, Claude `model`, `source.head`, and
+  `source.patch_sha256`, records `run_packet`, `cli_version`, and (AGY only,
+  strict boolean) `cli_version_measured`, and prepends the packet's
+  sha256/bytes as `sources[0]` while keeping the runtime transcript last
+  (`sources[-1]`).
 - **Offline vs live validation:** offline `validate` checks optional
   all-or-nothing field shape, `sources` binding, and forbids
   `cli_version_measured` on non-AGY runtimes, leaving all historical receipts
@@ -339,11 +345,13 @@ directly to the run packet without a schema version bump:
   `cli_version_measured: false` when that CLI version was unmeasured must stay
   valid after a later PR measures that version. Live
   `validate --file <receipt> --reviewer-agy-packet|--implementer-agy-packet|--reviewer-claude-packet <file>`
-  re-reads the packet on disk (no symlinks) and refuses any digest, size,
-  `cli_version`, `cli_version_measured`, identity, model, or head mismatch
-  (likewise preserving historical `agy_version_measured` against a later
-  `AGY_MEASURED_VERSIONS` table while still requiring exact packet-to-receipt
-  equality).
+  re-reads the packet on disk (no symlinks), refuses any digest, size,
+  `cli_version`, `cli_version_measured`, identity, model, head, or Claude
+  `patch_sha256` mismatch, preserves historical `false` flags across later
+  table growth while still requiring evidence (`AGY_MEASURED_VERSIONS` or a
+  committed `docs/measurements/agy-run/*-live-<version>.md` log) for any
+  positive `true` claim, and prints `COUNTER_MODEL_PACKET_VERIFIED` /
+  `COUNTER_MODEL_PACKET_UNCHECKED` so live coverage is explicit.
 - `render --receipt <file>` surfaces `Reviewer CLI: <version> (measured=<true|false>)`
   for AGY and `Reviewer CLI: <version>` for Claude when `cli_version` is recorded.
 

@@ -43,6 +43,11 @@ AGY_PLACEHOLDER_MODELS = frozenset({
 })
 _EXIT_CODE_LINE_RE = re.compile(r"^Command exited with code (\d+)\.$")
 AGY_VERSION_TOKEN_RE = re.compile(r"\A[0-9]+(?:\.[0-9]+){1,3}(?:[-+][A-Za-z0-9.-]{1,32})?\Z")
+_HEX64_RE = re.compile(r"\A[0-9a-f]{64}\Z")
+
+
+def _default_agy_measurements_dir() -> Path:
+    return Path(__file__).resolve().parents[2] / "docs" / "measurements" / "agy-run"
 
 
 def load_bound_agy_packet(
@@ -51,14 +56,16 @@ def load_bound_agy_packet(
     role: str,
     expected_conversation_id: str | None = None,
     expected_head: str | None = None,
+    expected_patch_sha256: str | None = None,
     rejudge_measured: bool = True,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Read, validate, and cross-check an AGY run packet (agy-run/1 or agy-run-exec/1; #2230).
 
     When ``rejudge_measured`` is True (write time), ``agy_version_measured`` must match the
     current ``AGY_MEASURED_VERSIONS`` table. When False (live ``validate`` against a
-    historical packet), all other packet invariants are enforced without retroactively
-    re-judging ``agy_version_measured`` against a later table.
+    historical packet), historical ``False`` flags are preserved across later table additions
+    while a positive ``True`` claim still requires evidence in ``AGY_MEASURED_VERSIONS`` or
+    a committed ``docs/measurements/agy-run/*-live-<version>.md`` measurement log.
     """
     source, packet = snapshot_json_object(packet_path, label="AGY run packet")
     try:
@@ -74,6 +81,15 @@ def load_bound_agy_packet(
         raise EvidenceRefused("AGY packet has no agy_version_measured (written before #2220?)")
     if type(cli_version_measured) is not bool:
         raise EvidenceRefused("AGY packet agy_version_measured must be a boolean")
+
+    if not rejudge_measured and cli_version_measured is True:
+        has_live_log = bool(
+            agy_run.measurement_logs_for_version(cli_version, _default_agy_measurements_dir())
+        )
+        if not agy_run.version_is_measured(cli_version) and not has_live_log:
+            raise EvidenceRefused(
+                f"AGY packet claims agy_version_measured=true for unmeasured version {cli_version!r}"
+            )
 
     to_validate = (
         packet
@@ -94,6 +110,17 @@ def load_bound_agy_packet(
         if packet.get("command") != "code-review":
             raise EvidenceRefused(
                 f"reviewer AGY packet must record command 'code-review', got {packet.get('command')!r}"
+            )
+        pkt_source = packet.get("source") or {}
+        if not isinstance(pkt_source.get("base"), str) or not pkt_source["base"].strip():
+            raise EvidenceRefused("reviewer AGY packet missing source.base")
+        pkt_patch_sha = pkt_source.get("patch_sha256")
+        if not isinstance(pkt_patch_sha, str) or not _HEX64_RE.fullmatch(pkt_patch_sha):
+            raise EvidenceRefused("reviewer AGY packet has invalid source.patch_sha256")
+        if expected_patch_sha256 is not None and pkt_patch_sha != expected_patch_sha256:
+            raise EvidenceRefused(
+                f"AGY packet source.patch_sha256 {pkt_patch_sha!r} disagrees with "
+                f"reviewed patch {expected_patch_sha256!r}"
             )
     elif role == "implementer":
         if schema != agy_run.EXEC_PACKET_SCHEMA:
@@ -373,12 +400,22 @@ class AgyAdapter:
                     "AGY run packet binding requires an agy_conversation_id selector"
                 )
             packet_path = Path(packet_opt)
-            packet_source, packet_bound = load_bound_agy_packet(
-                packet_path,
-                role=request.role,
-                expected_conversation_id=conv_id,
-                expected_head=request.options.get("expected_head"),
-            )
+            preloaded = request.options.get("_preloaded_packet")
+            if isinstance(preloaded, tuple) and len(preloaded) == 2:
+                packet_source, packet_bound = preloaded
+                if packet_bound.get("conversation_id") != conv_id:
+                    raise EvidenceRefused(
+                        f"AGY packet conversation_id {packet_bound.get('conversation_id')!r} "
+                        f"disagrees with selector {conv_id!r}"
+                    )
+            else:
+                packet_source, packet_bound = load_bound_agy_packet(
+                    packet_path,
+                    role=request.role,
+                    expected_conversation_id=conv_id,
+                    expected_head=request.options.get("expected_head"),
+                    expected_patch_sha256=request.options.get("expected_patch_sha256"),
+                )
             if packet_path.resolve() == path.resolve() or packet_source["path"] == source["path"]:
                 raise EvidenceRefused("AGY run packet must be distinct from the transcript file")
             pre_sources.append(packet_source)
