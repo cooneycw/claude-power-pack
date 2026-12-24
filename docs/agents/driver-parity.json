@@ -114,6 +114,34 @@
       "issue": "https://github.com/cooneycw/claude-power-pack/issues/1810"
     },
     {
+      "gate": "cpp-python.sh",
+      "driver": "codex",
+      "disposition": "exempt",
+      "reason": "flow:auto-only: this helper is the launcher that starts `lib.cicd verify` around the Step 7b deploy. A delegated driver never runs that deploy (its child is forbidden `make deploy`), so it has no deploy verification and no call site for the launcher.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/2208"
+    },
+    {
+      "gate": "cpp-python.sh",
+      "driver": "copilot",
+      "disposition": "exempt",
+      "reason": "flow:auto-only: this helper is the launcher that starts `lib.cicd verify` around the Step 7b deploy. A delegated driver never runs that deploy (its child is forbidden `make deploy`), so it has no deploy verification and no call site for the launcher.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/2208"
+    },
+    {
+      "gate": "cpp-python.sh",
+      "driver": "gemma",
+      "disposition": "exempt",
+      "reason": "flow:auto-only: this helper is the launcher that starts `lib.cicd verify` around the Step 7b deploy. A delegated driver never runs that deploy (its child is forbidden `make deploy`), so it has no deploy verification and no call site for the launcher.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/2208"
+    },
+    {
+      "gate": "cpp-python.sh",
+      "driver": "qwen",
+      "disposition": "exempt",
+      "reason": "flow:auto-only: this helper is the launcher that starts `lib.cicd verify` around the Step 7b deploy. A delegated driver never runs that deploy (its child is forbidden `make deploy`), so it has no deploy verification and no call site for the launcher.",
+      "issue": "https://github.com/cooneycw/claude-power-pack/issues/2208"
+    },
+    {
       "gate": "flow-ci-status.sh",
       "driver": "codex",
       "disposition": "equivalent",

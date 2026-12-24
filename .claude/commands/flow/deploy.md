@@ -117,7 +117,7 @@ done
 
 if [ -n "$CPP_DIR" ] && grep -q "deploy_verification:" .claude/cicd.yml 2>/dev/null; then
     if command -v uv >/dev/null 2>&1; then
-        # uv, with PYTHONPATH at the PARENT of lib/ (issue #595).
+        # Through CPP's launcher, which isolates the import path (#595, #2233).
         "$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd verify --baseline --summary
     else
         echo "NOTE: no uv; baseline capture skipped." >&2

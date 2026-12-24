@@ -66,25 +66,40 @@ LAUNCHER_FLAGS = frozenset({"--system", "--existing-env"})
 LAUNCHER_VALUE_OPTIONS = frozenset({"--uv-python", "--uv-env"})
 
 
-def through_launcher(tokens: list[str]) -> bool:
-    """Whether this simple command is `<launcher> [its own options] -m lib.cicd ...`."""
+def through_launcher(tokens: list[str], statement: str = "") -> bool:
+    """Whether this simple command is `<launcher> [its own options] -m lib.cicd ...`,
+    in a form the launcher accepts and the shell really expands to its path."""
     if "-m" not in tokens:
         return False
     cursor = tokens.index("-m") - 1
+    options: list[str] = []
     while cursor >= 1:
         if tokens[cursor] in LAUNCHER_FLAGS:
+            options.append(tokens[cursor])
             cursor -= 1
         elif tokens[cursor - 1] in LAUNCHER_VALUE_OPTIONS and not tokens[cursor].startswith("-"):
+            options.append(tokens[cursor - 1])
             cursor -= 2
         else:
             break
     if cursor < 0:
+        return False
+    # The launcher refuses a repeated option, two interpreters at once, and uv options beside
+    # either interpreter mode; a line it would refuse reaches no Python and hands off nothing.
+    interpreters = set(options) & LAUNCHER_FLAGS
+    if len(options) != len(set(options)) or len(interpreters) > 1:
+        return False
+    if interpreters and set(options) & LAUNCHER_VALUE_OPTIONS:
         return False
     word = tokens[cursor]
     # The command word may open a command substitution: `OUT=$(<launcher> ...` or `$(<launcher>`.
     opened = word.rpartition("$(")
     path, before = (opened[2], opened[0]) if opened[1] else (word, "")
     if path not in LAUNCHER_PATHS:
+        return False
+    # shlex has already removed the quotes. In SINGLE quotes `$CPP_DIR` is literal text, a
+    # relative path named "$CPP_DIR/...", and not the launcher at all.
+    if "'" + path + "'" in statement:
         return False
     if before and not re.fullmatch(r"[A-Za-z_]\w*=", before):
         return False
@@ -343,7 +358,7 @@ def inventory(root: Path, *, complete: bool = False) -> list[dict[str, object]]:
                 if boundaries:
                     tokens = tokens[boundaries[-1] + 1:]
             uv = "uv" in tokens and "run" in tokens
-            handed = file_token is None and through_launcher(tokens)
+            handed = file_token is None and through_launcher(tokens, statement)
             if uv:
                 prefix = tokens[:tokens.index("uv")]
                 environments = [i for i, token in enumerate(prefix) if token == "env" or token.endswith("(env")]
@@ -928,6 +943,13 @@ def test_a_target_launch_through_the_launcher_is_credited(tmp_path: Path, line: 
     # the launcher is not the command being run
     'echo "$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd run --plan deploy',
     'env PATH=/tmp "$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd run --plan deploy',
+    # combinations the launcher itself refuses
+    '"$CPP_DIR/scripts/cpp-python.sh" --existing-env --system -m lib.cicd run --plan deploy',
+    '"$CPP_DIR/scripts/cpp-python.sh" --existing-env --uv-python 3.11 -m lib.cicd run --plan deploy',
+    '"$CPP_DIR/scripts/cpp-python.sh" --system --uv-env "$R/venv" -m lib.cicd run --plan deploy',
+    '"$CPP_DIR/scripts/cpp-python.sh" --system --system -m lib.cicd run --plan deploy',
+    # single quotes: the shell never expands $CPP_DIR, so this is not the launcher
+    "'$CPP_DIR/scripts/cpp-python.sh' -m lib.cicd run --plan deploy",
 ])
 def test_a_launcher_lookalike_or_a_foreign_option_is_not_credited(tmp_path: Path, line: str) -> None:
     rows = _launch_rows(tmp_path, line)

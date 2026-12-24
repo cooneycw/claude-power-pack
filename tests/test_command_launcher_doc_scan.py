@@ -66,6 +66,7 @@ EXPECTED_LAUNCHES: dict[str, int] = {
     ".claude/commands/flow/deploy.md": 7,
     ".claude/commands/flow/doctor.md": 4,
     ".claude/commands/flow/finish.md": 2,
+    ".claude/commands/flow/merge.md": 1,
     ".claude/commands/secrets/delete.md": 2,
     ".claude/commands/secrets/get.md": 1,
     ".claude/commands/secrets/help.md": 1,
@@ -173,6 +174,39 @@ def _quoted_code(text: str, start: int) -> str:
     return rest.split("\n", 1)[0]
 
 
+_CODE_SPAN = re.compile(r"`([^`\n]+)`")
+
+
+def prose_instructions(markdown: str) -> list[tuple[int, str]]:
+    """(line, code span) for inline code OUTSIDE fences that spells a direct lib.* launch.
+
+    An agent follows `use `python -m lib.x` ...` in running text as readily as a
+    fenced block, and the fenced-block scan cannot see it: that is how
+    flow/merge.md kept an unisolated instruction through #2208's first pass.
+    Only code spans are read. A launch described in plain words, with no code
+    span, is still outside what this scan can see."""
+    found: list[tuple[int, str]] = []
+    marker = ""
+    for number, line in enumerate(markdown.splitlines(), 1):
+        fence = _FENCE.match(line)
+        if fence and not marker:
+            marker = fence.group(1)
+            continue
+        if fence and marker and fence.group(1)[0] == marker[0] and len(fence.group(1)) >= len(marker):
+            marker = ""
+            continue
+        if marker:
+            continue
+        for span in _CODE_SPAN.findall(line):
+            if _DIRECT_MODULE.search(span):
+                found.append((number, span))
+            else:
+                code = _DIRECT_CODE.search(span)
+                if code and imports_lib(_quoted_code(span, code.end())):
+                    found.append((number, span))
+    return found
+
+
 def scan(markdown: str, label: str) -> tuple[int, list[str]]:
     """(launcher invocations, findings) for one document."""
     launches = 0
@@ -189,6 +223,8 @@ def scan(markdown: str, label: str) -> tuple[int, list[str]]:
         for match in _DIRECT_CODE.finditer(text):
             if imports_lib(_quoted_code(text, match.end())):
                 findings.append(f"{label}: block at line {line}: direct `-c` code importing lib")
+    for line, span in prose_instructions(markdown):
+        findings.append(f"{label}: line {line}: prose tells the reader to launch lib.* directly: `{span}`")
     return launches, findings
 
 
@@ -267,13 +303,39 @@ def test_scan_accepts_launcher_lines_and_unrelated_commands(body: str, launches:
     assert scan(_doc(body), "good.md") == (launches, [])
 
 
-def test_scan_ignores_prose_and_non_shell_fences_and_says_so() -> None:
-    """Named blind spots: the scan reads fenced shell text only."""
+def test_scan_ignores_non_shell_fences_and_plain_words_and_says_so() -> None:
+    """Named blind spots: a python fence is not a shell launch, and a launch
+    described in plain words with no code span cannot be seen."""
     doc = (
-        "Run `python -m lib.creds get` by hand.\n\n```python\nimport lib.creds\n```\n\n"
+        "Start the creds module with python by hand.\n\n```python\nimport lib.creds\n```\n\n"
         "```text\npython -m lib.creds\n```\n"
     )
     assert scan(doc, "prose.md") == (0, [])
+
+
+@pytest.mark.parametrize("sentence", [
+    "**Recorded CI preflight:** use `python -m lib.cicd flow-host --path <worktree>` first.",
+    "Run `python3 -P -m lib.security quick` by hand.",
+    "1. Run `python3 -m lib.cicd check` to validate.",
+    "Or `uv run --project \"$CPP_DIR\" python -m lib.creds list`.",
+    "Fall back to `python -c 'import lib.creds'`.",
+])
+def test_a_direct_launch_instructed_in_prose_is_a_finding(sentence: str) -> None:
+    """How flow/merge.md hid: the instruction sat in running text, in a code span."""
+    launches, findings = scan(sentence + "\n", "prose.md")
+    assert launches == 0 and len(findings) == 1 and "prose tells the reader" in findings[0], findings
+
+
+@pytest.mark.parametrize("sentence", [
+    "The `lib.cicd` module owns this.",
+    "See `-m lib.cicd verify` in the reference.",
+    "It replaces the old `PYTHONPATH` / `uv run --project` contract.",
+    "Call `\"$CPP_DIR/scripts/cpp-python.sh\" -m lib.cicd flow-host` instead.",
+    "`python3 scripts/check.py -m lib.cicd` is a different command.",
+])
+def test_prose_that_names_a_module_without_launching_it_is_not_a_finding(sentence: str) -> None:
+    assert scan(sentence + "\n", "prose.md") == (0, [])
+
 
 
 @pytest.mark.parametrize("direct", [
@@ -464,3 +526,26 @@ def test_agy_package_keeps_a_launcher_block_runnable(tmp_path: Path, owned_cpp_c
     result = run_block(blocks[0], consumer, env)
     assert result.returncode == 0 and "launcher_probe_2233" in result.stdout, result.stdout + result.stderr
     assert not sentinel.exists()
+
+
+_ALLOWED_TOOLS = re.compile(r"^allowed-tools:(.*)$", re.MULTILINE)
+
+
+def test_documents_that_launch_and_declare_allowed_tools_permit_the_launcher() -> None:
+    """A launcher line starts with the launcher's path, so `Bash(python3:*)` and
+    `Bash(PYTHONPATH=*)` no longer match it. A document that restricts its tools
+    must list the launcher, by the exact spelling its own lines use (never a
+    wildcard). Whether the harness matches that spelling is not measured here."""
+    checked = 0
+    for rel in EXPECTED_LAUNCHES:
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        declared = _ALLOWED_TOOLS.search(text.split("\n---", 2)[0] if text.startswith("---") else "")
+        if declared is None:
+            continue
+        checked += 1
+        used = {launch.group("path") for _, block in shell_text(text) for launch in _LAUNCH.finditer(block)}
+        assert used, f"{rel}: declares allowed-tools and is expected to launch, but no launcher line was found"
+        for path in used:
+            assert f'Bash("{path}":*)' in declared.group(1), (
+                f"{rel}: allowed-tools does not permit the launcher it calls ({path})")
+    assert checked >= 5, f"only {checked} launching documents declare allowed-tools; the check would be vacuous"

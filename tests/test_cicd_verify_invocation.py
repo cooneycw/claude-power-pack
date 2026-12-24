@@ -96,7 +96,7 @@ VERIFY_PREFIXES = (
 CORRECT_UV = re.compile(r"(?:" + "|".join(re.escape(prefix) for prefix in VERIFY_PREFIXES) + r")\b")
 # The launcher must be the command word: nothing but an opening `$(` or an assignment before it.
 CORRECT_LAUNCHER = re.compile(
-    r"^(?:[A-Za-z_]\w*=)?(?:\$\(\s*)?(?:" + "|".join(re.escape(prefix) for prefix in LAUNCHER_VERIFY_PREFIXES) + r")\b")
+    r"^(?:(?:[A-Za-z_]\w*=)?\$\(\s*)?(?:" + "|".join(re.escape(prefix) for prefix in LAUNCHER_VERIFY_PREFIXES) + r")\b")
 
 
 def _markdown_files() -> list[Path]:
@@ -204,6 +204,8 @@ def test_launcher_guard_accepts_the_two_launcher_spellings(good):
     LAUNCHER_CPP_VERIFY.replace("--uv-python 3.11", "--uv-python 3.12"),
     LAUNCHER_VERIFY.replace(" -m ", " --bogus -m "),
     "echo " + LAUNCHER_VERIFY,
+    # an assignment with no command substitution runs a command named `-m`, not the launcher
+    "VERDICT=" + LAUNCHER_VERIFY,
 ])
 def test_launcher_guard_rejects_other_shapes(bad):
     assert not CORRECT_LAUNCHER.search(bad)

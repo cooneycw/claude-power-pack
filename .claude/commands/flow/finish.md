@@ -100,7 +100,7 @@ guard remains the final backstop.
 ### Step 1c: Recorded CI and host preflight
 
 Before CI-dependent finish or merge work, run the canonical reader using the
-resolved CPP runtime (the checkout's `uv run --project` / `PYTHONPATH` contract):
+resolved CPP checkout's launcher (`scripts/cpp-python.sh`):
 
 ```bash
 "$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd flow-host --path /path/to/worktree

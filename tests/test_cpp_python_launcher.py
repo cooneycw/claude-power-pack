@@ -1085,3 +1085,24 @@ def test_existing_env_accepts_the_usual_symlinked_interpreter(consumer: Consumer
         launcher_of(consumer.cpp), "--existing-env", "-c", "import sys, lib.creds; print(sys.prefix)")
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == f"{consumer.cpp.resolve()}/.venv", "the environment was lost by following the link"
+
+
+def test_existing_env_does_not_write_bytecode(consumer: Consumer) -> None:
+    """-B is part of "do not change what you are diagnosing": no __pycache__ appears in CPP's tree."""
+    result = consumer.run(
+        launcher_of(consumer.cpp), "--existing-env", "-c", "import sys, lib.creds; print(sys.dont_write_bytecode)")
+    assert result.returncode == 0 and result.stdout.strip() == "True", result.stdout + result.stderr
+
+
+def test_flow_doctor_runs_its_ci_diagnostic_in_the_existing_environment() -> None:
+    """The call site, not only the mode: /flow:doctor's CPP_DOCTOR_CI block must use
+    --existing-env. The launcher scan accepts the default mode too, so without this pin
+    the diagnostic could quietly start uv and sync the environment it reports on."""
+    text = (ROOT / ".claude" / "commands" / "flow" / "doctor.md").read_text(encoding="utf-8")
+    block = text.split("<!-- CPP_DOCTOR_CI_BEGIN -->", 1)[1].split("<!-- CPP_DOCTOR_CI_END -->", 1)[0]
+    launches = [line.strip() for line in block.splitlines() if "cpp-python.sh" in line]
+    assert launches == [
+        'CPP_DOCTOR_CI_REPORT=$("$CPP_DIR/scripts/cpp-python.sh" --existing-env -m lib.cicd doctor-ci --path "$PWD")'
+    ], launches
+    # and it stays behind the check that the environment exists at all
+    assert 'if [ -x "$CPP_DIR/.venv/bin/python" ]; then' in block

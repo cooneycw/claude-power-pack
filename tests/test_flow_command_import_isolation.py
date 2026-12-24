@@ -31,17 +31,14 @@ What stays here is what runs the flow documents' own blocks:
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import re
 import shutil
 import subprocess
-import sys
 import venv
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -117,19 +114,6 @@ def _working_tree_snapshot(
     return _WorkingTreeSnapshot(Snapshot(rev), ROOT, overrides=overrides), rev.commit
 
 
-def _load_codex_skill_sync() -> Any:
-    name = "cpp_test_codex_skill_sync_2208"
-    existing = sys.modules.get(name)
-    if existing is not None:
-        return existing
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts/codex-skill-sync.py")
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
 # --- 1. AGY replacement anchor verification ----------------------------------
 
 
@@ -143,6 +127,14 @@ def test_agy_flow_finish_and_auto_anchors_emit_isolated_launchers() -> None:
 
     finish_skill = packages["flow-finish"].members["SKILL.md"].content.decode("utf-8")
     auto_skill = packages["flow-auto"].members["SKILL.md"].content.decode("utf-8")
+    # Spelled out, not read back from the adapter: a prefix that lost -P or its pinned
+    # PYTHONPATH must fail here even though the adapter would still agree with itself.
+    for prefix in (agy_commands._CPP_UV_ISOLATED_PREFIX, agy_commands._CPP_UV_VERIFY_PREFIX):
+        assert prefix.endswith('--project "$CPP_DIR" python -P'), prefix
+        assert 'PYTHONPATH="$CPP_DIR" ' in prefix and "$PYTHONPATH" not in prefix, prefix
+        for scrubbed in ("UV_PROJECT_ENVIRONMENT", "VIRTUAL_ENV", "UV_PROJECT", "UV_WORKING_DIR",
+                         "UV_WORKING_DIRECTORY", "UV_CONFIG_FILE", "PYTHONHOME"):
+            assert f"-u {scrubbed} " in prefix, (scrubbed, prefix)
     assert agy_commands._CPP_UV_ISOLATED_PREFIX + ' -m lib.cicd flow-host --path "$WT_PATH"' in finish_skill
     assert agy_commands._CPP_UV_ISOLATED_PREFIX + ' -m lib.security gate flow_finish --path "$TOP_REAL"' in finish_skill
     assert (
@@ -717,4 +709,6 @@ def test_deploy_runner_preserves_consumer_uv_project_environment_and_path(
     assert ran.returncode == 0, ran.stdout + ran.stderr
     assert observed_uv_file.is_file(), f"make deploy did not run:\n{ran.stdout}\n{ran.stderr}"
     assert observed_uv_file.read_text(encoding="utf-8") == str(target_venv)
-    assert observed_path_file.read_text(encoding="utf-8").startswith(f"{target_venv_bin}{os.pathsep}")
+    # The target command sees the caller's WHOLE PATH, byte for byte: the launcher hands it off
+    # and lib.cicd restores it, so neither uv's environment nor a substitute may appear in it.
+    assert observed_path_file.read_text(encoding="utf-8") == env["PATH"]

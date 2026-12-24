@@ -231,8 +231,13 @@ def test_the_scan_runs_from_wherever_the_checkout_is(tmp_path: Path, elsewhere: 
     assert f"/{where} " in gate_call + " ", gate_call
     # The checkout uv was pointed at, not any mention of the name: through the launcher the
     # call also carries the caller's own PATH, which may hold that string on a developer's host.
-    project = gate_call.split("--project ", 1)[1].split(" ", 1)[0]
-    assert project.endswith("/" + where) and not project.endswith("Projects/claude-power-pack"), project
+    # Compared as a whole path, never split on spaces: a temporary directory may contain one.
+    home = tmp_path / "home"
+    expected = tmp_path / "fixture-opt" / "claude-power-pack" if elsewhere == OPT else home / elsewhere
+    rest = gate_call.split("--project ", 1)[1]
+    assert rest.startswith(str(expected.resolve()) + " "), rest[:200]
+    assert not rest.startswith(str((home / "Projects" / "claude-power-pack").resolve()) + " ") or (
+        elsewhere == "Projects/claude-power-pack")
     assert result["markers"] == ["marker-deploy-other"]
 
 
