@@ -246,6 +246,10 @@ def test_a_budget_that_is_not_a_positive_whole_number_is_refused_never_disabled(
 
 # --- the gate ------------------------------------------------------------------
 
+_MAKE_HANG_SLEEP_SECONDS = 120
+_TIMEOUT_KILL_SECONDS = 20
+_CHILD_READY_TIMEOUT_SECONDS = 60.0
+
 #: A `make` stand-in that writes into $TMPDIR the way pytest does - a basetemp
 #: tree including a write-protected directory - records the TMPDIR it saw, and
 #: then behaves as the test asks.
@@ -257,17 +261,49 @@ head -c 262144 /dev/zero > "$base/blob"
 chmod 0500 "$base/ro/inner" "$base/ro"
 case "${{STUB_MODE:-ok}}" in
   fail) exit 2 ;;
-  hang) : > "{started}"; exec sleep 60 ;;
+  hang) : > "{started}"; exec sleep {hang_sleep} ;;
 esac
 exit 0
 """
+
+
+def _wait_for_child_ready(
+    proc: subprocess.Popen[str],
+    ready: Path,
+    *,
+    timeout: float = _CHILD_READY_TIMEOUT_SECONDS,
+    poll_interval: float = 0.05,
+) -> None:
+    """Wait for a hanging gate to write its work marker without masking crashes or stalls (#2228)."""
+    deadline = time.monotonic() + timeout
+    while not ready.exists():
+        if proc.poll() is not None:
+            try:
+                out, err = proc.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                out, err = "", ""
+            tail = (err or out).strip()[-400:]
+            raise AssertionError(
+                f"child exited (rc={proc.returncode}) before becoming ready ({ready.name}); output tail: {tail!r}"
+            )
+        if time.monotonic() >= deadline:
+            raise AssertionError(
+                f"child never became ready within {timeout:g}s ({ready.name}) while still running"
+            )
+        time.sleep(poll_interval)
 
 
 def gate_env(tmp_path: Path, **extra: str) -> tuple[dict[str, str], Path]:
     bindir = tmp_path / "bin"
     bindir.mkdir(exist_ok=True)
     make = bindir / "make"
-    make.write_text(_MAKE.format(log=tmp_path / "make.tmpdir", started=tmp_path / "make.started"))
+    make.write_text(
+        _MAKE.format(
+            log=tmp_path / "make.tmpdir",
+            started=tmp_path / "make.started",
+            hang_sleep=_MAKE_HANG_SLEEP_SECONDS,
+        )
+    )
     make.chmod(0o755)
     (tmp_path / "Makefile").write_text("lint:\ntest:\ntypecheck:\nverify:\n")
     private = tmp_path / "tmp"
@@ -450,14 +486,43 @@ def _start_hanging_gate(tmp_path: Path, **extra: str) -> tuple[subprocess.Popen[
     gate = subprocess.Popen(argv, cwd=tmp_path, env=env, text=True,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
     started = tmp_path / "make.started"
-    deadline = time.monotonic() + 60
-    while not started.exists():
-        assert gate.poll() is None, gate.communicate()
-        assert time.monotonic() < deadline, "the gate never reached its work"
-        time.sleep(0.05)
+    try:
+        _wait_for_child_ready(gate, started)
+    except BaseException:
+        if gate.poll() is None:
+            os.killpg(gate.pid, signal.SIGKILL)
+            gate.communicate(timeout=10)
+        raise
     roots = [p for p in private.iterdir() if NAME.fullmatch(p.name)]
     assert len(roots) == 1
     return gate, private, roots[0]
+
+
+def test_wait_for_child_ready_distinguishes_early_exit_from_stall(tmp_path: Path) -> None:
+    assert _TIMEOUT_KILL_SECONDS < _MAKE_HANG_SLEEP_SECONDS
+    early = subprocess.Popen(
+        [sys.executable, "-c", "import sys; sys.stderr.write('gate-died-early\\n'); raise SystemExit(9)"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    with pytest.raises(AssertionError, match=r"child exited \(rc=9\) before becoming ready.*gate-died-early"):
+        _wait_for_child_ready(early, tmp_path / "make.started", timeout=5.0, poll_interval=0.01)
+
+    stalled = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        with pytest.raises(
+            AssertionError, match=r"child never became ready within 0\.1s \(make\.started\) while still running",
+        ):
+            _wait_for_child_ready(stalled, tmp_path / "make.started", timeout=0.1, poll_interval=0.01)
+    finally:
+        stalled.kill()
+        stalled.communicate(timeout=5)
 
 
 def test_sigterm_to_the_whole_gate_removes_its_root(tmp_path: Path) -> None:
@@ -477,12 +542,22 @@ def test_a_timeout_kill_removes_the_root(tmp_path: Path) -> None:
     with it and the EXIT trap removes the root within the removal's wait."""
     if shutil.which("timeout") is None:
         pytest.skip("requires timeout(1)")
+    assert _TIMEOUT_KILL_SECONDS < _MAKE_HANG_SLEEP_SECONDS
     env, private = gate_env(tmp_path, STUB_MODE="hang")
-    got = subprocess.run(["timeout", "-s", "TERM", "3", "bash", str(GATE)], cwd=tmp_path, env=env,
-                         capture_output=True, text=True, timeout=120)
-    assert got.returncode == 124, "precondition: the gate was stopped by the timeout"
+    got = subprocess.run(
+        ["timeout", "-s", "TERM", str(_TIMEOUT_KILL_SECONDS), "bash", str(GATE)],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert got.returncode == 124, f"precondition: the gate was stopped by the timeout\n{got.stdout}{got.stderr}"
     root = announced_root(got.stdout)
-    assert (tmp_path / "make.started").exists(), "precondition: killed while its work ran"
+    assert (tmp_path / "make.started").exists(), (
+        f"child never became ready: gate did not reach make.started before timeout(1) fired at "
+        f"{_TIMEOUT_KILL_SECONDS}s\nstdout={got.stdout!r}\nstderr={got.stderr!r}"
+    )
     assert f"FLOW_FINISH_GATE_TMP: removed {root}" in got.stdout, got.stdout
     assert list(private.iterdir()) == []
 
