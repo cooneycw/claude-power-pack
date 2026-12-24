@@ -38,7 +38,7 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="with --write: back up and replace an unmanaged/hand-edited file",
     )
-    parser.add_argument("--selected", choices=("auto", "yes", "no"), default="auto",
+    parser.add_argument("--selected", choices=("auto", "yes", "no", "unknown"), default="auto",
                         help="host capability selection (default: auto)")
     parser.add_argument("--home", type=Path, default=Path.home(), help="home directory to act on")
     parser.add_argument("--agy-config", type=Path, default=None,

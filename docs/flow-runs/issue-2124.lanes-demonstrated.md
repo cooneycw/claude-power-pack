@@ -1,0 +1,13 @@
+<!-- lanes-demonstrated run=7cfda2c08731473c8fdfa2511aa0f1f4 plan=b8374dee12d1d4227642d9a10ea739f42abd34d89d8921a6b29be53e7d47e709 -->
+
+| Lane | Result | Evidence |
+|---|---|---|
+| Checkout | passed | Linked worktree (`claude-power-pack-issue-2124-cpp-status-a-receipt-confirmed-absent-agy-should-n`) plus disposable regular and linked worktree checkouts in `tests/test_cpp_status_agy_absent_drift.py` |
+| CI provider | not run | Woodpecker PR pipeline (`validate`, `ci-shape`, `runner-replay`, `negative-controls`) runs after push |
+| Project state | passed | Tested a repository that has adopted `.claude/cpp-install.json` (validated absent-agy unmanaged and skills-only, present-agy, partial, corrupt JSON, symlink/FIFO) and one that has not (no receipt) across `tests/test_cpp_status_agy_absent_drift.py` and `tests/test_install_drift.py` Step 8b |
+| Clone shape | passed | Full clone locally plus `depth-1` and `depth-1` with `filter=tree:0` via local `make ci-shape-check` (`CI_SHAPE_REVIEW: GOOD`, both clone lanes GOOD); Woodpecker `ci-shape` runs on push |
+| Run location | passed | Invoked from CPP root (in Step 8b CPP-root test, `pytest`, and negative controls) and from another directory (consumer project `cwd` outside `CPP_DIR`, including decoy shadowing and poisoned `PYTHONPATH`) |
+| Source permissions | passed | `umask 022` verified locally; `umask 000` runs on Woodpecker `ci-shape` |
+| Home and temporary paths | passed | Throwaway `tmp_path` `HOME` and distinct `CPP_INSTALL_DRIFT_HOME` verified byte-identical before and after on all tests (empty, empty config dir, leftover non-CPP files, shared-HOME ownership including empty ledgers and displaced headers, FIFO with wall-clock bound, symlink, corrupt JSON, and non-root `chmod 000` with full pre/post readable snapshots) |
+| CI environment | passed | Tested with `CI` unset and `CI=true` passed through in Step 8b subprocess tests; Woodpecker PR pipeline runs under `CI=true` |
+| Reader: `status.md` Step 8b -> `antigravity-skill-sync.py` -> `install-drift.sh` and `antigravity-global-rules.py` | passed | RED-FIRST verified on `4bd8aafa`; GREEN after fix across `tests/test_cpp_status_agy_absent_drift.py`, dedicated downstream-reader `unknown` tests (`install-drift.sh`, `antigravity-global-rules.py`, `antigravity-skill-sync.py`), regression suites, `test_test_binary_guards.py` (142/142), all 5 negative controls (`antigravity-install-drift`, `antigravity-global-rules`, `antigravity-skill-build`, `antigravity-command-skill-build`, `cpp-install-receipt`) PASS, plus `ruff`, `mypy`, `command-docs-budget-check`, `unicode-dashes-check`, `host-account-paths-check`, and `flow-worktree-guard --strict` |
