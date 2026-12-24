@@ -55,6 +55,54 @@ _ROOT_REF_RE = re.compile(r"\A[A-Z][A-Z0-9_]*\Z")
 _SUBMODULE_DEPTH = 8
 
 
+#: What the fingerprint binds, by component, with why. A test pins both tables
+#: and that every key is documented in docs/scripts/claude-run.md and agy-run.md;
+#: widening RELEASED is a reviewed change, never a quiet one.
+BOUND: dict[str, str] = {
+    "files": (
+        "tracked entries, untracked non-ignored entries (and the working files of an untracked embedded "
+        "repository, minus its .git), and the non-ignored directory set, read with the path-safe walker"
+    ),
+    "index": "the index (ls-files -s) and status",
+    "head_state": "HEAD's commit, the symbolic ref git reports, the HEAD file text, and that branch's value",
+    "refs": "every root ref of this checkout (ORIG_HEAD, MERGE_HEAD and friends): its own operation state",
+    "substitution": "refs/replace/* by value, objects/info/alternates and http-alternates, info/grafts, shallow",
+    "config": (
+        "effective local and worktree-scope config with includes, as git evaluates it here, minus "
+        "branch.<other>.*; info/attributes, info/exclude and info/sparse-checkout"
+    ),
+    "hooks": (
+        "the hooks directory git would run (rev-parse --git-path hooks); a hook symlink by its link text, "
+        "plus its target's bytes only when the target is inside the repository"
+    ),
+    "gitdir": (
+        "this checkout's own git-dir state: config.worktree, rebase-merge, rebase-apply, sequencer and the "
+        "rest of its admin dir (main checkout: its per-worktree top-level names)"
+    ),
+    "submodules": (
+        "each initialized submodule's HEAD, status, config, hooks and object substitution, recursively"
+    ),
+}
+
+#: What it releases (an escaped write here goes unseen), with why.
+RELEASED: dict[str, str] = {
+    "other refs": (
+        "refs/heads/<other>, tags, remotes, notes, stash, packed-refs, reftable and logs: another checkout's "
+        "or a later operation's state, never this checkout's next command"
+    ),
+    "objects": "content-addressed and read before launch; info/alternates and http-alternates stay bound",
+    "other worktrees": "every sibling's admin dir: its config.worktree, hooksPath, index and rebase state",
+    "branch.<other>.*": "steers another branch only, including editor keys such as vscode-merge-base",
+    "intermediate HEAD hops": "only the final ref and the commit are bound; the reviewed bytes are the same",
+    "bookkeeping": (
+        "FETCH_HEAD of another checkout, rr-cache, lfs/, description, branches/, remotes/, gc.log, gc.pid, "
+        "locks, and a submodule's objects, refs, logs and FETCH_HEAD"
+    ),
+    "embedded .git": "an untracked embedded repository's own store (its working files stay bound)",
+    "outside hook targets": "a hook symlink's target outside the repository is bound by link text, never read",
+}
+
+
 class FingerprintRefused(Exception):
     """The checkout could not be fingerprinted safely; the run refuses."""
 
