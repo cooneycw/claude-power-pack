@@ -1,5 +1,5 @@
 ---
-description: Check Antigravity (agy) CLI install, version pin, login status, and #1886 runtime-evidence adapter readiness
+description: Check Antigravity (agy) CLI install, version (measured or not), login status, and #1886 runtime-evidence adapter readiness
 allowed-tools: Bash(python3 ~/.claude/scripts/agy-run.py:*), Bash(AGY_RUNNER=*:*)
 ---
 

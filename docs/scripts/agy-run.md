@@ -160,7 +160,9 @@ the validating. A packet written for `1.6.3` with `agy_version_measured: false`
 stops validating once a later measurement adds `1.6.3` to the set: the flag
 records membership at write time, and validation recomputes it now. Packets
 are run evidence, not archives; revalidating historical packets across a
-remeasurement is not supported. Non-zero or
+remeasurement is not supported. For the same reason a packet written before
+#2220 (no `agy_version_measured`) no longer validates; it refuses as
+`packet has no agy_version_measured`, by name, rather than as a disagreement. Non-zero or
 malformed `--version` output still refuses, as do a missing login, a missing
 sandbox flag, an unparseable stream, an unknown event type, an unknown tool and
 an unknown step state. Every member of
@@ -204,8 +206,8 @@ call cap. 1.5.30 was re-measured this way on 2026-12-12
 (`2026-12-12-live-1.5.30.md`), and 1.6.2 on 2026-12-22
 (`2026-12-22-live-1.6.2.md`, #2175).
 
-Control fixtures under `controls/agy-run/cases/*/case.fixture` derive accepted
-and refused versions from `AGY_MEASURED_VERSIONS` using symbolic tokens
+Control fixtures under `controls/agy-run/cases/*/case.fixture` derive measured
+and unmeasured (warned) versions from `AGY_MEASURED_VERSIONS` using symbolic tokens
 (`@oldest`, `@newest`, `@next_patch`, `@next_patch_2`, `@measured_set`);
 `controls/agy-run/run-case.py` resolves those tokens and fails the case loudly
 with `AGY_RUN_CONTROL: ERROR` (exit 3) on any unknown `@...` token.
@@ -246,7 +248,7 @@ owner set for Codex children on 2026-12-10 (#2034).
 ## Tests and control
 
 - `tests/test_agy_run.py` - fake-agy tests: allowlist and injected-credential red
-  cases, version pin, permission mode, each undeniable tool, an unknown tool, a
+  cases, measured and unmeasured versions, permission mode, each undeniable tool, an unknown tool, a
   denied attempt that does not refuse, every layer removed in turn, dirty and
   committed links (omitted, including CPP's own tree), packet placement through
   an alias or `..`, `TMPDIR` inside the checkout, textconv and index locks,

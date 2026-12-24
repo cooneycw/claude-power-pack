@@ -1614,6 +1614,15 @@ def parse_stream(
 ) -> dict[str, Any]:
     """Parse Claude Code ``stream-json`` output into verified facts (fail closed)."""
     events: list[dict[str, Any]] = []
+    # #2220 native review: one stderr line per DISTINCT drift, however many
+    # rate_limit_event frames repeat it.
+    warned: set[str] = set()
+
+    def warn_once(message: str) -> None:
+        if message not in warned:
+            warned.add(message)
+            warn(message)
+
     for raw in stdout.splitlines():
         line = raw.strip()
         if not line:
@@ -1768,15 +1777,15 @@ def parse_stream(
             unexpected = set(event) - RATE_LIMIT_EVENT_ALLOWED_KEYS
             if unexpected:
                 names = ", ".join(sorted({_safe_display_token(k) for k in unexpected}))
-                warn(f"claude rate_limit_event carries unrecognised fields (ignored): {names}")
+                warn_once(f"claude rate_limit_event carries unrecognised fields (ignored): {names}")
             if "written_at" in event:
                 written_at = event.get("written_at")
                 if not isinstance(written_at, str) or not _RFC3339_RE.fullmatch(written_at):
-                    warn("claude rate_limit_event has an unrecognised written_at (ignored)")
+                    warn_once("claude rate_limit_event has an unrecognised written_at (ignored)")
             info_err = _rate_limit_info_error(event.get("rate_limit_info"))
             if info_err is not None:
                 detail = f": {info_err}" if info_err else ""
-                warn(f"claude rate_limit_info has an unrecognised shape (ignored){detail}")
+                warn_once(f"claude rate_limit_info has an unrecognised shape (ignored){detail}")
 
     if pending_calls:
         unfinished = ", ".join(

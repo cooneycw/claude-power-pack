@@ -1418,6 +1418,9 @@ def validate_packet(packet: dict) -> None:
     # neither field may be omitted, and the flag is bound to the measured set.
     if not is_version_token(packet.get("agy_version")):
         raise Refused("packet agy_version must be a well-formed version")
+    if "agy_version_measured" not in packet:
+        # A pre-#2220 packet has no flag; say so rather than call it a disagreement.
+        raise Refused("packet has no agy_version_measured (written before #2220?)")
     if packet.get("agy_version_measured") is not version_is_measured(packet.get("agy_version")):
         raise Refused("packet agy_version_measured disagrees with agy_version")
 
@@ -1460,7 +1463,7 @@ def collect_status(
     *,
     agy: str | None = None,
 ) -> dict[str, Any]:
-    """Probe agy install/version pin, login state (refused by name), and #1886 AgyAdapter."""
+    """Probe agy install/version (measured or not, #2220), login state (refused by name), and #1886 AgyAdapter."""
     env = child_env(dict(os.environ if parent_env is None else parent_env))
     cli_info: dict[str, Any] = {
         "installed": False,
@@ -1820,6 +1823,9 @@ def validate_exec_packet(packet: dict[str, Any]) -> None:
         raise Refused("exec packet command must be 'exec'")
     if not is_version_token(packet.get("agy_version")):
         raise Refused("exec packet agy_version must be a well-formed version")
+    if "agy_version_measured" not in packet:
+        # A pre-#2220 packet has no flag; say so rather than call it a disagreement.
+        raise Refused("exec packet has no agy_version_measured (written before #2220?)")
     if packet.get("agy_version_measured") is not version_is_measured(packet.get("agy_version")):
         raise Refused("exec packet agy_version_measured disagrees with agy_version")
     if not isinstance(packet.get("cwd"), str) or not packet["cwd"].strip():

@@ -47,7 +47,7 @@ measured `agy 1.5.30` capability declaration (`#2057`): `scope=general`,
 
 ## Prerequisites and Setup
 
-1. Install a measured `agy` version (`lib/agy_run.py`, see `agy-run.py status`) on `PATH`.
+1. Install `agy` on `PATH`. A version outside the measured set (`lib/agy_run.py`, see `agy-run.py status`) runs with a warning (#2220).
 2. Sign in interactively with `agy` (CPP never reads or copies credentials).
 3. Install helper scripts via `/flow:repair` (`~/.claude/scripts/agy-run.py`).
 4. Verify readiness with `/agy:status`.

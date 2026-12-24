@@ -3015,3 +3015,24 @@ def test_2220_live_claimed_usage_scope_group_warns_and_is_ignored(capfd):
     assert msg == ("CLAUDE_RUN_WARNING: claude rate_limit_info has an unrecognised shape (ignored): "
                    "unexpected usageScopes group: claimed")
     assert "RL-SECRET" not in msg
+
+
+def test_2220_repeated_drift_frames_warn_once_per_distinct_message(capfd):
+    """Native review LOW: two frames with the same drift (the live usageScopes.claimed
+    case) print ONE line, not one per frame; a different drift still gets its own."""
+    def frame(uuid, info):
+        return {"type": "rate_limit_event", "rate_limit_info": info,
+                "session_id": "11111111-2222-3333-4444-555555555555", "uuid": uuid}
+    claimed = {"status": "allowed", "usageScopes": {"claimed": {"status": "allowed"}}}
+    raw = _stream(INIT, frame("aaaaaaaa-bbbb-cccc-dddd-000000000001", claimed), ASST_OK,
+                  frame("aaaaaaaa-bbbb-cccc-dddd-000000000002", claimed),
+                  dict(frame("aaaaaaaa-bbbb-cccc-dddd-000000000003", {"status": "allowed"}),
+                       extra_drift_key="PLANTED"), RES_OK)
+    assert raw.count('"claimed"') == 2, "precondition: two frames carry the same drift"
+    msg = _drift(capfd, raw)
+    assert msg.split(" | ") == [
+        "CLAUDE_RUN_WARNING: claude rate_limit_info has an unrecognised shape (ignored): "
+        "unexpected usageScopes group: claimed",
+        "CLAUDE_RUN_WARNING: claude rate_limit_event carries unrecognised fields (ignored): extra_drift_key",
+    ]
+    assert "PLANTED" not in msg

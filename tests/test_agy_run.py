@@ -3431,3 +3431,14 @@ def test_2220_exec_version_flag_must_be_a_strict_bool(tmp_path, version, flag):
     assert packet["agy_version_measured"] == flag, "precondition: the int equals the honest flag"
     with pytest.raises(agy_run.Refused, match="agy_version_measured disagrees"):
         agy_run.validate_exec_packet(dict(packet, agy_version_measured=flag))
+
+
+def test_2220_a_pre_2220_packet_is_named_as_missing_the_flag(repo, tmp_path):
+    """Native review LOW: a packet with a measured version but no flag (the pre-#2220
+    shape) refuses as MISSING the flag, not as a disagreement."""
+    fake = make_fake(tmp_path, version=agy_run.AGY_MEASURED_VERSIONS[-1])
+    packet = agy_run.run(plan(repo, fake), ENV).packet
+    old = {k: v for k, v in packet.items() if k != "agy_version_measured"}
+    assert "agy_version_measured" not in old and agy_run.version_is_measured(old["agy_version"])
+    with pytest.raises(agy_run.Refused, match=r"\Apacket has no agy_version_measured \(written before #2220\?\)\Z"):
+        agy_run.validate_packet(old)
