@@ -1807,11 +1807,11 @@
         420
       ],
       "candidate": [
-        "1fbc5435c07f21f8670fdaba3c733cc07ad95a81c25a9a3b9789a7ff52ae14f8",
+        "62f7715cddc831a529a38e0a8821355e7e5fefa477aabffdd55f9d8446b27b3a",
         420
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1861,11 +1861,11 @@
         493
       ],
       "candidate": [
-        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
+        "c75c6c17451f55e4395746591da989c7ce4ad64a70c154794309dc6f3f76f024",
         493
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "flow-auto/scripts/cpp-python.sh": {
       "baseline": null,
@@ -2089,11 +2089,11 @@
         420
       ],
       "candidate": [
-        "1791b1a2f461371cfb2529e2b41fd98619134a659ef6ea2e953022979abb6466",
+        "b26177dae7c60bb8f76caf0cc7ae43fbecc2d15a6cb56278db79715d947a2fff",
         420
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2110,11 +2110,11 @@
         493
       ],
       "candidate": [
-        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
+        "c75c6c17451f55e4395746591da989c7ce4ad64a70c154794309dc6f3f76f024",
         493
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "flow-check/scripts/cpp-python.sh": {
       "baseline": null,
@@ -2404,11 +2404,11 @@
         420
       ],
       "candidate": [
-        "922f5ad0387522d880864386e5707b260c6ecbf6586795bd38da44d2f4ac9fe4",
+        "5671303f2ded9821e992b948aa2a4f4659af1b67e6d63280022ce935a0c79c93",
         420
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
@@ -2440,11 +2440,11 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
+        "c75c6c17451f55e4395746591da989c7ce4ad64a70c154794309dc6f3f76f024",
         493
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "flow-doctor/scripts/cpp-python.sh": {
       "baseline": null,
@@ -2671,11 +2671,11 @@
         420
       ],
       "candidate": [
-        "fde43a0764bdc0d1f6ff7f3d808d995987ca695408589183cbc3b8c115856632",
+        "90ab74c3734b8ec9984e731cd5d681be2a859f872da399b8970f14a64e42188c",
         420
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2704,11 +2704,11 @@
         493
       ],
       "candidate": [
-        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
+        "c75c6c17451f55e4395746591da989c7ce4ad64a70c154794309dc6f3f76f024",
         493
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "flow-finish/scripts/cpp-python.sh": {
       "baseline": null,
@@ -2875,11 +2875,11 @@
         420
       ],
       "candidate": [
-        "5136d314aaedb52e227fc4096af548be032d0615db7e80f2bfd3fc76321c5b46",
+        "cd505a9b240602bf3ee4bb2c86e02573871b746dc88247c2a91a2c7069ec7020",
         420
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2896,11 +2896,11 @@
         493
       ],
       "candidate": [
-        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
+        "c75c6c17451f55e4395746591da989c7ce4ad64a70c154794309dc6f3f76f024",
         493
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "flow-merge/scripts/cpp-python.sh": {
       "baseline": null,
@@ -3172,11 +3172,11 @@
         420
       ],
       "candidate": [
-        "eb59bc6372d8539c6c6fe8aa61b9878eaaf0e774e4ed0289828532bd0ec943d3",
+        "6b97ad90532e73160c4705a26b7f17b9f381620307d471c6e1d437dd45beef26",
         420
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
@@ -3226,11 +3226,11 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
+        "c75c6c17451f55e4395746591da989c7ce4ad64a70c154794309dc6f3f76f024",
         493
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -3562,11 +3562,11 @@
         420
       ],
       "candidate": [
-        "072ecadf27985b825613fae05ffc42f7073d7bb581a14ef5af7b089716d450ef",
+        "7f03284231780cd26de185686a6f0705ad7c7ff8bc1b9a69f13d405ab277a309",
         420
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -3580,11 +3580,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
+        "c75c6c17451f55e4395746591da989c7ce4ad64a70c154794309dc6f3f76f024",
         493
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [
