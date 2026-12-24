@@ -2185,19 +2185,19 @@
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "37b930e4f0cf4aa534f547a402989f8ec65377e52dc7b72bcd327f3908f37e7b",
+        "4eb47466335e4cd4b1dd2c2e6ec25b6218357bcda646d525c6a8446397ad8ea8",
         420
       ],
-      "source_commit": "3461c254351790ae5ae7ad68ae51b80d8e82409d",
+      "source_commit": "997f5b0cd5805c8a3c16723c7379f95001db3607",
       "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
     },
     "flow-doctor/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "dd3ea014ae2110ee4c02c487ff81dbd0922d3d11844392e8b9fc556480e1263a",
+        "dfab93ad53e72cba1ef065c725ad21b1058ed9d0c3ec846d5062ff335df9f9d0",
         420
       ],
-      "source_commit": "3461c254351790ae5ae7ad68ae51b80d8e82409d",
+      "source_commit": "997f5b0cd5805c8a3c16723c7379f95001db3607",
       "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
     },
     "flow-doctor/lib/copilot.py": {
@@ -2890,19 +2890,19 @@
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "37b930e4f0cf4aa534f547a402989f8ec65377e52dc7b72bcd327f3908f37e7b",
+        "4eb47466335e4cd4b1dd2c2e6ec25b6218357bcda646d525c6a8446397ad8ea8",
         420
       ],
-      "source_commit": "3461c254351790ae5ae7ad68ae51b80d8e82409d",
+      "source_commit": "997f5b0cd5805c8a3c16723c7379f95001db3607",
       "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
     },
     "flow-repair/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "dd3ea014ae2110ee4c02c487ff81dbd0922d3d11844392e8b9fc556480e1263a",
+        "dfab93ad53e72cba1ef065c725ad21b1058ed9d0c3ec846d5062ff335df9f9d0",
         420
       ],
-      "source_commit": "3461c254351790ae5ae7ad68ae51b80d8e82409d",
+      "source_commit": "997f5b0cd5805c8a3c16723c7379f95001db3607",
       "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
     },
     "flow-repair/lib/copilot.py": {
