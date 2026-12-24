@@ -65,8 +65,8 @@ claude-run.py validate    --input PACKET
      with its remedy (the table below) instead of being bound by a rule per
      location. Two ordinary setups are accepted: a symlinked `.git` at the
      root is bound by its link text, with git's own answer as the git dir;
-     and a hook symlink whose link text lands in the working tree (see
-     `hooks`).
+     and a hook symlink whose link text lands in the working tree or names a
+     sibling hook (see `hooks`).
    - **Pre-scan before git's discovery.** `git status` and
      `ls-files --others` follow nested `.git` pointers themselves. Before
      either runs, the fingerprint walks the same non-ignored directories git
@@ -75,10 +75,19 @@ claude-run.py validate    --input PACKET
      the checkout and its git dirs, so git never follows one. Each initialized
      submodule is verified the same way, and git must report it as its own top
      level.
-   - **Git's environment.** Git runs with an allowlisted environment (`PATH`,
-     `HOME`, `LANG`, `LC_*`, `TZ`, `TMPDIR`, `USER`, `LOGNAME`,
-     `XDG_CONFIG_HOME`), so no ambient `GIT_DIR`, `GIT_CONFIG`,
-     `GIT_OBJECT_DIRECTORY` or other override changes what is measured. Every
+   - **Git's environment.** Git runs with the checkout's own environment
+     minus the variables that redirect it to another repository or file set
+     (`_GIT_ENV_STRIP`: `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`,
+     `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`,
+     `GIT_COMMON_DIR`, `GIT_NAMESPACE`, `GIT_GRAFT_FILE`, the legacy
+     `GIT_CONFIG`, `GIT_CONFIG_PARAMETERS`, `GIT_DIFF_OPTS`,
+     `GIT_EXTERNAL_DIFF`). Everything else is kept, so a host that supplies
+     `safe.directory` through `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_n`, a
+     `GIT_CONFIG_GLOBAL`, or a git that needs `LD_LIBRARY_PATH` reviews as
+     usual, and config supplied that way is effective config, bound in
+     `config` (rev 120, overruling rev 117's allowlist). The runner's own git
+     (`repo_root`, the snapshot, the review diff) uses the same function,
+     `_git_env`, so the two never see different environments. Every
      git call is bounded by `GIT_TIMEOUT_SECONDS` (120 s, about ten times the
      slowest call measured on a loaded host) and runs in its own process
      group, killed whole on a timeout: a FIFO where git itself expects a file
@@ -101,7 +110,7 @@ claude-run.py validate    --input PACKET
      | Refusal | When | What to do |
      |---|---|---|
      | `not plain` | a symlink, FIFO or other special file in bound git metadata | replace it with a regular file or a real directory, or remove it |
-     | `symlinked hook` | a hook symlink whose text is absolute, leaves the working tree or lands in a git dir, or a symlinked hooks directory | point `core.hooksPath` at a tracked directory instead |
+     | `symlinked hook` | a hook symlink whose text is absolute, leaves the working tree or lands in a git dir (other than a bare sibling name in the same hooks directory), or a symlinked hooks directory | point `core.hooksPath` at a tracked directory instead |
      | `outside pointer` | a `.git` file, `.git` symlink or `commondir` in the checkout that leads outside it | add that directory to `.gitignore`, or move its repository inside the checkout |
      | `submodule unverified` | a submodule reached through a symlink, one git does not report as its own top level, or one whose git dir lies outside the repository | run `git -C <path> status` to see why, or `git submodule deinit <path>` |
      | `submodule moved` | a submodule directory replaced while git ran | re-run once nothing else writes to the checkout |
@@ -140,8 +149,11 @@ claude-run.py validate    --input PACKET
      - `substitution` - `refs/replace/*` by value, `objects/info/alternates` and
        `http-alternates`, `info/grafts`, `shallow`, each a plain file; one that
        is a symlink, or is reached through a symlinked directory, refuses.
-     - `config` - local and worktree-scope config with includes, as git
-       evaluates it for this checkout (`config --list --show-scope`), minus
+     - `config` - local, worktree and command-scope config with includes, as
+       git evaluates it for this checkout (`config --list --show-scope`; the
+       command scope is config the environment supplies through
+       `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n`, rev 120;
+       system and global files stay outside the repository), minus
        `branch.<other>.*`; the config files' shape (never their bytes, whose
        released keys are filtered); and `info/attributes`, `info/exclude` and
        `info/sparse-checkout`, which must be plain. The fingerprint needs git 2.31+
@@ -153,8 +165,12 @@ claude-run.py validate    --input PACKET
        symlink is bound by its link text plus the bytes it names, streamed at
        any size, only when the text is relative and, joined to the hooks
        directory, lands in the working tree and in no git dir (rev 117 ruling
-       1; such a target is working-tree content anyway). Any other hook
-       symlink, and a symlinked hooks directory, refuses as `symlinked hook`.
+       1; such a target is working-tree content anyway). A dispatcher layout
+       is accepted too (rev 120): a hook symlink whose text is a bare sibling
+       name in the same hooks directory (`pre-commit -> overcommit-hook`) is
+       bound by its text, its target being a plain file the listing already
+       binds. Any other hook symlink, and a symlinked hooks directory, refuses
+       as `symlinked hook`.
      - `gitdir` - this checkout's own git-dir state: `config.worktree` (its
        entry shape; its values are in `config`, minus `branch.<other>.*`),
        `rebase-merge/`, `rebase-apply/`, `sequencer/`, its locks and the rest of

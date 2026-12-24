@@ -32,8 +32,10 @@ Structure (agy design review of #2227, adopted in rev 116/117):
 * Before git runs its untracked discovery (``status``, ``ls-files --others``),
   a pre-scan walks the same non-ignored directories git will and refuses a
   ``.git`` pointer that leaves the checkout, so git never follows one.
-* Git runs with an allowlisted environment: no ambient ``GIT_*`` override can
-  change which repository, config or object store is measured.
+* Git runs with the checkout's own environment minus the variables that
+  redirect it to another repository or file set (``_GIT_ENV_STRIP``): the
+  configuration this checkout actually runs under is measured, and no ambient
+  override changes which repository, index or object store that is.
 
 Threat boundary, stated plainly: static traps planted before the run are
 refused, and changes made during the run are detected afterwards. A concurrent
@@ -80,7 +82,27 @@ _CONFIG_WORKTREE_NAMES = frozenset({"config.worktree", "config.worktree.lock"})
 #: The environment git runs with (rev 117 ruling 6). Everything else, every
 #: ``GIT_*`` override above all, is dropped; XDG_CONFIG_HOME stays because git
 #: reads global config from it, and dropping it would change what is measured.
-_GIT_ENV_KEEP = frozenset({"PATH", "HOME", "LANG", "TZ", "TMPDIR", "USER", "LOGNAME", "XDG_CONFIG_HOME"})
+#: The variables stripped from git's environment (rev 120 overruled rev 117's
+#: allowlist): each REDIRECTS git to another repository or file set, so with it
+#: set the fingerprint would measure something other than this checkout. Every
+#: other variable is kept - GIT_CONFIG_COUNT/KEY_n/VALUE_n, GIT_CONFIG_GLOBAL,
+#: GIT_CONFIG_SYSTEM, LD_LIBRARY_PATH - because it is the configuration this
+#: checkout runs under (effective config is bound). Both runners' own git uses
+#: this same environment (_git_env), so the two never see different repositories.
+_GIT_ENV_STRIP = frozenset({
+    "GIT_DIR",                           # another repository's git dir
+    "GIT_WORK_TREE",                     # another working tree
+    "GIT_INDEX_FILE",                    # another index
+    "GIT_OBJECT_DIRECTORY",              # another object store
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",  # extra object stores, unbound by info/alternates
+    "GIT_COMMON_DIR",                    # another common dir (refs, config, hooks)
+    "GIT_NAMESPACE",                     # another ref namespace
+    "GIT_GRAFT_FILE",                    # another graft file, unbound by info/grafts
+    "GIT_CONFIG",                        # the legacy single config file, replacing the repository's
+    "GIT_CONFIG_PARAMETERS",             # git's internal -c channel, set by a parent git
+    "GIT_DIFF_OPTS",                     # diff output options the runners parse
+    "GIT_EXTERNAL_DIFF",                 # a program run for every diff
+})
 
 
 #: What the fingerprint binds, by component, with why. A test pins both tables
@@ -97,12 +119,14 @@ BOUND: dict[str, str] = {
     "refs": "every root ref of this checkout (ORIG_HEAD, MERGE_HEAD and friends): its own operation state",
     "substitution": "refs/replace/* by value, objects/info/alternates and http-alternates, info/grafts, shallow",
     "config": (
-        "effective local and worktree-scope config with includes, as git evaluates it here, minus "
+        "effective local, worktree and command-scope config (GIT_CONFIG_COUNT/KEY_n/VALUE_n) with includes, "
+        "as git evaluates it here, minus "
         "branch.<other>.*; the config files' shape; info/attributes, info/exclude and info/sparse-checkout"
     ),
     "hooks": (
         "the hooks directory git would run (rev-parse --git-path hooks) when it is inside the repository; "
-        "a hook symlink by its link text plus the bytes it names in the working tree"
+        "a hook symlink by its link text plus the bytes it names in the working tree, or by its text alone "
+        "when it names a plain sibling file in the same hooks directory"
     ),
     "gitdir": (
         "this checkout's own git-dir state: config.worktree, rebase-merge, rebase-apply, sequencer and the "
@@ -148,7 +172,8 @@ REFUSES: dict[str, str] = {
         "real directory, or remove it"
     ),
     "symlinked hook": (
-        "a hook symlink whose link text is absolute, or lands outside the working tree or inside a git dir: "
+        "a hook symlink whose link text is absolute, or lands outside the working tree or inside a git dir "
+        "(other than a bare sibling name in the same hooks directory): "
         "point core.hooksPath at a tracked directory instead"
     ),
     "outside pointer": (
@@ -215,7 +240,8 @@ def _unverified_submodule(rel: str, why: str) -> FingerprintRefused:
 
 
 def _git_env() -> dict[str, str]:
-    env = {key: value for key, value in os.environ.items() if key in _GIT_ENV_KEEP or key.startswith("LC_")}
+    """This process's environment minus ``_GIT_ENV_STRIP``, with optional locks off."""
+    env = {key: value for key, value in os.environ.items() if key not in _GIT_ENV_STRIP}
     env["GIT_OPTIONAL_LOCKS"] = "0"
     return env
 
@@ -841,8 +867,12 @@ def _scoped_config(root: Path, own_branch: str | None) -> bytes:
 
     Includes (conditional ones too) are evaluated in this checkout's context.
     ``branch.<other>.*`` is released: it steers another branch, never this
-    checkout's next command. System, global and command-line scopes are outside
-    the repository. A git without ``--show-scope`` (before 2.26) fails closed.
+    checkout's next command. The command scope is config supplied by the
+    environment the fingerprint keeps (``GIT_CONFIG_COUNT``/``KEY_n``/``VALUE_n``,
+    rev 120), so it is the configuration this checkout runs under and bound.
+    System and global files are outside the repository and released (a global
+    core.hooksPath still moves the hooks directory, which ``hooks`` binds by path).
+    A git without ``--show-scope`` (before 2.26) fails closed.
     """
     proc = _run_git(root, ("config", "--list", "--null", "--includes", "--show-scope"), ok=(0, 1, 129))
     if proc.returncode == 129:
@@ -851,7 +881,7 @@ def _scoped_config(root: Path, own_branch: str | None) -> bytes:
     fields = proc.stdout.split(b"\0")
     kept: list[bytes] = []
     for scope, entry in zip(fields[0::2], fields[1::2]):
-        if scope not in (b"local", b"worktree"):
+        if scope not in (b"local", b"worktree", b"command"):
             continue
         key = entry.partition(b"\n")[0].decode("utf-8", errors="surrogateescape")
         if key.startswith("branch.") and key.count(".") >= 2:
@@ -1116,7 +1146,10 @@ def _hooks(digest: Any, checkout: _Checkout) -> None:
     only (rev 117 ruling 2). Inside, it must be plain, with one exception (ruling
     1): a hook symlink whose link text, joined lexically to its directory, lands
     in the working tree and in no git dir is bound by that text plus the plain
-    bytes it names there. Any other hook symlink refuses.
+    bytes it names there. And (rev 120) a dispatcher layout: a hook symlink whose
+    text is a bare sibling name in the same hooks directory is bound by its text,
+    its target being a plain file this listing already binds. Any other hook
+    symlink refuses.
     """
     hooks = _git_path(checkout.path, "hooks")
     _frame(digest, b"HOOKS_DIR", os.fsencode(str(hooks)))
@@ -1129,7 +1162,16 @@ def _hooks(digest: Any, checkout: _Checkout) -> None:
 
     def on_link(link_rel: str, text: bytes) -> None:
         where = tree.where(link_rel)
-        if os.path.isabs(os.fsdecode(text)):
+        name = os.fsdecode(text)
+        if (os.path.dirname(link_rel) == rel and name not in ("", ".", "..") and "/" not in name
+                and "\0" not in name):
+            # A bare sibling name: the target must be a plain file in this same
+            # directory, which tree.plain binds by its bytes as its own entry.
+            if tree.peek(os.path.join(rel, name) if rel else name).kind != "file":
+                raise _not_plain("hooks", where, "link", _REMEDY_HOOK)
+            _frame(digest, b"HOOK_SIBLING_LINK", os.fsencode(link_rel) + b"\0" + text)
+            return
+        if os.path.isabs(name):
             raise _not_plain("hooks", where, "link", _REMEDY_HOOK)
         lexical = os.path.normpath(os.path.join(os.path.dirname(tree.key_for(link_rel)), os.fsdecode(text)))
         in_tree = _locate((checkout.root,), lexical)

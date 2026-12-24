@@ -131,8 +131,11 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
      - `substitution` - `refs/replace/*` by value, `objects/info/alternates` and
        `http-alternates`, `info/grafts`, `shallow`, each a plain file; one that
        is a symlink, or is reached through a symlinked directory, refuses.
-     - `config` - local and worktree-scope config with includes, as git
-       evaluates it for this checkout (`config --list --show-scope`), minus
+     - `config` - local, worktree and command-scope config with includes, as
+       git evaluates it for this checkout (`config --list --show-scope`; the
+       command scope is config the environment supplies through
+       `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n`, rev 120;
+       system and global files stay outside the repository), minus
        `branch.<other>.*`; the config files' shape (never their bytes, whose
        released keys are filtered); and `info/attributes`, `info/exclude` and
        `info/sparse-checkout`, which must be plain. The fingerprint needs git 2.31+
@@ -144,8 +147,12 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
        symlink is bound by its link text plus the bytes it names, streamed at
        any size, only when the text is relative and, joined to the hooks
        directory, lands in the working tree and in no git dir (rev 117 ruling
-       1; such a target is working-tree content anyway). Any other hook
-       symlink, and a symlinked hooks directory, refuses as `symlinked hook`.
+       1; such a target is working-tree content anyway). A dispatcher layout
+       is accepted too (rev 120): a hook symlink whose text is a bare sibling
+       name in the same hooks directory (`pre-commit -> overcommit-hook`) is
+       bound by its text, its target being a plain file the listing already
+       binds. Any other hook symlink, and a symlinked hooks directory, refuses
+       as `symlinked hook`.
      - `gitdir` - this checkout's own git-dir state: `config.worktree` (its
        entry shape; its values are in `config`, minus `branch.<other>.*`),
        `rebase-merge/`, `rebase-apply/`, `sequencer/`, its locks and the rest of

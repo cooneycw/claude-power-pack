@@ -2125,24 +2125,108 @@ def test_every_refusal_names_its_remedy() -> None:
     assert str(sf._refusal("x", "y", sf._Unreadable)) == "x. Remedy: y"
 
 
-def test_ambient_git_overrides_never_reach_the_fingerprint(tmp_path: Path, monkeypatch) -> None:
-    """Codex pass 3 MEDIUM, rev 117 ruling 6: GIT_CONFIG once replaced the config measured,
-    and GIT_DIR or GIT_OBJECT_DIRECTORY would point git at another repository."""
-    root = _repo(tmp_path / "r")
-    other = _repo(tmp_path / "other")
-    (tmp_path / "unrelated.gitconfig").write_text("[core]\n\thooksPath = /elsewhere\n")
-    clean = sf.source_fingerprint(root)
-    for name, value in (("GIT_CONFIG", str(tmp_path / "unrelated.gitconfig")), ("GIT_DIR", str(other / ".git")),
-                        ("GIT_OBJECT_DIRECTORY", str(other / ".git" / "objects")),
-                        ("GIT_WORK_TREE", str(other)), ("GIT_INDEX_FILE", str(other / ".git" / "index"))):
-        monkeypatch.setenv(name, value)
-        assert name not in sf._git_env()
-        assert sf.source_fingerprint(root) == clean, name
-    assert set(sf._git_env()) <= sf._GIT_ENV_KEEP | {"GIT_OPTIONAL_LOCKS"} | {
-        key for key in os.environ if key.startswith("LC_")}
-    # And a local key still moves config, measured where git reads it.
-    assert _changed(root, lambda: _git(root, "config", "core.autocrlf", "input")) == ["config"]
+def _decoy_value(name: str, other: Path, tmp_path: Path) -> str:
+    """A value for ``name`` that points git at the decoy repository ``other``, or at a decoy file."""
+    decoy_config = tmp_path / "decoy.gitconfig"
+    decoy_config.write_text("[core]\n\thooksPath = /elsewhere\n\tautocrlf = input\n")
+    (tmp_path / "decoy-grafts").write_text("0" * 40 + "\n")
+    return {
+        "GIT_DIR": str(other / ".git"),
+        "GIT_WORK_TREE": str(other),
+        "GIT_INDEX_FILE": str(other / ".git" / "index"),
+        "GIT_OBJECT_DIRECTORY": str(other / ".git" / "objects"),
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES": str(other / ".git" / "objects"),
+        "GIT_COMMON_DIR": str(other / ".git"),
+        "GIT_NAMESPACE": "decoy",
+        "GIT_GRAFT_FILE": str(tmp_path / "decoy-grafts"),
+        "GIT_CONFIG": str(decoy_config),
+        "GIT_CONFIG_PARAMETERS": "'core.hookspath'='/elsewhere' 'core.autocrlf'='input'",
+        "GIT_DIFF_OPTS": "--unified=0",
+        "GIT_EXTERNAL_DIFF": "false",
+    }[name]
 
+
+@pytest.mark.parametrize("name", sorted(sf._GIT_ENV_STRIP))
+def test_a_redirecting_git_variable_never_reaches_the_fingerprint(tmp_path: Path, monkeypatch, name: str) -> None:
+    """Rev 120 (overruling rev 117 ruling 6): each stripped variable, set to a decoy
+    repository or file, cannot change the fingerprint (Codex pass 3 MEDIUM: GIT_CONFIG once
+    replaced the config measured)."""
+    root = _repo(tmp_path / "r")
+    other = _repo(tmp_path / "other", {"decoy.txt": b"decoy\n"})
+    _git(other, "config", "core.autocrlf", "input")
+    clean = sf.source_fingerprint(root)
+    monkeypatch.setenv(name, _decoy_value(name, other, tmp_path))
+    assert name not in sf._git_env()
+    assert sf.source_fingerprint(root) == clean, name
+
+
+def test_the_stripped_set_is_exactly_the_ruled_one() -> None:
+    """Rev 120 names the set; widening or narrowing it is a reviewed change."""
+    assert sf._GIT_ENV_STRIP == {
+        "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_GRAFT_FILE", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS",
+        "GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF",
+    }
+    source = (ROOT / "lib" / "source_fingerprint.py").read_text()
+    block = source[source.index("_GIT_ENV_STRIP = frozenset({"):]
+    block = block[:block.index("})")]
+    for name in sf._GIT_ENV_STRIP:  # one comment per variable
+        line = next(ln for ln in block.splitlines() if f'"{name}"' in ln)
+        assert "#" in line.split(f'"{name}"', 1)[1], name
+
+
+@pytest.mark.parametrize("kept", ["count", "global", "library-path"])
+def test_a_kept_variable_is_the_configuration_the_checkout_runs_under(
+    tmp_path: Path, monkeypatch, kept: str
+) -> None:
+    """Rev 120: GIT_CONFIG_COUNT/KEY/VALUE is effective (command-scope) config, so it is kept
+    AND bound; GIT_CONFIG_GLOBAL is kept and its effect on this checkout is bound; and
+    LD_LIBRARY_PATH is kept (a relocated git needs it)."""
+    root = _repo(tmp_path / "r")
+    before = sf.source_fingerprint(root)
+    if kept == "count":
+        monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+        monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.autocrlf")
+        monkeypatch.setenv("GIT_CONFIG_VALUE_0", "input")
+        assert sf._git_env()["GIT_CONFIG_COUNT"] == "1"
+        assert sf.changed_components(before, sf.source_fingerprint(root)) == ["config"]
+    elif kept == "global":
+        # The global file stays released (outside the repository); what it changes about
+        # this checkout's next command - here, which hooks run - is bound where git applies it.
+        global_config = tmp_path / "global.gitconfig"
+        global_config.write_text(f"[core]\n\thooksPath = {tmp_path / 'global-hooks'}\n")
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(global_config))
+        assert sf._git_env()["GIT_CONFIG_GLOBAL"] == str(global_config)
+        assert sf._git_path(root, "hooks") == tmp_path / "global-hooks"  # precondition: git applies it
+        assert sf.changed_components(before, sf.source_fingerprint(root)) == ["hooks"]
+    else:
+        monkeypatch.setenv("LD_LIBRARY_PATH", str(tmp_path / "libs"))
+        assert sf._git_env()["LD_LIBRARY_PATH"] == str(tmp_path / "libs")
+        assert sf.source_fingerprint(root) == before
+
+
+def test_a_safe_directory_supplied_by_environment_reviews(tmp_path: Path, monkeypatch) -> None:
+    """The native review's case: safe.directory by GIT_CONFIG_COUNT is an ordinary setup.
+    With it in the environment the fingerprint's git must see it and not refuse."""
+    root = _repo(tmp_path / "r")
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "safe.directory")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "*")
+    proc = subprocess.run(["git", "-C", str(root), "config", "--get-all", "safe.directory"],
+                          env=sf._git_env(), capture_output=True, text=True, check=False)
+    assert proc.stdout.strip() == "*", proc  # the fingerprint's git sees the host's setting
+    assert sf.source_fingerprint(root)["head"]
+
+
+def test_both_runners_git_uses_the_fingerprints_environment(tmp_path: Path, monkeypatch) -> None:
+    """Rev 120: the runner's own git and the fingerprint's must see the same environment."""
+    from lib import agy_run, claude_run
+
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "decoy"))
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "kept.gitconfig"))
+    for runner in (claude_run, agy_run):
+        assert runner._git_env() == sf._git_env()
+        assert "GIT_DIR" not in runner._git_env() and "GIT_CONFIG_GLOBAL" in runner._git_env()
 
 def test_a_pointer_leaving_the_checkout_refuses_before_git_discovers_anything(tmp_path: Path, monkeypatch) -> None:
     """Codex pass 3 HIGH 2 (pass-2 H2 again): git status and ls-files --others follow a
@@ -2373,3 +2457,35 @@ def test_any_other_socket_in_a_linked_admin_dir_still_refuses(layout) -> None:
     finally:
         server.close()
         (gitdir / "planted.sock").unlink()
+
+
+@pytest.mark.parametrize("layout", ["main", "linked"], indirect=True)
+def test_a_dispatcher_hook_naming_a_sibling_is_bound(layout) -> None:
+    """Rev 120 Q2: `pre-commit -> overcommit-hook`, a bare sibling name in the same hooks
+    directory, is bound by its text; the target is bound as a plain file of that listing."""
+    root, _sibling = layout
+    hooks = sf._git_path(root, "hooks")
+    hooks.mkdir(parents=True, exist_ok=True)
+    (hooks / "overcommit-hook").write_text("#!/bin/sh\nexit 0\n")
+    (hooks / "pre-commit").symlink_to("overcommit-hook")
+    assert os.readlink(hooks / "pre-commit") == "overcommit-hook"  # precondition: a bare sibling name
+    assert _changed(root, lambda: (hooks / "overcommit-hook").write_text("#!/bin/sh\nexit 1\n")) == ["hooks"]
+    (hooks / "other-hook").write_text("#!/bin/sh\nexit 0\n")
+    assert _changed(root, lambda: _replace_link(hooks / "pre-commit", "other-hook")) == ["hooks"]
+
+
+@pytest.mark.parametrize("text", ["../config", "sub/target", "missing-sibling", ".", "nested-link"])
+def test_a_hook_link_anywhere_else_in_a_git_dir_still_refuses(tmp_path: Path, text: str) -> None:
+    """Rev 120 Q2, the other way: only a bare name of a plain sibling file is accepted."""
+    root = _repo(tmp_path / "r")
+    hooks = sf._git_path(root, "hooks")
+    hooks.mkdir(parents=True, exist_ok=True)
+    (hooks / "sub").mkdir()
+    (hooks / "sub" / "target").write_text("x\n")
+    (hooks / "real").write_text("x\n")
+    (hooks / "nested-link").symlink_to("real")
+    link = hooks / "pre-commit"
+    link.symlink_to(text)
+    assert link.is_symlink()  # precondition
+    with pytest.raises(sf.Refused, match=r"not plain: hooks git dir hooks/pre-commit is a symlink.*core\.hooksPath"):
+        sf.source_fingerprint(root)

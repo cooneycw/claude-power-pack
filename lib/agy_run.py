@@ -376,7 +376,9 @@ class Plan:
 
 
 def _git_env() -> dict[str, str]:
-    return dict(os.environ, GIT_OPTIONAL_LOCKS="0")
+    """The shared fingerprint's git environment (#2227 rev 120): the runner's own git
+    and the fingerprint's must see the same repository, so both use one function."""
+    return _shared_fingerprint()._git_env()
 
 
 def _run_git(root: Path, args: tuple[str, ...]) -> bytes:

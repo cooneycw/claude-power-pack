@@ -457,11 +457,9 @@ def validate_review_answer(answer: str) -> None:
 
 
 def _git_env() -> dict[str, str]:
-    env = dict(os.environ)
-    env["GIT_OPTIONAL_LOCKS"] = "0"
-    env.pop("GIT_DIFF_OPTS", None)
-    env.pop("GIT_EXTERNAL_DIFF", None)
-    return env
+    """The shared fingerprint's git environment (#2227 rev 120): the runner's own git
+    and the fingerprint's must see the same repository, so both use one function."""
+    return _shared_fingerprint()._git_env()
 
 
 def _run_git(root: Path, args: tuple[str, ...]) -> bytes:
