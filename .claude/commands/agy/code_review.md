@@ -1,6 +1,6 @@
 ---
-description: Antigravity (agy) reviews the branch's committed changes read-only - advisory, never a receipt
-allowed-tools: Bash(python3 ~/.claude/scripts/agy-run.py:*), Bash(gh issue view:*), Bash(git rev-parse:*), Read
+description: Antigravity (agy) reviews the branch's committed diff read-only, with optional packet-bound receipt
+allowed-tools: Bash(python3 ~/.claude/scripts/agy-run.py:*), Bash(python3 ~/.claude/scripts/counter-model-receipt.py:*), Bash(gh issue view:*), Bash(git rev-parse:*), Read
 ---
 
 # Review through Antigravity
@@ -9,9 +9,8 @@ Have Antigravity (`agy`, see `agy-run.py status`) review the branch's committed
 diff through `agy-run.py`, and relay its findings attributed to **Antigravity
 (model unattested)** along with `agy_version` and `agy_version_measured`. The
 runner refuses `--receipt` directly; to record a schema-5 counter-model receipt
-from the persisted AGY conversation and bind `cli_version` plus
-`cli_version_measured`, pass `--reviewer-agy-packet /tmp/agy-review-UNIQUE.json`
-to `counter-model-receipt.py write`.
+bound to the packet's `cli_version` and `cli_version_measured`, run
+`python3 ~/.claude/scripts/counter-model-receipt.py write --scope diff-only --reviewer-agy-packet /tmp/agy-review-UNIQUE.json`.
 
 Commit first; runner refuses dirty checkouts and reviews committed content only. Resolve the base (default `origin/main`) and the linked issue from the
 user's instructions. Gather stdin context, e.g. the issue title and

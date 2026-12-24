@@ -4840,6 +4840,10 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
         runtime = evidence.get("runtime")
         kind = evidence.get("kind")
         if kind == "rollout_facts":
+            require(
+                not (_PACKET_EVIDENCE_KEYS & set(evidence)),
+                "facts evidence does not support packet-bound cli_version fields",
+            )
             try:
                 _facts_require(role == "implementer", "facts evidence only describes a Codex implementer")
                 _validate_facts_evidence(evidence, receipt.get("head"), [str(i) for i in identities])
@@ -4847,6 +4851,10 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
                 require(False, str(exc))
             continue
         if kind == "gateway_log":
+            require(
+                not (_PACKET_EVIDENCE_KEYS & set(evidence)),
+                "gateway evidence does not support packet-bound cli_version fields",
+            )
             require(role in ("reviewer", "implementer") and runtime == "claude",
                     "gateway evidence is a Claude gateway role only")
             require(evidence.get("models") == identities, "gateway evidence models disagree with receipt identities")
@@ -6244,12 +6252,22 @@ def render_receipt(
                       "this output checks retained shape/digests only"]
     rev_ev = receipt.get("reviewer_evidence")
     reviewer_cli_note: list[str] = []
-    if isinstance(rev_ev, dict) and isinstance(rev_ev.get("cli_version"), str) and rev_ev["cli_version"].strip():
+    if (
+        isinstance(rev_ev, dict)
+        and isinstance(rev_ev.get("run_packet"), str)
+        and rev_ev["run_packet"].strip()
+        and isinstance(rev_ev.get("cli_version"), str)
+        and rev_ev["cli_version"].strip()
+        and (
+            (rev_ev.get("runtime") == "agy" and rev_ev.get("kind") == "agy_conversation_id")
+            or (rev_ev.get("runtime") == "claude" and rev_ev.get("kind") == "session_id")
+        )
+    ):
         ver = text(rev_ev["cli_version"])
         if rev_ev.get("runtime") == "agy" and type(rev_ev.get("cli_version_measured")) is bool:
             measured_label = "true" if rev_ev["cli_version_measured"] else "false"
             reviewer_cli_note = [f"Reviewer CLI: {ver} (measured={measured_label})"]
-        else:
+        elif rev_ev.get("runtime") == "claude":
             reviewer_cli_note = [f"Reviewer CLI: {ver}"]
     return "\n".join([
         "## Counter-model review", "",
@@ -6322,7 +6340,9 @@ def _verify_receipt_against_packets(
             continue
         try:
             if expected_runtime == "agy":
-                pkt_source, bound = _load_bound_agy_packet(packet_path, role=role)
+                pkt_source, bound = _load_bound_agy_packet(
+                    packet_path, role=role, rejudge_measured=False
+                )
             else:
                 pkt_source, bound = _load_bound_claude_packet(packet_path, role=role)
         except (EvidenceRefused, EvidenceUnknown, OSError, ValueError) as exc:

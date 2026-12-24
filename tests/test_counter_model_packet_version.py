@@ -616,3 +616,114 @@ def test_refuses_ask_packet_forged_measured_wrong_pairing_and_dir_packet_flag(
     ])
     assert bad_dir_val.returncode == 2
     assert "--file" in bad_dir_val.stderr
+
+
+@requires_git
+def test_live_validate_preserves_historical_measured_flag_after_table_grows(
+    agy_fixture_repo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+) -> None:
+    """Live validate keeps accepting an honest historical receipt/packet pair after AGY_MEASURED_VERSIONS grows."""
+    import importlib.util
+
+    (tmp_path / "agy-stub").mkdir()
+    (tmp_path / "receipt-repo").mkdir()
+    conv_id = "conv-rev-2230-future-live"
+    fake = make_fake(tmp_path / "agy-stub", version=_UNMEASURED_AGY, conversation_id=conv_id)
+    run_res = agy_run.run(plan(agy_fixture_repo, fake, command="code-review"), ENV)
+
+    target, head, _ = _make_repo(tmp_path / "receipt-repo")
+    packet = dict(run_res.packet)
+    packet["source"] = dict(packet["source"], head=head)
+    packet_path = tmp_path / "agy-rev-999.json"
+    packet_path.write_text(json.dumps(packet, indent=2) + "\n", encoding="utf-8")
+
+    brain_dir = tmp_path / "agy-brain"
+    sessions_dir = tmp_path / "codex-sessions"
+    _write_agy_logs(brain_dir, conv_id, _agy_full_review_records("gemini-4-neon-high", head))
+    _write_codex_rollout(sessions_dir, "codex-impl-2230", "gpt-6.3-astra", head=head)
+    tree = _write_review_tree(target, tmp_path / "tree.json", scope="full")
+    receipt_dir = tmp_path / "out-future"
+
+    res = _run_cli(target, [
+        "write", "--dir", str(receipt_dir), "--issue", "2230", "--branch", "issue-2230-future",
+        "--status", "ran", "--passes", "1", "--accepted", "0", "--rejected", "0", "--deferred", "0",
+        "--scope", "full", "--network", "unverified", "--review-limitation", "network-unprobed",
+        "--local-credentials", "unknown", "--review-base", "origin/main", "--review-tree", str(tree),
+        "--head", head, "--at", "2026-12-24T00:00:00Z",
+        "--agy-brain-dir", str(brain_dir), "--codex-sessions-dir", str(sessions_dir),
+        "--implementer-thread-id", "codex-impl-2230",
+        "--reviewer-agy-packet", str(packet_path),
+    ])
+    assert res.returncode == 0, res.stdout + res.stderr
+    receipt_path, = receipt_dir.glob("*.json")
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    assert receipt["reviewer_evidence"]["cli_version"] == _UNMEASURED_AGY
+    assert receipt["reviewer_evidence"]["cli_version_measured"] is False
+
+    # Simulate a later PR adding 9.9.9 to AGY_MEASURED_VERSIONS.
+    monkeypatch.setattr(agy_run, "AGY_MEASURED_VERSIONS", (*agy_run.AGY_MEASURED_VERSIONS, _UNMEASURED_AGY))
+    spec = importlib.util.spec_from_file_location("_cm_live_future", CM_SCRIPT)
+    assert spec is not None and spec.loader is not None
+    cm_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cm_mod)
+
+    # Honest historical pair still passes live verification.
+    assert cm_mod._verify_receipt_against_packets(
+        receipt, str(receipt_path), reviewer_agy_packet=packet_path
+    ) == []
+
+    # Tampered receipt disagreeing with the historical packet still fails.
+    tampered = json.loads(json.dumps(receipt))
+    tampered["reviewer_evidence"]["cli_version_measured"] = True
+    problems = cm_mod._verify_receipt_against_packets(
+        tampered, str(receipt_path), reviewer_agy_packet=packet_path
+    )
+    assert any("cli_version_measured" in p for p in problems)
+
+
+def test_gateway_receipt_rejects_injected_cli_version_and_measured_fields(tmp_path: Path) -> None:
+    """Schema-5 gateway_log receipts refuse injected cli_version/run_packet/cli_version_measured."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("_cm_gateway_neg", CM_SCRIPT)
+    assert spec is not None and spec.loader is not None
+    cm_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cm_mod)
+
+    # Minimal schema-5 gateway_log reviewer_evidence carrying injected cli_version.
+    gateway_receipt: dict[str, Any] = {
+        "schema": 5,
+        "recorded_at": "2026-12-24T00:00:00Z",
+        "branch": "issue-2230-gw",
+        "issue": "2230",
+        "status": "ran",
+        "implementer": "codex/gpt-6.3-astra",
+        "reviewer": "claude/claude-opus-5-5",
+        "passes": 1,
+        "counts": {"accepted": 0, "rejected": 0, "deferred": 0},
+        "red_cases": {"proposed": 0, "already_covered": 0},
+        "scope": "diff-only",
+        "network": "unverified",
+        "local_credentials": "unknown",
+        "implementer_evidence": {
+            "runtime": "codex",
+            "kind": "thread_id",
+            "thread_id": "t1",
+            "rollout": "rollout.jsonl",
+            "models": ["codex/gpt-6.3-astra"],
+            "sources": [{"path": "rollout.jsonl", "sha256": "a" * 64, "bytes": 10}],
+        },
+        "reviewer_evidence": {
+            "runtime": "claude",
+            "kind": "gateway_log",
+            "gateway_log": "gw.json",
+            "models": ["claude/claude-opus-5-5"],
+            "snapshot_sha256": "b" * 64,
+            "sources": [{"path": "gw.json", "sha256": "c" * 64, "bytes": 10}],
+            "cli_version": "injected-9.9.9",
+            "cli_version_measured": True,
+        },
+        "reviewed_artifact": {"report_record": 1},
+    }
+    problems = cm_mod.validate(gateway_receipt, "gw.json")
+    assert any("gateway evidence does not support packet-bound cli_version fields" in p for p in problems)

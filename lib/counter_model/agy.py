@@ -51,13 +51,35 @@ def load_bound_agy_packet(
     role: str,
     expected_conversation_id: str | None = None,
     expected_head: str | None = None,
+    rejudge_measured: bool = True,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Read, validate, and cross-check an AGY run packet (agy-run/1 or agy-run-exec/1; #2230)."""
+    """Read, validate, and cross-check an AGY run packet (agy-run/1 or agy-run-exec/1; #2230).
+
+    When ``rejudge_measured`` is True (write time), ``agy_version_measured`` must match the
+    current ``AGY_MEASURED_VERSIONS`` table. When False (live ``validate`` against a
+    historical packet), all other packet invariants are enforced without retroactively
+    re-judging ``agy_version_measured`` against a later table.
+    """
     source, packet = snapshot_json_object(packet_path, label="AGY run packet")
     try:
         import lib.agy_run as agy_run
     except ImportError as exc:
         raise EvidenceUnknown(f"AGY packet validator unavailable: {exc}") from exc
+
+    cli_version = packet.get("agy_version")
+    cli_version_measured = packet.get("agy_version_measured")
+    if not isinstance(cli_version, str) or not AGY_VERSION_TOKEN_RE.fullmatch(cli_version):
+        raise EvidenceRefused(f"AGY packet cli_version {cli_version!r} is malformed")
+    if "agy_version_measured" not in packet:
+        raise EvidenceRefused("AGY packet has no agy_version_measured (written before #2220?)")
+    if type(cli_version_measured) is not bool:
+        raise EvidenceRefused("AGY packet agy_version_measured must be a boolean")
+
+    to_validate = (
+        packet
+        if rejudge_measured
+        else dict(packet, agy_version_measured=agy_run.version_is_measured(cli_version))
+    )
 
     schema = packet.get("schema")
     if role == "reviewer":
@@ -66,7 +88,7 @@ def load_bound_agy_packet(
                 f"reviewer AGY packet must use schema {agy_run.PACKET_SCHEMA!r}, got {schema!r}"
             )
         try:
-            agy_run.validate_packet(packet)
+            agy_run.validate_packet(to_validate)
         except agy_run.Refused as exc:
             raise EvidenceRefused(f"invalid AGY review packet: {exc}") from exc
         if packet.get("command") != "code-review":
@@ -79,7 +101,7 @@ def load_bound_agy_packet(
                 f"implementer AGY packet must use schema {agy_run.EXEC_PACKET_SCHEMA!r}, got {schema!r}"
             )
         try:
-            agy_run.validate_exec_packet(packet)
+            agy_run.validate_exec_packet(to_validate)
         except agy_run.Refused as exc:
             raise EvidenceRefused(f"invalid AGY exec packet: {exc}") from exc
     else:
@@ -99,13 +121,6 @@ def load_bound_agy_packet(
             raise EvidenceRefused(
                 f"AGY packet source.head {packet_head!r} disagrees with reviewed head {expected_head!r}"
             )
-
-    cli_version = packet.get("agy_version")
-    cli_version_measured = packet.get("agy_version_measured")
-    if not isinstance(cli_version, str) or not AGY_VERSION_TOKEN_RE.fullmatch(cli_version):
-        raise EvidenceRefused(f"AGY packet cli_version {cli_version!r} is malformed")
-    if type(cli_version_measured) is not bool:
-        raise EvidenceRefused("AGY packet agy_version_measured must be a boolean")
 
     return source, {
         "schema": schema,

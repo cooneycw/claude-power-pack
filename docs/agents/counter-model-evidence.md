@@ -340,7 +340,10 @@ directly to the run packet without a schema version bump:
   valid after a later PR measures that version. Live
   `validate --file <receipt> --reviewer-agy-packet|--implementer-agy-packet|--reviewer-claude-packet <file>`
   re-reads the packet on disk (no symlinks) and refuses any digest, size,
-  `cli_version`, `cli_version_measured`, identity, model, or head mismatch.
+  `cli_version`, `cli_version_measured`, identity, model, or head mismatch
+  (likewise preserving historical `agy_version_measured` against a later
+  `AGY_MEASURED_VERSIONS` table while still requiring exact packet-to-receipt
+  equality).
 - `render --receipt <file>` surfaces `Reviewer CLI: <version> (measured=<true|false>)`
   for AGY and `Reviewer CLI: <version>` for Claude when `cli_version` is recorded.
 
