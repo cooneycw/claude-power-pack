@@ -1803,3 +1803,54 @@ def test_removing_an_other_branch_override_across_scopes_is_released(
         assert effective() == "/global/remote"  # the effective destination changed
 
     assert _changed(root, act) == []
+
+
+# --- native round 2 ----------------------------------------------------------------
+
+
+def test_a_sibling_worktree_inside_the_checkout_is_released(tmp_path: Path) -> None:
+    """Native round 2 MEDIUM: a non-ignored linked worktree inside the checkout was walked as
+    an embedded repository, so a sibling's ordinary edit refused the review."""
+    root = _repo(tmp_path / "main")
+    inner = root / "inner"
+    _git(root, "worktree", "add", "-q", "-b", "side", str(inner))
+    assert (inner / ".git").is_file()  # precondition: a real linked worktree
+    listed = subprocess.run(["git", "-C", str(root), "ls-files", "--others", "--exclude-standard"],
+                            capture_output=True, text=True, check=True).stdout.split()
+    assert "inner/" in listed  # precondition: git lists it as one untracked entry
+
+    def edit() -> None:
+        (inner / "README.md").write_text("a sibling's edit\n")
+        (inner / "new.txt").write_text("new\n")
+
+    assert _changed(root, edit) == []
+
+
+def test_a_pointer_into_worktrees_without_the_back_link_stays_bound(tmp_path: Path) -> None:
+    """Converse: only git's two-way link releases; a .git file naming worktrees/<id> alone does not."""
+    root = _repo(tmp_path / "main")
+    _git(root, "worktree", "add", "-q", "-b", "side", str(tmp_path / "sibling"))
+    admin = _common_dir(root) / "worktrees" / "sibling"
+    assert (admin / "gitdir").is_file()  # precondition: the admin dir exists, linked elsewhere
+    fake = root / "fake"
+    fake.mkdir()
+    (fake / ".git").write_text(f"gitdir: {admin}\n")
+    (fake / "kept.txt").write_text("k\n")
+
+    assert _changed(root, lambda: (fake / "kept.txt").write_text("changed\n")) == ["files"]
+
+
+def test_a_git_older_than_2_31_refuses_by_name(tmp_path: Path, monkeypatch) -> None:
+    """Native round 2 LOW: git before 2.31 echoes --path-format back, and the run refused
+    as "the git dir disappeared"."""
+    root = _repo(tmp_path / "r")
+    real = sf._git_bytes
+
+    def old_git(where: Path, *args: str) -> bytes:
+        if "--path-format=absolute" in args:
+            return b"--path-format=absolute\n" + real(where, "rev-parse", "--git-common-dir")
+        return real(where, *args)
+
+    monkeypatch.setattr(sf, "_git_bytes", old_git)
+    with pytest.raises(sf.Refused, match=r"needs git 2\.31\+"):
+        sf.source_fingerprint(root)

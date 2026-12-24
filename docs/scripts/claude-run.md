@@ -123,8 +123,9 @@ claude-run.py validate    --input PACKET
      - `config` - local and worktree-scope config with includes, as git
        evaluates it for this checkout (`config --list --show-scope`), minus
        `branch.<other>.*`; `info/attributes`, `info/exclude` and
-       `info/sparse-checkout`. A git too old for `--show-scope` (before 2.26)
-       refuses rather than guess.
+       `info/sparse-checkout`. The fingerprint needs git 2.31+
+       (`rev-parse --path-format`); an older git refuses by name rather than
+       guess.
      - `hooks` - the hooks directory git would run here
        (`rev-parse --git-path hooks`, so `core.hooksPath` and worktree config
        count). A hook symlink is bound by its link text, plus its target's bytes
@@ -154,7 +155,10 @@ claude-run.py validate    --input PACKET
      - `unknown common-dir names` - a directory such as `team-hooks/` that git
        does not read unless configured; once `core.hooksPath` names it, it is
        this checkout's hooks directory and bound.
-     - `embedded .git` - an untracked embedded repository's own store.
+     - `embedded .git` - an untracked embedded repository's own store. A
+       linked worktree of this repository placed inside the checkout (its
+       `.git` and its admin dir's `gitdir` naming each other) is a sibling, so
+       its files are released as `other worktrees`; its entry stays bound.
      - `outside hook targets` - a hook symlink's target outside the repository
        is bound by link text and never read; inside or outside is decided from
        the link text alone, so the target's removal, recreation or change of
@@ -168,7 +172,10 @@ claude-run.py validate    --input PACKET
      model launches, so none of them changes what this run reviewed. The
      ordinary work that #2211 refused (a sibling's rebase, a sibling worktree's
      removal, `lfs/` and `rr-cache/` writes, editor `branch.<other>.*` keys,
-     the window of a sibling's `git worktree add`) now passes.
+     the window of a sibling's `git worktree add`) now passes. An initialized
+     submodule is bound by its status, not its file bytes: a write to a
+     submodule file that was already modified or untracked before the run is
+     NOT detected.
    - **Reftable:** root refs are read with `for-each-ref --include-root-refs`,
      which needs git 2.46+; an older git refuses on a reftable repository.
      File-backed operation state beside it (`MERGE_MSG` and the like) is still

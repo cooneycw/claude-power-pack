@@ -953,8 +953,12 @@ def _git_path_bytes(root: Path, *args: str) -> Path:
 
 def _git_dirs(root: Path) -> tuple[Path, Path]:
     git_dir = _git_path_bytes(root, "--absolute-git-dir")
-    common = _git_path_bytes(root, "--path-format=absolute", "--git-common-dir")
-    return git_dir, common
+    raw = _git_bytes(root, "rev-parse", "--path-format=absolute", "--git-common-dir").removesuffix(b"\n")
+    # Before git 2.31 rev-parse echoes the unknown option back as a line of its own:
+    # refuse by name rather than as "the git dir disappeared" (native round 2).
+    if b"\n" in raw or raw.startswith(b"--path-format"):
+        raise Refused("this git cannot report absolute git paths (rev-parse --path-format needs git 2.31+)")
+    return git_dir, Path(os.fsdecode(raw))
 
 
 def _hash_tree(digest: Any, label: str, top: Path, skip: Any = None) -> list[tuple[str, str]]:
@@ -1224,6 +1228,50 @@ def _submodule_digest(root: Path, inside: tuple[Path, ...], depth: int) -> bytes
     return digest.digest()
 
 
+def _is_own_linked_worktree(root: Path, root_fd: int, rel: str, common: Path) -> bool:
+    """True when ``rel`` is a linked worktree of THIS repository (native round 2).
+
+    git lists a non-ignored linked worktree placed inside the checkout as one
+    untracked entry, exactly like an embedded repository. Its files are a
+    sibling's work, released as ``other worktrees``. It is recognized by git's
+    own two-way link: ``<rel>/.git`` is a regular file whose ``gitdir:`` names
+    ``<common>/worktrees/<id>``, and that admin dir's ``gitdir`` file names
+    ``<rel>/.git`` back. Both are read without following links, and anything
+    else (a broken link, an unreadable file, another repository) is not one,
+    so its files stay bound. Its untracked entry is still bound either way.
+    """
+    parent, outcome, name = _open_parent_beneath(root_fd, [*_rel_components(rel), b".git"])
+    if parent is None:
+        return False
+    try:
+        if outcome != "ok":
+            return False
+        try:
+            pointer = _read_regular_at(parent, name, limit=4096)
+        except (_NotRegularFile, OSError):
+            return False
+    finally:
+        os.close(parent)
+    if pointer is None or not pointer.startswith(b"gitdir: "):
+        return False
+    checkout = os.path.join(str(root), rel)
+    target = os.path.normpath(os.path.join(checkout, os.fsdecode(pointer[len(b"gitdir: "):].strip())))
+    admin_parent, admin_id = os.path.split(target)
+    if not admin_id or admin_parent not in {
+        os.path.normpath(str(common / "worktrees")), os.path.realpath(str(common / "worktrees"))
+    }:
+        return False
+    try:
+        kind, back = _read_git_entry(common / "worktrees" / admin_id / "gitdir", "linked worktree gitdir")
+    except Refused:
+        return False
+    if kind != "file":
+        return False
+    named = os.path.normpath(os.fsdecode(back.strip()))
+    own = os.path.join(checkout, ".git")
+    return bool(back) and named in {os.path.normpath(own), os.path.realpath(own)}
+
+
 def _hash_embedded_working_tree(
     digest: Any, root: Path, root_fd: int, rel: str, seen: set[bytes] | None = None
 ) -> None:
@@ -1306,8 +1354,9 @@ def source_fingerprint(root: Path) -> dict[str, Any]:
             for rel_b in _git_bytes(root, "ls-files", "--others", "--exclude-standard", "-z").split(b"\0"):
                 if rel_b:
                     _hash_entry_beneath(files, f"UNTRACKED:{os.fsdecode(rel_b)}", root_fd, rel_b, seen)
-                    if rel_b.endswith(b"/"):
-                        _hash_embedded_working_tree(files, root, root_fd, os.fsdecode(rel_b.rstrip(b"/")), seen)
+                    rel_dir = os.fsdecode(rel_b.rstrip(b"/"))
+                    if rel_b.endswith(b"/") and not _is_own_linked_worktree(root, root_fd, rel_dir, common):
+                        _hash_embedded_working_tree(files, root, root_fd, rel_dir, seen)
             for rel_dir in _non_ignored_worktree_dirs(root):
                 _hash_entry_beneath(files, f"DIR:{rel_dir}", root_fd, rel_dir, seen)
         finally:
