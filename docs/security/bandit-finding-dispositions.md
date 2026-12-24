@@ -67,6 +67,8 @@ dispositioned below**, down from the 11 #962 recorded.
 | `lib/cicd/steps.py` | B602 ×2 | HIGH | **Accepted** - repository-committed config | 2026-09-20 |
 | `lib/cicd/deploy/guardrails.py` | B108 | MEDIUM | **Hazard fixed, finding accepted** - shared path is load-bearing; the open is hardened | 2026-09-20 |
 | `scripts/gh-pr-merge-coordination.py` | B108 ×2 | MEDIUM | **Accepted** - fallback roots only (`mkdtemp` `0700` + lstat/uid/mode verified) | 2026-12-24 |
+| `scripts/agy-run.py` | B102 | MEDIUM | **Accepted** - `exec` of the digest-verified `lib/source_fingerprint.py` buffer, never a second read (#2227) | 2026-12-24 |
+| `scripts/claude-run.py` | B102 | MEDIUM | **Accepted** - `exec` of the digest-verified `lib/source_fingerprint.py` buffer, never a second read (#2227) | 2026-12-24 |
 | `scripts/pytest-parallel-differential.py` | B314 | MEDIUM | **Accepted** - self-produced XML | 2026-09-20 |
 
 Both `B310` findings were **closed**, not accepted - see the Closed section.
@@ -228,6 +230,10 @@ binding `<dir>/rpc`. Refactoring the literals to dodge Bandit would violate #962
 `sun_path` byte budget, tests long `$TMPDIR` fallback and symlink/owner/mode refusals,
 and confirms no lease or merge runs when no private socket directory is usable.
 
+**Expires if:** `AF_UNIX` socket staging no longer falls back outside `$TMPDIR`, or if
+any code in `scripts/gh-pr-merge-coordination.py` opens a predictable path directly in
+`/tmp` or `/var/tmp`.
+
 #### `scripts/agy-run.py`, `scripts/claude-run.py` - exec of digest-verified bytes. **Accepted (#2227).**
 
 `_load_verified_source_fingerprint` reads `lib/source_fingerprint.py` once through a
@@ -242,9 +248,8 @@ repository file whose digest has just matched, never caller or model text.
 covers each refusal (edited module, edited manifest, extra row, missing manifest, symlink)
 for both runners, and `test_both_runners_call_the_one_shared_fingerprint` pins that both runners call that one module.
 
-**Expires if:** `AF_UNIX` socket staging no longer falls back outside `$TMPDIR`, or if
-any code in `scripts/gh-pr-merge-coordination.py` opens a predictable path directly in
-`/tmp` or `/var/tmp`.
+**Expires if:** the loader executes any bytes other than the buffer whose digest it just
+compared, or the manifest stops being a single pinned row.
 
 ---
 

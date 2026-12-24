@@ -1356,7 +1356,8 @@ def _is_own_linked_worktree(root: Path, root_fd: int, rel: str, common: Path) ->
         return False
     if kind != "file":
         return False
-    named = os.path.normpath(os.fsdecode(back.strip()))
+    # git 2.48+ may store it relative to the admin dir (worktree.useRelativePaths).
+    named = os.path.normpath(os.path.join(str(common / "worktrees" / admin_id), os.fsdecode(back.strip())))
     own = os.path.join(checkout, ".git")
     return bool(back) and named in {os.path.normpath(own), os.path.realpath(own)}
 

@@ -131,7 +131,8 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
      - `config` - local and worktree-scope config with includes, as git
        evaluates it for this checkout (`config --list --show-scope`), minus
        `branch.<other>.*`; `info/attributes`, `info/exclude` and
-       `info/sparse-checkout`. The fingerprint needs git 2.31+
+       `info/sparse-checkout` (when `info/` itself is a symlinked directory,
+       these are bound by its link text only). The fingerprint needs git 2.31+
        (`rev-parse --path-format`); an older git refuses by name rather than
        guess.
      - `hooks` - the hooks directory git would run here

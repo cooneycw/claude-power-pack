@@ -2062,3 +2062,15 @@ def test_a_linked_submodules_common_hooks_are_bound(tmp_path: Path) -> None:
         assert _git(sub, "status", "--porcelain=v1", "--untracked-files=all") == status  # precondition
 
     assert _changed(root, act) == ["submodules"]
+
+
+def test_a_sibling_worktree_with_a_relative_back_link_is_released(tmp_path: Path) -> None:
+    """Native round 3 LOW: git 2.48+ may write the admin dir's gitdir relative to it."""
+    root = _repo(tmp_path / "main")
+    inner = root / "inner"
+    _git(root, "worktree", "add", "-q", "-b", "side", str(inner))
+    admin = _common_dir(root) / "worktrees" / "inner"
+    back = admin / "gitdir"
+    back.write_text(os.path.relpath(inner / ".git", admin) + "\n")  # what --relative-paths writes
+    assert not Path(back.read_text().strip()).is_absolute()  # precondition: a relative back link
+    assert _changed(root, lambda: (inner / "README.md").write_text("a sibling's edit\n")) == []
