@@ -11,12 +11,14 @@ No authority configuration or credential is inferred or printed.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
 import signal
 import socket
 import socketserver
+import stat
 import subprocess
 import sys
 import tempfile
@@ -27,6 +29,9 @@ import uuid
 from pathlib import Path
 
 ALLOWLIST = {"cooneycw/kyle", "cooneycw/skillc", "cooneycw/claude-power-pack"}
+# Keep main-thread child wait bounded so signals delivered to secondary threads
+# (heartbeat/RPC server) still invoke Python's interrupt handler promptly (#2228).
+_CHILD_WAIT_POLL_SECONDS = 0.1
 
 
 class WaitForAuthority(Exception):
@@ -261,10 +266,58 @@ class Coordinator:
             return False
 
 
+_SHORT_TMP_CANDIDATES = ("/tmp", "/var/tmp")
+
+
+def _socket_address(directory: str) -> str:
+    address = os.path.join(directory, "rpc")
+    # sun_path includes a terminating NUL. Measure the generated name, including
+    # the random suffix, using the same filesystem encoding as socket.bind().
+    limit = 103 if sys.platform == "darwin" else 107
+    length = len(os.fsencode(address))
+    if length > limit:
+        raise ValueError(f"socket path too long ({length} bytes, maximum {limit})")
+    info = os.lstat(directory)
+    if not stat.S_ISDIR(info.st_mode):
+        raise ValueError("not a directory or is a symlink")
+    if info.st_uid != os.geteuid():
+        raise ValueError("wrong owner")
+    if stat.S_IMODE(info.st_mode) != 0o700:
+        raise ValueError("mode is not 0700")
+    return address
+
+
+@contextlib.contextmanager
+def _private_socket():
+    reasons = []
+    try:
+        roots = [os.path.abspath(tempfile.gettempdir())]
+    except InterruptedError:
+        raise
+    except OSError as exc:
+        roots = []
+        reasons.append(str(exc))
+    for root in dict.fromkeys([*roots, *_SHORT_TMP_CANDIDATES]):
+        with contextlib.ExitStack() as stack:
+            try:
+                directory = stack.enter_context(tempfile.TemporaryDirectory(prefix="cpp-merge-", dir=root))
+                address = _socket_address(directory)
+            except InterruptedError:
+                raise
+            except (OSError, ValueError) as exc:
+                reasons.append(str(exc))
+                continue
+            yield address
+            return
+    print("GH_PR_MERGE_SOCKET: no usable private directory (" + "; ".join(reasons) + ")", file=sys.stderr)
+    yield None
+
+
 def run(args, command):
     coordinator = Coordinator(args.gh, args.pr)
-    with tempfile.TemporaryDirectory(prefix="cpp-merge-") as temporary:
-        address = str(Path(temporary) / "rpc")
+    with _private_socket() as address:
+        if address is None:
+            return 75
 
         class Handler(socketserver.StreamRequestHandler):
             def handle(self):
@@ -295,7 +348,13 @@ def run(args, command):
                 except BrokenPipeError:
                     pass
 
-        server = socketserver.UnixStreamServer(address, Handler)
+        try:
+            server = socketserver.UnixStreamServer(address, Handler)
+        except InterruptedError:
+            raise
+        except OSError as exc:
+            print(f"GH_PR_MERGE_SOCKET: bind failed ({exc})", file=sys.stderr)
+            return 75
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         env = dict(os.environ, CPP_GH_MERGE_SOCKET=address, CPP_GH_MERGE_CHILD="1")
@@ -330,7 +389,12 @@ def run(args, command):
             if coordinator.lost.is_set():
                 interrupted(None, None)
             threading.Thread(target=coordinator.heartbeat, daemon=True).start()
-            code = coordinator.child.wait()
+            while True:
+                try:
+                    code = coordinator.child.wait(timeout=_CHILD_WAIT_POLL_SECONDS)
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
             if coordinator.lost.is_set():
                 code = 75
         finally:

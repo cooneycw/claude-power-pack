@@ -116,6 +116,12 @@
 # Env (operator policy):
 #   FLOW_GATE_REBUILD_CPP_VENV=1 explicitly allow replacing an existing CPP
 #                       environment on another Python minor. Stop its users first.
+#   CPP_GATE_TMP_CLEANUP_TIMEOUT_SECONDS
+#                       hard SIGKILL grace bound (integer 1-3600s, default 600)
+#                       added to CPP_GATE_TMP_REMOVE_WAIT_SECONDS for scratch-root
+#                       cleanup on unannounced/signal (rc=128) exits only (#2228).
+#                       Announced exits run gate_tmp_end unbounded so large full-
+#                       suite scratch roots and KEEP_BASETEMP=1 never time out.
 # Env (test hooks - unset in normal use):
 #   FLOW_GATE_CPP_DIR   override the CPP checkout path (set empty to force
 #                       "no checkout found" and exercise the fallback)
@@ -143,11 +149,10 @@ if [[ -r "$_coordination_dir/coordination-admission.sh" ]]; then
 fi
 
 # Exit status on stderr, last thing written, so it survives `| tail` (issue #1031).
-# The trap also removes the runner's JSON temp file (issue #1258): it was removed
-# by one straight-line `rm` after parsing, so any exit before that line -
-# an interrupt, a killed runner - leaked one, and twelve accumulated on one host.
-# `$?` is read FIRST, by the printf, before the `rm` can change it; the `rm`
-# writes nothing, so the exit line is still the last thing on stderr.
+# The trap also removes the runner's JSON temp file (issue #1258) and scratch
+# root (issue #2048) before emitting FLOW_FINISH_GATE_EXIT=<rc> as the final
+# stderr line (the exit status is captured from `$1` on trap entry before any
+# cleanup runs).
 RUNNER_JSON=""
 # A gate continued under the coordination supervisor (below) hands its exit
 # status to the parent gate through this file, and the parent alone writes the
@@ -168,6 +173,57 @@ if [[ -n "${BASHPID:-}" ]]; then
     _gate_owner_pid="$BASHPID"
     _gate_owner_guard_armed=1
 fi
+GATE_TMP_ROOT=""
+GATE_TMP_FD=""
+GATE_TMP_WAIT=""
+_gate_cleanup_grace="600"
+# Validate CPP_GATE_TMP_CLEANUP_TIMEOUT_SECONDS (integer 1..3600, default 600).
+# Single parser shared between pre-work validation and _gate_on_exit (#2228).
+_gate_parse_cleanup_timeout() {
+    local raw="${CPP_GATE_TMP_CLEANUP_TIMEOUT_SECONDS:-600}"
+    [[ "$raw" =~ ^[0-9]+$ ]] || return 1
+    local val=$(( 10#$raw ))
+    (( val >= 1 && val <= 3600 )) || return 1
+    printf '%d\n' "$val"
+}
+# Run a cleanup command in its own process group under a hard SIGKILL bound so
+# the EXIT-trap signal shield on unannounced/signal exits can never hang
+# teardown. Uses python3's monotonic supervisor (exact timeout marker +
+# normalized signal exit codes); no external timeout fallback is needed because
+# gate_tmp_end (scripts/gate-tmp.sh) itself requires python3 (#2228).
+# shellcheck disable=SC2317  # invoked only from _gate_on_exit EXIT trap
+_gate_run_bounded() {
+    local bound="$1"
+    shift
+    if command -v python3 >/dev/null 2>&1; then
+        python3 -I -c '
+import os, signal, subprocess, sys
+bound = float(sys.argv[1])
+argv = sys.argv[2:]
+try:
+    proc = subprocess.Popen(argv, start_new_session=True)
+except OSError:
+    raise SystemExit(127)
+try:
+    rc = proc.wait(timeout=bound)
+except subprocess.TimeoutExpired:
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        pass
+    sys.stdout.write("FLOW_FINISH_GATE_WATCHDOG_TIMEOUT\n")
+    sys.stdout.flush()
+    raise SystemExit(124)
+raise SystemExit(rc if rc >= 0 else 128 - rc)
+' "$bound" "$@"
+        return $?
+    fi
+    "$@"
+}
 # shellcheck disable=SC2317  # invoked only from the EXIT trap below
 _gate_on_exit() {
     if [[ "$_gate_owner_guard_armed" == 1 ]]; then
@@ -190,28 +246,89 @@ _gate_on_exit() {
     #
     # 128 is one fixed value meaning "ended without announcing an exit:
     # terminated by a signal, or aborted". It is not a status this gate
-    # announces (0-5, and 64 before gate_map runs). The signal is deliberately
-    # NOT recovered and NOT trapped: a signal trap is deferred until the
-    # foreground child ends, and a gate stopped alone must stop promptly
-    # (kyle#2130, #1313). The process's real exit status still carries the signal.
+    # announces (0-5, and 64 before gate_map runs). Signals are NOT trapped
+    # before EXIT so a foreground child stops promptly (kyle#2130, #1313), and
+    # announced exits (`rc != 128`) run cleanup unshielded and unbounded so real
+    # multi-minute 30+ GiB scratch removals and KEEP_BASETEMP=1 never time out.
+    # On unannounced/signal exits (`rc == 128`), when python3 is available for
+    # the monotonic watchdog, teardown shields itself from a second TERM/INT/HUP
+    # (e.g. GNU timeout(1)'s kill(pid, SIGTERM) followed by kill(0, SIGTERM))
+    # while bounding every cleanup command so teardown cannot hang (#2228).
     local rc=$1 announced='^exit([[:space:]]|$)'
     [[ "${2:-}" =~ $announced ]] || rc=128
+    local _shielded=0
+    if [[ "$rc" -eq 128 ]] && command -v python3 >/dev/null 2>&1; then
+        _shielded=1
+        trap '' TERM INT HUP
+    fi
     # This gate's scratch root (issue #2048), on every way out that reaches this
     # trap, BEFORE the exit line so that line stays last on stderr. Its own
     # line goes to stdout. A no-op when no root was created (the coordination
     # parent, --enrolment-only, a refusal before creation).
-    ! declare -F gate_tmp_end >/dev/null 2>&1 || gate_tmp_end
-    if [[ -n "$_gate_status_file" ]]; then
-        printf "%d\n" "$rc" 2>/dev/null > "$_gate_status_file"
-    else
-        printf "FLOW_FINISH_GATE_EXIT=%d\n" "$rc" >&2
+    if [[ -n "${GATE_TMP_ROOT:-}" ]] && declare -F gate_tmp_end >/dev/null 2>&1; then
+        if [[ "$_shielded" == 1 && -n "${_gate_tmp_lib:-}" ]]; then
+            local _cleanup_root="$GATE_TMP_ROOT" _cleanup_wait="${GATE_TMP_WAIT:-5}" _wait_int="" _grace="" _cleanup_bound=""
+            _wait_int="${_cleanup_wait%%.*}"
+            [[ "$_wait_int" =~ ^[0-9]+$ ]] || _wait_int=5
+            _grace="$(_gate_parse_cleanup_timeout 2>/dev/null)" || _grace="${_gate_cleanup_grace:-600}"
+            _cleanup_bound=$(( 10#$_wait_int + 10#$_grace ))
+            if [[ "${KEEP_BASETEMP:-}" != "1" && -n "${GATE_TMP_FD:-}" ]]; then
+                eval "exec ${GATE_TMP_FD}>&-"
+                GATE_TMP_FD=""
+            fi
+            GATE_TMP_ROOT=""
+            local _cleanup_rc=0 _cleanup_out="" _cleanup_timed_out=0 _cleanup_clean=""
+            _cleanup_out="$(
+                # shellcheck disable=SC2016  # $1..$3 intentionally expand inside the child bash -c
+                KEEP_BASETEMP="${KEEP_BASETEMP:-}" _gate_run_bounded "$_cleanup_bound" \
+                    bash -c 'set -o pipefail; . "$1" && GATE_TMP_ROOT="$2" GATE_TMP_WAIT="$3" GATE_TMP_FD="" gate_tmp_end' \
+                    _ "$_gate_tmp_lib" "$_cleanup_root" "$_cleanup_wait"
+            )" || _cleanup_rc=$?
+            if [[ "$_cleanup_out" == *FLOW_FINISH_GATE_WATCHDOG_TIMEOUT* ]]; then
+                _cleanup_timed_out=1
+            fi
+            _cleanup_clean="${_cleanup_out//FLOW_FINISH_GATE_WATCHDOG_TIMEOUT/}"
+            _cleanup_clean="${_cleanup_clean%$'\n'}"
+            [[ -z "$_cleanup_clean" ]] || printf '%s\n' "$_cleanup_clean"
+            if [[ "$_cleanup_timed_out" == 1 ]]; then
+                echo "FLOW_FINISH_GATE_TMP: retained $_cleanup_root (cleanup timed out after ${_cleanup_bound}s; a later gate sweeps it)"
+            elif [[ "$_cleanup_rc" -ne 0 && "$_cleanup_clean" != *FLOW_FINISH_GATE_TMP:* ]]; then
+                echo "FLOW_FINISH_GATE_TMP: retained $_cleanup_root (cleanup failed with exit ${_cleanup_rc}; a later gate sweeps it)"
+            fi
+        else
+            gate_tmp_end
+        fi
     fi
-    [[ -z "$RUNNER_JSON" ]] || rm -f "$RUNNER_JSON"
+    if [[ -n "$RUNNER_JSON" ]]; then
+        if [[ "$_shielded" == 1 ]]; then
+            _gate_run_bounded 10 rm -f "$RUNNER_JSON" || echo "flow-finish-gate: cleanup of runner report timed out or failed" >&2
+        else
+            rm -f "$RUNNER_JSON"
+        fi
+    fi
     # The coordination parent's private directory, also on an interrupt. The
     # files live inside it so a writer still running after this cleanup - the
     # continued gate's status, the verdict reader - fails to open its path
     # rather than recreating it.
-    [[ -z "$_coordination_tmp" ]] || rm -rf -- "$_coordination_tmp"
+    if [[ -n "$_gate_status_file" ]]; then
+        printf "%d\n" "$rc" 2>/dev/null > "$_gate_status_file"
+        if [[ -n "$_coordination_tmp" ]]; then
+            if [[ "$_shielded" == 1 ]]; then
+                _gate_run_bounded 10 rm -rf -- "$_coordination_tmp" || echo "flow-finish-gate: cleanup of coordination tmpdir timed out or failed" >&2
+            else
+                rm -rf -- "$_coordination_tmp"
+            fi
+        fi
+    else
+        if [[ -n "$_coordination_tmp" ]]; then
+            if [[ "$_shielded" == 1 ]]; then
+                _gate_run_bounded 10 rm -rf -- "$_coordination_tmp" || echo "flow-finish-gate: cleanup of coordination tmpdir timed out or failed" >&2
+            else
+                rm -rf -- "$_coordination_tmp"
+            fi
+        fi
+        printf "FLOW_FINISH_GATE_EXIT=%d\n" "$rc" >&2
+    fi
 }
 _coordination_tmp=""
 trap '_gate_on_exit "$?" "$BASH_COMMAND"' EXIT
@@ -598,6 +715,10 @@ if [[ "$MODE" == "gate" ]]; then
     if [[ -z "$_gate_tmp_lib" ]]; then
         echo "flow-finish-gate: gate-tmp.sh is missing or incomplete beside gate-lib.sh in $_gate_lib_dir; refusing to run the gate (re-run /flow:repair)." >&2
         echo "FLOW_FINISH_GATE: fail (tmp root: gate-tmp.sh missing beside the gate; no gate work started)"
+        gate_exit fail
+    fi
+    if ! _gate_cleanup_grace="$(_gate_parse_cleanup_timeout)"; then
+        echo "FLOW_FINISH_GATE: fail (tmp root: CPP_GATE_TMP_CLEANUP_TIMEOUT_SECONDS must be an integer 1-3600 seconds, got '${CPP_GATE_TMP_CLEANUP_TIMEOUT_SECONDS:-}'; no gate work started)"
         gate_exit fail
     fi
     if ! gate_tmp_begin; then

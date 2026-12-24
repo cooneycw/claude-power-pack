@@ -177,6 +177,7 @@ def test_a_build_that_fails_with_its_prerequisites_present_is_an_error(tmp_path:
     (broken / "pyproject.toml").write_text("this is [not a project file\n")
     (broken / ".python-version").write_text("3.11\n")
     (broken / "uv.lock").write_text("")
+    (broken / "CLAUDE.md").write_text("# not a real checkout\n")
     (broken / "lib").mkdir()
     (broken / "scripts").mkdir()
     with pytest.raises(AssertionError, match="did not build"):
