@@ -100,16 +100,25 @@ claude-run.py validate    --input PACKET
      planted pack that shadows an existing object, or a rewritten commit-graph
      that changes parent lists, is not detected, because a sibling's `gc`
      rewrites both in ordinary work.
-   - **What still refuses in ordinary work:** a fingerprint taken inside the
-     brief window of a sibling's `git worktree add` (an entry without its
-     `commondir` yet), removing a worktree that carries a
-     `config.worktree` (the fingerprint cannot tell that from deleting the file
-     to drop a setting), a sibling with any rebase in progress (the
-     default backend writes a todo list for every `git rebase` and
-     `pull --rebase`), a `git am`, or a multi-commit cherry-pick or revert, and,
-     with rerere enabled, a sibling `gc` that prunes `rr-cache`, a deepening or unshallowing fetch in a shallow clone,
-     and a sibling resolving a conflict with rerere enabled. These are rare and
-     fail closed.
+   - **What still refuses in ordinary work (known limits):** these bind on
+     purpose, because the released set is an allowlist of state proven
+     sibling-only, and widening it is a follow-up decision:
+     - a sibling with any rebase in progress. The default backend writes a todo
+       list for every `git rebase` and `pull --rebase`, so under `pull.rebase`
+       or `branch.autoSetupRebase` that includes a routine `git pull`. The same
+       applies to a `git am`, a multi-commit cherry-pick or revert, and, with
+       rerere enabled, a sibling `gc` that prunes `rr-cache`. In a parallel wave
+       that rebases onto main, this is common, not rare;
+     - in a Git LFS repository, a sibling writing the shared `lfs/` store;
+     - a `branch.<other>.*` key other than the four released ones, such as a key
+       an editor writes;
+     - a fingerprint taken inside the brief window of a sibling's
+       `git worktree add` (an entry without its `commondir` yet);
+     - removing a worktree that carries a `config.worktree`, because the
+       fingerprint cannot tell that from deleting the file to drop a setting;
+     - a deepening or unshallowing fetch in a shallow clone.
+
+     Each one fails closed.
 5. **Stream & process supervision** (`stream`): strict UTF-8 decoding for
    accepted streams (with tolerant decoding preserved for egress observation),
    strict unique-key NDJSON `stream-json` verification (single `init` and
