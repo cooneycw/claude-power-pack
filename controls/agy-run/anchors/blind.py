@@ -41,14 +41,14 @@ def _read_measured_versions() -> list[str]:
     raise RuntimeError(f"AGY_MEASURED_VERSIONS literal tuple not found in {source_path}")
 
 
-_MEASURED_VERSIONS = _read_measured_versions()
-_NEWEST_VERSION = _MEASURED_VERSIONS[-1]
 # run-case.py stages the real runner with a multi-member set; the anchor hears the same
-# members through this variable so its observable output matches on GOOD cases.
+# members through this variable so its observable output matches on GOOD cases. The
+# newest member is taken AFTER the extension, as the staged runner's is (#2220 pass 1).
 _MEASURED_VERSIONS = list(dict.fromkeys([
-    *_MEASURED_VERSIONS,
+    *_read_measured_versions(),
     *(v for v in os.environ.get("AGY_BLIND_EXTRA_MEASURED_VERSIONS", "").split(",") if v),
 ]))
+_NEWEST_VERSION = _MEASURED_VERSIONS[-1]
 _VERSION_TOKEN_RE = re.compile(r"\A[0-9]+(?:\.[0-9]+){1,3}(?:[-+][A-Za-z0-9.-]{1,32})?\Z")
 
 
@@ -66,7 +66,8 @@ def _probe_version(agy: str) -> tuple[str, bool]:
     if not measured:
         sys.stderr.write(
             f"AGY_RUN_WARNING: agy version {found!r} is not in measured versions "
-            f"({', '.join(_MEASURED_VERSIONS)}); running an unmeasured CLI (blind anchor)\n"
+            f"({', '.join(_MEASURED_VERSIONS)}); running an unmeasured CLI (the measured set is evidence, "
+            "not a gate)\n"
         )
     return found, measured
 

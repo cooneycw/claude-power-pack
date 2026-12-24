@@ -1725,6 +1725,14 @@ def _drift(capfd, raw: str) -> str:
     out, err = capfd.readouterr()
     assert facts["session_id"] == "11111111-2222-3333-4444-555555555555"
     assert out == "", out
+    # Ignored metadata must not reach the answer, tools or any other fact (#2220 Codex
+    # pass 1): the same stream without the rate_limit_event yields identical facts.
+    clean = "".join(line + "\n" for line in raw.splitlines()
+                    if not line.strip() or json.loads(line).get("type") != "rate_limit_event")
+    assert clean != raw, "precondition: the stream carried a rate_limit_event"
+    clean_facts = claude_run.parse_stream(clean)
+    capfd.readouterr()
+    assert facts == clean_facts
     lines = err.splitlines()
     assert lines and all(line.startswith("CLAUDE_RUN_WARNING: ") for line in lines), err
     return " | ".join(lines)

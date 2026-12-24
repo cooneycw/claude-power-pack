@@ -3371,3 +3371,42 @@ def test_2220_malformed_version_output_still_refuses(tmp_path, output):
     assert not agy_run.is_version_token(output)
     with pytest.raises(agy_run.Refused, match="malformed or unrecognised|failed|exited"):
         agy_run.check_version(str(fake), ENV, tmp_path)
+
+
+@pytest.mark.parametrize("drop", [("agy_version",), ("agy_version_measured",),
+                                  ("agy_version", "agy_version_measured")],
+                         ids=["no-version", "no-flag", "neither"])
+def test_2220_ask_packet_requires_both_version_fields(repo, tmp_path, drop):
+    """Codex pass 1 HIGH: deleting the version fields must not skip the binding."""
+    fake = make_fake(tmp_path, version=_UNMEASURED_2220)
+    packet = agy_run.run(plan(repo, fake), ENV).packet
+    agy_run.validate_packet(packet)
+    stripped = {k: v for k, v in packet.items() if k not in drop}
+    assert all(k not in stripped for k in drop), "precondition: the fields are gone"
+    with pytest.raises(agy_run.Refused, match="agy_version"):
+        agy_run.validate_packet(stripped)
+
+
+@pytest.mark.parametrize("flag", [0, 1, "false", None], ids=["int-0", "int-1", "str", "none"])
+def test_2220_version_flag_must_be_a_strict_bool(repo, tmp_path, flag):
+    fake = make_fake(tmp_path, version=_UNMEASURED_2220)
+    packet = agy_run.run(plan(repo, fake), ENV).packet
+    with pytest.raises(agy_run.Refused, match="agy_version_measured disagrees"):
+        agy_run.validate_packet(dict(packet, agy_version_measured=flag))
+
+
+@pytest.mark.parametrize("drop", [("agy_version",), ("agy_version_measured",),
+                                  ("agy_version", "agy_version_measured")],
+                         ids=["no-version", "no-flag", "neither"])
+def test_2220_exec_packet_requires_both_version_fields(tmp_path, drop):
+    fake = make_fake(tmp_path, version=_UNMEASURED_2220)
+    work = tmp_path / "exec-work"
+    work.mkdir()
+    packet = agy_run.run_exec(
+        agy_run.ExecPlan(cwd=work, prompt_text="go", output=tmp_path / "exec.json", agy=str(fake)),
+        _fake_path_env(fake),
+    ).packet
+    stripped = {k: v for k, v in packet.items() if k not in drop}
+    assert all(k not in stripped for k in drop), "precondition: the fields are gone"
+    with pytest.raises(agy_run.Refused, match="agy_version"):
+        agy_run.validate_exec_packet(stripped)

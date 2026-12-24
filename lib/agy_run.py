@@ -1412,12 +1412,12 @@ def validate_packet(packet: dict) -> None:
         raise Refused("packet has no answer")
     if not re.fullmatch(r"[0-9a-f]{40,64}", str((packet.get("source") or {}).get("head"))):
         raise Refused("packet has no source head")
-    if "agy_version" in packet or "agy_version_measured" in packet:
-        # #2220: the version is recorded, and whether it was measured is bound to it.
-        if not is_version_token(packet.get("agy_version")):
-            raise Refused("packet agy_version must be a well-formed version")
-        if packet.get("agy_version_measured") is not version_is_measured(packet.get("agy_version")):
-            raise Refused("packet agy_version_measured disagrees with agy_version")
+    # #2220: every packet records which CLI ran and whether that version was measured;
+    # neither field may be omitted, and the flag is bound to the measured set.
+    if not is_version_token(packet.get("agy_version")):
+        raise Refused("packet agy_version must be a well-formed version")
+    if packet.get("agy_version_measured") is not version_is_measured(packet.get("agy_version")):
+        raise Refused("packet agy_version_measured disagrees with agy_version")
 
 
 def check_runtime_evidence_adapter() -> dict[str, Any]:

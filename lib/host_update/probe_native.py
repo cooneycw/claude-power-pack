@@ -73,11 +73,18 @@ def _agy(env: dict[str, str]) -> str:
 def _pinned(agy: str, env: dict[str, str], cwd: Path) -> str:
     try:
         return agy_run.check_version(agy, env, cwd)
-    except agy_run.Refused:
-        raise ProbeFailed(
-            "agy --version did not report a well-formed version "
-            f"(measured: {agy_run.measured_versions_label()})"
-        ) from None
+    except agy_run.Refused as exc:
+        label = agy_run.measured_versions_label()
+        # Closed diagnostics only: which of agy-run's own fixed refusals fired is
+        # named, never anything agy printed (#2220 pass 1: an unsuccessful run is
+        # not version-format drift).
+        if str(exc).startswith("agy --version exited non-zero"):
+            raise ProbeFailed(f"agy --version exited non-zero (measured: {label})") from None
+        if str(exc).startswith("agy --version output is malformed"):
+            raise ProbeFailed(
+                f"agy --version did not report a well-formed version (measured: {label})"
+            ) from None
+        raise ProbeFailed(f"agy --version could not be run (measured: {label})") from None
 
 
 def version(binding: Binding) -> dict[str, Any]:

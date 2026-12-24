@@ -148,7 +148,12 @@ exactly one stderr line, `AGY_RUN_WARNING: agy version 'X' is not in measured
 versions (...); running an unmeasured CLI (the measured set is evidence, not a
 gate)`, never anything on stdout or in a packet's text fields, and every packet
 records `agy_version` with `agy_version_measured` (a boolean the validators bind
-to the set) so a consumer that needs a measured CLI can check it. Non-zero or
+to the set) so a consumer that needs a measured CLI can check it. The PACKET records
+the version; a counter-model RECEIPT built on an agy conversation does not, because
+its evidence is agy's own transcript, which carries no CLI version (unlike the
+delegated `harness_version` that qwen-code and opencode streams report). A receipt
+consumer therefore cannot yet require a measured agy version (#2220, follow-up
+filed by the orchestrator). Non-zero or
 malformed `--version` output still refuses, as do a missing login, a missing
 sandbox flag, an unparseable stream, an unknown event type, an unknown tool and
 an unknown step state. Every member of

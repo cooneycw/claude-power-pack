@@ -167,6 +167,11 @@
       "expect": "GOOD"
     },
     {
+      "name": "good-status-in-set-multi-member",
+      "input": "cases/good-status-in-set-multi-member",
+      "expect": "GOOD"
+    },
+    {
       "name": "bad-status-adapter-unavailable",
       "input": "cases/bad-status-adapter-unavailable",
       "expect": "BAD"
@@ -188,7 +193,7 @@
       "sha": "-",
       "origin": "new read-only Antigravity runner boundary, #2023",
       "path": "anchors/blind.py",
-      "sha256": "7346426ca634fadc1c27b12598f6e01b540f0f12e64057c545e8f22afbe077e2",
+      "sha256": "833c3cd1e6086ff66c99ea82ec451017556c0a3f55a5e5c673b66b7bf3f3d503",
       "why": "Constructed layer-free runner because the agy-run gate is new. It keeps the exact answered signal and packet shape but applies no pin, deny settings, snapshot, observation or stream check, so every BAD case proves the real gate refuses what an unguarded runner would answer."
     }
   ]

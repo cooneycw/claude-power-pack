@@ -1,8 +1,8 @@
 """Run the actual claude-run.py gate against one committed case (#2061).
 
 GOOD: the gate answered (exit 0, valid claude-run/1 packet). A case naming
-      ``expect_warning`` also needs each named CLAUDE_RUN_WARNING line on stderr,
-      none on stdout, and no ``forbid_refusal`` marker anywhere (#2220).
+      ``expect_warning`` also needs its CLAUDE_RUN_WARNING lines on stderr exactly
+      (no duplicate or extra), none on stdout, and no ``forbid_refusal`` marker anywhere (#2220).
 BAD:  the gate refused (exit 3) FOR THIS CASE'S REASON, wrote NO packet,
       leaked NO forbidden marker on stdout or stderr, and satisfied any
       timing or side-effect witness.
@@ -118,15 +118,14 @@ with tempfile.TemporaryDirectory(prefix="claude-run-control-") as tmp:
     # stdout (which parsers read), and no forbidden value anywhere.
     expect_warning = case.get("expect_warning", [])
     expect_warning = [expect_warning] if isinstance(expect_warning, str) else list(expect_warning)
-    stderr_lines = result.stderr.splitlines()
-    if expect_warning:
-        warning_ok = (
-            all(w in stderr_lines for w in expect_warning)
-            and "CLAUDE_RUN_WARNING" not in result.stdout
-            and forbid_ok
-        )
-    else:
-        warning_ok = not any(line.startswith("CLAUDE_RUN_WARNING") for line in stderr_lines)
+    # The COMPLETE list of warning lines must equal the fixture's (no duplicate, no extra),
+    # stdout never carries one, and a warning case leaks no forbidden marker (#2220 pass 1).
+    warned = [line for line in result.stderr.splitlines() if "CLAUDE_RUN_WARNING" in line]
+    warning_ok = (
+        "CLAUDE_RUN_WARNING" not in result.stdout
+        and warned == expect_warning
+        and (forbid_ok if expect_warning else True)
+    )
 
     expected_head = git(target_root, "rev-parse", "HEAD")
     expected_root = str(target_root.resolve())

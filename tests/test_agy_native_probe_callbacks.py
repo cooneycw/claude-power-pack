@@ -37,7 +37,8 @@ with open(os.path.join(state, "argv.jsonl"), "a") as log:
 args = sys.argv[1:]
 if args == ["--version"]:
     print(open(os.path.join(state, "version")).read().strip())
-    sys.exit(0)
+    exit_path = os.path.join(state, "version_exit")
+    sys.exit(int(open(exit_path).read()) if os.path.exists(exit_path) else 0)
 if args == ["--help"]:
     sys.stdout.write(open(os.path.join(state, "help")).read())
     sys.exit(int(open(os.path.join(state, "help_exit")).read()))
@@ -140,6 +141,18 @@ def test_unmeasured_version_is_reported_not_failed(fake, capfd):
     (fake.state / "version").write_text(f"{next_ver}\n")
     assert pn.version(BINDING) == {"version": next_ver, "measured": False}
     assert f"'{next_ver}' is not in measured versions" in capfd.readouterr().err
+    assert fake.argv() == [["--version"]]
+
+
+def test_nonzero_version_exit_is_named_apart_from_malformed_output(fake):
+    """#2220 Codex pass 1: a measured version printed by a failing --version is an
+    unsuccessful run, not format drift; both diagnostics stay closed text."""
+    newest = pn.agy_run.AGY_MEASURED_VERSIONS[-1]
+    (fake.state / "version").write_text(f"{newest}\n")
+    (fake.state / "version_exit").write_text("1")
+    label = re.escape(pn.agy_run.measured_versions_label())
+    with pytest.raises(pn.ProbeFailed, match=rf"\Aagy --version exited non-zero \(measured: {label}\)\Z"):
+        pn.version(BINDING)
     assert fake.argv() == [["--version"]]
 
 

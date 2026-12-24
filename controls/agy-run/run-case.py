@@ -8,8 +8,9 @@ anchor.
 
 GOOD: the gate answered/completed/reported ready (exit 0, passing full
       production validators plus case-specific assertions on GOOD cases).
-      A case naming ``expect_warning`` is GOOD only when a stderr line starts
-      with it, no AGY_RUN_WARNING reaches stdout, and the packet or status records
+      A case naming ``expect_warning`` (a list of complete lines) is GOOD only
+      when the stderr warning lines equal it exactly, no AGY_RUN_WARNING reaches
+      stdout, and the packet or status records
       ``expect_version`` as unmeasured (#2220: the measured set is evidence, not
       a gate, so an unmeasured CLI runs, but never silently).
 BAD:  the gate refused/reported not_ready (exit 3) FOR THIS CASE'S REASON
@@ -119,7 +120,9 @@ def _resolve_case_versions(raw_case: dict) -> tuple[dict, list[str]]:
         elif isinstance(ref, list):
             resolved["refusal"] = [_resolve_prose_tokens(str(x), all_tokens) for x in ref]
     if "expect_warning" in raw_case:
-        resolved["expect_warning"] = _resolve_prose_tokens(str(raw_case["expect_warning"]), all_tokens)
+        resolved["expect_warning"] = [
+            _resolve_prose_tokens(str(line), all_tokens) for line in raw_case["expect_warning"]
+        ]
     if "expect_version" in raw_case:
         resolved["expect_version"] = _resolve_exact_version_token(str(raw_case["expect_version"]), base_tokens)
     if "status_check" in raw_case:
@@ -384,12 +387,10 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp_str:
     # stderr line; stdout (which parsers read) never carries it.
     expect_warning = case.get("expect_warning")
     expect_version = case.get("expect_version")
-    stderr_lines = result.stderr.splitlines()
-    if expect_warning is not None:
-        stderr_warned = any(line.startswith(expect_warning) for line in stderr_lines)
-    else:
-        stderr_warned = not any(line.startswith("AGY_RUN_WARNING") for line in stderr_lines)
-    warning_ok = "AGY_RUN_WARNING" not in result.stdout and stderr_warned
+    # The COMPLETE list of warning lines must equal the fixture's: no prefix match, no
+    # duplicate, no extra diagnostic, and none at all on stdout (#2220 Codex pass 1).
+    warned = [line for line in result.stderr.splitlines() if "AGY_RUN_WARNING" in line]
+    warning_ok = "AGY_RUN_WARNING" not in result.stdout and warned == list(expect_warning or [])
 
     def _records_unmeasured(version, measured_flag):
         if expect_version is None:
