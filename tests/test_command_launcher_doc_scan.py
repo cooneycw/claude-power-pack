@@ -161,10 +161,50 @@ def _quoted_code(text: str, start: int) -> str:
         while end < len(rest) and not (rest[end] == quote and rest[end - 1] != "\\"):
             end += 1
         body = rest[1:end]
+        if quote == '"' and not ansi_c:
+            # What the shell hands python: \" \\ \$ \` lose their backslash inside double quotes.
+            body = re.sub(r'\\(["\\$`])', r"\1", body)
         if ansi_c:
             body = body.replace("\\n", "\n").replace("\\t", "\t").replace("\\'", "'").replace("\\\\", "\\")
         return body
     return rest.split("\n", 1)[0]
+
+
+#: uv's own module form: `uv run [options] -m lib.x`, with no python word at all.
+_UV_MODULE = re.compile(r"(?<![\w./-])uv[\"']?[ \t]+run\b(?P<middle>[^\n;&|]*?)[ \t]-m[ \t]*[\"']?lib\.")
+_PYTHON_WORD = re.compile(rf"(?<![\w.-]){_INTERPRETER}(?![\w-])")
+#: A quoted flag is still the flag: `python "-m" lib.x`, `python '-c' '...'`.
+_QUOTED_FLAG = re.compile(r"""(?<=[ \t])(["'])(-[A-Za-z]+)\1(?=[ \t])""")
+
+
+def quoted_at(text: str, position: int) -> bool:
+    """Whether `position` sits inside quoted TEXT rather than at a place the
+    shell would run a command. A `$( ... )` opened inside double quotes is a
+    command position again, so the walk keeps a stack of contexts."""
+    stack: list[str] = []
+    index = 0
+    while index < position:
+        char = text[index]
+        top = stack[-1] if stack else ""
+        if top == "'":
+            if char == "'":
+                stack.pop()
+        elif char == "\\" and index + 1 < position:
+            index += 1
+        elif char == "'" and top != '"':
+            stack.append("'")
+        elif char == '"':
+            if top == '"':
+                stack.pop()
+            else:
+                stack.append('"')
+        elif char == "$" and text[index + 1:index + 2] == "(":
+            stack.append("(")
+            index += 1
+        elif char == ")" and top == "(":
+            stack.pop()
+        index += 1
+    return bool(stack) and stack[-1] in ("'", '"')
 
 
 def scan(markdown: str, label: str) -> tuple[int, list[str]]:
@@ -172,7 +212,14 @@ def scan(markdown: str, label: str) -> tuple[int, list[str]]:
     launches = 0
     findings: list[str] = []
     for line, text in shell_text(markdown):
+        text = _QUOTED_FLAG.sub(lambda found: found.group(2), text)
         for launch in _LAUNCH.finditer(text):
+            # Judge the command word from where it begins: its own opening quote, if it has one.
+            word = launch.start("path")
+            if text[word - 1:word] in ('"', "'"):
+                word -= 1
+            if quoted_at(text, word):
+                continue  # displayed text (an echo, a message), not an execution
             if launch.group("path") in LAUNCHER_PATHS:
                 launches += 1
             else:
@@ -183,6 +230,10 @@ def scan(markdown: str, label: str) -> tuple[int, list[str]]:
         for match in _DIRECT_CODE.finditer(text):
             if imports_lib(_quoted_code(text, match.end())):
                 findings.append(f"{label}: block at line {line}: direct `-c` code importing lib")
+        for match in _UV_MODULE.finditer(text):
+            # `uv run ... python -m lib.x` is already a direct module launch above.
+            if not _PYTHON_WORD.search(match.group("middle")):
+                findings.append(f"{label}: block at line {line}: direct uv module launch `{match.group(0).strip()}...`")
     return launches, findings
 
 
@@ -230,6 +281,11 @@ def _doc(body: str) -> str:
     "'/usr/bin/python3' -c 'import lib.creds'",
     "python -c $'import lib.creds'",
     "python -c $'import json\\nfrom lib import creds'",
+    'uv run --project "$CPP_DIR" -m lib.creds list',
+    'PYTHONPATH="$CPP_DIR" uv run --python 3.11 --project "$CPP_DIR" -m "lib.creds" list',
+    'python "-m" lib.creds list',
+    "python '-c' 'import lib.creds'",
+    'python -c "import lib.creds; print(\\"x\\")"',
 ])
 def test_scan_reports_every_direct_launch_shape(body: str) -> None:
     launches, findings = scan(_doc(body), "bad.md")
@@ -246,6 +302,12 @@ def test_scan_reports_every_direct_launch_shape(body: str) -> None:
     ("python3 -c 'import json, sys; print(json.load(sys.stdin))'", 0),
     ("python -c 'print(\"please import lib.creds\")'", 0),
     ('python -c "x = \'from lib import creds\'"', 0),
+    ('python -c "print(\\"please import lib.creds\\")"', 0),
+    ("uv run --project \"$CPP_DIR\" pytest -m 'not slow'", 0),
+    ("uv run -m pytest tests/test_lib.py", 0),
+    ("echo 'example; \"$CPP_DIR/scripts/cpp-python.sh\" -m lib.creds list'", 0),
+    ('echo "then run; \\"$CPP_DIR/scripts/cpp-python.sh\\" -m lib.creds list"', 0),
+    ('echo "$("$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd detect --quiet)"', 1),
     ('git commit -m "lib.cicd: tidy"', 0),
     ("python3 scripts/check.py -m lib.cicd", 0),
     ('echo "$CPP_DIR/scripts/cpp-python.sh" -m lib.creds list', 0),
@@ -275,6 +337,9 @@ def test_scan_ignores_prose_and_non_shell_fences_and_says_so() -> None:
     'python -m "lib.creds" list',
     "python -X utf8 -c 'import lib.creds'",
     '"$CPP_DIR/script/cpp-python.sh" -m lib.creds list',
+    'uv run --project "$CPP_DIR" -m lib.creds list',
+    'python "-m" lib.creds list',
+    "python '-c' 'import lib.creds'",
 ])
 def test_a_bad_line_beside_a_good_launcher_line_is_still_reported(direct: str) -> None:
     """An existing correct invocation must not hide a second, wrong one."""
@@ -452,3 +517,25 @@ def test_agy_package_keeps_a_launcher_block_runnable(tmp_path: Path, owned_cpp_c
     result = run_block(blocks[0], consumer, env)
     assert result.returncode == 0 and "launcher_probe_2233" in result.stdout, result.stdout + result.stderr
     assert not sentinel.exists()
+
+
+def test_a_displayed_launcher_line_cannot_stand_in_for_a_removed_launch() -> None:
+    """Replacing a real invocation with an echo of one must lower the count."""
+    real = '"$CPP_DIR/scripts/cpp-python.sh" -m lib.creds list'
+    shown = "echo 'example; \"$CPP_DIR/scripts/cpp-python.sh\" -m lib.creds list --project p'"
+    assert scan(_doc(real + "\n" + real + " --project p"), "two.md") == (2, [])
+    assert scan(_doc(real + "\n" + shown), "one.md") == (1, [])
+
+
+@pytest.mark.parametrize("text, position_of, quoted", [
+    ("echo 'a; b'", "b", True),
+    ('echo "a; b"', "b", True),
+    ('echo "$(b)"', "b", False),
+    ("echo \"$(printf '%s' b)\"", "b", False),  # an argument, but inside $( ), where commands run
+    ("echo \"$(printf 'b')\"", "b", True),
+    ("a='x'; b", "b", False),
+    ('echo "it\\"s; b"', "b", True),
+    ("echo 'x' \"y\" b", "b", False),
+])
+def test_quoted_at_follows_the_shell_quoting_stack(text: str, position_of: str, quoted: bool) -> None:
+    assert quoted_at(text, text.rindex(position_of)) is quoted
