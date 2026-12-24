@@ -20,17 +20,33 @@ while [ -h "$SRC" ]; do
 done
 SCRIPTS_DIR="$(cd -P "$(dirname "$SRC")" && pwd)"
 REPO_ROOT="$(dirname "$SCRIPTS_DIR")"
-export PYTHONPATH="${REPO_ROOT}${PYTHONPATH:+:$PYTHONPATH}"
+# The import path is CPP's checkout and nothing else (issue #2223). This wrapper is called
+# from ANY working directory, and `python -m` puts that directory first on the import path:
+# a project's own lib/cpp_memory.py would run in place of CPP's. So the caller's PYTHONPATH
+# is not inherited, and every launch below keeps the working directory off the path.
+export PYTHONPATH="${REPO_ROOT}"
+
+# Start lib.cpp_memory with the given interpreter. -P (Python 3.11+) drops the working
+# directory from the import path. An older interpreter has no -P: it runs isolated (-I, which
+# also ignores PYTHONPATH and the user site), with the checkout put on the path by hand.
+run_ledger() {
+  local py="$1"
+  shift
+  if "$py" -P -c pass 2>/dev/null; then
+    exec "$py" -P -m lib.cpp_memory "$@"
+  fi
+  exec "$py" -I -c 'import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); runpy.run_module("lib.cpp_memory", run_name="__main__", alter_sys=True)' "$REPO_ROOT" "$@"
+}
 
 # Python selection order:
 #   1. $CPP_MEMORY_PYTHON  - explicit interpreter (must have psycopg)
 #   2. uv                  - fetches psycopg on demand, no persistent install
 #   3. system python3      - fail-open (local fallback if psycopg absent)
 if [ -n "${CPP_MEMORY_PYTHON:-}" ]; then
-  exec "$CPP_MEMORY_PYTHON" -m lib.cpp_memory "$@"
+  run_ledger "$CPP_MEMORY_PYTHON" "$@"
 elif command -v uv >/dev/null 2>&1; then
   exec uv run --no-project --python 3.11 --with 'psycopg[binary]>=3.1' -- \
-    python -m lib.cpp_memory "$@"
+    python -P -m lib.cpp_memory "$@"
 else
-  exec python3 -m lib.cpp_memory "$@"
+  run_ledger python3 "$@"
 fi
