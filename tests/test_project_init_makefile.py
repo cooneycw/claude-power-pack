@@ -38,8 +38,12 @@ def environment(tmp_path: Path, *, fail: bool = False) -> tuple[dict[str, str], 
         # without asking uv to create another environment or fetch dependencies.
         stub.write_text(f"#!{sys.executable}\n" + """import os, sys
 assert sys.argv[1:3] == ['run', '--project'], sys.argv
-assert sys.argv[4] == 'python', sys.argv
-os.execv(sys.executable, [sys.executable, *sys.argv[5:]])
+# #2223: the step starts uv through CPP's launcher, which asks uv to run its small bash shim;
+# the shim then starts $VIRTUAL_ENV/bin/python. Stand in for uv by naming this interpreter's
+# environment and running that same shim, so the launcher's own last hop is still exercised.
+assert os.path.basename(sys.argv[4]) == 'bash' and sys.argv[5] == '-c', sys.argv
+os.environ['VIRTUAL_ENV'] = sys.prefix
+os.execv(sys.argv[4], sys.argv[4:])
 """)
     stub.chmod(0o755)
     env = {**os.environ, "PATH": str(binary) + os.pathsep + os.environ["PATH"]}

@@ -1,4 +1,5 @@
 #!/bin/bash
+#: HOST-SURFACE: none - writes nothing itself; uv may create or repair CPP's environment in the checkout (or the --uv-env directory) and fill its cache
 # cpp-python.sh - the one audited launcher for CPP's own Python modules (issue #2233).
 #
 # Command documents run CPP modules while standing inside a consumer repository.
