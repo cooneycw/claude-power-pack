@@ -53,6 +53,10 @@ _COMMON_NAMES = frozenset({
 #: Root refs (HEAD, ORIG_HEAD, MERGE_HEAD, BISECT_EXPECTED_REV, ...): all-caps names.
 _ROOT_REF_RE = re.compile(r"\A[A-Z][A-Z0-9_]*\Z")
 _SUBMODULE_DEPTH = 8
+#: Refs git keeps per worktree (this checkout's bisect and rewrite state).
+_PER_WORKTREE_REF_DIRS = ("refs/bisect", "refs/worktree", "refs/rewritten")
+#: Suffixes git uses for a lock or temp file of a top-level git-dir name.
+_TEMP_SUFFIXES = (".lock", ".new")
 
 
 #: What the fingerprint binds, by component, with why. A test pins both tables
@@ -97,6 +101,10 @@ RELEASED: dict[str, str] = {
     "bookkeeping": (
         "FETCH_HEAD of another checkout, rr-cache, lfs/, description, branches/, remotes/, gc.log, gc.pid, "
         "locks, and a submodule's objects, refs, logs and FETCH_HEAD"
+    ),
+    "unknown common-dir names": (
+        "a directory such as team-hooks/ git does not read unless configured; once core.hooksPath names it, "
+        "it is this checkout's hooks directory and bound"
     ),
     "embedded .git": "an untracked embedded repository's own store (its working files stay bound)",
     "outside hook targets": "a hook symlink's target outside the repository is bound by link text, never read",
@@ -577,8 +585,8 @@ def _git_path(root: Path, name: str) -> Path:
 
 
 def _git_dirs(root: Path) -> tuple[Path, Path]:
-    git_dir = Path(_git(root, "rev-parse", "--absolute-git-dir").strip())
-    common = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-common-dir").strip())
+    git_dir = Path(_git(root, "rev-parse", "--absolute-git-dir").removesuffix("\n"))
+    common = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-common-dir").removesuffix("\n"))
     return git_dir, common
 
 
@@ -606,6 +614,20 @@ def _hash_tree(digest: Any, label: str, top: Path, skip: Any = None) -> None:
         for name in sorted(filenames):
             if skip is None or not skip(prefix + name):
                 _hash_path_entry(digest, f"{label}:F:{prefix}{name}", Path(dirpath) / name)
+
+
+def _entry_shape(path: Path) -> bytes:
+    """An entry's kind and mode, and a symlink's text; never a regular file's bytes."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return b"absent"
+    except OSError:
+        raise Refused("source checkout contains unreadable git metadata") from None
+    shape = f"{stat.S_IFMT(st.st_mode):o}:{stat.S_IMODE(st.st_mode):o}".encode()
+    if stat.S_ISLNK(st.st_mode):
+        shape += b":" + os.fsencode(os.readlink(path))
+    return shape
 
 
 def _scoped_config(root: Path, own_branch: str | None) -> bytes:
@@ -706,7 +728,7 @@ def _initialized_submodules(root: Path) -> list[str]:
         if not (sub / ".git").exists() or sub.is_symlink():
             continue
         proc = _run_git(sub, ("rev-parse", "--show-toplevel"), ok=(0, 128))
-        if proc.returncode == 0 and Path(proc.stdout.decode(errors="replace").strip()) == sub.resolve():
+        if proc.returncode == 0 and Path(os.fsdecode(proc.stdout.removesuffix(b"\n"))) == sub.resolve():
             paths.append(rel)
     return paths
 
@@ -734,8 +756,13 @@ def _own_gitdir(digest: Any, git_dir: Path, common: Path) -> None:
     that are not shared; root refs are in the ``refs`` component.
     """
     def released(rel: str) -> bool:
-        top = rel.split("/", 1)[0]
-        return top in ("logs", "reftable") or rel.endswith(".lock")
+        return rel.split("/", 1)[0] in ("logs", "reftable")
+
+    def shared(name: str) -> bool:
+        stem = name
+        for suffix in _TEMP_SUFFIXES:
+            stem = stem.removesuffix(suffix)
+        return stem in _COMMON_NAMES
 
     if git_dir != common:
         _hash_tree(digest, "GITDIR", git_dir, skip=lambda rel: released(rel) or _ROOT_REF_RE.match(rel) is not None)
@@ -745,7 +772,7 @@ def _own_gitdir(digest: Any, git_dir: Path, common: Path) -> None:
     except OSError:
         raise Refused("source checkout contains unreadable git metadata") from None
     for name in names:
-        if name in _COMMON_NAMES or name.endswith(".lock") or _ROOT_REF_RE.match(name):
+        if shared(name) or _ROOT_REF_RE.match(name):
             continue
         _hash_tree(digest, f"OWN:{name}", common / name, skip=released)
 
@@ -753,11 +780,12 @@ def _own_gitdir(digest: Any, git_dir: Path, common: Path) -> None:
 def _head_state(root: Path, git_dir: Path) -> tuple[str, str, str | None, bytes]:
     head = _git(root, "rev-parse", "--verify", "HEAD^{commit}").strip()
     proc = _run_git(root, ("symbolic-ref", "-q", "HEAD"), ok=(0, 1))
-    head_ref = proc.stdout.decode(errors="replace").strip()
+    # Only the line terminator: a branch name may end in other whitespace (U+00A0).
+    head_ref = os.fsdecode(proc.stdout.removesuffix(b"\n"))
     own_branch = head_ref[len("refs/heads/"):] if head_ref.startswith("refs/heads/") else None
     digest = hashlib.sha256()
     _frame(digest, b"COMMIT", head.encode())
-    _frame(digest, b"SYMREF", head_ref.encode())
+    _frame(digest, b"SYMREF", os.fsencode(head_ref))
     _frame(digest, b"HEAD_FILE", _read_git_file(git_dir / "HEAD", "HEAD"))
     if head_ref:
         _frame(digest, b"BRANCH", _git_bytes(root, "for-each-ref", "--format=%(objectname)", head_ref))
@@ -773,7 +801,7 @@ def _submodule_digest(root: Path, inside: tuple[Path, ...], depth: int) -> bytes
         sub_git_dir, _sub_common = _git_dirs(sub)
         head, head_ref, own_branch, _ = _head_state(sub, sub_git_dir)
         _frame(digest, b"SUBMODULE", os.fsencode(rel))
-        _frame(digest, b"SUB_HEAD", f"{head} {head_ref}".encode())
+        _frame(digest, b"SUB_HEAD", os.fsencode(f"{head} {head_ref}"))
         _frame(digest, b"SUB_STATUS", _git_bytes(sub, "status", "--porcelain=v1", "-z", "--untracked-files=all"))
         _steering(digest, sub, own_branch, inside + (sub_git_dir,))
         _substitution(digest, sub)
@@ -832,10 +860,20 @@ def source_fingerprint(root: Path) -> dict[str, Any]:
     refs = hashlib.sha256()
     for ref_name, ref_value in _root_ref_values(root, git_dir):
         _frame(refs, ref_name, ref_value)
+    # Per-worktree refs (bisect, rewrite state): by value whatever the backend,
+    # and as files (a lock included) where git keeps them for this checkout.
+    _frame(refs, b"PER_WORKTREE_REFS", _git_bytes(
+        root, "for-each-ref", "--format=%(objectname) %(refname)", *(f"{d}/" for d in _PER_WORKTREE_REF_DIRS)))
+    for ref_dir in _PER_WORKTREE_REF_DIRS:
+        _hash_tree(refs, f"REFS:{ref_dir}", _git_path(root, ref_dir))
     substitution = hashlib.sha256()
     _substitution(substitution, root)
     config = hashlib.sha256()
     _frame(config, b"CONFIG", _scoped_config(root, own_branch))
+    # The files' kind, mode and link text (never their bytes, whose released keys
+    # are filtered above), so a retarget to identical text (a planted pointer) shows.
+    for config_name in ("config", "config.worktree"):
+        _frame(config, os.fsencode(f"CONFIG_FILE:{config_name}"), _entry_shape(_git_path(root, config_name)))
     for info_name in ("info/attributes", "info/exclude", "info/sparse-checkout"):
         _hash_path_entry(config, f"INFO:{info_name}", _git_path(root, info_name))
     hooks = hashlib.sha256()

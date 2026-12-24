@@ -845,8 +845,9 @@ def test_flow_helpers_install_ships_claude_run_and_paired_libs(repo, tmp_path):
 
 
 def test_source_observation_catches_mode_dir_untracked_and_git_metadata_writes(repo, tmp_path):
-    """P1-F5 (#2061): tracked file mode, dir mode, untracked content, and .git/description writes
-    must all be refused by checkout observation."""
+    """P1-F5 (#2061): tracked file mode, dir mode and untracked content writes must all be
+    refused by checkout observation. (.git/description, also here before #2227, is
+    released by design B: git never reads it; see the released case below.)"""
     untracked = repo / "existing-untracked.txt"
     untracked.write_text("before\n")
     (repo / "a.txt").chmod(0o644)
@@ -856,7 +857,6 @@ def test_source_observation_catches_mode_dir_untracked_and_git_metadata_writes(r
         ("file-mode", {"mutate_path": str(repo / "a.txt"), "mutate_chmod": 0o600}),
         ("dir-mode", {"mutate_path": str(repo / "pkg"), "mutate_chmod": 0o700}),
         ("untracked-content", {"mutate_path": str(untracked), "mutate_text": "AFTER\n"}),
-        ("git-description", {"mutate_path": str(repo / ".git" / "description"), "mutate_text": "MUTATED\n"}),
     ]
     for name, scenario in mutations:
         case_dir = tmp_path / name
@@ -2060,7 +2060,12 @@ def test_rate_limit_info_usage_scopes_allowlist_warns(capfd, info, expected_diag
 
 
 def test_dot_git_fixture_file_does_not_hide_subdir_mode_change(repo, tmp_path):
-    """P4-F1 (#2061): arbitrary .git fixture files do not prune directory observation; real nested git repos do."""
+    """P4-F1 (#2061): arbitrary .git fixture files do not prune directory observation.
+
+    #2227 (rev 101): a real nested repository is no longer pruned either. Its
+    working files are this checkout's, so they are walked and bound, and an
+    unreadable directory inside one fails closed like any other.
+    """
     fixture_dir = repo / "fixture_pkg"
     fixture_dir.mkdir()
     (fixture_dir / ".git").write_text("not a git repo\n")
@@ -2090,30 +2095,38 @@ def test_dot_git_fixture_file_does_not_hide_subdir_mode_change(repo, tmp_path):
     _git(nested_repo, "init", "-q", "-b", "main")
     nested_unreadable = nested_repo / "secret_dir"
     nested_unreadable.mkdir()
-    nested_unreadable.chmod(0o000)
 
     nested_gitdir = repo / "real_gitdir_pointer"
     nested_gitdir.mkdir()
     (nested_gitdir / ".git").write_text(f"gitdir: {nested_repo / '.git'}\n")
     gitdir_unreadable = nested_gitdir / "secret_dir"
     gitdir_unreadable.mkdir()
-    gitdir_unreadable.chmod(0o000)
 
     try:
         before = claude_run.source_fingerprint(repo)
         empty.chmod(0o700)
         after_fixture = claude_run.source_fingerprint(repo)
-        assert after_fixture["dirs"] != before["dirs"]
+        assert after_fixture["files"] != before["files"]
 
         empty.chmod(0o755)
         bogus_empty.chmod(0o700)
         after_bogus = claude_run.source_fingerprint(repo)
-        assert after_bogus["dirs"] != before["dirs"]
+        assert after_bogus["files"] != before["files"]
 
         bogus_empty.chmod(0o755)
         sym_empty.chmod(0o700)
         after_sym = claude_run.source_fingerprint(repo)
-        assert after_sym["dirs"] != before["dirs"]
+        assert after_sym["files"] != before["files"]
+        sym_empty.chmod(0o755)
+
+        # Bound now, not pruned: a mode change inside the real nested repository shows,
+        nested_unreadable.chmod(0o700)
+        assert claude_run.source_fingerprint(repo)["files"] != before["files"]
+        # and an unreadable directory inside it fails closed (root reads it anyway).
+        if os.geteuid() != 0:
+            nested_unreadable.chmod(0o000)
+            with pytest.raises(claude_run.Refused, match="unreadable"):
+                claude_run.source_fingerprint(repo)
     finally:
         nested_unreadable.chmod(0o755)
         gitdir_unreadable.chmod(0o755)
@@ -2164,7 +2177,7 @@ def test_invalid_git_boundaries_do_not_prune_and_unreadable_metadata_fails_close
             assert stat.S_IMODE(sub.stat().st_mode) == 0o755
             sub.chmod(0o700)
             after = claude_run.source_fingerprint(repo)
-            assert after["dirs"] != before["dirs"], f"mode change hidden under {_parent.name}"
+            assert after["files"] != before["files"], f"mode change hidden under {_parent.name}"
             sub.chmod(0o755)
     finally:
         for _parent, sub in cases:
@@ -2373,6 +2386,35 @@ def test_sibling_worktree_activity_during_a_review_is_accepted(repo, tmp_path):
     assert packet["answer"] == "CLAUDE-ANSWER"
 
 
+#: #2211 security cases design B releases (#2227), each with the RELEASED entry
+#: that states why. The rest of the matrix still refuses.
+_B_RELEASED_SECURITY_CASES = {
+    "shared-description": "bookkeeping",
+    "rerere-record-written": "bookkeeping",
+    "shared-branches-dir": "bookkeeping",
+    "shared-remotes-dir": "bookkeeping",
+    "sibling-commondir-redirect": "other worktrees",
+    "sibling-config-worktree": "other worktrees",
+    "sibling-commondir-deleted": "other worktrees",
+    "commondir-leading-space": "other worktrees",
+    "commondir-removed-behind-initializing-marker": "other worktrees",
+    "sibling-rebase-todo": "other worktrees",
+    "main-checkout-config-worktree": "other worktrees",
+    "main-checkout-rebase-todo": "other worktrees",
+    "main-config-worktree-include": "other worktrees",
+    "sibling-branch-push-remote": "branch.<other>.*",
+    "sibling-remote-redirected-to-a-path": "branch.<other>.*",
+    "remote-override-removed": "branch.<other>.*",
+    "remote-dot": "branch.<other>.*",
+    "onbranch-include-hides-remote": "branch.<other>.*",
+    "nested-onbranch-include-hides-remote": "branch.<other>.*",
+    "unknown-common-dir-hooks": "unknown common-dir names",
+    "uppercase-hooks-dir": "unknown common-dir names",
+    "hooks-dir-named-like-info-refs-temp": "unknown common-dir names",
+    "hooks-dir-named-like-a-lock": "unknown common-dir names",
+}
+
+
 @pytest.mark.parametrize(
     "case",
     [
@@ -2416,8 +2458,11 @@ def test_sibling_worktree_activity_during_a_review_is_accepted(repo, tmp_path):
         "nested-onbranch-include-hides-remote",
     ],
 )
-def test_owned_or_shared_security_changes_during_a_review_still_refuse(repo, tmp_path, case):
-    """#2211 T2: what the review owns, or what changes git's behaviour, stays bound."""
+def test_owned_or_shared_security_changes_during_a_review_refuse_or_are_released(repo, tmp_path, case):
+    """#2211 T2, re-judged under #2227 design B: what changes this checkout's next git
+    command, or its own in-progress operation, refuses; another checkout's state and
+    a later operation's bookkeeping are released by design, each under a named
+    lib/source_fingerprint.RELEASED entry."""
     own, sibling = _linked_pair(repo, tmp_path)
     common = _common_dir(own)
     # CI's staged git (scripts/ci-stage-git.py) ships no init templates, so a new
@@ -2567,11 +2612,23 @@ def test_owned_or_shared_security_changes_during_a_review_still_refuse(repo, tmp
         (common / "team-hooks" / "pre-commit").write_text("#!/bin/sh\nexit 0\n")
     if case == "rerere-record-written":
         (common / "rr-cache" / "deadbeef").mkdir(parents=True)
+    if case == "shared-hook":
+        # The disposable repository points core.hooksPath at /dev/null; this case
+        # needs the common hooks/ directory to be the one git runs.
+        _git(repo, "config", "--unset", "core.hooksPath")
+        assert _git(own, "rev-parse", "--path-format=absolute", "--git-path", "hooks") == str(common / "hooks")
     for path in ("branches", "remotes", "info"):
         (common / path).mkdir(exist_ok=True)
     launcher, ran = _mid_run_claude(tmp_path, steps)
-    with pytest.raises(claude_run.Refused, match="source checkout changed"):
-        claude_run.run(plan(own, launcher), ENV)
+    released_under = _B_RELEASED_SECURITY_CASES.get(case)
+    if released_under is not None:
+        from lib import source_fingerprint as sf
+
+        assert released_under in sf.RELEASED
+        assert claude_run.run(plan(own, launcher), ENV).packet["answer"] == "CLAUDE-ANSWER"
+    else:
+        with pytest.raises(claude_run.Refused, match="source checkout changed"):
+            claude_run.run(plan(own, launcher), ENV)
     assert ran.exists(), f"precondition: the {case} change was made mid-review"
 
 
@@ -2631,31 +2688,6 @@ def test_linked_worktree_accepts_the_main_checkout_working_as_a_sibling(repo, tm
     assert ran.exists(), "precondition: the main checkout committed mid-review"
 
 
-def test_released_git_paths_are_pinned_and_documented():
-    """#2211: the narrowed observation claim cannot widen without changing this pin."""
-    assert set(claude_run.RELEASED_GIT_PATHS) == {
-        "refs",
-        "packed-refs",
-        "logs",
-        "objects",
-        "info/refs",
-        "FETCH_HEAD",
-        "worktrees",
-        "reftable",
-        "gc.log",
-        "gc.pid",
-        "*.lock",
-        "branch.<other>.*",
-        "<main checkout state>",
-    }
-    for name, reason in claude_run.RELEASED_GIT_PATHS.items():
-        assert reason.strip(), f"{name} needs a one-line reason"
-        assert "\n" not in reason, f"{name}'s reason must be one line"
-    doc = (ROOT / "docs" / "scripts" / "claude-run.md").read_text()
-    for name in claude_run.RELEASED_GIT_PATHS:
-        assert f"`{name}`" in doc, f"docs/scripts/claude-run.md must name released entry {name}"
-
-
 def test_a_retargeted_config_symlink_refuses_even_with_identical_content(repo, tmp_path):
     """#2211: a symlinked common config is bound by its link target, not only its mode."""
     own, sibling = _linked_pair(repo, tmp_path)
@@ -2697,18 +2729,28 @@ def test_a_sibling_adding_and_removing_a_worktree_is_accepted(repo, tmp_path):
     assert not (common / "worktrees" / "doomed-wt").exists(), "precondition: a pre-existing worktree was removed"
 
 
-def test_removing_a_worktree_that_has_config_worktree_refuses(repo, tmp_path):
-    """#2211: config.worktree is bound, so even an ordinary removal of an entry carrying one refuses.
+def test_a_description_write_during_a_review_is_released(repo, tmp_path):
+    """#2227 design B: .git/description is bookkeeping git never reads (P1-F5 bound it)."""
+    from lib import source_fingerprint as sf
 
-    Security takes precedence: a fingerprint cannot tell that removal from deleting
-    the file to drop a setting. Documented in docs/scripts/claude-run.md.
-    """
+    assert "description" in sf.RELEASED["bookkeeping"]
+    fake = make_fake(tmp_path, mutate_path=str(repo / ".git" / "description"), mutate_text="MUTATED\n")
+    assert claude_run.run(plan(repo, fake), ENV).packet["answer"] == "CLAUDE-ANSWER"
+    assert (repo / ".git" / "description").read_text() == "MUTATED\n"  # precondition: the write happened
+
+
+def test_removing_a_worktree_that_has_config_worktree_is_released(repo, tmp_path):
+    """#2211 bound every worktree's config.worktree, so this ordinary removal refused (a
+    limit recorded on #2227). Design B releases other worktrees' admin dirs: a sibling's
+    config.worktree steers only that sibling, so its removal passes."""
+    from lib import source_fingerprint as sf
+
+    assert "other worktrees" in sf.RELEASED
     own, sibling = _linked_pair(repo, tmp_path)
     common = _common_dir(own)
     (common / "worktrees" / sibling.name / "config.worktree").write_text("[core]\n\tabbrev = 9\n")
     launcher, ran = _mid_run_claude(tmp_path, [_git_step(own, "worktree", "remove", "--force", str(sibling))])
-    with pytest.raises(claude_run.Refused, match="source checkout changed"):
-        claude_run.run(plan(own, launcher), ENV)
+    assert claude_run.run(plan(own, launcher), ENV).packet["answer"] == "CLAUDE-ANSWER"
     assert ran.exists() and not (common / "worktrees" / sibling.name).exists(), "precondition: removed mid-review"
 
 
@@ -2768,13 +2810,6 @@ def test_main_checkout_private_state_stays_bound(repo, tmp_path, case):
     assert ran.exists(), f"precondition: the {case} change was made mid-review"
 
 
-def test_released_common_top_is_derived_from_the_pinned_policy():
-    """#2211: the executable exclusions cannot widen without widening the pinned, documented set."""
-    assert claude_run._RELEASED_COMMON_TOP <= set(claude_run.RELEASED_GIT_PATHS)
-    for name in ("hooks", "info", "description", "branches", "remotes", "rr-cache", "shallow", "config"):
-        assert name not in claude_run._RELEASED_COMMON_TOP, name
-
-
 @pytest.mark.parametrize(
     "case",
     ["info-refs-temp", "gc-pid-lock-main", "gc-log-lock-main", "packed-refs-new-main", "split-index-main"],
@@ -2811,25 +2846,6 @@ def test_main_checkout_sparse_checkout_is_its_own_state_in_a_linked_review(repo,
     launcher, ran = _mid_run_claude(tmp_path, [{"write": str(common / "info" / "sparse-checkout"), "text": "/*\n"}])
     assert claude_run.run(plan(own, launcher), ENV).packet["answer"] == "CLAUDE-ANSWER"
     assert ran.exists(), "precondition: the main checkout's sparse-checkout changed mid-review"
-
-
-def test_released_sub_policies_are_pinned():
-    """#2211: the executable exclusions beyond RELEASED_GIT_PATHS are pinned too."""
-    assert claude_run._RELEASED_BRANCH_KEYS == {"remote", "merge", "rebase", "description"}
-    assert claude_run._SHARED_LOCKS == {
-        "packed-refs.lock", "config.lock", "shallow.lock", "description.lock", "gc.pid.lock", "gc.log.lock",
-    }
-    assert claude_run._SHARED_TEMPS == {"packed-refs.new"}
-    assert claude_run._COMMAND_STATE_DIRS == ("rebase-merge", "rebase-apply", "sequencer")
-    assert claude_run._BOUND_OBJECT_FILES == ("objects/info/alternates", "objects/info/http-alternates")
-    assert "MERGE_AUTOSTASH" in claude_run._ROOT_REFS and "ORIG_HEAD" in claude_run._ROOT_REFS
-    assert claude_run._PER_WORKTREE_REF_PREFIXES == ("refs/bisect/", "refs/worktree/", "refs/rewritten/")
-    private = claude_run._MAIN_CHECKOUT_PRIVATE_RE
-    for name in ("HEAD", "MERGE_HEAD", "index", "sharedindex." + "0" * 40):
-        assert private.match(name), name
-    for name in ("hooks", "team-hooks", "config.local", "sharedindex.x", "indexes", "HEAD.d/x",
-                 "sequencer", "rebase-merge", "rebase-apply"):
-        assert not private.match(name), name
 
 
 @pytest.mark.parametrize(("config_branch", "refused"), [("feat\u00a0", True), ("feat", False)])

@@ -1,7 +1,8 @@
-"""Path-safety red cases for claude_run's source fingerprint (#2227).
+"""Path-safety cases for the shared source fingerprint (#2227).
 
-Three findings from the #2196 agy port apply unchanged to lib/claude_run.py as
-merged in #2211, and hold whichever fingerprint design #2227 settles on:
+Part 1 fixed these in lib/claude_run.py; part 2 moved the walker into
+lib/source_fingerprint.py, and the cases moved with it. Three findings from the
+#2196 agy port, which hold whatever the fingerprint binds:
 
 1. a symlinked ANCESTOR directory lets the fingerprint read bytes outside the
    checkout (only the final path component was opened without following links);
@@ -23,7 +24,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from lib import claude_run  # noqa: E402
+from lib import source_fingerprint as sf  # noqa: E402
 
 pytestmark = pytest.mark.skipif(
     shutil.which("git") is None,
@@ -63,8 +64,8 @@ def _new_repo(root: Path, files: dict[str, bytes]) -> Path:
 
 def _fingerprint_or_refusal(root: Path) -> dict | str:
     try:
-        return claude_run.source_fingerprint(root)
-    except claude_run.Refused as exc:
+        return sf.source_fingerprint(root)
+    except sf.FingerprintRefused as exc:
         return f"refused: {exc}"
 
 
@@ -87,7 +88,7 @@ def test_symlinked_ancestor_never_reads_outside_bytes(tmp_path: Path) -> None:
     if isinstance(first, str) or isinstance(second, str):
         assert isinstance(first, str) and isinstance(second, str), (first, second)
         return
-    assert first["tracked"] == second["tracked"], (
+    assert first["files"] == second["files"], (
         "bytes outside the checkout, reached through a symlinked ancestor, changed the fingerprint"
     )
 
@@ -109,9 +110,9 @@ def test_untracked_digest_frames_path_and_content(tmp_path: Path) -> None:
     assert sorted(p.name for p in two.iterdir() if p.name in "ab") == ["a", "b"]
     assert os.lstat(one / "a").st_mode == os.lstat(two / "a").st_mode == mode
 
-    fp_one = claude_run.source_fingerprint(one)
-    fp_two = claude_run.source_fingerprint(two)
-    assert fp_one["untracked"] != fp_two["untracked"], "different untracked file sets hashed alike"
+    fp_one = sf.source_fingerprint(one)
+    fp_two = sf.source_fingerprint(two)
+    assert fp_one["files"] != fp_two["files"], "different untracked file sets hashed alike"
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs os.mkfifo")
@@ -127,10 +128,10 @@ def test_fifo_at_orig_head_refuses_within_deadline(tmp_path: Path) -> None:
         import sys
         from pathlib import Path
         sys.path.insert(0, sys.argv[1])
-        from lib import claude_run
+        from lib import source_fingerprint as sf
         try:
-            claude_run.source_fingerprint(Path(sys.argv[2]))
-        except claude_run.Refused as exc:
+            sf.source_fingerprint(Path(sys.argv[2]))
+        except sf.FingerprintRefused as exc:
             print("REFUSED", exc)
         else:
             print("FINGERPRINTED")
@@ -151,17 +152,17 @@ def test_fifo_at_orig_head_refuses_within_deadline(tmp_path: Path) -> None:
 
 def test_directory_replaced_by_file_is_hashed_not_raised(tmp_path: Path) -> None:
     root = _new_repo(tmp_path / "repo", {"pkg/file.txt": b"tracked\n"})
-    before = claude_run.source_fingerprint(root)
+    before = sf.source_fingerprint(root)
     shutil.rmtree(root / "pkg")
     (root / "pkg").write_bytes(b"a file where the directory was\n")
     # Precondition: the tracked path's parent is now a regular file.
     assert (root / "pkg").is_file()
     assert _git(root, "ls-files") == "pkg/file.txt"
 
-    after = claude_run.source_fingerprint(root)
-    assert after["tracked"] != before["tracked"]
+    after = sf.source_fingerprint(root)
+    assert after["files"] != before["files"]
     (root / "pkg").write_bytes(b"different replacement bytes\n")
-    assert claude_run.source_fingerprint(root)["tracked"] != after["tracked"], (
+    assert sf.source_fingerprint(root)["files"] != after["files"], (
         "the file that replaced the directory is part of the fingerprint"
     )
 
@@ -174,14 +175,14 @@ def test_directory_symlink_is_recorded_not_probed(tmp_path: Path) -> None:
     (root / "linked").symlink_to(outside, target_is_directory=True)
     # Precondition: os.walk lists the link as a directory entry of the root.
     assert "linked" in next(os.walk(root))[1]
-    first = claude_run.source_fingerprint(root)
+    first = sf.source_fingerprint(root)
 
     # Turning the OUTSIDE directory into a repository must not reach the digest.
     _new_repo(outside, {"y.txt": b"y\n"})
     assert (outside / ".git").is_dir()
-    second = claude_run.source_fingerprint(root)
-    assert second["dirs"] == first["dirs"], "the directory walk probed through a symlink"
-    assert second["untracked"] == first["untracked"]
+    second = sf.source_fingerprint(root)
+    assert second["files"] == first["files"], "the directory walk probed through a symlink"
+    assert second["files"] == first["files"]
 
 
 def test_tracked_symlink_and_special_files_hash_without_following(tmp_path: Path) -> None:
@@ -191,9 +192,9 @@ def test_tracked_symlink_and_special_files_hash_without_following(tmp_path: Path
     (root / "link").symlink_to(target)
     _git(root, "add", "link")
     _git(root, "commit", "-qm", "link")
-    first = claude_run.source_fingerprint(root)
+    first = sf.source_fingerprint(root)
     target.write_bytes(b"two, longer\n")
-    assert claude_run.source_fingerprint(root)["tracked"] == first["tracked"]
+    assert sf.source_fingerprint(root)["files"] == first["files"]
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs os.mkfifo")
@@ -206,8 +207,8 @@ def test_untracked_fifo_is_recorded_without_blocking(tmp_path: Path) -> None:
         import sys
         from pathlib import Path
         sys.path.insert(0, sys.argv[1])
-        from lib import claude_run
-        claude_run.source_fingerprint(Path(sys.argv[2]))
+        from lib import source_fingerprint as sf
+        sf.source_fingerprint(Path(sys.argv[2]))
         print("FINGERPRINTED")
         """
     )
@@ -236,15 +237,15 @@ def _entry_digest(root_fd: int, rel: str) -> str:
     import hashlib
 
     digest = hashlib.sha256()
-    claude_run._hash_entry_beneath(digest, "L", root_fd, rel)
+    sf._hash_entry_beneath(digest, "L", root_fd, rel)
     return digest.hexdigest()
 
 
 def test_read_regular_beneath_reads_and_reports_absence(tree) -> None:
     _root, fd = tree
-    assert claude_run._read_regular_beneath(fd, "pkg/data.txt") == b"inside\n"
-    assert claude_run._read_regular_beneath(fd, "pkg/nope") is None
-    assert claude_run._read_regular_beneath(fd, "nope/data.txt") is None
+    assert sf._read_regular_beneath(fd, "pkg/data.txt") == b"inside\n"
+    assert sf._read_regular_beneath(fd, "pkg/nope") is None
+    assert sf._read_regular_beneath(fd, "nope/data.txt") is None
 
 
 def test_read_regular_beneath_refuses_a_symlinked_ancestor(tree, tmp_path: Path) -> None:
@@ -255,8 +256,8 @@ def test_read_regular_beneath_refuses_a_symlinked_ancestor(tree, tmp_path: Path)
     os.rename(root / "pkg", root / "pkg.real")
     (root / "pkg").symlink_to(outside, target_is_directory=True)
     assert (root / "pkg" / "data.txt").read_bytes() == b"outside\n"  # precondition
-    with pytest.raises(claude_run._NotRegularFile, match="ancestor-link"):
-        claude_run._read_regular_beneath(fd, "pkg/data.txt")
+    with pytest.raises(sf._NotRegularFile, match="ancestor-link"):
+        sf._read_regular_beneath(fd, "pkg/data.txt")
     first = _entry_digest(fd, "pkg/data.txt")
     (outside / "data.txt").write_bytes(b"outside, changed\n")
     assert _entry_digest(fd, "pkg/data.txt") == first
@@ -265,17 +266,17 @@ def test_read_regular_beneath_refuses_a_symlinked_ancestor(tree, tmp_path: Path)
 def test_read_regular_beneath_refuses_a_final_symlink(tree, tmp_path: Path) -> None:
     root, fd = tree
     (root / "link").symlink_to(root / "pkg" / "data.txt")
-    with pytest.raises(claude_run._NotRegularFile):
-        claude_run._read_regular_beneath(fd, "link")
+    with pytest.raises(sf._NotRegularFile):
+        sf._read_regular_beneath(fd, "link")
 
 
 def test_read_regular_limit_and_prefix(tree) -> None:
     _root, fd = tree
-    with pytest.raises(claude_run.Refused, match="larger than"):
-        claude_run._read_regular_beneath(fd, "pkg/data.txt", limit=3)
+    with pytest.raises(sf.FingerprintRefused, match="larger than"):
+        sf._read_regular_beneath(fd, "pkg/data.txt", limit=3)
     pkg = os.open("pkg", os.O_RDONLY | os.O_DIRECTORY, dir_fd=fd)
     try:
-        assert claude_run._read_regular_at(pkg, b"data.txt", prefix=2) == b"in"
+        assert sf._read_regular_at(pkg, b"data.txt", prefix=2) == b"in"
     finally:
         os.close(pkg)
 
@@ -283,8 +284,8 @@ def test_read_regular_limit_and_prefix(tree) -> None:
 def test_non_canonical_paths_refuse(tree) -> None:
     _root, fd = tree
     for rel in ("../x", "pkg/../../x", ""):
-        with pytest.raises(claude_run.Refused):
-            claude_run._read_regular_beneath(fd, rel)
+        with pytest.raises(sf.FingerprintRefused):
+            sf._read_regular_beneath(fd, rel)
 
 
 def test_frame_length_prefix_separates_boundaries() -> None:
@@ -293,8 +294,8 @@ def test_frame_length_prefix_separates_boundaries() -> None:
     def stream(entries: list[tuple[bytes, bytes]]) -> str:
         digest = hashlib.sha256()
         for label, value in entries:
-            claude_run._frame(digest, b"ENTRY", label)
-            claude_run._frame(digest, b"FILE", value)
+            sf._frame(digest, b"ENTRY", label)
+            sf._frame(digest, b"FILE", value)
         return digest.hexdigest()
 
     assert stream([(b"ab", b"")]) != stream([(b"a", b"b")])
@@ -312,12 +313,12 @@ def test_symlinked_head_is_bound_by_link_text_not_refused(tmp_path: Path) -> Non
     assert head.is_symlink()
     assert _git(root, "symbolic-ref", "HEAD") == "refs/heads/main"
 
-    first = claude_run.source_fingerprint(root)
+    first = sf.source_fingerprint(root)
     head.unlink()
     head.symlink_to("refs/heads/other")
     assert _git(root, "symbolic-ref", "HEAD") == "refs/heads/other"
-    second = claude_run.source_fingerprint(root)
-    assert first["git_meta"] != second["git_meta"], "the symlinked HEAD's target is part of the fingerprint"
+    second = sf.source_fingerprint(root)
+    assert first["head_state"] != second["head_state"], "the symlinked HEAD's target is part of the fingerprint"
 
 
 def test_symlinked_orig_head_to_a_non_ref_refuses_and_is_never_read(tmp_path: Path) -> None:
@@ -339,10 +340,10 @@ def test_symlinked_orig_head_to_a_ref_name_is_bound_by_text(tmp_path: Path) -> N
     orig = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-path", "ORIG_HEAD"))
     orig.symlink_to("refs/heads/main")
     assert orig.is_symlink()  # precondition
-    first = claude_run.source_fingerprint(root)
+    first = sf.source_fingerprint(root)
     orig.unlink()
     orig.symlink_to("refs/heads/other")
-    assert claude_run.source_fingerprint(root)["git_meta"] != first["git_meta"]
+    assert sf.source_fingerprint(root)["refs"] != first["refs"]
 
 
 def test_large_fetch_head_is_fingerprinted_not_refused(tmp_path: Path) -> None:
@@ -353,9 +354,9 @@ def test_large_fetch_head_is_fingerprinted_not_refused(tmp_path: Path) -> None:
     line = f"{head}\tnot-for-merge\tbranch 'feature/%06d' of https://example.invalid/r\n"
     fetch_head.write_text("".join(line % i for i in range(12000)))
     assert fetch_head.stat().st_size > (1 << 20)  # precondition
-    first = claude_run.source_fingerprint(root)
+    first = sf.source_fingerprint(root)
     fetch_head.write_text("".join(line % i for i in range(12001)))
-    assert claude_run.source_fingerprint(root)["git_meta"] != first["git_meta"]
+    assert sf.source_fingerprint(root)["refs"] != first["refs"]
 
 
 def test_absent_and_literal_sentinel_root_refs_differ(tmp_path: Path) -> None:
@@ -363,10 +364,10 @@ def test_absent_and_literal_sentinel_root_refs_differ(tmp_path: Path) -> None:
     root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
     orig = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-path", "ORIG_HEAD"))
     assert not orig.exists()  # precondition
-    absent = claude_run._root_refs_digest(root)
+    absent = sf.source_fingerprint(root)["refs"]
     for spelling in (b"<absent>", b"absent\0", b""):
         orig.write_bytes(spelling)
-        assert claude_run._root_refs_digest(root) != absent, spelling
+        assert sf.source_fingerprint(root)["refs"] != absent, spelling
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFOs on this platform")
@@ -378,34 +379,24 @@ def test_read_regular_at_never_opens_a_fifo(tmp_path: Path, monkeypatch) -> None
     opened: list[object] = []
     real_open = os.open
     fd = real_open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
-    monkeypatch.setattr(claude_run.os, "open", lambda *a, **k: opened.append(a[0]) or real_open(*a, **k))
+    monkeypatch.setattr(sf.os, "open", lambda *a, **k: opened.append(a[0]) or real_open(*a, **k))
     try:
-        with pytest.raises(claude_run._NotRegularFile):
-            claude_run._read_regular_at(fd, b"fifo")
+        with pytest.raises(sf._NotRegularFile):
+            sf._read_regular_at(fd, b"fifo")
     finally:
         monkeypatch.undo()
         os.close(fd)
     assert opened == []
 
 
-def test_worktree_removed_between_lstat_and_commondir_read_is_released(tmp_path: Path, monkeypatch) -> None:
-    """A sibling removed mid-walk is an ordinary removal, not a MISSING record (native review)."""
+def test_sibling_worktree_removal_is_released(tmp_path: Path) -> None:
+    """Part 1's commondir race (native review) has no reader under design B: a
+    sibling's admin dir is released entirely, so its removal at any moment passes."""
     root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
     sibling = tmp_path / "sibling"
     _git(root, "worktree", "add", "-q", "-b", "side", str(sibling))
     admin = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")) / "worktrees" / "sibling"
     assert (admin / "commondir").is_file()  # precondition
-    baseline = claude_run.source_fingerprint(root)
-    real = claude_run._read_git_entry
-
-    def racing(path: Path, what: str):
-        if path.name == "commondir" and path.parent == admin and admin.exists():
-            shutil.rmtree(admin)
-        return real(path, what)
-
-    monkeypatch.setattr(claude_run, "_read_git_entry", racing)
-    raced = claude_run.source_fingerprint(root)
-    monkeypatch.undo()
-    assert not admin.exists()  # precondition: the race really removed it
-    # #2211 releases a sibling's removal, so the raced run reads like the baseline.
-    assert raced["git_meta"] == baseline["git_meta"]
+    baseline = sf.source_fingerprint(root)
+    shutil.rmtree(admin)
+    assert sf.changed_components(baseline, sf.source_fingerprint(root)) == []

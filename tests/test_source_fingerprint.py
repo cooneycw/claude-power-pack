@@ -236,6 +236,16 @@ def test_own_branch_move_is_bound(layout) -> None:
     assert "HEAD" in _changed(root, act)
 
 
+def test_own_branch_name_keeps_trailing_unicode_whitespace(tmp_path: Path) -> None:
+    """#2211's case, kept: only git's line terminator is removed, never U+00A0."""
+    root = _repo(tmp_path / "r")
+    _git(root, "checkout", "-q", "-b", "feat\u00a0")
+    raw = subprocess.run(["git", "-C", str(root), "symbolic-ref", "HEAD"], capture_output=True, check=True).stdout
+    assert raw == "refs/heads/feat\u00a0\n".encode()  # precondition
+    assert _changed(root, lambda: _git(root, "config", "branch.feat\u00a0.merge", "refs/heads/x")) == ["config"]
+    assert _changed(root, lambda: _git(root, "config", "branch.feat.merge", "refs/heads/x")) == []
+
+
 def test_local_hooks_path_and_hook_writes_are_bound(layout) -> None:
     root, _sibling = layout
 
@@ -485,3 +495,49 @@ def test_each_loader_refuses_an_unverified_source_fingerprint(
     proc = _run_loader(copy, loader)
     assert named in proc.stderr, proc.stderr[-800:]
     assert proc.returncode != 0
+
+
+# --- the declared policy ----------------------------------------------------
+
+
+def test_bound_and_released_are_pinned_and_documented_for_both_runners() -> None:
+    """#2227 design B: the claim cannot widen or narrow without changing this pin,
+    and both runners' docs name every entry (they share one implementation)."""
+    assert set(sf.BOUND) == {
+        "files", "index", "head_state", "refs", "substitution", "config", "hooks", "gitdir", "submodules",
+    }
+    assert set(sf.BOUND) == set(sf.COMPONENTS)
+    assert set(sf.RELEASED) == {
+        "other refs", "objects", "other worktrees", "branch.<other>.*", "intermediate HEAD hops",
+        "bookkeeping", "unknown common-dir names", "embedded .git", "outside hook targets",
+    }
+    for table in (sf.BOUND, sf.RELEASED):
+        for name, reason in table.items():
+            assert reason.strip() and "\n" not in reason, name
+    for doc_name in ("claude-run.md", "agy-run.md"):
+        doc = (ROOT / "docs" / "scripts" / doc_name).read_text()
+        for name in (*sf.BOUND, *sf.RELEASED):
+            assert f"`{name}`" in doc, f"docs/scripts/{doc_name} must name {name}"
+        assert "this checkout's files, index, HEAD, config and hooks did not change" in doc
+
+
+def test_both_runners_call_the_one_shared_fingerprint(monkeypatch) -> None:
+    """Parity is identity (#2227): neither runner keeps a fingerprint of its own."""
+    from lib import agy_run, claude_run
+
+    assert claude_run._source_fingerprint is sf and agy_run._source_fingerprint is sf
+    sentinel = {"files": "sentinel"}
+    monkeypatch.setattr(sf, "source_fingerprint", lambda root: sentinel)
+    assert claude_run.source_fingerprint(Path(".")) is sentinel
+    assert agy_run.source_fingerprint(Path(".")) is sentinel
+
+    def refuse(root):
+        raise sf.FingerprintRefused("planted")
+
+    monkeypatch.setattr(sf, "source_fingerprint", refuse)
+    for runner in (claude_run, agy_run):
+        with pytest.raises(runner.Refused, match="planted"):
+            runner.source_fingerprint(Path("."))
+    for runner in (claude_run, agy_run):
+        source = Path(runner.__file__).read_text()
+        assert "def _fingerprint_git_metadata" not in source and "RELEASED_GIT_PATHS" not in source
