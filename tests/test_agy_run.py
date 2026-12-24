@@ -3449,6 +3449,35 @@ def test_sibling_worktree_activity_during_an_agy_review_is_accepted(repo, tmp_pa
     assert packet["answer"] == "AGY-ANSWER"
 
 
+#: #2211 security cases design B releases (#2227), each with the RELEASED entry
+#: that states why. The rest of the matrix still refuses.
+_B_RELEASED_AGY_SECURITY_CASES = {
+    "shared-description": "bookkeeping",
+    "rerere-record-written": "bookkeeping",
+    "shared-branches-dir": "bookkeeping",
+    "shared-remotes-dir": "bookkeeping",
+    "sibling-commondir-redirect": "other worktrees",
+    "sibling-config-worktree": "other worktrees",
+    "sibling-commondir-deleted": "other worktrees",
+    "commondir-leading-space": "other worktrees",
+    "commondir-removed-behind-initializing-marker": "other worktrees",
+    "sibling-rebase-todo": "other worktrees",
+    "main-checkout-config-worktree": "other worktrees",
+    "main-checkout-rebase-todo": "other worktrees",
+    "main-config-worktree-include": "other worktrees",
+    "sibling-branch-push-remote": "branch.<other>.*",
+    "sibling-remote-redirected-to-a-path": "branch.<other>.*",
+    "remote-override-removed": "branch.<other>.*",
+    "remote-dot": "branch.<other>.*",
+    "onbranch-include-hides-remote": "branch.<other>.*",
+    "nested-onbranch-include-hides-remote": "branch.<other>.*",
+    "unknown-common-dir-hooks": "unknown common-dir names",
+    "uppercase-hooks-dir": "unknown common-dir names",
+    "hooks-dir-named-like-info-refs-temp": "unknown common-dir names",
+    "hooks-dir-named-like-a-lock": "unknown common-dir names",
+}
+
+
 @pytest.mark.parametrize(
     "case",
     [
@@ -3500,8 +3529,10 @@ def test_sibling_worktree_activity_during_an_agy_review_is_accepted(repo, tmp_pa
         "nested-onbranch-include-hides-remote",
     ],
 )
-def test_owned_or_shared_security_changes_during_an_agy_review_still_refuse(repo, tmp_path, case):
-    """#2196/#2211: what the review owns, or what steers git, stays bound and refuses."""
+def test_owned_or_shared_security_changes_during_an_agy_review_refuse_or_are_released(repo, tmp_path, case):
+    """#2196/#2211, re-judged under #2227 design B (the same table as claude_run's):
+    what steers this checkout's next git command refuses; another checkout's state is
+    released by design under a named lib/source_fingerprint.RELEASED entry."""
     own, sibling = _linked_pair(repo, tmp_path)
     common = _common_dir(own)
     # CI's staged git (scripts/ci-stage-git.py) ships no init templates, so a new
@@ -3685,8 +3716,15 @@ def test_owned_or_shared_security_changes_during_an_agy_review_still_refuse(repo
         ],
     }[case]
     launcher, ran = _mid_run_agy(tmp_path, steps)
-    with pytest.raises(agy_run.Refused, match="source checkout changed"):
-        agy_run.run(plan(own, launcher), ENV)
+    released_under = _B_RELEASED_AGY_SECURITY_CASES.get(case)
+    if released_under is not None:
+        from lib import source_fingerprint as sf
+
+        assert released_under in sf.RELEASED
+        assert agy_run.run(plan(own, launcher), ENV).packet["answer"] == "AGY-ANSWER"
+    else:
+        with pytest.raises(agy_run.Refused, match="source checkout changed"):
+            agy_run.run(plan(own, launcher), ENV)
     assert ran.exists(), f"precondition: the {case} change was made mid-review"
 
 

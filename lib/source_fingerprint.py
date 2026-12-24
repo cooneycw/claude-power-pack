@@ -432,7 +432,9 @@ def _gitlink_paths(root: Path) -> set[str]:
 def _ignored_rel_paths(root: Path, rel_paths: list[str]) -> set[str]:
     if not rel_paths:
         return set()
-    payload = b"\0".join(os.fsencode(p) for p in rel_paths) + b"\0"
+    # Prefix with "./" so leading ":" names (e.g. ":(notes)archive") are treated
+    # literally; git check-ignore rejects --literal-pathspecs on every path.
+    payload = b"\0".join(os.fsencode(f"./{p}") for p in rel_paths) + b"\0"
     proc = subprocess.run(
         ["git", *GIT_SAFE_CONFIG, "-C", str(root), "check-ignore", "--stdin", "-z"],
         input=payload,
@@ -442,7 +444,7 @@ def _ignored_rel_paths(root: Path, rel_paths: list[str]) -> set[str]:
     )
     if proc.returncode not in (0, 1):
         raise Refused("git check-ignore failed during source checkout observation")
-    return {os.fsdecode(p).rstrip("/") for p in proc.stdout.split(b"\0") if p}
+    return {os.fsdecode(p).removeprefix("./").rstrip("/") for p in proc.stdout.split(b"\0") if p}
 
 
 def _probe_head(git_dir: Path) -> bool:
@@ -536,38 +538,48 @@ def _is_nested_git_repo(directory: Path) -> bool:
 
 
 def _non_ignored_worktree_dirs(root: Path) -> list[str]:
-    """Enumerate all non-ignored directories under root, pruning ignored dirs and submodules first."""
+    """Every non-ignored directory under root, with one check-ignore per depth (#2196).
+
+    A symlink is never entered or probed, and is not a directory here: it is
+    bound by its link text as the tracked or untracked entry git lists, so what
+    its target is, or whether the target exists, never reaches the digest (#2196,
+    #2227).
+    """
     submodules = _gitlink_paths(root)
     kept: list[str] = []
-    for dirpath, dirnames, _filenames in os.walk(
-        root, topdown=True, followlinks=False, onerror=_walk_fail_closed
-    ):
-        base = Path(dirpath)
-        rel_candidates: list[tuple[str, str]] = []
-        for dname in sorted(dirnames):
-            if dirpath == str(root) and dname == ".git":
-                continue
-            full = base / dname
-            rel = full.relative_to(root).as_posix()
-            if rel in submodules:
-                continue
-            rel_candidates.append((dname, rel))
-        ignored = _ignored_rel_paths(root, [rel for _, rel in rel_candidates])
-        next_dirs: list[str] = []
-        for dname, rel in rel_candidates:
+    frontier: list[Path] = [root]
+    while frontier:
+        candidates: list[tuple[Path, str]] = []
+        for parent in frontier:
+            try:
+                entries = sorted(os.scandir(parent), key=lambda e: e.name)
+            except OSError:
+                raise Refused("source checkout contains unreadable directory or git metadata") from None
+            for entry in entries:
+                if parent == root and entry.name == ".git":
+                    continue
+                try:
+                    if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+                        continue
+                except OSError:
+                    raise Refused("source checkout contains unreadable directory or git metadata") from None
+                rel = Path(entry.path).relative_to(root).as_posix()
+                if rel in submodules:
+                    continue
+                candidates.append((Path(entry.path), rel))
+        if not candidates:
+            break
+        ignored = _ignored_rel_paths(root, [rel for _, rel in candidates])
+        next_frontier: list[Path] = []
+        for full, rel in candidates:
             if rel in ignored:
-                continue
-            full = base / dname
-            if full.is_symlink():
-                # Recorded (as a link) and never entered or probed: a link to a
-                # directory elsewhere is not part of this checkout (#2227).
-                kept.append(rel)
                 continue
             if _is_nested_git_repo(full):
                 continue
-            next_dirs.append(dname)
             kept.append(rel)
-        dirnames[:] = next_dirs
+            next_frontier.append(full)
+        frontier = next_frontier
+    kept.sort()
     return kept
 
 
@@ -659,16 +671,25 @@ def _hash_hooks(digest: Any, root: Path, inside: tuple[Path, ...]) -> None:
     """The hooks directory git would run for this checkout, asked of git.
 
     ``--git-path hooks`` honours core.hooksPath, a relative hooksPath (resolved
-    from the checkout root, as git runs hooks) and worktree config. A hook that
-    is a symlink is bound by its link text, plus its target's bytes only when
-    the target is inside the repository; a target outside is never read.
+    from the checkout root, as git runs hooks) and worktree config. The
+    directory is read where git would read it, following a symlinked hooks
+    directory, but only when that lands inside the repository; outside, it is
+    bound by its path and link text and never read (#2227 ruling c, as #2211
+    did for a configured hooksPath). A hook that is a symlink is bound by its
+    link text, plus its target's bytes only when the target is inside.
     """
     hooks = _git_path(root, "hooks")
     _frame(digest, b"HOOKS_DIR", os.fsencode(str(hooks)))
-    _hash_tree(digest, "HOOKS", hooks)
-    if not hooks.is_dir() or hooks.is_symlink():
+    _frame(digest, b"HOOKS_DIR_ENTRY", _entry_shape(hooks))
+    try:
+        resolved = hooks.resolve(strict=True)
+    except OSError:
+        return  # absent or dangling: its path and shape are bound above
+    if not resolved.is_dir() or not any(resolved.is_relative_to(top) for top in inside):
         return
-    for dirpath, _dirnames, filenames in os.walk(hooks, followlinks=False, onerror=_walk_fail_closed):
+    _frame(digest, b"HOOKS_DIR_RESOLVED", os.fsencode(str(resolved)))
+    _hash_tree(digest, "HOOKS", resolved)
+    for dirpath, _dirnames, filenames in os.walk(resolved, followlinks=False, onerror=_walk_fail_closed):
         for name in sorted(filenames):
             link = Path(dirpath) / name
             if not link.is_symlink():
@@ -689,7 +710,8 @@ def _hash_hooks(digest: Any, root: Path, inside: tuple[Path, ...]) -> None:
                     data = b"<not a regular file>"
             finally:
                 os.close(fd)
-            _frame(digest, os.fsencode(f"HOOK_TARGET:{name}"), data if data is not None else b"<absent>")
+            label = os.fsencode("HOOK_TARGET:" + os.path.relpath(link, resolved))
+            _frame(digest, label, b"absent" if data is None else b"file\0" + data)
 
 
 def _root_ref_values(root: Path, git_dir: Path) -> list[tuple[bytes, bytes]]:
