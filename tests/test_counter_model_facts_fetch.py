@@ -450,21 +450,47 @@ def test_generated_codex_skill_helper_handles_unmeasured_facts_write_and_offline
 @requires_git
 def test_fetch_control_enforces_unmeasured_warning_under_python_optimize(tmp_path):
     """Ensure python -O cannot bypass unmeasured warning/evidence checks in run-case.py."""
-    silent_writer = tmp_path / "scripts" / "silent-writer.py"
-    silent_writer.parent.mkdir(parents=True)
+    scripts_dir = tmp_path / "scripts"
+    scripts_dir.mkdir(parents=True)
     shutil.copytree(ROOT / "lib" / "counter_model", tmp_path / "lib" / "counter_model", dirs_exist_ok=True)
-    shutil.copyfile(PROJECTION, silent_writer.with_name(PROJECTION.name))
+    shutil.copyfile(PROJECTION, scripts_dir / PROJECTION.name)
     original = SCRIPT.read_text(encoding="utf-8")
     warn_line = 'print(_facts_unmeasured_warning(facts_evidence["cli_version"]), file=sys.stderr)'
     assert original.count(warn_line) == 1
-    silent_writer.write_text(original.replace(warn_line, "pass", 1), encoding="utf-8")
     run_case = CONTROL / "run-case.py"
     case_dir = CONTROL / "cases/good-unmeasured-cli-version"
+
+    # Positive control: the exact same copied layout with the warning intact yields GOOD under python -O.
+    intact_writer = scripts_dir / "intact-writer.py"
+    intact_writer.write_text(original, encoding="utf-8")
+    ok_res = subprocess.run(
+        [sys.executable, "-O", str(run_case), str(case_dir), str(intact_writer)],
+        capture_output=True, text=True,
+    )
+    assert ok_res.returncode == 0 and "CM_FETCH: GOOD" in ok_res.stdout, ok_res.stdout + ok_res.stderr
+
+    # Negative control: suppressing the warning must produce ERROR even under python -O.
+    silent_writer = scripts_dir / "silent-writer.py"
+    silent_writer.write_text(original.replace(warn_line, "pass", 1), encoding="utf-8")
     result = subprocess.run(
         [sys.executable, "-O", str(run_case), str(case_dir), str(silent_writer)],
         capture_output=True, text=True,
     )
     assert result.returncode == 3 and "CM_FETCH: ERROR" in result.stdout, result.stdout + result.stderr
+
+
+@requires_git
+def test_unmeasured_facts_refused_on_later_reviewer_error_emits_no_warning(tmp_path):
+    source = packet()
+    source["envelope"]["observation"]["facts"]["cli_version"] = "9.9.9"
+    with support.writer_case(tmp_path, SCRIPT, source) as context:
+        bad_args = list(context.args)
+        bad_args[bad_args.index("fixture-reviewer")] = "missing-reviewer-session"
+        refused = subprocess.run(bad_args, cwd=context.repo, env=context.env, capture_output=True, text=True)
+        assert refused.returncode == 1, refused.stdout + refused.stderr
+        assert not list(context.receipts.glob("*.json"))
+        assert "COUNTER_MODEL_FACTS_WARNING" not in refused.stdout
+        assert "COUNTER_MODEL_FACTS_WARNING" not in refused.stderr
 
 
 @requires_git

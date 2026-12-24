@@ -2124,8 +2124,6 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
         if role != "implementer":
             raise EvidenceRefused("facts evidence only describes a Codex implementer")
         models, facts_evidence = _read_implementer_facts(value, args.head)
-        if facts_evidence.get("cli_version_measured") is False:
-            print(_facts_unmeasured_warning(facts_evidence["cli_version"]), file=sys.stderr)
         return models, facts_evidence, []
     sources: list[dict] = []
     pre_observed_paths: list[Path] = []
@@ -6014,6 +6012,13 @@ def cmd_write(args: argparse.Namespace) -> int:
             return EXIT_INVALID
     finally:
         os.close(dirfd)
+    facts_evidence = receipt.get("implementer_evidence")
+    if (
+        isinstance(facts_evidence, dict)
+        and facts_evidence.get("kind") == "rollout_facts"
+        and facts_evidence.get("cli_version_measured") is False
+    ):
+        print(_facts_unmeasured_warning(facts_evidence["cli_version"]), file=sys.stderr)
     print(f"COUNTER_MODEL_RECEIPT: {path}")
     print(f"COUNTER_MODEL_STATUS: {receipt['status']}")
     tracked, reason = _tracking_state(path)
