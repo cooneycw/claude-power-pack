@@ -2167,20 +2167,20 @@
     "flow-doctor/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "b2718a7ef744d6207745fd040b169bbbe51ba5b7b443c95bd22d5ad2b0704add",
+        "da1d94098dc225bbc1c1e7f9726159630b1abfb16974d4baa05d1a29e977bb49",
         420
       ],
-      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
-      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
+      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
+      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
     },
     "flow-doctor/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "dad9d46a307ad60818c89feb7170e4d1ea47ce30b4f2c127d9c1ebc5a28d29a8",
+        "488927c91f8a301c29b873e4a533838b84693b852c8e17634ce6c3731c36aff0",
         420
       ],
-      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
-      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
+      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
+      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
     },
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
@@ -2872,20 +2872,20 @@
     "flow-repair/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "b2718a7ef744d6207745fd040b169bbbe51ba5b7b443c95bd22d5ad2b0704add",
+        "da1d94098dc225bbc1c1e7f9726159630b1abfb16974d4baa05d1a29e977bb49",
         420
       ],
-      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
-      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
+      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
+      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
     },
     "flow-repair/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "dad9d46a307ad60818c89feb7170e4d1ea47ce30b4f2c127d9c1ebc5a28d29a8",
+        "488927c91f8a301c29b873e4a533838b84693b852c8e17634ce6c3731c36aff0",
         420
       ],
-      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
-      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
+      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
+      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
     },
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
