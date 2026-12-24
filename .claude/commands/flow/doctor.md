@@ -87,7 +87,7 @@ done
 # interpreter; PYTHONPATH points at CPP_DIR (parent of lib/) so `-m lib.cicd`
 # resolves from any project cwd. Bare python3 crashes in a venv-less tree (#430).
 if [ -n "$CPP_DIR" ] && [ ! -f "Makefile" ] && command -v uv >/dev/null 2>&1; then
-  DETECTED=$(PYTHONPATH="$CPP_DIR:$PYTHONPATH" uv run --project "$CPP_DIR" python -c "
+  DETECTED=$(PYTHONPATH="$CPP_DIR" env -u UV_PROJECT_ENVIRONMENT -u VIRTUAL_ENV -u UV_PROJECT -u UV_WORKING_DIR -u UV_WORKING_DIRECTORY -u UV_CONFIG_FILE -u PYTHONHOME uv run --project "$CPP_DIR" python -P -c "
 from lib.cicd.detector import detect_framework
 info = detect_framework('.')
 print(f'{info.framework.value}:{info.package_manager.value}')

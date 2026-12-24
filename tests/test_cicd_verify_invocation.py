@@ -55,16 +55,35 @@ PYTHONPATH_INTO_LIB = re.compile(r'PYTHONPATH="\$CPP_DIR/lib')
 LEGACY_VERIFY = 'PYTHONPATH="$CPP_DIR:$PYTHONPATH" uv run --project "$CPP_DIR" python -m lib.cicd verify'
 PATH_HANDOFF = ('"CPP_RUNNER_TARGET_PATH=${PATH-}" '
                 '"CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}" ')
+ISOLATED_ENV_SCRUB = (
+    "-u UV_PROJECT_ENVIRONMENT -u VIRTUAL_ENV -u UV_PROJECT "
+    "-u UV_WORKING_DIR -u UV_WORKING_DIRECTORY -u UV_CONFIG_FILE -u PYTHONHOME "
+)
 PATH_VERIFY = 'PYTHONPATH="$CPP_DIR:$PYTHONPATH" env ' + PATH_HANDOFF + (
     'uv run --project "$CPP_DIR" python -m lib.cicd verify')
+ISOLATED_PATH_VERIFY = 'PYTHONPATH="$CPP_DIR" env ' + ISOLATED_ENV_SCRUB + PATH_HANDOFF + (
+    'uv run --project "$CPP_DIR" python -P -m lib.cicd verify')
 CPP_VERIFY = (
     'PYTHONPATH="$CPP_DIR:$PYTHONPATH" env -u UV_PROJECT_ENVIRONMENT '
     '"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-}" '
     '"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT=${UV_PROJECT_ENVIRONMENT+x}" '
     + PATH_HANDOFF + 'uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" python -m lib.cicd verify'
 )
+ISOLATED_CPP_VERIFY = (
+    'PYTHONPATH="$CPP_DIR" env ' + ISOLATED_ENV_SCRUB
+    + '"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-}" '
+    + '"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT=${UV_PROJECT_ENVIRONMENT+x}" '
+    + PATH_HANDOFF + 'uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" python -P -m lib.cicd verify'
+)
 LEGACY_CPP_VERIFY = CPP_VERIFY.replace(PATH_HANDOFF, "")
-VERIFY_PREFIXES = (LEGACY_VERIFY, LEGACY_CPP_VERIFY, PATH_VERIFY, CPP_VERIFY)
+VERIFY_PREFIXES = (
+    LEGACY_VERIFY,
+    LEGACY_CPP_VERIFY,
+    PATH_VERIFY,
+    ISOLATED_PATH_VERIFY,
+    CPP_VERIFY,
+    ISOLATED_CPP_VERIFY,
+)
 CORRECT_UV = re.compile(r"(?:" + "|".join(re.escape(prefix) for prefix in VERIFY_PREFIXES) + r")\b")
 
 
@@ -104,8 +123,8 @@ def test_scan_found_verify_invocations():
 def test_pythonpath_points_at_cpp_dir_not_lib(location: str, line: str):
     """PYTHONPATH must be the PARENT of lib/, or `-m lib.cicd` cannot resolve."""
     assert not PYTHONPATH_INTO_LIB.search(line), (
-        'PYTHONPATH must be "$CPP_DIR:$PYTHONPATH" (the parent of lib/), not '
-        f'"$CPP_DIR/lib" (issue #595):\n  {location}: {line}'
+        'PYTHONPATH must be "$CPP_DIR" (the parent of lib/), not '
+        f'"$CPP_DIR/lib" (issue #595, #2208):\n  {location}: {line}'
     )
 
 
@@ -135,6 +154,9 @@ def test_verify_guard_accepts_both_explicit_shapes(prefix):
         CPP_VERIFY.replace("--no-python-downloads ", ""),
         CPP_VERIFY.replace("env -u UV_PROJECT_ENVIRONMENT ", ""),
         CPP_VERIFY.replace('"$CPP_DIR" python', '"$OTHER_PROJECT" python'),
+        ISOLATED_CPP_VERIFY.replace("python -P -m", "python -m"),
+        ISOLATED_CPP_VERIFY.replace('PYTHONPATH="$CPP_DIR"', 'PYTHONPATH="$CPP_DIR:$PYTHONPATH"'),
+        ISOLATED_PATH_VERIFY.replace("python -P -m", "python -m"),
         LEGACY_VERIFY.replace("uv run --project", "python3 --project"),
     ],
 )

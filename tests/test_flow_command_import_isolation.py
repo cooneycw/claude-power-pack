@@ -57,7 +57,7 @@ GENERATED_SKILL_PREFIXES: tuple[str, ...] = ("flow-",)
 
 _FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 _SHELL_LANGS = frozenset({"", "bash", "sh", "shell"})
-_MODULE_TOKEN_RE = re.compile(r"^-m(?:lib\..+)?$")
+_LIB_IMPORT_RE = re.compile(r"\b(?:from\s+lib(?:\.|\s+import\b)|import\s+lib(?:\.|\b))")
 _PYTHON_BIN_RE = re.compile(
     r"^(?:python(?:\d+(?:\.\d+)*)?|\$\{?[A-Z_]*PYTHON[A-Z_]*\}?)$"
 )
@@ -112,18 +112,39 @@ def _load_codex_skill_sync() -> Any:
     return module
 
 
+def _advance_quote_state(line: str, quote: str) -> str:
+    """Track unclosed single/double quotes across lines of a shell statement."""
+    escaped = False
+    for ch in line:
+        if escaped:
+            escaped = False
+            continue
+        if ch == "\\" and quote != "'":
+            escaped = True
+            continue
+        if quote:
+            if ch == quote:
+                quote = ""
+        elif ch in ("'", '"'):
+            quote = ch
+        elif ch == "#":
+            break
+    return quote
+
+
 def _fenced_shell_statements(text: str) -> list[tuple[int, str]]:
-    """Extract logical shell statements from fenced shell blocks, joining `\\` continuations."""
+    """Extract logical shell statements from fenced shell blocks, joining `\\` continuations and multiline quotes."""
     results: list[tuple[int, str]] = []
     fence_char = ""
     fence_len = 0
     in_shell_fence = False
     pending = ""
     pending_start = 1
+    open_quote = ""
 
     for lineno, line in enumerate(text.splitlines(), 1):
         fence_match = _FENCE_RE.match(line)
-        if fence_match:
+        if fence_match and not open_quote:
             marker, info = fence_match.group(1), fence_match.group(2).strip()
             if not fence_char:
                 fence_char = marker[0]
@@ -131,6 +152,7 @@ def _fenced_shell_statements(text: str) -> list[tuple[int, str]]:
                 lang = info.split()[0].lower() if info else ""
                 in_shell_fence = lang in _SHELL_LANGS
                 pending = ""
+                open_quote = ""
                 continue
             if marker[0] == fence_char and len(marker) >= fence_len and not info:
                 if in_shell_fence and pending:
@@ -139,6 +161,7 @@ def _fenced_shell_statements(text: str) -> list[tuple[int, str]]:
                 fence_char = ""
                 fence_len = 0
                 in_shell_fence = False
+                open_quote = ""
                 continue
 
         if not in_shell_fence:
@@ -150,12 +173,17 @@ def _fenced_shell_statements(text: str) -> list[tuple[int, str]]:
             pending_start = lineno
 
         stripped_right = line.rstrip()
-        if stripped_right.endswith("\\"):
+        if not open_quote and stripped_right.endswith("\\"):
             # Count consecutive trailing backslashes; only odd counts continue the line.
             bs_count = len(stripped_right) - len(stripped_right.rstrip("\\"))
             if bs_count % 2 == 1:
                 pending += stripped_right[:-1] + " "
                 continue
+
+        open_quote = _advance_quote_state(line, open_quote)
+        if open_quote:
+            pending += line + "\n"
+            continue
 
         results.append((pending_start, pending + line))
         pending = ""
@@ -390,48 +418,53 @@ def scan_markdown_for_unsafe_lib_invocations(text: str, source_label: str) -> tu
             if lead < len(tokens) and tokens[lead] in ("echo", "printf"):
                 continue
 
-            # Find every `-m lib.<x>` or `-mlib.<x>` invocation in this segment.
-            module_positions: list[tuple[int, str]] = []
+            # Find every `-m lib.<x>`, `-mlib.<x>`, or `-c <code importing lib.>` launch in this segment.
+            launch_positions: list[tuple[int, str]] = []
             idx = 0
             while idx < len(tokens):
                 tok = tokens[idx]
                 if tok == "-m" and idx + 1 < len(tokens) and tokens[idx + 1].startswith("lib."):
-                    module_positions.append((idx, tokens[idx + 1]))
+                    launch_positions.append((idx, f"-m {tokens[idx + 1]}"))
                     idx += 2
                     continue
                 if tok.startswith("-mlib."):
-                    module_positions.append((idx, tok[2:]))
+                    launch_positions.append((idx, f"-m {tok[2:]}"))
                     idx += 1
+                    continue
+                if tok == "-c" and idx + 1 < len(tokens) and _LIB_IMPORT_RE.search(tokens[idx + 1]):
+                    launch_positions.append((idx, "-c <lib import>"))
+                    idx += 2
                     continue
                 idx += 1
 
-            for m_idx, mod_name in module_positions:
+            for flag_idx, launch_desc in launch_positions:
                 invocations += 1
-                # Locate the closest Python interpreter token before `-m`.
+                # Locate the closest Python interpreter token before `-m` / `-c`.
                 py_idx: int | None = None
-                for probe in range(m_idx - 1, -1, -1):
+                for probe in range(flag_idx - 1, -1, -1):
                     if _is_python_token(tokens[probe]):
                         py_idx = probe
                         break
 
                 if py_idx is None:
                     violations.append(
-                        f"{source_label}:{lineno}: `-m {mod_name}` has no recognizable Python launcher before `-m`"
+                        f"{source_label}:{lineno}: `{launch_desc}` has no recognizable Python launcher"
                     )
                 else:
-                    py_flags = tokens[py_idx + 1 : m_idx]
+                    py_flags = tokens[py_idx + 1 : flag_idx]
                     if not any(_enables_safe_path(flag) for flag in py_flags):
                         violations.append(
-                            f"{source_label}:{lineno}: `-m {mod_name}` runs without `-P` before `-m`: {raw_segment}"
+                            f"{source_label}:{lineno}: `{launch_desc}` runs without `-P` before "
+                            f"`{tokens[flag_idx]}`: {raw_segment}"
                         )
 
                 # Check every PYTHONPATH=... assignment preceding this launch.
-                for tok in tokens[:m_idx]:
+                for tok in tokens[:flag_idx]:
                     if tok.startswith("PYTHONPATH="):
                         val = tok[len("PYTHONPATH=") :]
                         if _UNSAFE_PYTHONPATH_RE.search(val):
                             violations.append(
-                                f"{source_label}:{lineno}: unsafe {tok} on `-m {mod_name}` "
+                                f"{source_label}:{lineno}: unsafe {tok} on `{launch_desc}` "
                                 f"(appends :$PYTHONPATH, empty colon component, or $PWD): {raw_segment}"
                             )
 
@@ -521,6 +554,34 @@ def test_detector_catches_chained_unsafe_after_safe_command() -> None:
     count, violations = scan_markdown_for_unsafe_lib_invocations(doc, "chained.md")
     assert count == 2
     assert len(violations) == 1 and "lib.security" in violations[0]
+
+
+def test_detector_catches_python_minus_c_importing_lib_without_safe_path() -> None:
+    """Claude second review M1: `python -c` importing `lib.*` has the same CWD-shadowing hazard."""
+    multiline_doc = (
+        "```bash\n"
+        'DETECTED=$(PYTHONPATH="$CPP_DIR:$PYTHONPATH" uv run --project "$CPP_DIR" python -c "\n'
+        "from lib.cicd.detector import detect_framework\n"
+        "print(detect_framework('.'))\n"
+        '" 2>/dev/null)\n'
+        "```\n"
+    )
+    count, violations = scan_markdown_for_unsafe_lib_invocations(multiline_doc, "doctor.md")
+    assert count == 1
+    assert any("without `-P`" in v for v in violations)
+    assert any("unsafe PYTHONPATH=" in v for v in violations)
+
+    safe_doc = (
+        "```bash\n"
+        'DETECTED=$(PYTHONPATH="$CPP_DIR" uv run --project "$CPP_DIR" python -P -c "\n'
+        "from lib.cicd.detector import detect_framework\n"
+        "print(detect_framework('.'))\n"
+        '" 2>/dev/null)\n'
+        "```\n"
+    )
+    safe_count, safe_violations = scan_markdown_for_unsafe_lib_invocations(safe_doc, "doctor-safe.md")
+    assert safe_count == 1
+    assert safe_violations == []
 
 
 def test_detector_allows_valid_isolated_forms_and_ignores_comments_and_prose() -> None:
