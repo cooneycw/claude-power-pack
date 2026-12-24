@@ -1714,11 +1714,11 @@
         420
       ],
       "candidate": [
-        "b8baf930d94aeef81e847f2a6f416234385b51ce05cefdb7275aae34d758e787",
+        "b7508e634a64b7577d8d0e674b3602b38f71e2cb638363afb5698800d33c147d",
         420
       ],
-      "source_commit": "77519251d75e229893fa1ef8c6ce05b1f68330f7",
-      "reason": "issue #2245: isolate lib.cicd.flow Python hops with -I in flow-ci-status, flow-pr-watch, and gh-pr-merge"
+      "source_commit": "16fd218713737007bb90f7b0fd3306f86e51a99f",
+      "reason": "issue #2245: isolate lib.cicd.flow Python hops with -I and update flow helper docs"
     },
     "flow-auto/lib/agy_run.py": {
       "baseline": null,
