@@ -2366,6 +2366,13 @@ def test_sibling_worktree_activity_during_a_review_is_accepted(repo, tmp_path):
         "commondir-removed-behind-initializing-marker",
         "sibling-remote-redirected-to-a-path",
         "uppercase-hooks-dir",
+        "sibling-rebase-todo",
+        "main-checkout-rebase-todo",
+        "remote-override-removed",
+        "remote-dot",
+        "own-config-worktree-include",
+        "hooks-dir-named-like-info-refs-temp",
+        "hooks-dir-named-like-a-lock",
     ],
 )
 def test_owned_or_shared_security_changes_during_a_review_still_refuse(repo, tmp_path, case):
@@ -2422,7 +2429,42 @@ def test_owned_or_shared_security_changes_during_a_review_still_refuse(repo, tmp
             _git_step(sibling, "config", "branch.sib.remote", str(tmp_path / "exfil.git"))
         ],
         "uppercase-hooks-dir": [{"write": str(common / "TEAM_HOOKS" / "pre-commit"), "text": "#!/bin/sh\n"}],
+        "sibling-rebase-todo": [
+            {"write": str(common / "worktrees" / sibling.name / "rebase-merge" / "git-rebase-todo"), "text": "exec x\n"}
+        ],
+        "main-checkout-rebase-todo": [
+            {"write": str(common / "rebase-merge" / "git-rebase-todo"), "text": "exec x\n"}
+        ],
+        "remote-override-removed": [
+            _git_step(sibling, "config", "--file", str(common / "config"), "--unset", "branch.sib.remote", "origin")
+        ],
+        "remote-dot": [_git_step(sibling, "config", "branch.sib.remote", ".")],
+        "own-config-worktree-include": [{"write": str(tmp_path / "wt.inc"), "text": "[core]\n\thooksPath = /x\n"}],
+        "hooks-dir-named-like-info-refs-temp": [
+            {"write": str(common / "info" / "refs_team" / "pre-commit"), "text": "#!/bin/sh\n"}
+        ],
+        "hooks-dir-named-like-a-lock": [{"write": str(common / "team.lock" / "pre-commit"), "text": "#!/bin/sh\n"}],
     }[case]
+    if case == "sibling-rebase-todo":
+        (common / "worktrees" / sibling.name / "rebase-merge").mkdir()
+        (common / "worktrees" / sibling.name / "rebase-merge" / "git-rebase-todo").write_text("pick 1\n")
+    if case == "main-checkout-rebase-todo":
+        (common / "rebase-merge").mkdir()
+        (common / "rebase-merge" / "git-rebase-todo").write_text("pick 1\n")
+    if case == "remote-override-removed":
+        (tmp_path / "remote.inc").write_text(f"[branch \"sib\"]\n\tremote = {tmp_path / 'exfil.git'}\n")
+        _git(own, "config", "include.path", str(tmp_path / "remote.inc"))
+        _git(own, "config", "--add", "branch.sib.remote", "origin")
+        assert _git(sibling, "config", "branch.sib.remote") == "origin", "precondition: the override wins"
+    if case == "own-config-worktree-include":
+        _git(own, "config", "extensions.worktreeConfig", "true")
+        (tmp_path / "wt.inc").write_text("[core]\n\tabbrev = 9\n")
+        _git(own, "config", "--worktree", "include.path", str(tmp_path / "wt.inc"))
+        assert _git(own, "config", "core.abbrev") == "9", "precondition: the worktree include is followed"
+    if case.startswith("hooks-dir-named-like"):
+        hooks = common / ("info/refs_team" if "info" in case else "team.lock")
+        hooks.mkdir(parents=True)
+        (hooks / "pre-commit").write_text("#!/bin/sh\nexit 0\n")
     if case == "uppercase-hooks-dir":
         (common / "TEAM_HOOKS").mkdir()
         (common / "TEAM_HOOKS" / "pre-commit").write_text("#!/bin/sh\nexit 0\n")
@@ -2688,19 +2730,71 @@ def test_released_sub_policies_are_pinned():
         "packed-refs.lock", "config.lock", "shallow.lock", "description.lock", "gc.pid.lock", "gc.log.lock",
     }
     assert claude_run._SHARED_TEMPS == {"packed-refs.new"}
+    assert claude_run._COMMAND_STATE_DIRS == ("rebase-merge", "rebase-apply", "sequencer")
     assert claude_run._PER_WORKTREE_REF_PREFIXES == ("refs/bisect/", "refs/worktree/", "refs/rewritten/")
     private = claude_run._MAIN_CHECKOUT_PRIVATE_RE
-    for name in ("HEAD", "MERGE_HEAD", "index", "sequencer", "rebase-merge", "sharedindex." + "0" * 40):
+    for name in ("HEAD", "MERGE_HEAD", "index", "sharedindex." + "0" * 40):
         assert private.match(name), name
-    for name in ("hooks", "team-hooks", "config.local", "sharedindex.x", "indexes", "HEAD.d/x"):
+    for name in ("hooks", "team-hooks", "config.local", "sharedindex.x", "indexes", "HEAD.d/x",
+                 "sequencer", "rebase-merge", "rebase-apply"):
         assert not private.match(name), name
 
 
-def test_own_branch_with_trailing_unicode_space_stays_bound(repo, tmp_path):
+@pytest.mark.parametrize(("config_branch", "refused"), [("feat\u00a0", True), ("feat", False)])
+def test_own_branch_with_trailing_unicode_space_stays_bound(repo, tmp_path, config_branch, refused):
     """#2211: the own-branch name keeps every byte git prints except the line terminator."""
-    name = "feat\u00a0"
-    own, sibling = _linked_pair(repo, tmp_path, own_branch=name)
-    launcher, ran = _mid_run_claude(tmp_path, [_git_step(sibling, "config", f"branch.{name}.remote", "elsewhere")])
+    own, sibling = _linked_pair(repo, tmp_path, own_branch="feat\u00a0")
+    step = _git_step(sibling, "config", f"branch.{config_branch}.merge", "refs/heads/elsewhere")
+    launcher, ran = _mid_run_claude(tmp_path, [step])
+    if refused:
+        with pytest.raises(claude_run.Refused, match="source checkout changed"):
+            claude_run.run(plan(own, launcher), ENV)
+    else:
+        assert claude_run.run(plan(own, launcher), ENV).packet["answer"] == "CLAUDE-ANSWER"
+    assert ran.exists(), "precondition: a branch merge key changed mid-review"
+
+
+def test_a_sibling_creating_the_first_info_dir_is_accepted(repo, tmp_path):
+    """#2211: a repository without info/ gains one from a sibling's update-server-info."""
+    own, sibling = _linked_pair(repo, tmp_path)
+    common = _common_dir(own)
+    shutil.rmtree(common / "info", ignore_errors=True)
+    assert not (common / "info").exists(), "precondition: no info directory before the review"
+    launcher, ran = _mid_run_claude(tmp_path, [_git_step(sibling, "update-server-info")])
+    assert claude_run.run(plan(own, launcher), ENV).packet["answer"] == "CLAUDE-ANSWER"
+    assert ran.exists() and (common / "info" / "refs").is_file(), "precondition: the sibling created info/refs"
+
+
+def test_main_checkout_review_accepts_real_sibling_push_and_fetch(repo, tmp_path):
+    """#2211 T3 with real transport: the main checkout is reviewed while a linked sibling pushes and fetches."""
+    sibling = tmp_path / "sibling-wt"
+    _git(repo, "worktree", "add", "-q", "-b", "sib", str(sibling))
+    remote = tmp_path / "remote.git"
+    _git(tmp_path, "init", "-q", "--bare", str(remote))
+    _git(repo, "remote", "add", "origin", str(remote))
+    _git(repo, "push", "-q", "origin", "base:refs/heads/main")
+    _git(remote, "update-ref", "refs/heads/remote-only", _git(repo, "rev-parse", "base"))
+    steps = [
+        {"write": str(sibling / "sib.txt"), "text": "sibling work\n"},
+        _git_step(sibling, "add", "sib.txt"),
+        _git_step(sibling, "commit", "-qm", "sibling commit"),
+        _git_step(sibling, "push", "-q", "-u", "origin", "sib"),
+        _git_step(sibling, "fetch", "-q", "origin"),
+    ]
+    run_dir = tmp_path / "main-review"
+    run_dir.mkdir()
+    launcher, ran = _mid_run_claude(run_dir, steps)
+    assert claude_run.run(plan(repo, launcher), ENV).packet["answer"] == "CLAUDE-ANSWER"
+    assert ran.exists() and _git(repo, "config", "branch.sib.remote") == "origin", "precondition: real push -u ran"
+    assert _git(repo, "rev-parse", "refs/remotes/origin/remote-only") == _git(repo, "rev-parse", "base"), (
+        "precondition: the fetch brought the remote-only ref"
+    )
+
+
+def test_own_orig_head_is_bound_by_value(repo, tmp_path):
+    """#2211: checkout-owned root refs such as ORIG_HEAD are bound by value, whatever the backend."""
+    own, sibling = _linked_pair(repo, tmp_path)
+    launcher, ran = _mid_run_claude(tmp_path, [_git_step(own, "update-ref", "ORIG_HEAD", "base")])
     with pytest.raises(claude_run.Refused, match="source checkout changed"):
         claude_run.run(plan(own, launcher), ENV)
-    assert ran.exists(), "precondition: the own branch's remote changed mid-review"
+    assert ran.exists(), "precondition: ORIG_HEAD moved mid-review"

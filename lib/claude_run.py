@@ -201,7 +201,7 @@ RELEASED_GIT_PATHS: dict[str, str] = {
     ),
     "worktrees": (
         "other worktrees' private state; this worktree's own entry is bound as its git-dir, and every "
-        "entry's commondir and config.worktree stay bound"
+        "entry's commondir, config.worktree (includes followed) and sequencer and rebase state stay bound"
     ),
     "gc.log": "written by any worktree's background gc",
     "gc.pid": "held by any worktree's running gc",
@@ -215,9 +215,9 @@ RELEASED_GIT_PATHS: dict[str, str] = {
         "pushRemote and the rest, branch.<this worktree's branch>.* and every other key stay bound"
     ),
     "<main checkout state>": (
-        "when the reviewed root is a linked worktree, the main checkout's own pseudo-refs (all-caps names "
-        "such as HEAD and MERGE_HEAD), index, COMMIT_EDITMSG and sequencer state belong to a sibling; any "
-        "other unknown name stays bound"
+        "when the reviewed root is a linked worktree, the main checkout's own pseudo-ref files (all-caps "
+        "names such as HEAD and MERGE_HEAD), index and sharedindex.* belong to a sibling; its sequencer and "
+        "rebase state (commands git executes) and any other unknown name stay bound"
     ),
 }
 # Top-level names git keeps in the common dir for every worktree (git's path.c
@@ -238,12 +238,16 @@ _RELEASED_BRANCH_KEYS = frozenset({"remote", "merge", "rebase", "description"})
 # The main checkout's per-worktree files at the common-dir top level, released
 # only when a linked worktree is reviewed. An unknown name stays bound (fail closed).
 _MAIN_CHECKOUT_PRIVATE_RE = re.compile(
-    r"\A(?:[A-Z][A-Z0-9_]*|index|sequencer|rebase-merge|rebase-apply|sharedindex\.[0-9a-f]{40,64})\Z"
+    r"\A(?:[A-Z][A-Z0-9_]*|index|sharedindex\.[0-9a-f]{40,64})\Z"
 )
 _SHARED_LOCKS = frozenset({
     "packed-refs.lock", "config.lock", "shallow.lock", "description.lock", "gc.pid.lock", "gc.log.lock",
 })
 _SHARED_TEMPS = frozenset({"packed-refs.new"})
+_COMMAND_STATE_DIRS = ("rebase-merge", "rebase-apply", "sequencer")
+# Checkout-owned root refs, bound by value so a reftable stack cannot hide them.
+_ROOT_REFS = ("HEAD", "ORIG_HEAD", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD", "BISECT_HEAD",
+              "AUTO_MERGE", "FETCH_HEAD")
 _PER_WORKTREE_REF_PREFIXES = ("refs/bisect/", "refs/worktree/", "refs/rewritten/")
 _HEX40_RE = re.compile(r"\A[0-9a-f]{40}\Z")
 _HEX64_RE = re.compile(r"\A[0-9a-f]{64}\Z")
@@ -749,8 +753,14 @@ def _walk_fail_closed(_err: OSError) -> None:
     raise Refused("source checkout contains unreadable directory or git metadata")
 
 
-def _hash_git_tree(digest: Any, label: str, top: Path, skip: Callable[[str], bool]) -> None:
-    """Hash every entry under ``top`` whose relative POSIX path ``skip`` does not release."""
+def _hash_git_tree(
+    digest: Any, label: str, top: Path, skip: Callable[[str], bool], unstamped: frozenset[str] = frozenset()
+) -> None:
+    """Hash every entry under ``top`` whose relative POSIX path ``skip`` does not release.
+
+    A directory in ``unstamped`` is descended into, but its own entry is not hashed,
+    so a sibling creating it to hold only released files changes nothing.
+    """
     _hash_path_entry(digest, f"{label}:.", top)
     if not top.is_dir() or top.is_symlink():
         return
@@ -765,7 +775,8 @@ def _hash_git_tree(digest: Any, label: str, top: Path, skip: Callable[[str], boo
             if skip(rel):
                 continue
             kept_dirs.append(name)
-            _hash_path_entry(digest, f"{label}:D:{rel}", Path(dirpath) / name)
+            if rel not in unstamped:
+                _hash_path_entry(digest, f"{label}:D:{rel}", Path(dirpath) / name)
         dirnames[:] = kept_dirs
         for name in filenames:
             rel = prefix + name
@@ -800,10 +811,16 @@ def _filtered_config_digest(root: Path, config: Path, own_branch: str | None) ->
         return digest.hexdigest()
     listing = _git_bytes(root, "config", "--file", str(config), "--includes", "--null", "--list")
     remotes = set()
+    branch_remotes: dict[bytes, list[bytes]] = {}
     for entry in listing.split(b"\0"):
-        key_b = entry.partition(b"\n")[0]
+        key_b, _sep, val_b = entry.partition(b"\n")
         if key_b.startswith(b"remote.") and key_b.endswith(b".url"):
             remotes.add(key_b[len(b"remote."):-len(b".url")])
+        if key_b.startswith(b"branch.") and key_b.endswith(b".remote"):
+            branch_remotes.setdefault(key_b, []).append(val_b)
+    # A branch's remote entries are released only when EVERY value names a configured
+    # remote, so removing an override cannot expose an unconfigured destination.
+    safe_remote_keys = {k for k, vals in branch_remotes.items() if all(v in remotes for v in vals)}
     for entry in listing.split(b"\0"):
         if not entry:
             continue
@@ -814,10 +831,21 @@ def _filtered_config_digest(root: Path, config: Path, own_branch: str | None) ->
             variable = key[key.rindex(".") + 1:]
             if branch != own_branch and variable in _RELEASED_BRANCH_KEYS:
                 # A remote that names no configured remote is a URL or path: a push destination.
-                if variable != "remote" or value in remotes or value == b".":
+                if variable != "remote" or key_b in safe_remote_keys:
                     continue
         digest.update(entry + b"\0")
     return digest.hexdigest()
+
+
+def _hash_config_includes(digest: Any, label: str, config: Path) -> None:
+    """Hash a config file's effective listing, includes followed (fail closed)."""
+    try:
+        if not config.is_file():
+            return
+    except OSError:
+        raise Refused("source checkout contains unreadable git config") from None
+    listing = _git_bytes(config.parent, "config", "--file", str(config), "--includes", "--null", "--list")
+    digest.update(label.encode() + b"\0" + listing + b"\0")
 
 
 def _bind_worktree_steering(digest: Any, common_dir: Path) -> None:
@@ -869,6 +897,35 @@ def _bind_worktree_steering(digest: Any, common_dir: Path) -> None:
             _hash_path_entry(digest, f"WT_COMMONDIR:{name}", pointer)
         if os.path.lexists(entry / "config.worktree"):
             _hash_path_entry(digest, f"WT_CONFIG:{name}", entry / "config.worktree")
+            _hash_config_includes(digest, f"WT_CONFIG_EFFECTIVE:{name}", entry / "config.worktree")
+        # Sequencer and rebase todo lists hold commands git executes on --continue.
+        for state in _COMMAND_STATE_DIRS:
+            if os.path.lexists(entry / state):
+                _hash_git_tree(digest, f"WT_{state}:{name}", entry / state, lambda _rel: False)
+
+
+def _root_refs_digest(root: Path) -> str:
+    """This checkout's root refs (ORIG_HEAD and friends), by value, whatever the backend."""
+    digest = hashlib.sha256()
+    for name in _ROOT_REFS:
+        proc = subprocess.run(
+            ["git", *GIT_SAFE_CONFIG, "-C", str(root), "rev-parse", "-q", "--verify", f"{name}^{{object}}"],
+            capture_output=True, env=_git_env(), check=False,
+        )
+        if proc.returncode not in (0, 1):
+            raise Refused("cannot read the source checkout's root refs")
+        digest.update(name.encode() + b"=" + proc.stdout.rstrip(b"\n") + b"\0")
+    return digest.hexdigest()
+
+
+def _is_plain_file(path: Path) -> bool:
+    """An exemption for a temp or lock FILE never covers a directory or link of that name."""
+    try:
+        return stat.S_ISREG(path.lstat().st_mode)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        raise Refused("source checkout contains unreadable git metadata") from None
 
 
 def _fingerprint_git_metadata(root: Path, git_dir: Path, common_dir: Path, own_branch: str | None) -> str:
@@ -890,15 +947,15 @@ def _fingerprint_git_metadata(root: Path, git_dir: Path, common_dir: Path, own_b
             if rel == "FETCH_HEAD" or rel == "refs" or (rel + "/").startswith(_PER_WORKTREE_REF_PREFIXES):
                 return False  # the main checkout's own, lock files included
         if rel in _SHARED_TEMPS:
-            return True
+            return _is_plain_file(common_dir / rel)
         if top in _RELEASED_COMMON_TOP or rel == "config":
             return True
-        if rel == "info/refs" or rel.startswith("info/refs_"):
-            return True
+        if rel == "info/refs" or (rel.startswith("info/refs_") and rel.count("/") == 1):
+            return _is_plain_file(common_dir / rel)
         if linked and rel == "info/sparse-checkout":
             return True  # the main checkout's own per-worktree file
         if "/" not in rel and rel.endswith(".lock"):
-            return linked or rel in _SHARED_LOCKS
+            return (linked or rel in _SHARED_LOCKS) and _is_plain_file(common_dir / rel)
         if linked and top not in _GIT_COMMON_NAMES and _MAIN_CHECKOUT_PRIVATE_RE.match(top):
             if top[:1].isupper():
                 # all-caps names are pseudo-ref FILES; a directory of that shape stays bound
@@ -907,9 +964,11 @@ def _fingerprint_git_metadata(root: Path, git_dir: Path, common_dir: Path, own_b
         return False
 
     digest.update(f"COMMON:{common_dir}\0".encode())
-    _hash_git_tree(digest, "COMMON", common_dir, released_common)
+    _hash_git_tree(digest, "COMMON", common_dir, released_common, unstamped=frozenset({"info"}))
     digest.update(_filtered_config_digest(root, common_dir / "config", own_branch).encode())
     _bind_worktree_steering(digest, common_dir)
+    _hash_config_includes(digest, "OWN_CONFIG_WT", (git_dir if linked else common_dir) / "config.worktree")
+    digest.update(_root_refs_digest(root).encode())
     # This checkout's per-worktree refs, by value, whatever the ref backend.
     digest.update(
         _git_bytes(root, "for-each-ref", "--format=%(objectname) %(refname)", *_PER_WORKTREE_REF_PREFIXES)
@@ -1181,7 +1240,7 @@ def _git_dirs(root: Path) -> tuple[Path, Path]:
     """This worktree's absolute git-dir and the repository's common dir."""
     resolved = []
     for flag in ("--absolute-git-dir", "--git-common-dir"):
-        candidate = Path(_git(root, "rev-parse", flag).strip())
+        candidate = Path(_git(root, "rev-parse", flag).removesuffix("\n"))
         if not candidate.is_absolute():
             candidate = root / candidate
         resolved.append(candidate.resolve())

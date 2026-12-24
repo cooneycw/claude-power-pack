@@ -54,8 +54,12 @@ claude-run.py validate    --input PACKET
      hooks directory kept elsewhere in the common dir stays bound. For every
      worktree entry, its `commondir` (accepted while it resolves to this common
      dir, so an ordinary `git worktree add` passes; a surviving entry without one
-     is bound) and its `config.worktree`, plus the main checkout's
-     `config.worktree`. When the main checkout is the reviewed root, its own
+     is bound), its `config.worktree` with its includes followed, and its
+     `rebase-merge/`, `rebase-apply/` and `sequencer/` (todo lists hold commands
+     git executes on `--continue`); the same for the main checkout. This
+     checkout's root refs (`ORIG_HEAD`, `MERGE_HEAD` and the like) are bound by
+     value, whatever the ref backend. Exemptions for temp and lock names cover
+     plain files only, never a directory of that name. When the main checkout is the reviewed root, its own
      `FETCH_HEAD`, its per-worktree refs (`refs/bisect/`, `refs/worktree/`,
      `refs/rewritten/`, walked with their lock files) and its per-worktree lock
      files. In both layouts this checkout's per-worktree refs are also bound by
@@ -67,10 +71,10 @@ claude-run.py validate    --input PACKET
      `info/refs` (and its `info/refs_*` temp file), `FETCH_HEAD` (in a linked review), `worktrees`, `gc.log`,
      `gc.pid`, `packed-refs.new`, `*.lock` at the common-dir top level (only shared-file locks in
      the main checkout's review), `branch.<other>.*` config entries (only
-     `remote`, `merge`, `rebase` and `description`, and `remote` only while it names a configured remote,
-     so a redirect to a URL or path stays bound), and `<main checkout state>` (its
-     all-caps pseudo-ref files, `index` and `sharedindex.*`, sequencer and rebase state,
-     `info/sparse-checkout`) when the
+     `remote`, `merge`, `rebase` and `description`, and `remote` only while every value it has names a configured remote,
+     so a redirect to a URL, a path or `.`, or one exposed by removing an
+     override, stays bound), and `<main checkout state>` (its
+     all-caps pseudo-ref files, `index` and `sharedindex.*`, `info/sparse-checkout`) when the
      reviewed root is a linked worktree. A sibling's `gc` packs even this
      worktree's own loose branch ref and expires its reflog, which is why the
      branch is bound by value and reflogs are released everywhere.
@@ -91,7 +95,8 @@ claude-run.py validate    --input PACKET
      brief window of a sibling's `git worktree add` (an entry without its
      `commondir` yet), removing a worktree that carries a
      `config.worktree` (the fingerprint cannot tell that from deleting the file
-     to drop a setting), a deepening or unshallowing fetch in a shallow clone,
+     to drop a setting), a sibling running an interactive rebase or a
+     multi-commit cherry-pick, a deepening or unshallowing fetch in a shallow clone,
      and a sibling resolving a conflict with rerere enabled. These are rare and
      fail closed.
 5. **Stream & process supervision** (`stream`): strict UTF-8 decoding for
