@@ -601,18 +601,30 @@ For the full readiness smoke test, run `/gemma:status`.
 ## Step 8b: Check Managed Install Drift, Antigravity, and Qwen Option B
 
 ```bash
-AGY_SELECTED=auto; QWEN_SELECTED=auto
-_cap_sel() { [ -f ".claude/cpp-install.json" ] && python3 -c 'import json,sys;d=json.load(open(sys.argv[1],encoding="utf-8"));L=lambda o,k:o.get(k) if isinstance(o,dict) and isinstance(o.get(k),list) and all(isinstance(x,str) for x in o.get(k)) else [];s=d.get("selected") if isinstance(d,dict) else None;c=d.get("capabilities") if isinstance(d,dict) else None;v={x for a in (L(s,"capabilities"),L(s,"requested"),L(c,"resolved"),L(c,"requested")) for x in a};sys.exit(0 if sys.argv[2] in v else 1)' ".claude/cpp-install.json" "$1" 2>/dev/null; }
-_cap_sel antigravity && AGY_SELECTED=yes
+AGY_SELECTED=auto; AGY_SEL_REASON=""; QWEN_SELECTED=auto
+_cap_sel() { [ -f ".claude/cpp-install.json" ] && python3 -I -B -c 'import json,sys;d=json.load(open(sys.argv[1],encoding="utf-8"));L=lambda o,k:o.get(k) if isinstance(o,dict) and isinstance(o.get(k),list) and all(isinstance(x,str) for x in o.get(k)) else [];s=d.get("selected") if isinstance(d,dict) else None;c=d.get("capabilities") if isinstance(d,dict) else None;v={x for a in (L(s,"capabilities"),L(s,"requested"),L(c,"resolved"),L(c,"requested")) for x in a};sys.exit(0 if sys.argv[2] in v else 1)' ".claude/cpp-install.json" "$1" 2>/dev/null; }
+if [ -n "$CPP_DIR" ] && [ -f "$CPP_DIR/scripts/antigravity-skill-sync.py" ]; then
+  AGY_SEL_OUT=$(python3 -I -B "$CPP_DIR/scripts/antigravity-skill-sync.py" --drift-selection --project-dir "$PWD" --home "${CPP_INSTALL_DRIFT_HOME:-$HOME}" 2>/dev/null)
+  AGY_SEL_RC=$?
+  AGY_SEL_VAL=$(printf '%s\n' "$AGY_SEL_OUT" | sed -n 's/^AGY_DRIFT_SELECTION: //p')
+  AGY_SEL_REASON=$(printf '%s\n' "$AGY_SEL_OUT" | sed -n 's/^AGY_DRIFT_SELECTION_REASON: //p')
+  case "$AGY_SEL_RC:$AGY_SEL_VAL" in
+    0:yes|0:auto|0:no) AGY_SELECTED="$AGY_SEL_VAL" ;;
+    *) AGY_SELECTED=unknown ;;
+  esac
+else
+  _cap_sel antigravity && AGY_SELECTED=yes
+fi
 _cap_sel qwen && QWEN_SELECTED=yes
+[ -z "${CPP_INSTALL_DRIFT_AGY_SELECTED:-}" ] && [ "$AGY_SELECTED" = unknown ] && echo "  [!] Antigravity ownership: UNKNOWN (${AGY_SEL_REASON:-unexaminable shared HOME state})"
 if [ -n "$CPP_DIR" ] && [ -x "$CPP_DIR/scripts/install-drift.sh" ]; then
   DRIFT_ARGS=()
-  [ -z "${CPP_INSTALL_DRIFT_AGY_SELECTED:-}" ] && [ "$AGY_SELECTED" = yes ] && DRIFT_ARGS+=(--agy-selected yes)
+  [ -z "${CPP_INSTALL_DRIFT_AGY_SELECTED:-}" ] && [ "$AGY_SELECTED" != auto ] && DRIFT_ARGS+=(--agy-selected "$AGY_SELECTED")
   [ -z "${CPP_INSTALL_DRIFT_QWEN_SELECTED:-}" ] && [ "$QWEN_SELECTED" = yes ] && DRIFT_ARGS+=(--qwen-selected yes)
   "$CPP_DIR/scripts/install-drift.sh" "${DRIFT_ARGS[@]}"
 fi
 if [ -n "$CPP_DIR" ] && [ -f "$CPP_DIR/scripts/antigravity-global-rules.py" ]; then
-  AGY_RULES_OUT=$(python3 -B "$CPP_DIR/scripts/antigravity-global-rules.py" --check --selected "$AGY_SELECTED" --quiet 2>&1)
+  AGY_RULES_OUT=$(python3 -I -B "$CPP_DIR/scripts/antigravity-global-rules.py" --check --home "${CPP_INSTALL_DRIFT_HOME:-$HOME}" --selected "${CPP_INSTALL_DRIFT_AGY_SELECTED:-$AGY_SELECTED}" --quiet 2>&1)
   AGY_RULES_RC=$?
   AGY_RULES_VERDICT=$(printf '%s\n' "$AGY_RULES_OUT" | sed -n 's/^ANTIGRAVITY_GLOBAL_RULES: //p')
   case "$AGY_RULES_RC:$AGY_RULES_VERDICT" in

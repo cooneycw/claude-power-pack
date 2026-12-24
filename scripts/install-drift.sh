@@ -167,7 +167,7 @@ while [ "$#" -gt 0 ]; do
         --json) MODE="json" ;;
         --agy-selected)
             shift
-            [ "$#" -gt 0 ] || { echo "install-drift: --agy-selected requires auto, yes, or no" >&2; exit 2; }
+            [ "$#" -gt 0 ] || { echo "install-drift: --agy-selected requires auto, yes, no, or unknown" >&2; exit 2; }
             AGY_SELECTED="$1" ;;
         --agy-selected=*)
             AGY_SELECTED="${arg#--agy-selected=}" ;;
@@ -187,9 +187,9 @@ while [ "$#" -gt 0 ]; do
     shift
 done
 case "$AGY_SELECTED" in
-    auto|yes|no) ;;
+    auto|yes|no|unknown) ;;
     *)
-        echo "install-drift: invalid --agy-selected value '$AGY_SELECTED' (use auto, yes, or no)" >&2
+        echo "install-drift: invalid --agy-selected value '$AGY_SELECTED' (use auto, yes, no, or unknown)" >&2
         exit 2 ;;
 esac
 case "$QWEN_SELECTED" in
@@ -324,7 +324,7 @@ AGY_SKILLS_REASON="no managed installation selected"
 AGY_SKILLS_CONFLICT_LINES=""
 AGY_SKILLS_JSON='{"state":"not-applicable","selected":false,"root":null,"revision":"","expected_packages":0,"expected_members":0,"examined_members":0,"conflicts":[],"reason":"no managed installation selected","coverage":"antigravity-host-unexamined"}'
 if [ -n "$HOME_DIR" ] && [ -f "$CHECKOUT/scripts/antigravity-skill-sync.py" ] && command -v python3 >/dev/null 2>&1; then
-    agy_output="$(python3 -B "$CHECKOUT/scripts/antigravity-skill-sync.py" --host-check \
+    agy_output="$(python3 -I -B "$CHECKOUT/scripts/antigravity-skill-sync.py" --host-check \
         --source-root "$CHECKOUT" --home "$HOME_DIR" --selected "$AGY_SELECTED" --json 2>/dev/null)"
     agy_rc=$?
     # Pipe via bash builtin printf to stdin (zero temp files under TMPDIR and no CLI ARG_MAX limit).
@@ -386,7 +386,7 @@ try:
     if state == "current":
         require(selected and rc == 0 and ep > 0 and em > 0 and xm == em and not conflicts and bool(rev.strip()))
     elif state == "not-applicable":
-        require(not selected and rc == 5 and req_sel != "yes")
+        require(not selected and rc == 5 and req_sel not in ("yes", "unknown"))
     elif state == "unknown":
         require(rc == 4)
     else:
@@ -434,7 +434,7 @@ except Exception:
         AGY_SKILLS_APPLICABLE=1
         AGY_SKILLS_JSON="{\"state\":\"unknown\",\"selected\":true,\"root\":\"$(printf '%s' "$AGY_SKILLS_DIR" | sed 's/\\/\\\\/g;s/"/\\"/g')\",\"revision\":\"\",\"expected_packages\":0,\"expected_members\":0,\"examined_members\":0,\"conflicts\":[],\"reason\":\"antigravity drift output parser failed\",\"coverage\":\"antigravity-host-unexamined\"}"
     fi
-elif [ "$AGY_SELECTED" = "yes" ] || { [ -n "$AGY_SKILLS_DIR" ] && { [ -e "$AGY_SKILLS_DIR" ] || [ -L "$AGY_SKILLS_DIR" ]; }; }; then
+elif [ "$AGY_SELECTED" = "yes" ] || [ "$AGY_SELECTED" = "unknown" ] || { [ -n "$AGY_SKILLS_DIR" ] && { [ -e "$AGY_SKILLS_DIR" ] || [ -L "$AGY_SKILLS_DIR" ]; }; }; then
     AGY_SKILLS_STATE="unknown"
     AGY_SKILLS_REASON="antigravity drift reader unavailable"
     AGY_SKILLS_APPLICABLE=1
@@ -557,7 +557,7 @@ try:
             and cov in valid_verified_cov
         )
     elif state == "not-applicable":
-        require(not selected and rc == 5 and req_sel != "yes")
+        require(not selected and rc == 5 and req_sel not in ("yes", "unknown"))
     elif state == "unknown":
         require(rc == 4)
     else:

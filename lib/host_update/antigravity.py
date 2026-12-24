@@ -4,14 +4,17 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from lib.antigravity_skills import build
 
 from .host import CopyAdapter
-from .models import Action, AdapterError, AdapterResult, Conflict, State
+from .models import Action, AdapterError, AdapterResult, Conflict, Policy, State
+from .scope import Scope
 from .source import home_protected_roots
+from .store import read_ledger
 
 if TYPE_CHECKING:
     from lib.antigravity_global_rules import GlobalRulesOutcome
@@ -328,3 +331,116 @@ class AntigravityAdapter(CopyAdapter):
             exit_code=1,
             reason=merged_reason,
         )
+
+
+@dataclass(frozen=True)
+class HomeOwnership:
+    """Read-only summary of CPP Antigravity ownership evidence in a shared HOME (#2124)."""
+
+    state: str  # "owned" | "none" | "unknown"
+    evidence: tuple[str, ...] = ()
+    unknowns: tuple[str, ...] = ()
+
+
+def inspect_home_ownership(home: Path) -> HomeOwnership:
+    """Inspect a shared HOME for CPP Antigravity ownership without writing, locking, or blocking.
+
+    Checks all four CPP ownership surfaces using the existing O_NOFOLLOW | O_NONBLOCK readers:
+    1. Skills ownership ledger (~/.gemini/config/skills/.cpp-managed/ownership.json)
+    2. Legacy SKILL.md CPP source markers (topic and command skills)
+    3. MCP ownership ledger (~/.gemini/config/.cpp-managed/mcp-ownership.json)
+    4. CPP-managed GEMINI.md header marker (plus non-regular/unreadable GEMINI.local.md)
+
+    Fails closed to ``state="unknown"`` on any symlink, FIFO, non-regular file, EACCES,
+    corrupt ledger, conflicting legacy marker, or missing PyYAML when a SKILL.md is present.
+    """
+    from lib.antigravity_global_rules import (
+        MARKER,
+        _check_home_not_symlink,
+        _normalize_absolute,
+        _open_dir_nofollow,
+        _read_regular_at,
+    )
+    from lib.antigravity_mcp import McpConfigUnknown, _open_config_dir, _read_ownership
+
+    evidence: list[str] = []
+    unknowns: list[str] = []
+
+    try:
+        base_home = _normalize_absolute(home)
+    except OSError as exc:
+        return HomeOwnership("unknown", (), (f"home: {exc}",))
+
+    home_err = _check_home_not_symlink(base_home)
+    if home_err is not None:
+        return HomeOwnership("unknown", (), (home_err,))
+
+    # 1 & 2: Skills ledger and legacy SKILL.md source markers via AntigravityAdapter.
+    try:
+        adapter = AntigravityAdapter(base_home, selected=None)
+        skills_root = base_home.joinpath(*adapter.prefix, "skills")
+        anchor = adapter.anchor()
+        for location in (skills_root.parent, skills_root):
+            try:
+                with anchor.directory(location):
+                    pass
+            except FileNotFoundError:
+                pass
+        policy = Policy(
+            skills_root,
+            skills_root / ".cpp-managed" / "ownership.json",
+            skills_root.parent / ".cpp-skill-install.lock",
+            skills_root / ".cpp-managed" / "work",
+            partial_refresh=True,
+        )
+        scope = Scope(policy, owner=adapter.harness)
+        records = read_ledger(scope)
+        if records:
+            evidence.append("skills-ledger")
+        legacy = adapter.legacy(scope, set(records))
+        if legacy:
+            evidence.append("legacy-skills")
+    except (AdapterError, OSError) as exc:
+        unknowns.append(f"skills: {exc}")
+
+    # 3: MCP ownership ledger (~/.gemini/config/.cpp-managed/mcp-ownership.json).
+    try:
+        with _open_config_dir(base_home, create=False) as config_fd:
+            if config_fd is not None:
+                owned_mcp = _read_ownership(config_fd)
+                if owned_mcp:
+                    evidence.append("mcp-ledger")
+    except (McpConfigUnknown, OSError) as exc:
+        unknowns.append(f"mcp-ledger: {exc}")
+
+    # 4: CPP-managed GEMINI.md (and non-regular/unreadable GEMINI.local.md).
+    config_dir = base_home.joinpath(*AntigravityAdapter.prefix)
+    cfg_fd: int | None = None
+    try:
+        cfg_fd = _open_dir_nofollow(config_dir, create=False)
+    except FileNotFoundError:
+        cfg_fd = None
+    except OSError as exc:
+        unknowns.append(f"global-rules-dir: {exc}")
+
+    if cfg_fd is not None:
+        try:
+            tgt_status, tgt_text, _tgt_mode, tgt_detail = _read_regular_at(cfg_fd, "GEMINI.md")
+            if tgt_status == "error":
+                unknowns.append(f"global-rules: {tgt_detail}")
+            elif tgt_status == "ok" and tgt_text is not None:
+                first_line = tgt_text.partition("\n")[0]
+                if MARKER in first_line:
+                    evidence.append("managed-gemini-md")
+
+            ext_status, _ext_text, _ext_mode, ext_detail = _read_regular_at(cfg_fd, "GEMINI.local.md")
+            if ext_status == "error":
+                unknowns.append(f"global-rules-extras: {ext_detail}")
+        finally:
+            os.close(cfg_fd)
+
+    if unknowns:
+        return HomeOwnership("unknown", tuple(evidence), tuple(unknowns))
+    if evidence:
+        return HomeOwnership("owned", tuple(evidence), ())
+    return HomeOwnership("none", (), ())

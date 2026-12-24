@@ -6,20 +6,111 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import sys
 import tempfile
 from dataclasses import asdict, replace
 from pathlib import Path
+from typing import Any
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).absolute().parent.parent))
+_CPP_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(_CPP_ROOT))
 
 from lib.antigravity_skills import BuildAdapter, coverage  # noqa: E402
 from lib.host_update.antigravity import AntigravityAdapter  # noqa: E402
 from lib.host_update.driver import _source_git, run  # noqa: E402
 from lib.host_update.models import Action, AdapterResult, Inspection, Request, Revision, RunReport, State  # noqa: E402
+
+_AGY_MANAGED_STEPS = frozenset({"agy-skills", "agy-global-rules", "agy-second-opinion", "agy-playwright"})
+
+
+def _load_receipt_module() -> Any:
+    """Load scripts/cpp-install-receipt.py strictly by absolute CPP_DIR path, never sys.path or cwd."""
+    receipt_script = Path(__file__).resolve().parent / "cpp-install-receipt.py"
+    spec = importlib.util.spec_from_file_location("_cpp_install_receipt_authoritative", receipt_script)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load receipt helper at {receipt_script}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _str_list(obj: object, key: str) -> list[str]:
+    if not isinstance(obj, dict):
+        return []
+    val = obj.get(key)
+    if isinstance(val, list) and all(isinstance(x, str) for x in val):
+        return val
+    return []
+
+
+def _receipt_selects_antigravity(raw: object) -> bool:
+    if not isinstance(raw, dict):
+        return False
+    selected = raw.get("selected")
+    capabilities = raw.get("capabilities")
+    names = {
+        item
+        for seq in (
+            _str_list(selected, "capabilities"),
+            _str_list(selected, "requested"),
+            _str_list(capabilities, "resolved"),
+            _str_list(capabilities, "requested"),
+        )
+        for item in seq
+    }
+    return "antigravity" in names
+
+
+def _resolve_agy_drift_selection(project_dir: Path, home: Path) -> tuple[str, str, int]:
+    """Compute /cpp:status Step 8b AGY_SELECTED (yes|auto|no|unknown) without writing anything."""
+    receipt_path = project_dir / ".claude" / "cpp-install.json"
+    try:
+        raw_text = receipt_path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return "auto", "no project install receipt", 0
+    except OSError as exc:
+        return "unknown", f"project install receipt unreadable: {exc}", 4
+
+    try:
+        raw = json.loads(raw_text)
+    except ValueError:
+        return "auto", "project install receipt is not valid JSON", 0
+
+    if not _receipt_selects_antigravity(raw):
+        return "auto", "antigravity not selected in project receipt", 0
+
+    try:
+        receipt_mod = _load_receipt_module()
+    except Exception as exc:
+        return "unknown", f"authoritative receipt reader unavailable: {exc}", 4
+
+    try:
+        validated = receipt_mod.validate(raw)
+    except (ValueError, TypeError, KeyError):
+        return "yes", "antigravity selected in partial or unvalidated project receipt", 0
+
+    absent_caps = set(receipt_mod.absent_capabilities(validated))
+    managed_installed = any(
+        step.get("step") in _AGY_MANAGED_STEPS and step.get("outcome") in {"installed", "already"}
+        for step in validated.get("steps", [])
+    )
+    if "antigravity" not in absent_caps or managed_installed:
+        return "yes", "antigravity selected or managed in project receipt", 0
+
+    from lib.host_update.antigravity import inspect_home_ownership
+
+    ownership = inspect_home_ownership(home)
+    if ownership.state == "unknown":
+        detail = "; ".join(ownership.unknowns) or "shared HOME ownership unexaminable"
+        return "unknown", detail, 4
+    if ownership.state == "owned":
+        ev = ", ".join(ownership.evidence)
+        return "auto", f"shared HOME carries CPP Antigravity ownership ({ev})", 0
+    return "no", "receipt confirms absent agy with no CPP ownership in HOME", 0
 
 
 def _inside_root(candidate: str, root: Path) -> bool:
@@ -74,16 +165,53 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--write", action="store_true")
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--host-check", action="store_true")
-    parser.add_argument("--source-root", type=Path, default=Path(__file__).absolute().parent.parent)
+    mode.add_argument("--drift-selection", action="store_true")
+    parser.add_argument("--source-root", type=Path, default=_CPP_ROOT)
+    parser.add_argument("--project-dir", type=Path, default=Path.cwd())
     parser.add_argument("--revision")
     parser.add_argument("--output-root", type=Path)
     parser.add_argument("--home", type=Path, default=Path.home())
-    parser.add_argument("--selected", choices=("auto", "yes", "no"), default="auto")
+    parser.add_argument("--selected", choices=("auto", "yes", "no", "unknown"), default="auto")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
+    if args.drift_selection:
+        if args.output_root is not None:
+            parser.error("--output-root cannot be combined with --drift-selection")
+        selection, reason, code = _resolve_agy_drift_selection(args.project_dir, args.home)
+        if args.json:
+            print(json.dumps({"selection": selection, "reason": reason, "exit_code": code}, sort_keys=True))
+        else:
+            print(f"AGY_DRIFT_SELECTION: {selection}")
+            print(f"AGY_DRIFT_SELECTION_REASON: {reason.replace(chr(10), ' ')}")
+        return code
     if args.host_check and args.output_root is not None:
         parser.error("--output-root cannot be combined with --host-check")
     if args.host_check:
+        if args.selected == "unknown":
+            reason = (
+                "Antigravity selection/ownership is unknown (--selected unknown); "
+                "refusing to classify as absent or not-applicable"
+            )
+            inspection = Inspection(State.UNKNOWN, reason=reason)
+            rev = args.revision or "unavailable"
+            row = AdapterResult(
+                harness="antigravity",
+                revision=rev,
+                selected=True,
+                selection_evidence=(),
+                before=inspection,
+                action=Action.NOT_ATTEMPTED,
+                after=inspection,
+                exit_code=4,
+                reason=reason,
+            )
+            report = RunReport(rev, (row,), 4, coverage="antigravity-host-unexamined")
+            print("AGY_SKILLS: unknown", file=sys.stderr)
+            if args.json:
+                print(json.dumps(asdict(report), sort_keys=True, indent=2))
+            else:
+                print(f"{row.harness}: {row.after.state}; expected={row.after.expected_packages}; {row.reason}")
+            return 4
         selection = None if args.selected == "auto" else args.selected == "yes"
         try:
             source = args.source_root.resolve()
