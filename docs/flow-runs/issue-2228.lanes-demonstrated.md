@@ -4,7 +4,7 @@
 
 Scope note: orchestrator `rev=84` and `rev=88` amended `#2228` to include the two real signal-handling bugs discovered during RED-FIRST and 16-core saturation testing:
 1. `scripts/gh-pr-merge-coordination.py:333`: bounded `_CHILD_WAIT_POLL_SECONDS = 0.1` wait loop fixing Linux/CPython secondary-thread signal starvation (deterministic `tgkill` RED-ON-MAIN `4.53s` -> GREEN `< 0.2s`), plus `bad-interrupt-during-merge` registered control case and `unbounded-wait.json` committed mutant.
-2. `scripts/flow-finish-gate.sh`: on unannounced/signal (`rc=128`) exits, `_gate_on_exit` installs a signal shield (`trap '' TERM INT HUP` when a watchdog is present) and runs `gate_tmp_end` under `_gate_run_bounded` (preferring `python3 -I`'s monotonic supervisor with GNU `timeout -s KILL` fallback, bounded by `CPP_GATE_TMP_REMOVE_WAIT_SECONDS + CPP_GATE_TMP_CLEANUP_TIMEOUT_SECONDS`, default `600s`, validated `1..3600`) fixing GNU `timeout(1)` double-`SIGTERM` cleanup abort while leaving announced exits unshielded and unbounded so real 30+ GiB removals and `KEEP_BASETEMP=1` never time out.
+2. `scripts/flow-finish-gate.sh`: on unannounced/signal (`rc=128`) exits, `_gate_on_exit` installs a signal shield (`trap '' TERM INT HUP` when `python3` is present) and runs `gate_tmp_end` under `_gate_run_bounded` (using `python3 -I`'s monotonic supervisor, bounded by `CPP_GATE_TMP_REMOVE_WAIT_SECONDS + CPP_GATE_TMP_CLEANUP_TIMEOUT_SECONDS`, default `600s`, validated `1..3600`; no external `timeout` fallback needed since `gate_tmp_end` requires `python3`) fixing GNU `timeout(1)` double-`SIGTERM` cleanup abort while leaving announced exits unshielded and unbounded so real 30+ GiB removals and `KEEP_BASETEMP=1` never time out.
 
 | Lane | Result | Test or observation |
 |---|---|---|

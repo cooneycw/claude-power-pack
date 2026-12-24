@@ -191,6 +191,7 @@ _gate_parse_cleanup_timeout() {
 # teardown. Uses python3's monotonic supervisor (exact timeout marker +
 # normalized signal exit codes); no external timeout fallback is needed because
 # gate_tmp_end (scripts/gate-tmp.sh) itself requires python3 (#2228).
+# shellcheck disable=SC2317  # invoked only from _gate_on_exit EXIT trap
 _gate_run_bounded() {
     local bound="$1"
     shift
@@ -249,14 +250,14 @@ _gate_on_exit() {
     # before EXIT so a foreground child stops promptly (kyle#2130, #1313), and
     # announced exits (`rc != 128`) run cleanup unshielded and unbounded so real
     # multi-minute 30+ GiB scratch removals and KEEP_BASETEMP=1 never time out.
-    # On unannounced/signal exits (`rc == 128`), when a watchdog (python3 or
-    # timeout) is available, teardown shields itself from a second TERM/INT/HUP
+    # On unannounced/signal exits (`rc == 128`), when python3 is available for
+    # the monotonic watchdog, teardown shields itself from a second TERM/INT/HUP
     # (e.g. GNU timeout(1)'s kill(pid, SIGTERM) followed by kill(0, SIGTERM))
     # while bounding every cleanup command so teardown cannot hang (#2228).
     local rc=$1 announced='^exit([[:space:]]|$)'
     [[ "${2:-}" =~ $announced ]] || rc=128
     local _shielded=0
-    if [[ "$rc" -eq 128 ]] && (command -v python3 >/dev/null 2>&1 || command -v timeout >/dev/null 2>&1); then
+    if [[ "$rc" -eq 128 ]] && command -v python3 >/dev/null 2>&1; then
         _shielded=1
         trap '' TERM INT HUP
     fi
@@ -278,6 +279,7 @@ _gate_on_exit() {
             GATE_TMP_ROOT=""
             local _cleanup_rc=0 _cleanup_out="" _cleanup_timed_out=0 _cleanup_clean=""
             _cleanup_out="$(
+                # shellcheck disable=SC2016  # $1..$3 intentionally expand inside the child bash -c
                 KEEP_BASETEMP="${KEEP_BASETEMP:-}" _gate_run_bounded "$_cleanup_bound" \
                     bash -c 'set -o pipefail; . "$1" && GATE_TMP_ROOT="$2" GATE_TMP_WAIT="$3" GATE_TMP_FD="" gate_tmp_end' \
                     _ "$_gate_tmp_lib" "$_cleanup_root" "$_cleanup_wait"
