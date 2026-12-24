@@ -343,6 +343,8 @@ def test_changed_transform_is_detected(tmp_path, monkeypatch):
         "Changed transform control.\n")
 
 
+# Builds two full 80-skill trees with AST lib scanning; exceeded 120s under heavy host load (#2228).
+@pytest.mark.timeout(240)
 def test_changed_parser_is_detected(tmp_path):
     data = baseline()
     generator = tmp_path / "codex-skill-sync.py"
