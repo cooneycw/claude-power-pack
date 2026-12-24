@@ -598,8 +598,8 @@ def check_login(agy: str, env: dict[str, str], cwd: Path) -> None:
 # detected, because in a shared dir it cannot be told apart from a neighbour. Refs and
 # reflogs are not executable; everything that changes how git behaves stays bound,
 # including refs/replace/*, which source_fingerprint binds by value.
-# A test pins this set and mechanical parity with lib/claude_run.py; widening it is
-# a reviewed change, never a quiet one.
+# A test pins this set as a superset of lib/claude_run.py by "modules/* (bookkeeping)"
+# until #2227 ports submodule bookkeeping parity; widening it is a reviewed change, never a quiet one.
 RELEASED_GIT_PATHS: dict[str, str] = {
     "refs": (
         "other worktrees' branches, tags and remote-tracking refs; this worktree's branch is bound by "
@@ -1110,25 +1110,34 @@ def _initialized_submodule_gitdirs(common_dir: Path) -> list[tuple[str, Path]]:
     return found
 
 
+_SUBMOD_RELEASED_TOP = frozenset({"refs", "logs", "reftable"})
+_SUBMOD_RELEASED_PLAIN_FILES = frozenset({
+    "FETCH_HEAD", "packed-refs", "packed-refs.new", "gc.pid", "gc.log", "info/packs",
+})
+
+
 def _bind_submodule_gitdirs(digest: Any, common_dir: Path, submod_dirs: list[tuple[str, Path]]) -> None:
     """Bind each initialized submodule's HEAD, replacement refs, effective config, and hooks."""
     for sub_rel, sub_dir in submod_dirs:
         digest.update(b"SUBMOD:" + os.fsencode(sub_rel) + b"\0")
+        # Pass --work-tree=<sub_dir> so leftover .git/modules/<name> gitdirs after `git rm`
+        # (whose relative core.worktree no longer exists) do not abort git setup with exit 128.
+        sub_git = ("git", *GIT_SAFE_CONFIG, "--git-dir", str(sub_dir), "--work-tree", str(sub_dir))
         # Bind resolved HEAD commit + symbolic HEAD so branch movement cannot hide behind released refs/.
         head_proc = subprocess.run(
-            ["git", *GIT_SAFE_CONFIG, "--git-dir", str(sub_dir), "rev-parse", "--verify", "-q", "HEAD"],
+            [*sub_git, "rev-parse", "--verify", "-q", "HEAD"],
             capture_output=True, env=_git_env(), check=False,
         )
         if head_proc.returncode not in (0, 1):
             raise Refused(f"cannot read submodule HEAD in {sub_rel}")
         sym_proc = subprocess.run(
-            ["git", *GIT_SAFE_CONFIG, "--git-dir", str(sub_dir), "symbolic-ref", "-q", "HEAD"],
+            [*sub_git, "symbolic-ref", "-q", "HEAD"],
             capture_output=True, env=_git_env(), check=False,
         )
         if sym_proc.returncode not in (0, 1):
             raise Refused(f"cannot read submodule symbolic HEAD in {sub_rel}")
         replace_proc = subprocess.run(
-            ["git", *GIT_SAFE_CONFIG, "--git-dir", str(sub_dir), "for-each-ref", "refs/replace/"],
+            [*sub_git, "for-each-ref", "refs/replace/"],
             capture_output=True, env=_git_env(), check=False,
         )
         if replace_proc.returncode != 0:
@@ -1140,14 +1149,14 @@ def _bind_submodule_gitdirs(digest: Any, common_dir: Path, submod_dirs: list[tup
         )
         # Bind effective submodule config (includes followed) and effective hooks.
         cfg_proc = subprocess.run(
-            ["git", *GIT_SAFE_CONFIG, "--git-dir", str(sub_dir), "config", "--list", "--includes", "--null"],
+            [*sub_git, "config", "--list", "--includes", "--null"],
             capture_output=True, env=_git_env(), check=False,
         )
         if cfg_proc.returncode != 0:
             raise Refused(f"cannot read submodule config in {sub_rel}")
         digest.update(b"SUBMOD_CFG:" + cfg_proc.stdout + b"\0")
         hooks_proc = subprocess.run(
-            ["git", *GIT_SAFE_CONFIG, "--git-dir", str(sub_dir), "config", "--path", "--get", "core.hooksPath"],
+            [*sub_git, "config", "--path", "--get", "core.hooksPath"],
             capture_output=True, env=_git_env(), check=False,
         )
         if hooks_proc.returncode == 0:
@@ -1199,9 +1208,9 @@ def _is_released_submodule_bookkeeping(common_dir: Path, rel: str) -> bool:
     sub_top = parts[submod_end]
     if sub_top == "objects":
         return not any(bound == sub_rel or bound.startswith(sub_rel + "/") for bound in _BOUND_OBJECT_FILES)
-    if sub_top in ("refs", "logs", "reftable"):
+    if sub_top in _SUBMOD_RELEASED_TOP:
         return True
-    if sub_rel in ("FETCH_HEAD", "packed-refs", "packed-refs.new", "gc.pid", "gc.log", "info/packs"):
+    if sub_rel in _SUBMOD_RELEASED_PLAIN_FILES:
         return _is_plain_file(submod_dir / sub_rel)
     if sub_rel == "info/refs" or (sub_rel.startswith("info/refs_") and sub_rel.count("/") == 1):
         return _is_plain_file(submod_dir / sub_rel)

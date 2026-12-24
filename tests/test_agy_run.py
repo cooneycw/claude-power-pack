@@ -3893,6 +3893,10 @@ def test_agy_released_sub_policies_are_pinned():
     assert agy_run._BOUND_OBJECT_FILES == ("objects/info/alternates", "objects/info/http-alternates")
     assert "MERGE_AUTOSTASH" in agy_run._ROOT_REFS and "ORIG_HEAD" in agy_run._ROOT_REFS
     assert agy_run._PER_WORKTREE_REF_PREFIXES == ("refs/bisect/", "refs/worktree/", "refs/rewritten/")
+    assert agy_run._SUBMOD_RELEASED_TOP == frozenset({"refs", "logs", "reftable"})
+    assert agy_run._SUBMOD_RELEASED_PLAIN_FILES == frozenset({
+        "FETCH_HEAD", "packed-refs", "packed-refs.new", "gc.pid", "gc.log", "info/packs",
+    })
     private = agy_run._MAIN_CHECKOUT_PRIVATE_RE
     for name in ("HEAD", "MERGE_HEAD", "index", "sharedindex." + "0" * 40):
         assert private.match(name), name
@@ -4181,6 +4185,31 @@ def test_agy_sibling_submodule_fetch_does_not_refuse_linked_review(repo, tmp_pat
     with pytest.raises(agy_run.Refused, match="source checkout changed"):
         agy_run.run(plan(own, launcher2), ENV)
     assert ran2.exists()
+
+
+def test_agy_removed_submodule_leftover_gitdir_does_not_refuse_review(repo, tmp_path):
+    """#2196 native Claude review MEDIUM: leftover .git/modules/<name> after `git rm` must not break review."""
+    sub_remote = tmp_path / "rm-sub-remote"
+    sub_remote.mkdir()
+    _git(sub_remote, "init", "-q", "-b", "main")
+    _git(sub_remote, "config", "user.email", "t@e.invalid")
+    _git(sub_remote, "config", "user.name", "T")
+    (sub_remote / "lib.txt").write_text("v1\n")
+    _git(sub_remote, "add", "lib.txt")
+    _git(sub_remote, "commit", "-qm", "sub v1")
+
+    _git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(sub_remote), "vendor/oldsub")
+    _git(repo, "commit", "-qm", "add oldsub")
+    _git(repo, "rm", "-q", "vendor/oldsub")
+    _git(repo, "commit", "-qm", "remove oldsub leaving .git/modules/vendor/oldsub")
+
+    leftover = _common_dir(repo) / "modules" / "vendor" / "oldsub"
+    assert (leftover / "HEAD").is_file() and not (repo / "vendor" / "oldsub").exists()
+
+    ok_dir = tmp_path / "rm-sub-ok"
+    ok_dir.mkdir()
+    launcher, _ran = _mid_run_agy(ok_dir, [])
+    assert agy_run.run(plan(repo, launcher), ENV).packet["answer"] == "AGY-ANSWER"
 
 
 def test_agy_tracked_dir_replaced_with_file_accepts_unchanged_and_refuses_edit(repo, tmp_path):

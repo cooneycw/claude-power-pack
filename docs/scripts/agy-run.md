@@ -129,8 +129,9 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
      backend.
    - **Released**, because sibling worktrees change them during ordinary work
      and the review never reads them after launch (`RELEASED_GIT_PATHS` in
-     `lib/agy_run.py`, pinned by a test and checked for mechanical parity with
-     `lib/claude_run.py`, and the executable exclusions are derived from it):
+     `lib/agy_run.py`, pinned by a test as a superset of `lib/claude_run.py` by
+     `modules/* (bookkeeping)` until #2227, with executable exclusions derived
+     from pinned constants):
      `refs`, `packed-refs`, `logs`, `objects`, `reftable`, `info/refs` (and its
      `info/refs_*` temp file), `FETCH_HEAD` (in a linked review), `worktrees`,
      `gc.log`, `gc.pid`, `packed-refs.new`, `*.lock` at the common-dir top level
@@ -181,7 +182,11 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
        `git worktree add` (an entry without its `commondir` yet);
      - removing a worktree that carries a `config.worktree`, because the
        fingerprint cannot tell that from deleting the file to drop a setting;
-     - a deepening or unshallowing fetch in a shallow clone.
+     - a deepening or unshallowing fetch in a shallow clone;
+     - in a linked review, a sibling checkout, commit, or `git submodule update`
+       that changes the main checkout's submodule `HEAD` or `index` under
+       `.git/modules/` (submodule fetch bookkeeping is released, while submodule
+       `HEAD` and `index` stay bound; tracked for parity in #2227).
 
      Each one fails closed.
 5. **Stream** - the stream must be one whole conversation: one `init` first,
