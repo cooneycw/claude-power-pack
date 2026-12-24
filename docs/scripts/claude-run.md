@@ -41,13 +41,18 @@ claude-run.py validate    --input PACKET
    workspace symlink. The fingerprint reads safely (#2227): every checkout
    path is opened one component at a time beneath the checkout root without
    following links, so a symlinked or non-directory ancestor is recorded by
-   kind (and hashed as the link or file it is) and never traversed, and no
-   byte outside the checkout is read. A symlink is never walked as a
-   directory, whatever its target is: it is bound by its link text as the
-   tracked or untracked entry git lists, so its target vanishing or changing
-   type does not move the fingerprint. The nested-repository probe opens its
-   directory beneath the root the same way; a `.git` file's `gitdir:` target is
-   probed where git itself would go. Every entry is classified with lstat
+   kind and by its full path prefix (so `a/a/file` tells the outer `a` from
+   the inner one), hashed once as the link or file it is, and never traversed,
+   and no byte outside the checkout is read. The root's own metadata comes from
+   its open descriptor, so search permission on its parent is enough. The
+   directory walk lists directories through descriptors and never looks up a
+   symlink's target: a symlink is bound by its link text as the tracked or
+   untracked entry git lists, so its target vanishing, changing type or sitting
+   on a stalled mount does not move or block the fingerprint. The
+   nested-repository probe opens its directory beneath the root the same way,
+   and walks a `.git` file's `gitdir:` target one component at a time without
+   following links; a target through any symlink means the directory is not
+   treated as a nested repository and is fingerprinted as ordinary content. Every entry is classified with lstat
    before anything opens it, and a file is read only after it is proven a
    regular file (and still the same one once open), so a FIFO, socket or
    device is recorded by type and mode and never opened. A root ref (`HEAD`,
@@ -62,7 +67,7 @@ claude-run.py validate    --input PACKET
    call the fingerprint makes is bounded by `GIT_TIMEOUT_SECONDS` (120 s, about
    ten times the slowest call measured on a loaded host): a FIFO where git
    itself expects a file (`CHERRY_PICK_HEAD`, the index, config) refuses with
-   "git did not answer within 120 s" instead of hanging the run. Every field
+   "git did not answer within 120 s (git <command>)" instead of hanging the run. Every field
    is length-framed, and every stored value names its kind (absent, file or
    link), so two different file sets cannot hash alike. The fingerprint is compared only within one run;
    none is stored. What the source fingerprint binds and what it releases

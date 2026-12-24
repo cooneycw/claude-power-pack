@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import textwrap
@@ -231,11 +232,13 @@ def test_tracked_path_replaced_by_a_fifo_is_bound_by_type_and_mode(tmp_path: Pat
     root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n", "b.txt": b"b\n"})
     before = claude_run.source_fingerprint(root)
     (root / "b.txt").unlink()
-    os.mkfifo(root / "b.txt", 0o644)
+    os.mkfifo(root / "b.txt")
+    os.chmod(root / "b.txt", 0o644)  # explicit: mkfifo's mode is masked by the umask
     assert (root / "b.txt").is_fifo()  # precondition: a tracked path, now a FIFO with no writer
     as_fifo = claude_run.source_fingerprint(root)
     assert as_fifo["tracked"] != before["tracked"]
     os.chmod(root / "b.txt", 0o600)
+    assert stat.S_IMODE(os.lstat(root / "b.txt").st_mode) == 0o600  # precondition: the mode moved
     assert claude_run.source_fingerprint(root)["tracked"] != as_fifo["tracked"], "a FIFO's mode is not bound"
 
 
@@ -315,12 +318,13 @@ def test_symlinked_orig_head_to_an_invalid_ref_name_refuses(tmp_path: Path) -> N
 
 
 def test_nested_repository_probes_never_open_a_checkout_path_by_name(tmp_path: Path, monkeypatch) -> None:
-    """Codex #2227 pass 1: the probe opens beneath the root, one component at a time."""
+    """Codex #2227 passes 1-2: probes open beneath the root, and pointer targets without following links."""
     root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
     nested = _new_repo(root / "vendor" / "nested", {"n.txt": b"n\n"})
+    external = _new_repo(tmp_path / "external", {"e.txt": b"e\n"})  # a distinct pointer target
     pointer = root / "vendor" / "pointer"
     pointer.mkdir()
-    (pointer / ".git").write_text(f"gitdir: {nested / '.git'}\n")
+    (pointer / ".git").write_text(f"gitdir: {external / '.git'}\n")
     opened: list[Path] = []
     real_open_dir = claude_run._open_dir
 
@@ -328,15 +332,24 @@ def test_nested_repository_probes_never_open_a_checkout_path_by_name(tmp_path: P
         opened.append(Path(path))
         return real_open_dir(path)
 
+    def no_path_probe(path: Path) -> bool:
+        raise AssertionError(f"a nested repository was probed by pathname: {path}")
+
     monkeypatch.setattr(claude_run, "_open_dir", recording)
+    monkeypatch.setattr(claude_run, "_probe_head", no_path_probe)
     claude_run.source_fingerprint(root)
     # The checkout's own git dir is a location the run trusts; the working tree is not.
     in_tree = [p for p in opened if p != root and root in p.parents and root / ".git" not in (p, *p.parents)]
-    # The only working-tree opens by name are git dirs a .git FILE names: git goes there too.
-    by_name = [p for p in in_tree if nested / ".git" not in (p, *p.parents)]
-    assert by_name == [], by_name
-    assert any(nested / ".git" in (p, *p.parents) for p in in_tree)  # precondition: the pointer was probed
-    assert claude_run._is_nested_git_repo(root, claude_run._open_dir(root), "vendor/nested") is True
+    assert in_tree == [], in_tree
+    assert [p for p in opened if external in (p, *p.parents)] == []
+    root_fd = real_open_dir(root)
+    assert root_fd is not None
+    try:
+        assert claude_run._is_nested_git_repo(root, root_fd, "vendor/nested") is True  # precondition
+        assert claude_run._is_nested_git_repo(root, root_fd, "vendor/pointer") is True  # precondition
+    finally:
+        os.close(root_fd)
+    assert nested.is_dir()
 
 
 def test_streamed_file_hash_equals_the_framed_bytes(tmp_path: Path) -> None:
@@ -545,3 +558,117 @@ def test_worktree_removed_between_lstat_and_commondir_read_is_released(tmp_path:
     assert not admin.exists()  # precondition: the race really removed it
     # #2211 releases a sibling's removal, so the raced run reads like the baseline.
     assert raced["git_meta"] == baseline["git_meta"]
+
+
+# --- Codex #2227 part 1 pass 2 ----------------------------------------------
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads mode-000 paths")
+@pytest.mark.parametrize("form", ["relative", "absolute"])
+def test_a_gitdir_pointer_through_a_checkout_symlink_is_never_followed(tmp_path: Path, form: str) -> None:
+    """HIGH: a nested .git file naming ../alias/meta, alias a checkout symlink to outside."""
+    root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
+    outside = tmp_path / "outside"
+    (outside / "meta").mkdir(parents=True)
+    (outside / "meta" / "HEAD").write_text("ref: refs/heads/main\n")  # a regular HEAD, not a repository
+    vendor = root / "vendor"
+    (vendor / "pointer").mkdir(parents=True)
+    (vendor / "alias").symlink_to(outside, target_is_directory=True)
+    target = "../alias/meta" if form == "relative" else str(vendor / "alias" / "meta")
+    (vendor / "pointer" / ".git").write_text(f"gitdir: {target}\n")
+    (outside / "meta").chmod(0o000)  # any read through the link would refuse "unreadable"
+    try:
+        assert (vendor / "alias").is_symlink()  # precondition: the pointer's path crosses a checkout link
+        claude_run.source_fingerprint(root)
+        root_fd = claude_run._open_dir(root)
+        assert root_fd is not None
+        try:
+            assert claude_run._is_nested_git_repo(root, root_fd, "vendor/pointer") is False
+        finally:
+            os.close(root_fd)
+    finally:
+        (outside / "meta").chmod(0o755)
+
+
+def test_a_replaced_ancestor_is_recorded_by_its_full_prefix(tmp_path: Path) -> None:
+    """HIGH: a/a/file - replacing the outer a or the inner a must not hash alike."""
+    outer = _new_repo(tmp_path / "outer", {"a/a/file": b"f\n"})
+    inner = _new_repo(tmp_path / "inner", {"a/a/file": b"f\n"})
+    shutil.rmtree(outer / "a")
+    (outer / "a").write_bytes(b"same\n")
+    shutil.rmtree(inner / "a" / "a")
+    (inner / "a" / "a").write_bytes(b"same\n")
+    os.chmod(outer / "a", 0o644)
+    os.chmod(inner / "a" / "a", 0o644)
+    # Precondition: the old record (ANCESTOR-NOTDIR + the name "a" + the same file) was identical.
+    assert (outer / "a").read_bytes() == (inner / "a" / "a").read_bytes()
+    assert claude_run.source_fingerprint(outer)["tracked"] != claude_run.source_fingerprint(inner)["tracked"]
+
+
+def test_a_directory_replaced_by_a_file_is_read_once(tmp_path: Path, monkeypatch) -> None:
+    """MEDIUM: the replacement was re-read for every tracked descendant."""
+    root = _new_repo(tmp_path / "repo", {f"pkg/f{i}.txt": b"x\n" for i in range(40)})
+    before = claude_run.source_fingerprint(root)
+    shutil.rmtree(root / "pkg")
+    (root / "pkg").write_bytes(b"replacement\n")
+    reads: list[bytes] = []
+    real = claude_run._hash_entry_at
+
+    def counting(digest, dir_fd, name):
+        reads.append(name)
+        return real(digest, dir_fd, name)
+
+    monkeypatch.setattr(claude_run, "_hash_entry_at", counting)
+    after = claude_run.source_fingerprint(root)
+    assert after["tracked"] != before["tracked"]
+    # Once for the tracked descendants, once as the untracked file git lists.
+    assert reads.count(b"pkg") <= 2, reads.count(b"pkg")
+    (root / "pkg").write_bytes(b"different replacement\n")
+    monkeypatch.setattr(claude_run, "_hash_entry_at", real)
+    assert claude_run.source_fingerprint(root)["tracked"] != after["tracked"]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory read permission")
+def test_a_searchable_unreadable_parent_does_not_block_the_fingerprint(tmp_path: Path) -> None:
+    """MEDIUM: fingerprinting the root opened root.parent, which needs read permission."""
+    parent = tmp_path / "parent"
+    root = _new_repo(parent / "repo", {"a.txt": b"a\n"})
+    first = claude_run.source_fingerprint(root)
+    parent.chmod(0o311)  # search, no listing
+    try:
+        with pytest.raises(PermissionError):
+            os.listdir(parent)  # precondition
+        assert claude_run.source_fingerprint(root) == first
+    finally:
+        parent.chmod(0o755)
+
+
+def test_a_git_timeout_names_the_git_verb(tmp_path: Path, monkeypatch) -> None:
+    """MEDIUM: the message named -C's argument, not the command."""
+
+    def timing_out(argv, **kwargs):
+        raise subprocess.TimeoutExpired(argv, kwargs.get("timeout"))
+
+    monkeypatch.setattr(claude_run.subprocess, "run", timing_out)
+    with pytest.raises(claude_run.Refused) as excinfo:
+        claude_run._run_git(tmp_path, ("status", "--porcelain=v1"))
+    message = str(excinfo.value)
+    assert f"git did not answer within {claude_run.GIT_TIMEOUT_SECONDS} s (git status)" in message, message
+    assert claude_run._git_verb(["git", "-c", "a=b", "-C", "/x", "--git-dir", "/y", "for-each-ref"]) == "for-each-ref"
+
+
+def test_the_directory_walk_never_lists_a_directory_by_path(tmp_path: Path, monkeypatch) -> None:
+    """MEDIUM: os.walk stats symlink targets to classify them; the walk is by descriptor."""
+    root = _new_repo(tmp_path / "repo", {"d/e/f.txt": b"f\n"})
+    (root / "link").symlink_to(tmp_path / "nowhere", target_is_directory=True)
+    calls: list[object] = []
+    real = os.scandir
+
+    def recording(arg=None):
+        calls.append(arg)
+        return real(arg)
+
+    monkeypatch.setattr(claude_run.os, "scandir", recording)
+    dirs = claude_run._non_ignored_worktree_dirs(root)
+    assert dirs == ["d", "d/e"], dirs
+    assert calls and all(isinstance(arg, int) for arg in calls), calls
