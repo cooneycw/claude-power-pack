@@ -1807,11 +1807,11 @@
         420
       ],
       "candidate": [
-        "fe54985ff4c565a84cec5964bb1f61e36ab9a5dc50672071a893267553445bea",
+        "9bad2809e4ae26b10f28ceafc61a8e3e975d69c5e520a9c1deb37382b03e3e1d",
         420
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
+      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1861,11 +1861,11 @@
         493
       ],
       "candidate": [
-        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
+        "da0ee0ecffd89a8f29d9cd21f38ca0ce1f2c85c5e73f963a1a5f14b5178c46f6",
         493
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
+      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2080,11 +2080,11 @@
         420
       ],
       "candidate": [
-        "053d77d65e2795173ed2751fba45afda5c701c2261d0e4001dba8945ce9663b4",
+        "c654fceba7389e192b90723b4c9a7c1a8155e41e42297c4f7c6236cdb0a173e4",
         420
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
+      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2101,11 +2101,11 @@
         493
       ],
       "candidate": [
-        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
+        "da0ee0ecffd89a8f29d9cd21f38ca0ce1f2c85c5e73f963a1a5f14b5178c46f6",
         493
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
+      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2335,11 +2335,11 @@
         420
       ],
       "candidate": [
-        "95472a23c7b3d237b50adcee4db701c2d7c98eab284b2dcde239914a8440489b",
+        "82efe5903a41557379375f4a1bac2e8897bc825830922d215e6915ce8234ead0",
         420
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
+      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
@@ -2371,11 +2371,11 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
+        "da0ee0ecffd89a8f29d9cd21f38ca0ce1f2c85c5e73f963a1a5f14b5178c46f6",
         493
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
+      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2593,11 +2593,11 @@
         420
       ],
       "candidate": [
-        "423447dc4a3384d2d1e9c6848a4a6ca24fa0d5a1b34336853394f190bb08c087",
+        "c4d087cd188a8a34eae3586e0ddac09c324a06ad3c940b7613f7977748497c19",
         420
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
+      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2626,11 +2626,11 @@
         493
       ],
       "candidate": [
-        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
+        "da0ee0ecffd89a8f29d9cd21f38ca0ce1f2c85c5e73f963a1a5f14b5178c46f6",
         493
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
+      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2788,11 +2788,11 @@
         420
       ],
       "candidate": [
-        "55f266e6a63d92ef67d4e4bd84e4f73554f7eddaac401df4cf3eb85380b4c2d2",
+        "ebec1a1b20073e6c5c6ce6350e2abc9f834ffb8a57b3d26796ec0c9dfa94188d",
         420
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
+      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2809,11 +2809,11 @@
         493
       ],
       "candidate": [
-        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
+        "da0ee0ecffd89a8f29d9cd21f38ca0ce1f2c85c5e73f963a1a5f14b5178c46f6",
         493
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
+      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -3076,11 +3076,11 @@
         420
       ],
       "candidate": [
-        "eb59bc6372d8539c6c6fe8aa61b9878eaaf0e774e4ed0289828532bd0ec943d3",
+        "bb12bfe6c2e9bd6abdc4886b25b688e57340a3071d07a7f9d10bc09f731913a0",
         420
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
+      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
@@ -3130,11 +3130,11 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
+        "da0ee0ecffd89a8f29d9cd21f38ca0ce1f2c85c5e73f963a1a5f14b5178c46f6",
         493
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
+      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -3466,11 +3466,11 @@
         420
       ],
       "candidate": [
-        "072ecadf27985b825613fae05ffc42f7073d7bb581a14ef5af7b089716d450ef",
+        "df8127714120ad37df0a08abafa94dd59ec75ed641493056cdabb30a5c445a53",
         420
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
+      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -3484,11 +3484,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
+        "da0ee0ecffd89a8f29d9cd21f38ca0ce1f2c85c5e73f963a1a5f14b5178c46f6",
         493
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "a957f519f8b741d0a793ee8cc17b60c89f25b382",
+      "reason": "issue #2235: refresh codex-baseline on origin/main 41f1a02f (#2230) with _single_line_status"
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [
