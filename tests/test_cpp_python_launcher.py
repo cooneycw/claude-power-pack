@@ -310,6 +310,10 @@ def test_the_real_handoff_reader_accepts_what_the_launcher_hands_it(consumer: Co
     (["-c"], "-c needs an argument"),
     (["--system", "--uv-python", "3.11", "-m", "lib.creds"], "--system does not use uv"),
     (["--system", "--uv-env", "/x", "-m", "lib.creds"], "--system does not use uv"),
+    (["--existing-env", "--system", "-m", "lib.creds"], "name two different interpreters"),
+    (["--system", "--existing-env", "-m", "lib.creds"], "name two different interpreters"),
+    (["--existing-env", "--uv-python", "3.11", "-m", "lib.creds"], "--existing-env does not use uv"),
+    (["--existing-env", "--uv-env", "/x", "-m", "lib.creds"], "--existing-env does not use uv"),
 ])
 def test_refusals_exit_64_name_the_reason_and_launch_nothing(
     consumer: Consumer, args: list[str], reason: str
@@ -1009,3 +1013,73 @@ def test_exported_caller_variables_reach_the_secrets_run_command_unchanged(consu
     seen = json.loads(dump.read_text())
     assert {name: seen.get(name) for name in CALLER_EXPORTS} == CALLER_EXPORTS
     assert [name for name in seen if name.lower().startswith("cppl")] == []
+
+
+# --- --existing-env: a diagnostic must not change what it diagnoses (#2208) -------
+
+
+def test_existing_env_runs_cpps_own_interpreter_and_returns_its_status(consumer: Consumer) -> None:
+    env = consumer.env()
+    env["PATH"] = f"{consumer.repo / 'bin'}:{env['PATH']}"
+    code = "import sys, lib.cicd, lib.creds; print('EXE=' + sys.executable); print('FILE=' + lib.creds.__file__); sys.exit(6)"
+    result = consumer.run(launcher_of(consumer.cpp), "--existing-env", "-c", code, env=env)
+    assert result.returncode == 6, result.stdout + result.stderr
+    root = consumer.cpp.resolve()
+    assert f"EXE={root}/.venv/bin/python" in result.stdout
+    assert f"FILE={root}/lib/creds/__init__.py" in result.stdout
+    assert not consumer.sentinel.exists()
+
+
+def test_existing_env_never_starts_uv(consumer: Consumer, tmp_path: Path) -> None:
+    """A TRUSTED uv is on PATH and would be used by the default mode; this mode must not touch it."""
+    tools = tmp_path / "trusted-tools"
+    record = tmp_path / "uv-was-started"
+    executable(tools / "uv", f"#!/bin/sh\nprintf started > {str(record)!r}\nexit 0\n")
+    env = consumer.env()
+    env["PATH"] = f"{tools}:{env['PATH']}"
+    # Positive control: the default mode does start that uv.
+    consumer.run(launcher_of(consumer.cpp), "-c", "import lib.creds", env=env)
+    assert record.read_text() == "started", "control failed: the default mode did not start the trusted uv"
+    record.unlink()
+
+    result = consumer.run(launcher_of(consumer.cpp), "--existing-env", "-c", "import lib.creds; print('ran')", env=env)
+    assert result.returncode == 0 and "ran" in result.stdout, result.stdout + result.stderr
+    assert not record.exists(), "--existing-env started uv"
+
+
+def test_existing_env_refuses_and_creates_nothing_when_the_environment_is_absent(
+    consumer: Consumer, tmp_path: Path
+) -> None:
+    bare = tmp_path / "cpp-without-environment"
+    shutil.copytree(consumer.cpp, bare, ignore=shutil.ignore_patterns(".venv", "__pycache__"))
+    assert not (bare / ".venv").exists(), "precondition: this CPP copy has no environment"
+    result = consumer.run(bare / "scripts" / LAUNCHER_NAME, "--existing-env", "-m", "lib.cicd", "doctor-ci")
+    assert result.returncode == REFUSED, result.stdout + result.stderr
+    lines = result.stderr.strip().splitlines()
+    assert len(lines) == 1 and "no CPP environment" in lines[0] and "never creates one" in lines[0]
+    assert not (bare / ".venv").exists(), "the refusal created an environment"
+    assert not consumer.sentinel.exists()
+
+
+def test_existing_env_refuses_an_interpreter_that_is_not_executable(consumer: Consumer, tmp_path: Path) -> None:
+    broken = tmp_path / "cpp-with-broken-environment"
+    shutil.copytree(consumer.cpp, broken, ignore=shutil.ignore_patterns(".venv", "__pycache__"))
+    (broken / ".venv" / "bin").mkdir(parents=True)
+    (broken / ".venv" / "bin" / "python").write_text("not an interpreter\n", encoding="utf-8")
+    result = consumer.run(broken / "scripts" / LAUNCHER_NAME, "--existing-env", "-c", "import lib.creds")
+    assert result.returncode == REFUSED and "no CPP environment" in result.stderr, result.stdout + result.stderr
+
+
+def test_existing_env_accepts_the_usual_symlinked_interpreter(consumer: Consumer) -> None:
+    """A venv's python is a link to a base interpreter OUTSIDE the root. The launcher
+    runs it by its path inside the environment and does not reject the link: refusing
+    links would refuse every real environment, and the root is CPP's own tree."""
+    python = consumer.cpp / ".venv" / "bin" / "python"
+    if not python.is_symlink():
+        pytest.skip("this environment's interpreter is not a symlink")
+    assert not str(python.resolve()).startswith(str(consumer.cpp.resolve()) + "/"), (
+        "precondition: the link points outside the CPP root")
+    result = consumer.run(
+        launcher_of(consumer.cpp), "--existing-env", "-c", "import sys, lib.creds; print(sys.prefix)")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == f"{consumer.cpp.resolve()}/.venv", "the environment was lost by following the link"

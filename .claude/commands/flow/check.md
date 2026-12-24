@@ -104,7 +104,7 @@ omits it reports green on a tree CI will reject (issue #617).
 ```bash
 if [[ "$HAS_SECURITY" == "true" ]]; then
     echo "Running: security gate (flow_finish)"
-    PYTHONPATH="$CPP_DIR" env -u UV_PROJECT_ENVIRONMENT -u VIRTUAL_ENV -u UV_PROJECT -u UV_WORKING_DIR -u UV_WORKING_DIRECTORY -u UV_CONFIG_FILE -u PYTHONHOME uv run --project "$CPP_DIR" python -P -m lib.security gate flow_finish
+    "$CPP_DIR/scripts/cpp-python.sh" -m lib.security gate flow_finish
     SEC_EXIT=$?
     CHECKS_RUN=$((CHECKS_RUN + 1))
     if [[ $SEC_EXIT -eq 0 ]]; then

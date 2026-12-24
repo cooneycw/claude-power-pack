@@ -87,7 +87,7 @@ done
 # interpreter; PYTHONPATH points at CPP_DIR (parent of lib/) so `-m lib.cicd`
 # resolves from any project cwd. Bare python3 crashes in a venv-less tree (#430).
 if [ -n "$CPP_DIR" ] && [ ! -f "Makefile" ] && command -v uv >/dev/null 2>&1; then
-  DETECTED=$(PYTHONPATH="$CPP_DIR" env -u UV_PROJECT_ENVIRONMENT -u VIRTUAL_ENV -u UV_PROJECT -u UV_WORKING_DIR -u UV_WORKING_DIRECTORY -u UV_CONFIG_FILE -u PYTHONHOME uv run --project "$CPP_DIR" python -P -c "
+  DETECTED=$("$CPP_DIR/scripts/cpp-python.sh" -c "
 from lib.cicd.detector import detect_framework
 info = detect_framework('.')
 print(f'{info.framework.value}:{info.package_manager.value}')
@@ -276,10 +276,10 @@ If `CPP_DIR` is found, run these checks:
 [ -f ".claude/cicd.yml" ] && echo "PASS cicd.yml" || echo "MISSING cicd.yml"
 
 # 2. Framework detection (via uv so deps resolve; PYTHONPATH=CPP_DIR, see #430)
-PYTHONPATH="$CPP_DIR" env -u UV_PROJECT_ENVIRONMENT -u VIRTUAL_ENV -u UV_PROJECT -u UV_WORKING_DIR -u UV_WORKING_DIRECTORY -u UV_CONFIG_FILE -u PYTHONHOME uv run --project "$CPP_DIR" python -P -m lib.cicd detect --quiet 2>/dev/null
+"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd detect --quiet 2>/dev/null
 
 # 3. Makefile completeness (uses lib/cicd check)
-PYTHONPATH="$CPP_DIR" env -u UV_PROJECT_ENVIRONMENT -u VIRTUAL_ENV -u UV_PROJECT -u UV_WORKING_DIR -u UV_WORKING_DIRECTORY -u UV_CONFIG_FILE -u PYTHONHOME "CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-}" "CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT=${UV_PROJECT_ENVIRONMENT+x}" "CPP_RUNNER_TARGET_PATH=${PATH-}" "CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}" uv run --project "$CPP_DIR" python -P -m lib.cicd check --summary 2>/dev/null
+"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd check --summary 2>/dev/null
 
 # 4. Health check configuration
 grep -q "endpoints:" .claude/cicd.yml 2>/dev/null && echo "PASS health endpoints" || echo "MISSING health endpoints"
@@ -304,7 +304,7 @@ create an environment during diagnosis. An absent environment reports unknown.
 <!-- CPP_DOCTOR_CI_BEGIN -->
 ```bash
 if [ -x "$CPP_DIR/.venv/bin/python" ]; then
-  CPP_DOCTOR_CI_REPORT=$(PYTHONPATH="$CPP_DIR" "$CPP_DIR/.venv/bin/python" -P -B -m lib.cicd doctor-ci --path "$PWD")
+  CPP_DOCTOR_CI_REPORT=$("$CPP_DIR/scripts/cpp-python.sh" --existing-env -m lib.cicd doctor-ci --path "$PWD")
   CPP_DOCTOR_CI_STATUS=$?
   if [ -n "$CPP_DOCTOR_CI_REPORT" ]; then
     printf '%s\n' "$CPP_DOCTOR_CI_REPORT"
