@@ -2976,3 +2976,23 @@ def test_2220_an_unknown_event_type_still_refuses():
     assert "future_event" not in claude_run.STREAM_TYPES
     with pytest.raises(claude_run.Refused, match="unrecognised event"):
         claude_run.parse_stream(_stream(INIT, ASST_OK, {"type": "future_event"}, RES_OK))
+
+
+def test_2220_live_claimed_usage_scope_group_warns_and_is_ignored(capfd):
+    """Live acceptance case (2026-12-24 ~11:25Z, orchestrator rev 68): the host Claude CLI began
+    emitting a new usageScopes group, "claimed", and every native review on main refused with
+    "malformed rate_limit_info (unexpected usageScopes group: claimed)". Since #2220 the frame is
+    accepted and the new group is named on stderr, never its contents."""
+    assert "claimed" not in claude_run.RATE_LIMIT_USAGE_SCOPE_GROUPS, "precondition: the group is unrecognised"
+    event = _live_2_1_356_event()
+    info = event["rate_limit_info"]
+    assert isinstance(info, dict)
+    info["usageScopes"] = {
+        "claimed": {"9a8b7c6d5e4f": {"at_limit": False, "resets_at": 1700000000, "utilization": 0,
+                                     "note": "RL-SECRET-CLAIMED"}},
+        "others": {"264d05e766ec": {"at_limit": False, "resets_at": 1700000000, "utilization": 0}},
+    }
+    msg = _drift(capfd, _stream(INIT, ASST_OK, event, RES_OK))
+    assert msg == ("CLAUDE_RUN_WARNING: claude rate_limit_info has an unrecognised shape (ignored): "
+                   "unexpected usageScopes group: claimed")
+    assert "RL-SECRET" not in msg
