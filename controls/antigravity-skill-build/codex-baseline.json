@@ -1789,11 +1789,11 @@
         420
       ],
       "candidate": [
-        "ff26be0fc564468590976d29a260e395801111c0aea2e170fa8ab6b2bc81a428",
+        "cd09e6e5c162219f0acd06d8ba1a5118088f731481ebd5891ccf453bc8c0e3ad",
         420
       ],
-      "source_commit": "8723f9f0383d2fd230b87d3e4ebc56c8958ad332",
-      "reason": "issue #2213: umask 0002 mode normalization in scripts/codex-skill-sync.py and lib/host_update/host.py"
+      "source_commit": "fd23b478fdc4dca27eb5ebe31b10bc04abb65653",
+      "reason": "issue #2228: refresh codex-baseline after removing dead timeout fallback and merging origin/main (836d457e)"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1867,11 +1867,11 @@
         493
       ],
       "candidate": [
-        "f3311a4bd4e54a7e472b56f4f34b295173f746c6ee5da2197433249e05cb8a45",
+        "ce4d683452a9fb932d80c2e1458175f3c644a420d037ca9d4bd0e2933c8f0d1a",
         493
       ],
-      "source_commit": "4686d431b4d62cd6370169aad260c9b686db9127",
-      "reason": "Approved #2148 flow-finish-gate.sh Python import-path isolation mirrored into Codex skills after merging origin/main (bd446942); checksum rows derived from the same umask 022 Make build."
+      "source_commit": "fd23b478fdc4dca27eb5ebe31b10bc04abb65653",
+      "reason": "issue #2228: refresh codex-baseline after removing dead timeout fallback and merging origin/main (836d457e)"
     },
     "flow-auto/scripts/flow-plan-record.py": {
       "baseline": [
@@ -1921,11 +1921,11 @@
     "flow-auto/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
       "candidate": [
-        "c32c4fc3ea74ba763e7711ae382a163cd0e683aa6819c37bd0787b704d183e95",
+        "fb816d906c91c5d446ac10c43b66106cac0a9995c920348305a9b675918a0ee0",
         493
       ],
-      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
-      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
+      "source_commit": "fd23b478fdc4dca27eb5ebe31b10bc04abb65653",
+      "reason": "issue #2228: refresh codex-baseline after removing dead timeout fallback and merging origin/main (836d457e)"
     },
     "flow-auto/scripts/gh-pr-merge.sh": {
       "baseline": [
@@ -2044,11 +2044,11 @@
         420
       ],
       "candidate": [
-        "b04a7b3f2290b999d1791d35c9940d7228ca4b5d9daf1c473ed1191d2856e490",
+        "124eb1e7f8cc720c50396f75466d30389be2427094a1df9fc2a002c53f1f3f49",
         420
       ],
-      "source_commit": "80355f5c76176b36a65bf4cae979ba2db1f5737d",
-      "reason": "Approved #2192/#2206 gate-tmp.sh sizing and python3 -I isolation mirrored into Codex skills after merging origin/main (499b9f8c, #2205 + #2148); checksum rows derived from a fresh umask 022 clone Make build."
+      "source_commit": "fd23b478fdc4dca27eb5ebe31b10bc04abb65653",
+      "reason": "issue #2228: refresh codex-baseline after removing dead timeout fallback and merging origin/main (836d457e)"
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2077,11 +2077,11 @@
         493
       ],
       "candidate": [
-        "f3311a4bd4e54a7e472b56f4f34b295173f746c6ee5da2197433249e05cb8a45",
+        "ce4d683452a9fb932d80c2e1458175f3c644a420d037ca9d4bd0e2933c8f0d1a",
         493
       ],
-      "source_commit": "4686d431b4d62cd6370169aad260c9b686db9127",
-      "reason": "Approved #2148 flow-finish-gate.sh Python import-path isolation mirrored into Codex skills after merging origin/main (bd446942); checksum rows derived from the same umask 022 Make build."
+      "source_commit": "fd23b478fdc4dca27eb5ebe31b10bc04abb65653",
+      "reason": "issue #2228: refresh codex-baseline after removing dead timeout fallback and merging origin/main (836d457e)"
     },
     "flow-check/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2539,11 +2539,11 @@
         420
       ],
       "candidate": [
-        "6d74e2fbacaf6af0dafd00cd0d10469f2a7a90e2d94848017f300933359839f5",
+        "92c211795181a6eb09561352a0751175c0c9478c13805cc0fe5969d0d0f05aa4",
         420
       ],
-      "source_commit": "8723f9f0383d2fd230b87d3e4ebc56c8958ad332",
-      "reason": "issue #2213: umask 0002 mode normalization in scripts/codex-skill-sync.py and lib/host_update/host.py"
+      "source_commit": "fd23b478fdc4dca27eb5ebe31b10bc04abb65653",
+      "reason": "issue #2228: refresh codex-baseline after removing dead timeout fallback and merging origin/main (836d457e)"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2584,11 +2584,11 @@
         493
       ],
       "candidate": [
-        "f3311a4bd4e54a7e472b56f4f34b295173f746c6ee5da2197433249e05cb8a45",
+        "ce4d683452a9fb932d80c2e1458175f3c644a420d037ca9d4bd0e2933c8f0d1a",
         493
       ],
-      "source_commit": "4686d431b4d62cd6370169aad260c9b686db9127",
-      "reason": "Approved #2148 flow-finish-gate.sh Python import-path isolation mirrored into Codex skills after merging origin/main (bd446942); checksum rows derived from the same umask 022 Make build."
+      "source_commit": "fd23b478fdc4dca27eb5ebe31b10bc04abb65653",
+      "reason": "issue #2228: refresh codex-baseline after removing dead timeout fallback and merging origin/main (836d457e)"
     },
     "flow-finish/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2716,11 +2716,11 @@
         420
       ],
       "candidate": [
-        "2ece3695f673bbc314741e67a46f63e2ffe27cc6e372b3067b764a4f8bba1865",
+        "37ab18c313b272fdddfa0148c2b47c58235831eb33d1579de558592123d70f23",
         420
       ],
-      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
-      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
+      "source_commit": "fd23b478fdc4dca27eb5ebe31b10bc04abb65653",
+      "reason": "issue #2228: refresh codex-baseline after removing dead timeout fallback and merging origin/main (836d457e)"
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2749,11 +2749,11 @@
         493
       ],
       "candidate": [
-        "f3311a4bd4e54a7e472b56f4f34b295173f746c6ee5da2197433249e05cb8a45",
+        "ce4d683452a9fb932d80c2e1458175f3c644a420d037ca9d4bd0e2933c8f0d1a",
         493
       ],
-      "source_commit": "4686d431b4d62cd6370169aad260c9b686db9127",
-      "reason": "Approved #2148 flow-finish-gate.sh Python import-path isolation mirrored into Codex skills after merging origin/main (bd446942); checksum rows derived from the same umask 022 Make build."
+      "source_commit": "fd23b478fdc4dca27eb5ebe31b10bc04abb65653",
+      "reason": "issue #2228: refresh codex-baseline after removing dead timeout fallback and merging origin/main (836d457e)"
     },
     "flow-merge/scripts/flow-worktree-claim.sh": {
       "baseline": [
@@ -2779,11 +2779,11 @@
     "flow-merge/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
       "candidate": [
-        "c32c4fc3ea74ba763e7711ae382a163cd0e683aa6819c37bd0787b704d183e95",
+        "fb816d906c91c5d446ac10c43b66106cac0a9995c920348305a9b675918a0ee0",
         493
       ],
-      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
-      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
+      "source_commit": "fd23b478fdc4dca27eb5ebe31b10bc04abb65653",
+      "reason": "issue #2228: refresh codex-baseline after removing dead timeout fallback and merging origin/main (836d457e)"
     },
     "flow-merge/scripts/gh-pr-merge.sh": {
       "baseline": [
