@@ -15,6 +15,7 @@ import stat
 import subprocess
 import sys
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -669,6 +670,43 @@ def test_both_runners_call_the_one_shared_fingerprint(monkeypatch) -> None:
 DEADLINE = 20
 
 
+def _session_members(sid: int) -> list[int]:
+    """Live pids whose session id is ``sid`` (Linux /proc; empty where /proc is absent)."""
+    members = []
+    for entry in Path("/proc").glob("[0-9]*"):
+        try:
+            fields = (entry / "stat").read_text().rsplit(")", 1)[1].split()
+        except (OSError, IndexError):
+            continue
+        if len(fields) > 3 and fields[0] != "Z" and int(fields[3]) == sid:
+            members.append(int(entry.name))
+    return members
+
+
+def _run_reaped(argv: list[str], what: str) -> subprocess.CompletedProcess[str]:
+    """Run a deadline child in its own session; kill the session in ``finally`` and fail
+    the test if anything in it outlived the child (rev 112: a FIFO test's git child
+    once stayed blocked for hours after the test ended)."""
+    proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                            start_new_session=True)
+    survivors: list[int] = []
+    try:
+        try:
+            out, err = proc.communicate(timeout=DEADLINE)
+        except subprocess.TimeoutExpired:
+            pytest.fail(f"{what} blocked for {DEADLINE}s")
+        survivors = _session_members(proc.pid)
+    finally:
+        for pid in _session_members(proc.pid) + [proc.pid]:
+            try:
+                os.kill(pid, 9)
+            except (ProcessLookupError, PermissionError):
+                pass
+        proc.wait()
+    assert survivors == [], f"{what}: processes outlived the child: {survivors}"
+    return subprocess.CompletedProcess(argv, proc.returncode, out, err)
+
+
 
 
 def _new_repo(root: Path, files: dict[str, bytes]) -> Path:
@@ -763,15 +801,7 @@ def test_fifo_at_orig_head_refuses_within_deadline(tmp_path: Path) -> None:
             print("FINGERPRINTED")
         """
     )
-    try:
-        proc = subprocess.run(
-            [sys.executable, "-c", probe, str(ROOT), str(root)],
-            capture_output=True,
-            text=True,
-            timeout=DEADLINE,
-        )
-    except subprocess.TimeoutExpired:
-        pytest.fail(f"source_fingerprint blocked on a FIFO at ORIG_HEAD for {DEADLINE}s")
+    proc = _run_reaped([sys.executable, "-c", probe, str(ROOT), str(root)], "source_fingerprint on a FIFO ORIG_HEAD")
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout.startswith("REFUSED"), proc.stdout
 
@@ -1060,13 +1090,8 @@ def _fingerprint_in_child(root: Path, timeout_seconds: int) -> subprocess.Comple
             print("FILES", fp["files"])
         """
     )
-    try:
-        return subprocess.run(
-            [sys.executable, "-c", probe, str(ROOT), str(root), str(timeout_seconds)],
-            capture_output=True, text=True, timeout=DEADLINE,
-        )
-    except subprocess.TimeoutExpired:
-        pytest.fail(f"source_fingerprint blocked for {DEADLINE}s")
+    return _run_reaped([sys.executable, "-c", probe, str(ROOT), str(root), str(timeout_seconds)],
+                       "source_fingerprint")
 
 
 def _files_in_child(root: Path) -> str:
@@ -1303,17 +1328,43 @@ def test_a_searchable_unreadable_parent_does_not_block_the_fingerprint(tmp_path:
         parent.chmod(0o755)
 
 
-def test_a_git_timeout_names_the_git_verb(tmp_path: Path, monkeypatch) -> None:
-    """MEDIUM: the message named -C's argument, not the command."""
+@pytest.mark.skipif(shutil.which("sh") is None or not Path("/proc/self/stat").is_file(),
+                    reason="a stand-in git needs sh, and the survivor check /proc")
+def test_a_git_timeout_names_the_verb_and_kills_its_whole_group(tmp_path: Path, monkeypatch) -> None:
+    """MEDIUM: the message named -C's argument, not the command. Rev 112: a timed-out git's
+    children (status runs one per submodule) must die with it, not outlive the run."""
+    real_popen = sf.subprocess.Popen
+    started: list[subprocess.Popen[bytes]] = []
+    pidfile = tmp_path / "grandchild.pid"
 
-    def timing_out(argv, **kwargs):
-        raise subprocess.TimeoutExpired(argv, kwargs.get("timeout"))
+    def stand_in(argv, **kwargs):
+        # a "git" that leaves a grandchild in its group and then blocks, as a status on a FIFO does
+        proc = real_popen(["sh", "-c", f"sleep 300 & echo $! > {pidfile}; sleep 300"], **kwargs)
+        started.append(proc)
+        return proc
 
-    monkeypatch.setattr(sf.subprocess, "run", timing_out)
+    monkeypatch.setattr(sf, "GIT_TIMEOUT_SECONDS", 1)
+    monkeypatch.setattr(sf.subprocess, "Popen", stand_in)
     with pytest.raises(sf.Refused) as excinfo:
         sf._run_git(tmp_path, ("status", "--porcelain=v1"))
     message = str(excinfo.value)
-    assert f"git did not answer within {sf.GIT_TIMEOUT_SECONDS} s (git status)" in message, message
+    assert started and pidfile.is_file()  # precondition: the grandchild existed
+    grandchild = int(pidfile.read_text())
+    assert started[0].poll() is not None  # git itself was reaped
+    alive = Path(f"/proc/{grandchild}/stat")
+
+    def gone() -> bool:
+        try:
+            return alive.read_text().rsplit(")", 1)[1].split()[0] in {"Z", "X"}
+        except OSError:
+            return True
+
+    for _ in range(100):  # SIGKILL delivery is asynchronous; allow it 5 s to land
+        if gone():
+            break
+        time.sleep(0.05)
+    assert gone(), "grandchild survived the group kill"
+    assert "git did not answer within 1 s (git status)" in message, message
     assert sf._git_verb(["git", "-c", "a=b", "-C", "/x", "--git-dir", "/y", "for-each-ref"]) == "for-each-ref"
 
 
@@ -1370,13 +1421,20 @@ def test_nested_repository_checks_never_ask_git_to_resolve_a_path(tmp_path: Path
     _new_repo(root / "vendor" / "nested", {"n.txt": b"n\n"})
     _inside_pointer(root, "vendor/pointer")
     calls: list[list[str]] = []
-    real = sf.subprocess.run
+    real, real_popen = sf.subprocess.run, sf.subprocess.Popen
 
     def recording(argv, *args, **kwargs):
         calls.append([str(a) for a in argv])
         return real(argv, *args, **kwargs)
 
+    def recording_popen(argv, *args, **kwargs):
+        calls.append([str(a) for a in argv])
+        return real_popen(argv, *args, **kwargs)
+
     monkeypatch.setattr(sf.subprocess, "run", recording)
+    monkeypatch.setattr(sf.subprocess, "Popen", recording_popen)
+    assert sf._git_bytes(root, "rev-parse", "HEAD") and calls  # precondition: the recorder sees git calls
+    calls.clear()
     root_fd = sf._open_dir(root)
     assert root_fd is not None
     try:

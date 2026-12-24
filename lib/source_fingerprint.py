@@ -142,16 +142,45 @@ def _git_verb(argv: list[str]) -> str:
     return "?"
 
 
-def _git_proc(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
-    """``subprocess.run`` for a fingerprint git call, bounded by GIT_TIMEOUT_SECONDS."""
+def _kill_group(proc: subprocess.Popen[bytes]) -> None:
+    """SIGKILL the git call's whole process group, then reap git itself."""
     try:
-        return subprocess.run(argv, timeout=GIT_TIMEOUT_SECONDS, **kwargs)
+        os.killpg(proc.pid, 9)
+    except (ProcessLookupError, PermissionError):
+        pass
+    proc.wait()
+
+
+def _git_proc(
+    argv: list[str], *, env: dict[str, str], input: bytes | None = None, **_ignored: Any
+) -> subprocess.CompletedProcess[bytes]:
+    """One fingerprint git call, bounded by GIT_TIMEOUT_SECONDS, in its own process group.
+
+    ``subprocess.run(timeout=)`` kills git alone. Git spawns children of its own
+    (``status`` runs one per submodule), and a child blocked on a FIFO outlives
+    that kill. So the call gets its own group, and the WHOLE group is killed
+    on a timeout, on any exception and, as a sweep, after git exits.
+    ``_ignored`` takes the callers' ``capture_output``/``check``: output is
+    always captured and the exit status is always the caller's to judge.
+    """
+    proc = subprocess.Popen(
+        argv, stdin=subprocess.PIPE,  # closed by communicate(); DEVNULL would open a path
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, process_group=0,
+    )
+    try:
+        out, err = proc.communicate(input=input, timeout=GIT_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:
+        _kill_group(proc)
         verb = _git_verb(argv)
         raise Refused(
             f"git did not answer within {GIT_TIMEOUT_SECONDS} s (git {verb}); a slow host, or a FIFO "
             "where git expects a file in the source checkout"
         ) from None
+    except BaseException:
+        _kill_group(proc)
+        raise
+    _kill_group(proc)  # a straggler git left behind in its group
+    return subprocess.CompletedProcess(argv, proc.returncode, out, err)
 
 
 def _run_git(root: Path, args: tuple[str, ...], ok: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess[bytes]:
