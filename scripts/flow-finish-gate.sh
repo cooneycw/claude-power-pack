@@ -168,6 +168,9 @@ if [[ -n "${BASHPID:-}" ]]; then
     _gate_owner_pid="$BASHPID"
     _gate_owner_guard_armed=1
 fi
+GATE_TMP_ROOT=""
+GATE_TMP_FD=""
+GATE_TMP_WAIT=""
 # shellcheck disable=SC2317  # invoked only from the EXIT trap below
 _gate_on_exit() {
     if [[ "$_gate_owner_guard_armed" == 1 ]]; then
@@ -175,6 +178,12 @@ _gate_on_exit() {
     else
         : # BASHPID unavailable: the ownership guard is intentionally unarmed.
     fi
+    # Shield cleanup from a second TERM/INT/HUP (e.g. GNU timeout(1)'s
+    # kill(pid, SIGTERM) followed by kill(0, SIGTERM)) so root removal and
+    # the exit marker complete. Every cleanup subprocess runs under a hard
+    # SIGKILL bound so this shield can never turn a stalled cleanup into an
+    # unkillable hang; nothing long-lived is started here (#2228).
+    trap '' TERM INT HUP
     # $1 = `$?` and $2 = `$BASH_COMMAND` as the EXIT trap saw them.
     #
     # AN EXIT NOBODY ANNOUNCED REPORTS 128, NEVER A STALE STATUS (issue #1705).
@@ -200,18 +209,58 @@ _gate_on_exit() {
     # trap, BEFORE the exit line so that line stays last on stderr. Its own
     # line goes to stdout. A no-op when no root was created (the coordination
     # parent, --enrolment-only, a refusal before creation).
-    ! declare -F gate_tmp_end >/dev/null 2>&1 || gate_tmp_end
-    if [[ -n "$_gate_status_file" ]]; then
-        printf "%d\n" "$rc" 2>/dev/null > "$_gate_status_file"
-    else
-        printf "FLOW_FINISH_GATE_EXIT=%d\n" "$rc" >&2
+    if [[ -n "${GATE_TMP_ROOT:-}" ]] && declare -F gate_tmp_end >/dev/null 2>&1; then
+        local _cleanup_root="$GATE_TMP_ROOT" _cleanup_wait="${GATE_TMP_WAIT:-5}" _wait_int="" _cleanup_bound=""
+        _wait_int="${_cleanup_wait%%.*}"
+        [[ "$_wait_int" =~ ^[0-9]+$ ]] || _wait_int=5
+        _cleanup_bound=$(( 10#$_wait_int + 15 ))
+        if [[ -n "${_gate_tmp_lib:-}" ]] && command -v timeout >/dev/null 2>&1; then
+            if [[ "${KEEP_BASETEMP:-}" != "1" && -n "${GATE_TMP_FD:-}" ]]; then
+                eval "exec ${GATE_TMP_FD}>&-"
+                GATE_TMP_FD=""
+            fi
+            GATE_TMP_ROOT=""
+            local _cleanup_rc=0
+            KEEP_BASETEMP="${KEEP_BASETEMP:-}" timeout -s KILL "$_cleanup_bound" \
+                bash -c '. "$1" && GATE_TMP_ROOT="$2" GATE_TMP_WAIT="$3" GATE_TMP_FD="" gate_tmp_end' \
+                _ "$_gate_tmp_lib" "$_cleanup_root" "$_cleanup_wait" || _cleanup_rc=$?
+            if [[ "$_cleanup_rc" -eq 124 || "$_cleanup_rc" -eq 137 ]]; then
+                echo "FLOW_FINISH_GATE_TMP: retained $_cleanup_root (cleanup timed out after ${_cleanup_bound}s; a later gate sweeps it)"
+            fi
+        else
+            gate_tmp_end
+        fi
     fi
-    [[ -z "$RUNNER_JSON" ]] || rm -f "$RUNNER_JSON"
+    if [[ -n "$RUNNER_JSON" ]]; then
+        if command -v timeout >/dev/null 2>&1; then
+            timeout -s KILL 10 rm -f "$RUNNER_JSON" || echo "flow-finish-gate: cleanup of runner report timed out or failed" >&2
+        else
+            rm -f "$RUNNER_JSON"
+        fi
+    fi
     # The coordination parent's private directory, also on an interrupt. The
     # files live inside it so a writer still running after this cleanup - the
     # continued gate's status, the verdict reader - fails to open its path
     # rather than recreating it.
-    [[ -z "$_coordination_tmp" ]] || rm -rf -- "$_coordination_tmp"
+    if [[ -n "$_gate_status_file" ]]; then
+        printf "%d\n" "$rc" 2>/dev/null > "$_gate_status_file"
+        if [[ -n "$_coordination_tmp" ]]; then
+            if command -v timeout >/dev/null 2>&1; then
+                timeout -s KILL 10 rm -rf -- "$_coordination_tmp" || echo "flow-finish-gate: cleanup of coordination tmpdir timed out or failed" >&2
+            else
+                rm -rf -- "$_coordination_tmp"
+            fi
+        fi
+    else
+        if [[ -n "$_coordination_tmp" ]]; then
+            if command -v timeout >/dev/null 2>&1; then
+                timeout -s KILL 10 rm -rf -- "$_coordination_tmp" || echo "flow-finish-gate: cleanup of coordination tmpdir timed out or failed" >&2
+            else
+                rm -rf -- "$_coordination_tmp"
+            fi
+        fi
+        printf "FLOW_FINISH_GATE_EXIT=%d\n" "$rc" >&2
+    fi
 }
 _coordination_tmp=""
 trap '_gate_on_exit "$?" "$BASH_COMMAND"' EXIT

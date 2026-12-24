@@ -559,7 +559,83 @@ def test_a_timeout_kill_removes_the_root(tmp_path: Path) -> None:
         f"{_TIMEOUT_KILL_SECONDS}s\nstdout={got.stdout!r}\nstderr={got.stderr!r}"
     )
     assert f"FLOW_FINISH_GATE_TMP: removed {root}" in got.stdout, got.stdout
+    assert "FLOW_FINISH_GATE_EXIT=128" in got.stderr, got.stderr
     assert list(private.iterdir()) == []
+
+
+def _wrap_python3_for_remove(tmp_path: Path, snippet: str) -> None:
+    """Intercept only `gate-tmp.sh` `remove` calls to python3 without altering earlier steps."""
+    real_python = shutil.which("python3")
+    assert real_python is not None
+    bindir = tmp_path / "bin"
+    bindir.mkdir(exist_ok=True)
+    wrapper = bindir / "python3"
+    wrapper.write_text(
+        "#!/usr/bin/env bash\n"
+        "for arg in \"$@\"; do\n"
+        "  if [[ \"$arg\" == \"remove\" ]]; then\n"
+        f"{snippet}\n"
+        "    break\n"
+        "  fi\n"
+        "done\n"
+        f"exec {real_python!r} \"$@\"\n",
+        encoding="utf-8",
+    )
+    wrapper.chmod(0o755)
+
+
+def test_double_sigterm_still_completes_cleanup_and_exit_marker(tmp_path: Path) -> None:
+    """Deterministic regression test for GNU timeout(1)'s double-SIGTERM race (#2228).
+
+    GNU timeout sends kill(pid, SIGTERM) followed by kill(0, SIGTERM). Without an
+    EXIT-trap signal shield in _gate_on_exit, the second SIGTERM kills bash/cleanup
+    mid-flight, leaving the scratch root behind and dropping FLOW_FINISH_GATE_EXIT.
+    """
+    marker = tmp_path / "remove.started"
+    _wrap_python3_for_remove(tmp_path, f"    : > {str(marker)!r}\n    sleep 0.3")
+    gate, private, root = _start_hanging_gate(tmp_path)
+    try:
+        # First SIGTERM targets the gate shell (mirrors timeout's kill(pid, SIGTERM)).
+        os.kill(gate.pid, signal.SIGTERM)
+        # Wait until _gate_on_exit is actively inside gate_tmp_end's remove call.
+        deadline = time.monotonic() + 15.0
+        while not marker.exists() and gate.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert marker.exists(), "cleanup never reached remove after first SIGTERM"
+        # Second SIGTERM hits the entire process group (mirrors timeout's kill(0, SIGTERM)).
+        os.killpg(gate.pid, signal.SIGTERM)
+        stdout, stderr = gate.communicate(timeout=30)
+    finally:
+        if gate.poll() is None:
+            os.killpg(gate.pid, signal.SIGKILL)
+            gate.communicate(timeout=10)
+    assert gate.returncode == -signal.SIGTERM, stdout + stderr
+    assert f"FLOW_FINISH_GATE_TMP: removed {root}" in stdout, stdout + stderr
+    assert "FLOW_FINISH_GATE_EXIT=128" in stderr, stderr
+    assert list(private.iterdir()) == []
+
+
+def test_stalled_cleanup_is_bounded_and_reported(tmp_path: Path) -> None:
+    """The EXIT-trap signal shield must never turn a stalled cleanup into a hang (#2228)."""
+    if shutil.which("timeout") is None:
+        pytest.skip("requires timeout(1)")
+    _wrap_python3_for_remove(tmp_path, "    exec sleep 60")
+    gate, private, root = _start_hanging_gate(tmp_path, CPP_GATE_TMP_REMOVE_WAIT_SECONDS="0")
+    try:
+        started = time.monotonic()
+        os.killpg(gate.pid, signal.SIGTERM)
+        stdout, stderr = gate.communicate(timeout=35)
+        elapsed = time.monotonic() - started
+    finally:
+        if gate.poll() is None:
+            os.killpg(gate.pid, signal.SIGKILL)
+            gate.communicate(timeout=10)
+        if root.exists():
+            shutil.rmtree(root, ignore_errors=True)
+    assert elapsed < 30.0, f"stalled cleanup took {elapsed:.2f}s (expected bounded near 15s)"
+    assert gate.returncode == -signal.SIGTERM, stdout + stderr
+    assert "cleanup timed out after 15s" in stdout, stdout + stderr
+    assert "FLOW_FINISH_GATE_EXIT=128" in stderr, stderr
 
 
 @pytest.mark.parametrize("how", ["sigterm-gate-only", "sigkill"])
