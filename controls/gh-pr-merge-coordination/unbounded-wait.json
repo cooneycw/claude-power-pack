@@ -1,0 +1,6 @@
+{
+  "name": "unbounded-child-wait-starves-secondary-thread-signal",
+  "needle": "            while True:\n                try:\n                    code = coordinator.child.wait(timeout=_CHILD_WAIT_POLL_SECONDS)\n                    break\n                except subprocess.TimeoutExpired:\n                    pass\n",
+  "replacement": "            code = coordinator.child.wait()\n",
+  "expected": "the bad-interrupt-during-merge control case fails to detect a prompt pre-merge refusal because secondary-thread SIGINT starves until the child exits on its own"
+}

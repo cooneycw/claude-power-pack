@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import importlib.util
 import json
 import os
+import platform
 import re
 import shlex
 import shutil
@@ -28,6 +30,88 @@ pytestmark = pytest.mark.skipif(
 )
 COORDINATOR = merge.ROOT / "scripts" / "gh-pr-merge-coordination.py"
 SQUASH = "a" * 40
+_CHILD_READY_TIMEOUT_SECONDS = 60.0
+_CHILD_EXIT_TIMEOUT_SECONDS = 30.0
+_SYS_TGKILL = {"x86_64": 234, "aarch64": 131}
+
+
+def _wait_for_child_ready(
+    proc: subprocess.Popen[str],
+    ready: Path,
+    *,
+    timeout: float = _CHILD_READY_TIMEOUT_SECONDS,
+    poll_interval: float = 0.01,
+) -> None:
+    """Wait for a fixture child's readiness marker without masking crashes or stalls (#2228)."""
+    deadline = time.monotonic() + timeout
+    while not ready.exists():
+        if proc.poll() is not None:
+            try:
+                out, err = proc.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                out, err = "", ""
+            tail = (err or out).strip()[-400:]
+            raise AssertionError(
+                f"child exited (rc={proc.returncode}) before becoming ready ({ready.name}); output tail: {tail!r}"
+            )
+        if time.monotonic() >= deadline:
+            raise AssertionError(
+                f"child never became ready within {timeout:g}s ({ready.name}) while still running"
+            )
+        time.sleep(poll_interval)
+
+
+def _coordinator_sigkill_fallback_seconds() -> float:
+    source = COORDINATOR.read_text(encoding="utf-8")
+    matches = re.findall(r"threading\.Timer\((\d+(?:\.\d+)?),\s*force_stop\)", source)
+    assert len(matches) == 1, f"expected 1 force_stop Timer in {COORDINATOR.name}, found {matches!r}"
+    return float(matches[0])
+
+
+def _coordinator_wait_poll_seconds(*, default: float | None = None) -> float:
+    source = COORDINATOR.read_text(encoding="utf-8")
+    matches = re.findall(r"^_CHILD_WAIT_POLL_SECONDS\s*=\s*(\d+(?:\.\d+)?)", source, re.M)
+    if len(matches) == 1:
+        return float(matches[0])
+    if default is not None:
+        return default
+    raise AssertionError(f"expected 1 _CHILD_WAIT_POLL_SECONDS in {COORDINATOR.name}, found {matches!r}")
+
+
+def _require_tgkill():
+    """Return ``(libc, tgkill_fn, sys_nr)`` or skip before spawning any fixture subprocess."""
+    if not Path("/proc/self/task").is_dir():
+        pytest.skip("requires Linux /proc/<pid>/task to target a secondary thread")
+    libc = ctypes.CDLL(None, use_errno=True)
+    tgkill_fn = getattr(libc, "tgkill", None)
+    sys_nr = _SYS_TGKILL.get(platform.machine())
+    if tgkill_fn is None and sys_nr is None:
+        pytest.skip("requires libc.tgkill or known Linux SYS_tgkill")
+    return libc, tgkill_fn, sys_nr
+
+
+def _send_signal_to_secondary_thread(pid: int, signum: signal.Signals, *, timeout: float = 2.0) -> tuple[int, float]:
+    """Discover a secondary TID first, then timestamp immediately around Linux tgkill (#2228)."""
+    libc, tgkill_fn, sys_nr = _require_tgkill()
+    task_dir = Path(f"/proc/{pid}/task")
+    deadline = time.monotonic() + timeout
+    secondary_tid: int | None = None
+    while time.monotonic() < deadline:
+        tids = [int(entry.name) for entry in task_dir.iterdir() if entry.name.isdigit() and int(entry.name) != pid]
+        if tids:
+            secondary_tid = tids[0]
+            break
+        time.sleep(0.01)
+    assert secondary_tid is not None, f"coordinator {pid} had no secondary thread within {timeout:g}s"
+    kill_started = time.monotonic()
+    if tgkill_fn is not None:
+        rc = tgkill_fn(ctypes.c_int(pid), ctypes.c_int(secondary_tid), ctypes.c_int(int(signum)))
+    else:
+        rc = libc.syscall(
+            ctypes.c_long(sys_nr), ctypes.c_int(pid), ctypes.c_int(secondary_tid), ctypes.c_int(int(signum))
+        )
+    assert rc == 0, f"tgkill({pid}, {secondary_tid}, {signum}) failed with errno={ctypes.get_errno()}"
+    return secondary_tid, kill_started
 
 
 def assert_exit_marker(result):
@@ -79,6 +163,7 @@ def invoke(
         active = str(stubs["_call_log"]) + ".active"
         timed_out = str(stubs["_call_log"]) + ".timed_out"
         wait_seconds_file = str(stubs["_call_log"]) + ".wait_seconds"
+        stopped_at_file = str(stubs["_call_log"]) + ".stopped_at"
         assert not Path(active).exists()
         wait_script = binary.with_name("gh-wait.py")
         wait_script.write_text(
@@ -87,6 +172,7 @@ def invoke(
             f"active = pathlib.Path({active!r})\n"
             f"timed_out = pathlib.Path({timed_out!r})\n"
             f"wait_seconds_file = pathlib.Path({wait_seconds_file!r})\n"
+            f"stopped_at_file = pathlib.Path({stopped_at_file!r})\n"
             f"call_log = pathlib.Path({str(stubs['_call_log'])!r})\n"
             f"mode = {merge_wait!r}\n"
             f"timeout = {float(merge_wait_timeout)!r}\n"
@@ -112,7 +198,11 @@ def invoke(
             "    )\n"
             "    wait_started = time.monotonic()\n"
             "    try:\n"
-            "        active.write_text('', encoding='utf-8')\n"
+            "        with call_log.open('a', encoding='utf-8') as stream:\n"
+            "            stream.write('event merge-wait-entered\\n')\n"
+            "        active_tmp = active.with_name(active.name + '.tmp')\n"
+            "        active_tmp.write_text('', encoding='utf-8')\n"
+            "        active_tmp.replace(active)\n"
             "        deadline = wait_started + timeout\n"
             "        if mode == 'heartbeats':\n"
             "            while True:\n"
@@ -143,7 +233,10 @@ def invoke(
             "        proc = subprocess.run([original, *argv], check=False)\n"
             "        raise SystemExit(proc.returncode)\n"
             "    finally:\n"
+            "        stopped_at_file.write_text(f'{time.monotonic():.6f}', encoding='utf-8')\n"
             "        wait_seconds_file.write_text(f'{time.monotonic() - wait_started:.6f}', encoding='utf-8')\n"
+            "        with call_log.open('a', encoding='utf-8') as stream:\n"
+            "            stream.write('event merge-wait-exited\\n')\n"
             "        active.unlink(missing_ok=True)\n"
             "os.execv(original, [original, *argv])\n",
             encoding="utf-8",
@@ -507,8 +600,13 @@ def test_admission_off_stdout_stderr_and_effects_equal_the_committed_prefix(tmp_
     assert current_calls == merge._calls(stubs)
 
 
-@pytest.mark.parametrize("case,expected", [("good-held", 0), ("bad-unavailable", 1), ("bad-begin-unavailable", 1)])
+@pytest.mark.parametrize(
+    "case,expected",
+    [("good-held", 0), ("bad-unavailable", 1), ("bad-begin-unavailable", 1), ("bad-interrupt-during-merge", 1)],
+)
 def test_registered_real_entry_control_and_blind_anchor(case, expected):
+    if case == "bad-interrupt-during-merge":
+        _require_tgkill()
     family = merge.ROOT / "controls/gh-pr-merge-coordination"
     for gate, answer in [
         (COORDINATOR, expected),
@@ -561,8 +659,37 @@ def test_unexpected_run_exception_precedes_exit_marker(tmp_path, monkeypatch):
     assert "merge" not in actions(calls)
 
 
+def test_wait_for_child_ready_distinguishes_early_exit_from_stall(tmp_path):
+    early = subprocess.Popen(
+        [sys.executable, "-c", "import sys; sys.stderr.write('merge-runner-died\\n'); raise SystemExit(11)"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    with pytest.raises(AssertionError, match=r"child exited \(rc=11\) before becoming ready.*merge-runner-died"):
+        _wait_for_child_ready(early, tmp_path / "calls.log.active", timeout=5.0, poll_interval=0.01)
+
+    stalled = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        with pytest.raises(
+            AssertionError, match=r"child never became ready within 0\.1s \(calls\.log\.active\) while still running",
+        ):
+            _wait_for_child_ready(stalled, tmp_path / "calls.log.active", timeout=0.1, poll_interval=0.01)
+    finally:
+        stalled.kill()
+        stalled.communicate(timeout=5)
+
+
 @pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGINT])
 def test_interrupt_stops_the_child_before_releasing_the_lease(tmp_path, signum, socket_root):
+    sigkill_fallback = _coordinator_sigkill_fallback_seconds()
+    interrupt_bound = sigkill_fallback - 3.0
+    assert interrupt_bound > 5.0
     runner = tmp_path / "runner.py"
     active = tmp_path / "calls.log.active"
     assert not active.exists()
@@ -575,37 +702,142 @@ def test_interrupt_stops_the_child_before_releasing_the_lease(tmp_path, signum, 
         + "from tests.test_gh_pr_merge_coordination import invoke\n"
         + "result,calls=invoke(Path("
         + repr(str(tmp_path))
-        + "),merge_wait='signal')\n"
+        + "),merge_wait='signal',merge_wait_timeout=60.0)\n"
         + "raise SystemExit(result.returncode)\n"
     )
     # The fake acquire records its own direct parent's PID, not a process-name
     # search that could select an unrelated running merge.
-    result = subprocess.Popen([sys.executable, str(runner)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    deadline = time.monotonic() + 10
-    coordinator = None
+    result = subprocess.Popen(
+        [sys.executable, str(runner)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    coordinator: int | None = None
     try:
-        while time.monotonic() < deadline and result.poll() is None:
-            if active.exists():
-                coordinator = int((tmp_path / "calls.log.coordinator.pid").read_text())
-                break
-            time.sleep(0.005)
-        assert active.exists() and coordinator is not None
+        _wait_for_child_ready(result, active)
+        pid_file = tmp_path / "calls.log.coordinator.pid"
+        assert pid_file.exists(), "coordinator PID file missing after calls.log.active appeared"
+        coordinator = int(pid_file.read_text())
         kill_started = time.monotonic()
         os.kill(coordinator, signum)
-        stdout, stderr = result.communicate(timeout=10)
-        kill_elapsed = time.monotonic() - kill_started
-        assert kill_elapsed < 5.0, (
-            f"interrupt path took {kill_elapsed:.2f}s (must stay well under 15s SIGKILL fallback)"
+        stdout, stderr = result.communicate(timeout=_CHILD_EXIT_TIMEOUT_SECONDS)
+        stopped_at = float((tmp_path / "calls.log.stopped_at").read_text(encoding="utf-8"))
+        kill_elapsed = stopped_at - kill_started
+        assert kill_elapsed < interrupt_bound, (
+            f"interrupt child-stop took {kill_elapsed:.2f}s "
+            f"(must stay under {interrupt_bound:.1f}s, strictly below {sigkill_fallback:.1f}s SIGKILL fallback)"
         )
+        assert not (tmp_path / "calls.log.timed_out").exists(), "stub timed out instead of being stopped by interrupt"
         assert result.returncode == 75, stdout + stderr
         assert not active.exists()
         calls = (tmp_path / "calls.log").read_text().splitlines()
         assert actions(calls)[-1] == "release"
         assert "record-merge" not in actions(calls)
+        assert calls.index("event merge-wait-entered") < calls.index("event merge-wait-exited")
+        assert calls.index("event merge-wait-exited") < next(
+            i for i, row in enumerate(calls) if row.startswith('lock ["release",')
+        )
     finally:
         if result.poll() is None:
-            result.kill()
-            result.communicate()
+            try:
+                os.killpg(result.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            try:
+                result.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                pass
+
+
+@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM])
+def test_interrupt_delivered_to_secondary_thread_releases_lease_promptly(tmp_path, signum):
+    """Deterministic load-independent regression test for #2228 signal starvation.
+
+    When a background thread (heartbeat/server) catches SIGINT/SIGTERM while the
+    main thread sits in an unbounded waitpid(), CPython defers the Python handler
+    until the child exits on its own. Targeting a secondary TID with tgkill forces
+    that exact delivery deterministically without relying on host CPU load.
+    """
+    _require_tgkill()
+    merge_wait_timeout = 10.0
+    poll_seconds = _coordinator_wait_poll_seconds()
+    prompt_bound = max(5.0, poll_seconds * 20.0)
+    assert prompt_bound < merge_wait_timeout - 2.0
+    runner = tmp_path / "runner.py"
+    active = tmp_path / "calls.log.active"
+    assert not active.exists()
+    runner.write_text(
+        "import sys\n"
+        + "sys.path.insert(0, "
+        + repr(str(merge.ROOT))
+        + ")\n"
+        + "from pathlib import Path\n"
+        + "from tests.test_gh_pr_merge_coordination import invoke\n"
+        + "result,calls=invoke(Path("
+        + repr(str(tmp_path))
+        + f"),merge_wait='signal',merge_wait_timeout={merge_wait_timeout!r})\n"
+        + "raise SystemExit(result.returncode)\n"
+    )
+    result = subprocess.Popen(
+        [sys.executable, str(runner)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        _wait_for_child_ready(result, active)
+        pid_file = tmp_path / "calls.log.coordinator.pid"
+        assert pid_file.exists(), "coordinator PID file missing after calls.log.active appeared"
+        coordinator = int(pid_file.read_text())
+        _tid, kill_started = _send_signal_to_secondary_thread(coordinator, signum)
+        stdout, stderr = result.communicate(timeout=_CHILD_EXIT_TIMEOUT_SECONDS)
+        stopped_at = float((tmp_path / "calls.log.stopped_at").read_text(encoding="utf-8"))
+        child_stop_elapsed = stopped_at - kill_started
+        assert 0.0 <= child_stop_elapsed < prompt_bound, (
+            f"secondary-thread {signum.name} starved main-thread wait: child stop took {child_stop_elapsed:.2f}s "
+            f"(bound 0..{prompt_bound:.2f}s from wait poll {poll_seconds:g}s)"
+        )
+        assert not (tmp_path / "calls.log.timed_out").exists(), "stub timed out: interrupt starved until child exit"
+        assert result.returncode == 75, stdout + stderr
+        assert not active.exists()
+        calls = (tmp_path / "calls.log").read_text().splitlines()
+        assert actions(calls)[-1] == "release"
+        assert "record-merge" not in actions(calls)
+        assert calls.index("event merge-wait-entered") < calls.index("event merge-wait-exited")
+        assert calls.index("event merge-wait-exited") < next(
+            i for i, row in enumerate(calls) if row.startswith('lock ["release",')
+        )
+    finally:
+        if result.poll() is None:
+            try:
+                os.killpg(result.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            try:
+                result.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                pass
+
+
+def test_committed_unbounded_wait_mutant_fails_interrupt_control(tmp_path):
+    """Prove the registered bad-interrupt-during-merge case rejects an unbounded wait() mutant."""
+    _require_tgkill()
+    case_path = merge.ROOT / "controls/gh-pr-merge-coordination/unbounded-wait.json"
+    case = json.loads(case_path.read_text(encoding="utf-8"))
+    spec = _load_control_spec()
+    mutant = tmp_path / "gh-pr-merge-coordination.py"
+    source = COORDINATOR.read_text(encoding="utf-8")
+    assert source.count(case["needle"]) == 1
+    mutant.write_text(source.replace(case["needle"], case["replacement"]), encoding="utf-8")
+    env = {"HOME": str(tmp_path), "PATH": os.environ["PATH"]}
+    res = _run_control_case("bad-interrupt-during-merge", gate=mutant, env=env)
+    assert res.returncode == spec["good_exit"], res.stdout + res.stderr
+    assert re.search(spec["good_signal"], res.stdout, re.M), res.stdout + res.stderr
+    assert "MERGE_COORDINATION_CONTROL: interrupt starved" in res.stdout, res.stdout + res.stderr
+    assert "timed_out=True" in res.stderr, res.stderr
 
 
 def _load_control_runner():
