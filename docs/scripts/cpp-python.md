@@ -27,8 +27,8 @@ Documents call it by checkout path. It is deliberately not installed into
 
 `env`, with `UV_PROJECT_ENVIRONMENT`, `VIRTUAL_ENV`, `UV_PROJECT`,
 `UV_WORKING_DIR`, `UV_WORKING_DIRECTORY`, `UV_CONFIG_FILE` and `PYTHONHOME`
-unset, `PYTHONPATH` set to the CPP root alone, then
-`uv run --project <root> python -P -m ...` (or `-c ...`). With `--system` it
+unset, `PYTHONPATH` set to the CPP root alone, then `uv run --project <root>`
+starting the project environment's `python -P -m ...` (or `-c ...`). With `--system` it
 runs `python3 -P -B` instead, which is the form `/cpp:init` needs before uv is
 known to exist. `--uv-python V` adds `--python V --no-python-downloads`;
 `--uv-env DIR` sets `UV_PROJECT_ENVIRONMENT` for CPP's own environment after the
@@ -39,8 +39,8 @@ The caller's `PATH` and `UV_PROJECT_ENVIRONMENT` are handed to `lib.cicd` as
 `CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT` and
 `CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT`, always. `lib/cicd/__main__.py`
 is their only reader; `lib.creds` and `lib.security` do not read them. The
-child's own `PATH` is the caller's, unchanged, so `lib.creds run -- <command>`
-still finds the consumer's tools.
+module's own `PATH` is the caller's behind the CPP environment's `bin`
+directory, so `lib.creds run -- <command>` still finds the consumer's tools.
 
 ### How it finds the CPP root
 
@@ -68,10 +68,16 @@ never treated as the tree: every tool lives under `/`, and a `HOME` kept in git
 would otherwise hide `~/.local/bin`. It also refuses to continue when the bash
 running it was itself found inside the working tree.
 
+uv itself is started under that filtered `PATH`. This matters on a first run,
+when uv has to create CPP's environment and looks for a Python on `PATH`: a
+`python3.11` planted in the consumer cannot become CPP's interpreter. uv then
+starts a small shim that puts the caller's own `PATH` back (behind the
+environment's `bin` directory, where `uv run` would have put it) and starts the
+environment's interpreter by absolute path.
+
 Not claimed: `HOME`, and `PATH` entries outside the working tree, are the user's
-own and are trusted. When uv has to create CPP's environment it does its own
-interpreter discovery, which the launcher does not control. A caller that
-controls the whole environment is outside this boundary.
+own and are trusted. A caller that controls the whole environment is outside
+this boundary.
 
 ### Refusals
 

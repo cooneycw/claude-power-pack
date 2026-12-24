@@ -34,12 +34,14 @@
 #     UV_WORKING_DIR, UV_WORKING_DIRECTORY, UV_CONFIG_FILE, PYTHONHOME.
 #   - The caller's PATH and UV_PROJECT_ENVIRONMENT reach lib.cicd through the
 #     CPP_RUNNER_TARGET_* handoffs, so target commands still see the consumer's
-#     environment. The child's own PATH is the caller's, unchanged.
+#     environment. The module's own PATH is the caller's (behind the CPP
+#     environment's bin directory, as `uv run` arranges it).
+#   - uv itself runs under the filtered PATH, so when it creates or repairs
+#     CPP's environment it cannot pick an interpreter planted in the consumer.
 #
 # What it does NOT claim: HOME, and PATH entries outside the working tree, are
-# the user's own and are trusted. When uv has to CREATE CPP's environment it does
-# its own interpreter discovery, which this script does not control. A caller
-# that controls the whole environment is outside this boundary.
+# the user's own and are trusted. A caller that controls the whole environment
+# is outside this boundary.
 #
 # Exit status: the child's. 64 = refused, nothing was launched (one line on
 # stderr names the reason).
@@ -110,6 +112,24 @@ trusted_tool() {
         fi
     done
     return 1
+}
+
+# PATH with the untrusted entries removed, order kept: what uv itself is given.
+trusted_path() {
+    local entry real out="" rest="${PATH-}"
+    while [ -n "$rest" ]; do
+        entry="${rest%%:*}"
+        if [ "$rest" = "$entry" ]; then rest=""; else rest="${rest#*:}"; fi
+        case "$entry" in
+            /*) ;;
+            *) continue ;;
+        esac
+        real="$(physical_dir "$entry")" || continue
+        [ -n "$real" ] || continue
+        inside_tree "$real" && continue
+        out="${out:+$out:}$real"
+    done
+    printf '%s' "$out"
 }
 
 # The shell running this file was found through PATH by the `env` shebang.
@@ -240,11 +260,25 @@ if [ "$SYSTEM" -eq 1 ]; then
 fi
 
 UV_BIN="$(trusted_tool uv)" || refuse "no uv outside the working tree on PATH"
+BASH_BIN="$(trusted_tool bash)" || refuse "no bash outside the working tree on PATH"
 UV_ARGS=(run)
 [ -z "$UV_PYTHON" ] || UV_ARGS+=(--python "$UV_PYTHON" --no-python-downloads)
 UV_ARGS+=(--project "$ROOT")
 EXTRA_ENV=()
 [ -z "$UV_ENV" ] || EXTRA_ENV+=("UV_PROJECT_ENVIRONMENT=$UV_ENV")
 
+# uv runs under the TRUSTED path. When it has to create or repair CPP's
+# environment it looks for an interpreter on PATH, and a `python3.11` planted in
+# the consumer must not become CPP's interpreter. uv then starts the shim below,
+# which hands the caller's own PATH back to the module (behind the environment's
+# bin directory, exactly where `uv run` would have put it) and starts the
+# environment's interpreter by absolute path.
+# shellcheck disable=SC2016  # the shim's variables expand in the shim, not here
+SHIM='caller_path=$1; shift
+[ -n "${VIRTUAL_ENV:-}" ] && [ -x "$VIRTUAL_ENV/bin/python" ] || {
+    printf "cpp-python: refused - uv did not provide a project environment\n" >&2; exit 64; }
+PATH="$VIRTUAL_ENV/bin:$caller_path" exec "$VIRTUAL_ENV/bin/python" -P "$@"'
+
 exec "$ENV_BIN" "${SCRUB[@]}" "${HANDOFF[@]}" "PYTHONPATH=$ROOT" "${EXTRA_ENV[@]+"${EXTRA_ENV[@]}"}" \
-    "$UV_BIN" "${UV_ARGS[@]}" python -P "$MODE" "$@"
+    "PATH=$(trusted_path)" \
+    "$UV_BIN" "${UV_ARGS[@]}" "$BASH_BIN" -c "$SHIM" cpp-python "${PATH-}" "$MODE" "$@"

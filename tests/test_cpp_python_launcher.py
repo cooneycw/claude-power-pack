@@ -407,7 +407,7 @@ RECORDER = """#!/bin/sh
 {
   printf 'ARGV'
   for word in "$@"; do printf '\\037%s' "$word"; done
-  printf '\\n'
+  printf '\\036'
   __ENV__
 } > "$CPP_TEST_RECORD"
 exit 23
@@ -424,10 +424,20 @@ def recorded(
     env["PATH"] = f"{consumer.repo / 'bin'}:{tools}:{env['PATH']}"
     result = consumer.run(launcher_of(consumer.cpp), *args, env=env)
     assert record.is_file(), result.stderr
-    first, _, rest = record.read_text().partition("\n")
+    first, _, rest = record.read_text().partition("\x1e")  # the shim argument holds newlines
     argv = first.split("\x1f")[1:]
     child = dict(line.split("=", 1) for line in rest.splitlines() if "=" in line)
     return argv, child, result.returncode
+
+
+def split_uv_argv(argv: list[str], root: str, uv_options: list[str]) -> tuple[str, list[str]]:
+    """Check the fixed part of the uv command line; return (caller PATH handed to the shim, python argv)."""
+    head = ["run", *uv_options, "--project", root]
+    assert argv[: len(head)] == head, argv
+    shell, flag, shim, label, caller_path, *python_argv = argv[len(head):]
+    assert Path(shell).name == "bash" and Path(shell).is_absolute() and flag == "-c" and label == "cpp-python"
+    assert 'exec "$VIRTUAL_ENV/bin/python" -P "$@"' in shim
+    return caller_path, python_argv
 
 
 def test_uv_command_line_is_the_2148_shape(consumer: Consumer, tmp_path: Path) -> None:
@@ -437,13 +447,18 @@ def test_uv_command_line_is_the_2148_shape(consumer: Consumer, tmp_path: Path) -
         UV_WORKING_DIR="/consumer", UV_WORKING_DIRECTORY="/consumer", UV_CONFIG_FILE="/consumer/uv.toml",
         PYTHONHOME="/consumer/py", PYTHONPATH="/consumer")
     root = str(consumer.cpp.resolve())
-    assert argv == ["run", "--project", root, "python", "-P", "-m", "lib.cicd", "detect", "--json"]
+    caller_path, python_argv = split_uv_argv(argv, root, [])
+    assert python_argv == ["-m", "lib.cicd", "detect", "--json"]
     assert status == 23, "the launcher's status is the child's"
     assert child["PYTHONPATH"] == root
     assert not [name for name in SCRUBBED if name in child]
     assert child["CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT"] == "/consumer/venv"
     assert all(name in child for name in HANDOFFS)
     assert not consumer.sentinel.exists(), "the in-tree fake uv ran instead of the trusted one"
+    # uv itself sees only the trusted entries; the caller's PATH travels to the shim and the handoff.
+    in_tree = str(consumer.repo / "bin")
+    assert in_tree in caller_path.split(":") and caller_path == child["CPP_RUNNER_TARGET_PATH"]
+    assert in_tree not in child["PATH"].split(":"), child["PATH"]
 
 
 def test_uv_python_and_uv_env_options(consumer: Consumer, tmp_path: Path) -> None:
@@ -451,8 +466,8 @@ def test_uv_python_and_uv_env_options(consumer: Consumer, tmp_path: Path) -> Non
         consumer, tmp_path, "uv", "--uv-python", "3.11", "--uv-env", "/cpp/runtime/venv",
         "-m", "lib.cicd", "host-ci", UV_PROJECT_ENVIRONMENT="/consumer/venv")
     root = str(consumer.cpp.resolve())
-    assert argv == ["run", "--python", "3.11", "--no-python-downloads", "--project", root,
-                    "python", "-P", "-m", "lib.cicd", "host-ci"]
+    _, python_argv = split_uv_argv(argv, root, ["--python", "3.11", "--no-python-downloads"])
+    assert python_argv == ["-m", "lib.cicd", "host-ci"]
     # Set AFTER the scrub, so it is CPP's environment and the consumer's is only handed off.
     assert child["UV_PROJECT_ENVIRONMENT"] == "/cpp/runtime/venv"
     assert child["CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT"] == "/consumer/venv"
@@ -462,3 +477,71 @@ def test_arguments_with_spaces_and_shell_characters_arrive_intact(consumer: Cons
     tricky = ["a b", "$(touch nope)", "semi;colon", "", "--flag=x y"]
     argv, _, _ = recorded(consumer, tmp_path, "uv", "-m", "lib.creds", "run", "--", *tricky)
     assert argv[-len(tricky):] == tricky
+
+
+def test_arguments_survive_the_real_shim(consumer: Consumer) -> None:
+    tricky = ["a b", "$(touch nope)", "semi;colon", "", "--flag=x y", "'quoted'"]
+    code = "import json, sys, lib.creds; print(json.dumps(sys.argv[1:]))"
+    result = consumer.run(launcher_of(consumer.cpp), "-c", code, *tricky)
+    assert result.returncode == 0 and json.loads(result.stdout) == tricky, result.stdout + result.stderr
+    assert not (consumer.repo / "nope").exists()
+
+
+def test_module_path_is_the_environment_then_the_callers_own(consumer: Consumer) -> None:
+    """`lib.creds run -- <command>` must still find the consumer's tools."""
+    env = consumer.env()
+    env["PATH"] = f"{consumer.repo / 'bin'}:{env['PATH']}"
+    code = "import os, sys, lib.creds; print(sys.executable); print(os.environ['PATH'])"
+    result = consumer.run(launcher_of(consumer.cpp), "-c", code, env=env)
+    assert result.returncode == 0, result.stderr
+    executable_path, child_path = result.stdout.strip().splitlines()
+    venv_bin = str(Path(executable_path).parent)
+    assert child_path == f"{venv_bin}:{env['PATH']}"
+    assert Path(executable_path).name == "python" and not consumer.sentinel.exists()
+
+
+# --- uv creating CPP's environment -----------------------------------------------
+
+
+def test_a_planted_interpreter_does_not_become_cpps_when_uv_builds_the_environment(
+    consumer: Consumer, tmp_path: Path
+) -> None:
+    """First run on a host with no CPP environment yet: uv looks for a Python 3.11
+    on PATH. A `python3.11` in the consumer, first on PATH, must not be the one."""
+    real = subprocess.run(
+        ["uv", "python", "find", "3.11", "--no-python-downloads"],
+        env=uv_child_env(), capture_output=True, text=True, timeout=60, check=False)
+    if real.returncode != 0:
+        pytest.skip("requires a Python 3.11 interpreter")
+    real_python = real.stdout.strip()
+
+    fresh = tmp_path / "cpp-without-environment"
+    shutil.copytree(consumer.cpp, fresh, ignore=shutil.ignore_patterns(".venv", "__pycache__"))
+    assert not (fresh / ".venv").exists(), "precondition: this CPP copy has no environment yet"
+
+    trusted = tmp_path / "trusted-python"
+    trusted.mkdir()
+    (trusted / "python3.11").symlink_to(real_python)
+    planted = f"#!/bin/sh\nprintf planted > {str(consumer.sentinel)!r}\nexec {real_python!r} \"$@\"\n"
+    for name in ("python3.11", "python3", "python"):
+        executable(consumer.repo / "bin" / name, planted)
+
+    def build(launcher_args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
+        env = consumer.env(UV_PYTHON_PREFERENCE="only-system")
+        env["PATH"] = f"{consumer.repo / 'bin'}:{trusted}:{env['PATH']}"
+        return subprocess.run(launcher_args, cwd=cwd, env=env, capture_output=True, text=True, timeout=300, check=False)
+
+    # Positive control: uv run by hand under the caller's PATH DOES pick the planted interpreter.
+    control_root = tmp_path / "control-cpp"
+    shutil.copytree(fresh, control_root)
+    control = build(["uv", "run", "--project", str(control_root), "python", "-c", "pass"], cwd=consumer.repo)
+    assert consumer.sentinel.is_file(), "control failed: uv did not use the planted interpreter\n" + control.stderr
+    consumer.sentinel.unlink()
+
+    code = "import sys, lib.creds; print('BASE=' + sys.base_prefix)"
+    result = build([str(fresh / "scripts" / LAUNCHER_NAME), "-c", code], cwd=consumer.repo)
+    output = result.stdout + result.stderr
+    assert not consumer.sentinel.exists(), "the planted interpreter built CPP's environment\n" + output
+    assert result.returncode == 0 and "BASE=" in result.stdout, output
+    assert (fresh / ".venv" / "pyvenv.cfg").is_file()
+    assert str(consumer.repo) not in (fresh / ".venv" / "pyvenv.cfg").read_text(encoding="utf-8")
