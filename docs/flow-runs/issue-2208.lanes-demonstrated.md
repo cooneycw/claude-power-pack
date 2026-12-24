@@ -26,7 +26,7 @@ Run 2 (the launcher rework). Run 1's rows, for the inline shape that never shipp
 | Reader: `lib/cicd/__main__.py` | tested against real output | the deploy-runner test: a real `lib.cicd run` through the launcher, the caller's whole PATH restored for the target |
 | Reader: `scripts/check-claude-md-behavior.py` | tested against real output | the flow-auto step ledger against the real document |
 | Reader: `scripts/check-claude-md-budget.py` | tested against real output | `make command-docs-budget-check` |
-| Reader: `scripts/check-driver-parity.py` with `controls/driver-parity` (added after the plan) | tested against real output | the real generated flow-auto skill; control `--strict` PASS with two GOOD and four BAD launcher cases |
+| Reader: `scripts/check-driver-parity.py` with `controls/driver-parity` (added after the plan) | tested against real output | the real generated flow-auto skill; control `--strict` PASS with two GOOD and four BAD launcher cases; the helper's quoting rule pinned directly |
 | Reader: `tests/test_command_launcher_doc_scan.py`, `tests/test_cicd_verify_invocation.py`, `tests/test_cpp_init_preflight.py`, `tests/test_step9_verify_executes.py`, `tests/test_check_claude_md_behavior.py`, `tests/test_flow_finish_security_fallback.py`, `tests/test_flow_deploy_target.py`, `tests/test_flow_command_import_isolation.py` (readers of the changed command text; added after the plan) | tested against real output | each reads or runs the real documents |
 | Reader: `tests/test_cpp_python_launcher.py` and `flow/doctor.md` (the `--existing-env` mode and its one call site; added after the plan) | tested against real output | the mode's tests, and the call-site pin on the real document |
 | Reader: `controls/antigravity-skill-build` (the changed generated artifacts; added after the plan) | tested against real output | the baseline derivation and `tests/test_antigravity_codex_parity.py` |
@@ -34,6 +34,10 @@ Run 2 (the launcher rework). Run 1's rows, for the inline shape that never shipp
 | Reader: harness allowed-tools matcher | not covered | `flow/check.md` and `flow/doctor.md` gained the launcher pattern; how the harness matches it is unmeasured. Owner verifies `/flow:check` and `/flow:doctor` run without a new permission prompt |
 
 Changed after approval, each on the orchestrator's ruling: `flow/merge.md` joined the scope (its prose told the reader to run `python -m lib.cicd flow-host` directly; native review), and the scan now reads inline code spans in prose; `scripts/check-driver-parity.py` credits the launcher at its exact `$CPP_DIR` address as a checkout launch, with four exempt rows in `docs/agents/driver-parity.json`.
+
+Measured for the second of these: with the launcher ABSENT from the discovered checkout, the finish and deploy security fallbacks stop as a gate failure (`STOP: scan did not pass (exit 127)`), never a pass or a skip (`test_a_checkout_without_the_launcher_is_a_gate_failure_never_a_pass`, `test_a_checkout_without_the_launcher_stops_the_deploy`).
+
+Readers `tests/test_driver_parity.py` and `tests/test_antigravity_codex_parity.py` consume the changed parity and generated-artifact contracts; both run against the real generated output. The Gate target lane's CPP half and the Source permissions lane rest on the finish gate run on pretest50 and the fresh-clone derivation, which are runs, not tests in this diff.
 
 Not fixed here, recorded: a launcher refusal (exit 64) around the Step 7b deploy is classified `proceed/review` by the document's existing verdict expression, as any non-1 exit already was; and checkout discovery selects the first checkout with `lib/security/__init__.py`, which may be an older one without the launcher.
 

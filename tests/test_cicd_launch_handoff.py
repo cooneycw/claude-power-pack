@@ -66,6 +66,15 @@ LAUNCHER_FLAGS = frozenset({"--system", "--existing-env"})
 LAUNCHER_VALUE_OPTIONS = frozenset({"--uv-python", "--uv-env"})
 
 
+def expanded_as_written(path: str, statement: str) -> bool:
+    """Whether `statement` spells `path` so that the shell EXPANDS its variable: bare, or inside
+    one pair of double quotes. shlex has already dropped the quoting, and `'$CPP_DIR'/scripts/x`
+    or `'$CPP_DIR/scripts/x'` would otherwise read as the same token while naming a literal,
+    relative path that is not the launcher."""
+    quoted = re.escape(path)
+    return re.search(r'(?<![\w\'"/$-])(?:"' + quoted + r'"|' + quoted + r')(?![\w\'"/-])', statement) is not None
+
+
 def through_launcher(tokens: list[str], statement: str = "") -> bool:
     """Whether this simple command is `<launcher> [its own options] -m lib.cicd ...`,
     in a form the launcher accepts and the shell really expands to its path."""
@@ -84,10 +93,10 @@ def through_launcher(tokens: list[str], statement: str = "") -> bool:
             break
     if cursor < 0:
         return False
-    # The launcher refuses a repeated option, two interpreters at once, and uv options beside
-    # either interpreter mode; a line it would refuse reaches no Python and hands off nothing.
+    # The launcher refuses two interpreters at once and uv options beside either interpreter
+    # mode (a repeated option it accepts); a line it refuses reaches no Python and hands off nothing.
     interpreters = set(options) & LAUNCHER_FLAGS
-    if len(options) != len(set(options)) or len(interpreters) > 1:
+    if len(interpreters) > 1:
         return False
     if interpreters and set(options) & LAUNCHER_VALUE_OPTIONS:
         return False
@@ -97,9 +106,7 @@ def through_launcher(tokens: list[str], statement: str = "") -> bool:
     path, before = (opened[2], opened[0]) if opened[1] else (word, "")
     if path not in LAUNCHER_PATHS:
         return False
-    # shlex has already removed the quotes. In SINGLE quotes `$CPP_DIR` is literal text, a
-    # relative path named "$CPP_DIR/...", and not the launcher at all.
-    if "'" + path + "'" in statement:
+    if statement and not expanded_as_written(path, statement):
         return False
     if before and not re.fullmatch(r"[A-Za-z_]\w*=", before):
         return False
@@ -947,9 +954,10 @@ def test_a_target_launch_through_the_launcher_is_credited(tmp_path: Path, line: 
     '"$CPP_DIR/scripts/cpp-python.sh" --existing-env --system -m lib.cicd run --plan deploy',
     '"$CPP_DIR/scripts/cpp-python.sh" --existing-env --uv-python 3.11 -m lib.cicd run --plan deploy',
     '"$CPP_DIR/scripts/cpp-python.sh" --system --uv-env "$R/venv" -m lib.cicd run --plan deploy',
-    '"$CPP_DIR/scripts/cpp-python.sh" --system --system -m lib.cicd run --plan deploy',
     # single quotes: the shell never expands $CPP_DIR, so this is not the launcher
     "'$CPP_DIR/scripts/cpp-python.sh' -m lib.cicd run --plan deploy",
+    "'$CPP_DIR'/scripts/cpp-python.sh -m lib.cicd run --plan deploy",
+    "\"\\$CPP_DIR/scripts/cpp-python.sh\" -m lib.cicd run --plan deploy",
 ])
 def test_a_launcher_lookalike_or_a_foreign_option_is_not_credited(tmp_path: Path, line: str) -> None:
     rows = _launch_rows(tmp_path, line)

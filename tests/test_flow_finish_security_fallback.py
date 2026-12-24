@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -152,3 +153,17 @@ def test_the_block_looks_in_the_three_known_places_and_the_harness_owns_opt() ->
     raw = [b for b in found if "lib.security gate flow_finish" in b]
     assert len(raw) == 1 and raw[0].count(LOOP) == 1
     assert "/opt/claude-power-pack;" not in _block() and '"$FIXTURE_OPT"' in _block()
+
+
+def test_a_checkout_without_the_launcher_is_a_gate_failure_never_a_pass(tmp_path: Path, monkeypatch) -> None:
+    """#2208: discovery selects a checkout by lib/security, so an OLDER checkout with no
+    scripts/cpp-python.sh can be selected. The block then cannot start the scan (exit 127);
+    that must stop the finish, never read as a pass or a skip."""
+    monkeypatch.setattr(sys.modules[__name__], "launcher_root", lambda checkout: None)
+    ran, calls = _run(tmp_path, cpp_at=LOCATIONS[0])
+    checkout = tmp_path / "home" / LOCATIONS[0]
+    assert (checkout / "lib" / "security" / "__init__.py").is_file(), "precondition: the checkout is discovered"
+    assert not (checkout / "scripts" / "cpp-python.sh").exists(), "precondition: it has no launcher"
+    assert ran.returncode == 1, ran.stdout + ran.stderr
+    assert "STOP: scan did not pass (exit 127)" in ran.stderr, ran.stderr
+    assert "REACHED-THE-NEXT-STEP" not in ran.stdout and calls == []

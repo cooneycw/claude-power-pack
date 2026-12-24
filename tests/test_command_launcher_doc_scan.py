@@ -174,7 +174,8 @@ def _quoted_code(text: str, start: int) -> str:
     return rest.split("\n", 1)[0]
 
 
-_CODE_SPAN = re.compile(r"`([^`\n]+)`")
+#: A code span may wrap across lines inside one paragraph; it cannot cross a blank line.
+_CODE_SPAN = re.compile(r"`((?:[^`\n]|\n(?!\s*\n))+)`")
 
 
 def prose_instructions(markdown: str) -> list[tuple[int, str]]:
@@ -187,24 +188,35 @@ def prose_instructions(markdown: str) -> list[tuple[int, str]]:
     span, is still outside what this scan can see."""
     found: list[tuple[int, str]] = []
     marker = ""
-    for number, line in enumerate(markdown.splitlines(), 1):
+    prose: list[str] = []  # fenced lines blanked, so offsets still map to line numbers
+    for line in markdown.splitlines():
         fence = _FENCE.match(line)
         if fence and not marker:
             marker = fence.group(1)
+            prose.append("")
             continue
         if fence and marker and fence.group(1)[0] == marker[0] and len(fence.group(1)) >= len(marker):
             marker = ""
+            prose.append("")
             continue
-        if marker:
-            continue
-        for span in _CODE_SPAN.findall(line):
-            if _DIRECT_MODULE.search(span):
-                found.append((number, span))
-            else:
-                code = _DIRECT_CODE.search(span)
-                if code and imports_lib(_quoted_code(span, code.end())):
-                    found.append((number, span))
+        prose.append("" if marker else line)
+    text = "\n".join(prose)
+    for match in _CODE_SPAN.finditer(text):
+        span = " ".join(match.group(1).split())  # a wrapped span reads as one line
+        number = text.count("\n", 0, match.start()) + 1
+        if _DIRECT_MODULE.search(span) or any(
+            imports_lib(_quoted_code(span, code.end())) for code in _DIRECT_CODE.finditer(span)
+        ):
+            found.append((number, span))
     return found
+
+
+def launcher_accepts(invocation: str) -> bool:
+    """The launcher refuses --system with --existing-env, and --uv-python / --uv-env beside
+    either. A document line that spells such a combination is not a working launch."""
+    modes = [mode for mode in ("--system", "--existing-env") if re.search(rf"\s{mode}(?=\s)", invocation)]
+    uv_options = re.search(r"\s--uv-(?:python|env)(?=\s)", invocation) is not None
+    return len(modes) < 2 and not (modes and uv_options)
 
 
 def scan(markdown: str, label: str) -> tuple[int, list[str]]:
@@ -213,8 +225,12 @@ def scan(markdown: str, label: str) -> tuple[int, list[str]]:
     findings: list[str] = []
     for line, text in shell_text(markdown):
         for launch in _LAUNCH.finditer(text):
-            if launch.group("path") in LAUNCHER_PATHS:
+            if launch.group("path") in LAUNCHER_PATHS and launcher_accepts(launch.group(0)):
                 launches += 1
+            elif launch.group("path") in LAUNCHER_PATHS:
+                findings.append(
+                    f"{label}: block at line {line}: a launcher line the launcher itself refuses "
+                    f"(two interpreter modes, or uv options beside one): `{launch.group(0).strip()}`")
             else:
                 findings.append(
                     f"{label}: block at line {line}: launcher called by an unrecognised path `{launch.group('path')}`")
@@ -268,6 +284,9 @@ def _doc(body: str) -> str:
     "python -c 'if True:\n    from lib import creds'",
     '"$CPP_DIR/script/cpp-python.sh" -m lib.creds list',
     '/tmp/elsewhere/scripts/cpp-python.sh -m lib.creds list',
+    '"$CPP_DIR/scripts/cpp-python.sh" --existing-env --system -m lib.cicd doctor-ci',
+    '"$CPP_DIR/scripts/cpp-python.sh" --existing-env --uv-python 3.11 -m lib.cicd doctor-ci',
+    '"$CPP_DIR/scripts/cpp-python.sh" --system --uv-env "$R/venv" -m lib.cicd detect',
     "'/usr/bin/python3' -m lib.creds list",
     "'/usr/bin/python3' -c 'import lib.creds'",
     "python -c $'import lib.creds'",
@@ -319,6 +338,8 @@ def test_scan_ignores_non_shell_fences_and_plain_words_and_says_so() -> None:
     "1. Run `python3 -m lib.cicd check` to validate.",
     "Or `uv run --project \"$CPP_DIR\" python -m lib.creds list`.",
     "Fall back to `python -c 'import lib.creds'`.",
+    "Use `python -m\nlib.cicd flow-host` before merge work.",
+    "Or `python -c 'pass'; python -c 'import lib.creds'` in one go.",
 ])
 def test_a_direct_launch_instructed_in_prose_is_a_finding(sentence: str) -> None:
     """How flow/merge.md hid: the instruction sat in running text, in a code span."""
@@ -536,16 +557,42 @@ def test_documents_that_launch_and_declare_allowed_tools_permit_the_launcher() -
     `Bash(PYTHONPATH=*)` no longer match it. A document that restricts its tools
     must list the launcher, by the exact spelling its own lines use (never a
     wildcard). Whether the harness matches that spelling is not measured here."""
-    checked = 0
+    checked: set[str] = set()
     for rel in EXPECTED_LAUNCHES:
         text = (ROOT / rel).read_text(encoding="utf-8")
         declared = _ALLOWED_TOOLS.search(text.split("\n---", 2)[0] if text.startswith("---") else "")
         if declared is None:
             continue
-        checked += 1
+        checked.add(rel)
+        tools = allowed_tools_value(declared.group(1))
         used = {launch.group("path") for _, block in shell_text(text) for launch in _LAUNCH.finditer(block)}
         assert used, f"{rel}: declares allowed-tools and is expected to launch, but no launcher line was found"
         for path in used:
-            assert f'Bash("{path}":*)' in declared.group(1), (
+            assert f'Bash("{path}":*)' in tools, (
                 f"{rel}: allowed-tools does not permit the launcher it calls ({path})")
-    assert checked >= 5, f"only {checked} launching documents declare allowed-tools; the check would be vacuous"
+    # The population is named, so no document can drop out of the check unnoticed.
+    assert checked == {
+        ".claude/commands/flow/check.md", ".claude/commands/flow/doctor.md",
+        ".claude/commands/secrets/get.md", ".claude/commands/secrets/validate.md",
+        ".claude/commands/security/quick.md",
+    }, sorted(checked)
+
+
+def allowed_tools_value(raw: str) -> str:
+    """The declaration without a trailing YAML comment: ` #` outside the parentheses of an entry."""
+    depth = 0
+    for index, char in enumerate(raw):
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth = max(depth - 1, 0)
+        elif char == "#" and depth == 0 and raw[index - 1:index].isspace():
+            return raw[:index]
+    return raw
+
+
+def test_a_permission_inside_a_yaml_comment_is_not_a_permission() -> None:
+    entry = 'Bash("$CPP_DIR/scripts/cpp-python.sh":*)'
+    assert entry in allowed_tools_value(" Bash(git:*), " + entry + ", Read")
+    assert entry not in allowed_tools_value(" Bash(git:*) # " + entry)
+    assert "Bash(grep:#*)" in allowed_tools_value(" Bash(grep:#*), Read  # trailing note")

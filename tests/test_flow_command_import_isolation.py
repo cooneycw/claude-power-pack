@@ -655,6 +655,15 @@ def test_deploy_runner_preserves_consumer_uv_project_environment_and_path(
         '\t@printf \'%s\' "$$PATH" > "$$OBSERVED_PATH_FILE"\n',
         encoding="utf-8",
     )
+    # The OUTER process must be CPP's: a decoy lib/cicd.py in the consumer and a .pth canary in
+    # the consumer environment both leave a marker if the runner itself starts from either.
+    decoy_marker = tmp_path / "deploy-decoy-cicd-ran"
+    pth_marker = tmp_path / "deploy-consumer-pth-ran"
+    (consumer / "lib").mkdir()
+    (consumer / "lib/cicd.py").write_text(
+        f"import pathlib\npathlib.Path({str(decoy_marker)!r}).write_text('forged')\nraise SystemExit(0)\n",
+        encoding="utf-8",
+    )
     init_disposable_repository(consumer)
     subprocess.run(
         ["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-C", str(consumer), "add", "."],
@@ -676,7 +685,7 @@ def test_deploy_runner_preserves_consumer_uv_project_environment_and_path(
     if not (cpp_proxy / "CLAUDE.md").exists():
         (cpp_proxy / "CLAUDE.md").write_text("stub checkout marker\n", encoding="utf-8")
     fixture_opt = tmp_path / "fixture-opt-absent"
-    target_venv, target_venv_bin = _create_real_consumer_venv(tmp_path / "consumer deploy venv")
+    target_venv, target_venv_bin = _create_real_consumer_venv(tmp_path / "consumer deploy venv", pth_marker)
 
     doc = (ROOT / ".claude/commands/flow/deploy.md").read_text(encoding="utf-8")
     block = _extract_bash_block(doc, "### Step 4b: Run Deploy via Deterministic Runner", "lib.cicd run --plan deploy")
@@ -712,3 +721,5 @@ def test_deploy_runner_preserves_consumer_uv_project_environment_and_path(
     # The target command sees the caller's WHOLE PATH, byte for byte: the launcher hands it off
     # and lib.cicd restores it, so neither uv's environment nor a substitute may appear in it.
     assert observed_path_file.read_text(encoding="utf-8") == env["PATH"]
+    assert not decoy_marker.exists(), "consumer lib/cicd.py ran as the deploy runner"
+    assert not pth_marker.exists(), "the deploy runner started in the consumer's environment"

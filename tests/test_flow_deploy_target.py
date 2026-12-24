@@ -44,6 +44,7 @@ UV_STUB = """#!/usr/bin/env bash
 # the launcher hands uv a multi-line shim among its arguments.
 ARGS="$*"
 printf '%s\\n' "${ARGS//$'\\n'/ }" >> "$STUB_LOG"
+{ printf '%s\\0' "$@"; printf '\\n'; } >> "$STUB_LOG.argv"
 case "$*" in
   *"lib.cicd run --plan deploy"*)
     echo runner >> "$STUB_CALLS"
@@ -234,6 +235,11 @@ def test_the_scan_runs_from_wherever_the_checkout_is(tmp_path: Path, elsewhere: 
     # Compared as a whole path, never split on spaces: a temporary directory may contain one.
     home = tmp_path / "home"
     expected = tmp_path / "fixture-opt" / "claude-power-pack" if elsewhere == OPT else home / elsewhere
+    # argument boundaries, from the NUL-separated record: --project's value is ONE argument
+    argv_log = (tmp_path / "uv.log.argv") if (tmp_path / "uv.log.argv").exists() else None
+    assert argv_log is not None, sorted(p.name for p in tmp_path.iterdir())
+    gate_argv = [line.split("\0") for line in argv_log.read_text(encoding="utf-8").split("\0\n") if "gate" in line][0]
+    assert gate_argv[gate_argv.index("--project") + 1] == str(expected.resolve()), gate_argv
     rest = gate_call.split("--project ", 1)[1]
     assert rest.startswith(str(expected.resolve()) + " "), rest[:200]
     assert not rest.startswith(str((home / "Projects" / "claude-power-pack").resolve()) + " ") or (
@@ -363,3 +369,16 @@ def test_a_deploy_line_and_another_targets_line_for_the_same_commit(tmp_path: Pa
         log.write_text(content, encoding="utf-8")
         ran = subprocess.run(["bash", "-c", script], cwd=tmp_path, capture_output=True, text=True, check=False)
         assert (ran.returncode == 0) is deployed, content
+
+
+def test_a_checkout_without_the_launcher_stops_the_deploy(tmp_path: Path, monkeypatch) -> None:
+    """#2208: an older checkout selected by lib/security has no scripts/cpp-python.sh. The
+    security gate cannot start (exit 127): nothing may deploy, and it is not a pass or a skip."""
+    monkeypatch.setattr(shutil, "copy2", lambda *args, **kwargs: None)
+    result = _run(tmp_path, runner_found=True, target="deploy-other", cpp_at=CPP_HOME_LOCATIONS[0])
+    checkout = tmp_path / "home" / CPP_HOME_LOCATIONS[0]
+    assert (checkout / "lib" / "security" / "__init__.py").is_file(), "precondition: the checkout is discovered"
+    assert not (checkout / "scripts" / "cpp-python.sh").exists(), "precondition: it has no launcher"
+    assert result["returncode"] == ["1"], result
+    assert "STOP: scan did not pass (exit 127)" in result["stderr"][0], result["stderr"]
+    assert result["calls"] == [] and result["markers"] == [] and result["uv"] == [], result

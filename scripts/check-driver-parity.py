@@ -392,9 +392,18 @@ CHECKOUT_LAUNCHER = "cpp-python.sh"
 CHECKOUT_LAUNCHER_ADDRESSES = frozenset({"$CPP_DIR/scripts/cpp-python.sh", "${CPP_DIR}/scripts/cpp-python.sh"})
 
 
+def expanded_as_written(path: str, statement: str) -> bool:
+    """Whether `statement` spells `path` so that the shell EXPANDS its variable: bare, or inside
+    one pair of double quotes. shlex has already dropped the quoting, and `'$CPP_DIR'/scripts/x`
+    or `'$CPP_DIR/scripts/x'` would otherwise read as the same token while naming a literal,
+    relative path that is not the launcher."""
+    quoted = re.escape(path)
+    return re.search(r'(?<![\w\'"/$-])(?:"' + quoted + r'"|' + quoted + r')(?![\w\'"/-])', statement) is not None
+
+
 def checkout_launch(value: str, address: str) -> bool:
     """Whether `value` is `<launcher at its checkout address> [its own options] -m lib.<x> | -c ...`."""
-    if address not in CHECKOUT_LAUNCHER_ADDRESSES:
+    if address not in CHECKOUT_LAUNCHER_ADDRESSES or not expanded_as_written(address, value):
         return False
     try:
         words = shlex.split(value)
@@ -407,9 +416,7 @@ def checkout_launch(value: str, address: str) -> bool:
     seen: set[str] = set()
     while words and words[0] in {"--system", "--existing-env", "--uv-python", "--uv-env"}:
         option = words.pop(0)
-        if option in seen:
-            return False
-        seen.add(option)
+        seen.add(option)  # a repeated option is accepted by the launcher: the last value wins
         if option in {"--uv-python", "--uv-env"}:
             if not words or words[0].startswith("-"):
                 return False
