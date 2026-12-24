@@ -2185,20 +2185,20 @@
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "cf55dbff7f778b43fa9d0a43e7639c0778157412626c94c44cd02a91f6cd553d",
+        "37b930e4f0cf4aa534f547a402989f8ec65377e52dc7b72bcd327f3908f37e7b",
         420
       ],
-      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
-      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
+      "source_commit": "3461c254351790ae5ae7ad68ae51b80d8e82409d",
+      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
     },
     "flow-doctor/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "6c80cd90089270da0bbd529c085b6e99527f1ee9e4a4e7b4ba4471fda31f98ca",
+        "dd3ea014ae2110ee4c02c487ff81dbd0922d3d11844392e8b9fc556480e1263a",
         420
       ],
-      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
-      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
+      "source_commit": "3461c254351790ae5ae7ad68ae51b80d8e82409d",
+      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2890,20 +2890,20 @@
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "cf55dbff7f778b43fa9d0a43e7639c0778157412626c94c44cd02a91f6cd553d",
+        "37b930e4f0cf4aa534f547a402989f8ec65377e52dc7b72bcd327f3908f37e7b",
         420
       ],
-      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
-      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
+      "source_commit": "3461c254351790ae5ae7ad68ae51b80d8e82409d",
+      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
     },
     "flow-repair/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "6c80cd90089270da0bbd529c085b6e99527f1ee9e4a4e7b4ba4471fda31f98ca",
+        "dd3ea014ae2110ee4c02c487ff81dbd0922d3d11844392e8b9fc556480e1263a",
         420
       ],
-      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
-      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
+      "source_commit": "3461c254351790ae5ae7ad68ae51b80d8e82409d",
+      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
