@@ -261,6 +261,42 @@
       "why": "A ${VAR:+$VAR/scripts/<other-helper>} conditional fallback changes alias identity and must remain UNKNOWN (#2117).",
       "anchor_expect": "clean",
       "anchor_expect_reason": "Fixed helper-list anchor does not classify conditional alias fallback reassignments."
+    },
+    {
+      "name": "good-mirror-checkout-launcher",
+      "input": "cases/good-mirror-checkout-launcher",
+      "expect": "GOOD",
+      "why": "#2208: the launcher at its exact checkout address starts CPP's own Python from the checkout, which a skill cannot bundle; credited as a checkout launch."
+    },
+    {
+      "name": "good-mirror-checkout-launcher-code",
+      "input": "cases/good-mirror-checkout-launcher-code",
+      "expect": "GOOD",
+      "why": "#2208: the ${CPP_DIR} spelling and the -c form are the same checkout launch."
+    },
+    {
+      "name": "bad-mirror-checkout-other-helper",
+      "input": "cases/bad-mirror-checkout-other-helper",
+      "expect": "BAD",
+      "why": "#2208: any OTHER helper invoked at a checkout address in the generated skill is still a helper with no bundled primary address."
+    },
+    {
+      "name": "bad-mirror-checkout-launcher-foreign-option",
+      "input": "cases/bad-mirror-checkout-launcher-foreign-option",
+      "expect": "BAD",
+      "why": "#2208: a launcher line the launcher itself would refuse is not credited."
+    },
+    {
+      "name": "bad-mirror-checkout-launcher-wrong-root",
+      "input": "cases/bad-mirror-checkout-launcher-wrong-root",
+      "expect": "BAD",
+      "why": "#2208: the credit is for the exact $CPP_DIR command word, not any path ending in the launcher's name."
+    },
+    {
+      "name": "bad-mirror-checkout-launcher-not-a-module",
+      "input": "cases/bad-mirror-checkout-launcher-not-a-module",
+      "expect": "BAD",
+      "why": "#2208: -m with something that is not lib.<x> is not a launch the launcher accepts."
     }
   ],
   "anchors": [

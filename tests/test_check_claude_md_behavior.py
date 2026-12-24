@@ -529,13 +529,32 @@ def test_the_real_flow_auto_fixture_is_substantial_and_satisfied() -> None:
     harness_impl_retirements = {
         "bash-0082": "bash-0082-harness-impl",
     }
+    import_isolation_retirements = {
+        "bash-0195-caller-path": "bash-0195-launcher",
+        "bash-0201-caller-path": "bash-0201-launcher",
+    }
     assert set(retirements) == {
         "bash-0195", "bash-0201", *marker_retirements, *relay_retirements, *run_verb_retirements,
         *withdrawal_retirements, *renumber_retirements, *harness_impl_retirements,
+        *import_isolation_retirements,
     }
     mapping = dict(steps)
     raw = json.loads((root / behavior.COMMAND_STEP_FIXTURES[_STEP_DOC]).read_text())
     entries = {item["slug"]: item for item in raw["obligations"]}
+    for slug, replacement in import_isolation_retirements.items():
+        reason = retirements.pop(slug)
+        assert "#2208" in reason and f"with {replacement};" in reason, reason
+        assert "original baseline retained" in reason
+        assert entries[slug]["kind"] == entries[replacement]["kind"] == "bash-line"
+        assert entries[slug].get("count", 1) == entries[replacement].get("count", 1) == 1
+        assert "scripts/cpp-python.sh (#2233)" in reason, reason
+        # The replacement is the SAME lib.cicd command through the launcher: everything the retired
+        # line spelled before `-m lib.cicd` (PYTHONPATH, the scrub, the handoffs, uv and its 3.11
+        # pin) is now the launcher's, and the subcommand and its arguments are unchanged.
+        prefix, subcommand = mapping[slug].split("python -m lib.cicd ", 1)
+        assert "uv run --python 3.11 --no-python-downloads" in prefix
+        expected = '"$CPP_DIR/scripts/cpp-python.sh" --uv-python 3.11 -m lib.cicd ' + subcommand
+        assert mapping[replacement] == expected, mapping[replacement]
     for slug, replacement in harness_impl_retirements.items():
         reason = retirements.pop(slug)
         assert "#2115" in reason and f"replaced by {replacement};" in reason, reason
@@ -657,13 +676,15 @@ def test_retired_launcher_still_requires_its_exact_path_aware_replacement(tmp_pa
     fixture = json.loads((root / behavior.COMMAND_STEP_FIXTURES[_STEP_DOC]).read_text())
     mapping = {step["slug"]: step["needle"] for step in fixture["obligations"]}
     lines = (root / _STEP_DOC).read_text().splitlines()
-    new = slug + "-caller-path"
+    new = slug + "-launcher"
     selected = [index for index, line in enumerate(lines) if line.strip() == mapping[new]]
     assert len(selected) == 1, "precondition: the complete new launcher appears exactly once"
     index = selected[0]
-    lines[index] = lines[index].replace(mapping[new], mapping[slug])
-    _write_steps(tmp_path, body="\n".join(lines), needles=fixture["obligations"],
-                 retirements=fixture["retirements"])
-    findings, examined = behavior.check_command_steps(tmp_path)
-    assert examined == 1 and len(findings) == 1
-    assert findings[0].kind == "missing-step" and new in findings[0].detail
+    for retired_slug in (slug, slug + "-caller-path"):
+        mutated = list(lines)
+        mutated[index] = mutated[index].replace(mapping[new], mapping[retired_slug])
+        _write_steps(tmp_path, body="\n".join(mutated), needles=fixture["obligations"],
+                     retirements=fixture["retirements"])
+        findings, examined = behavior.check_command_steps(tmp_path)
+        assert examined == 1 and len(findings) == 1
+        assert findings[0].kind == "missing-step" and new in findings[0].detail

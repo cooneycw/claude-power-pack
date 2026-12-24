@@ -382,6 +382,54 @@ def command(
     return name, words[0] if words else "", address
 
 
+#: CPP's audited launcher (scripts/cpp-python.sh, issue #2233). A generated skill bundles its
+#: helpers and must invoke them at their bundled address - with this one exception: what the
+#: launcher STARTS is CPP's own Python from the checkout, which a skill cannot bundle, so the
+#: launch is a checkout launch. The line it replaces (`uv run --project "$CPP_DIR" python -m
+#: lib.<x>`) needed $CPP_DIR just the same; it was only invisible to this inventory because it
+#: named no helper. Credited by EXACT command word, and only for a launch the launcher accepts.
+CHECKOUT_LAUNCHER = "cpp-python.sh"
+CHECKOUT_LAUNCHER_ADDRESSES = frozenset({"$CPP_DIR/scripts/cpp-python.sh", "${CPP_DIR}/scripts/cpp-python.sh"})
+
+
+def expanded_as_written(path: str, statement: str) -> bool:
+    """Whether `statement` spells `path` so that the shell EXPANDS its variable: bare, or inside
+    one pair of double quotes. shlex has already dropped the quoting, and `'$CPP_DIR'/scripts/x`
+    or `'$CPP_DIR/scripts/x'` would otherwise read as the same token while naming a literal,
+    relative path that is not the launcher."""
+    quoted = re.escape(path)
+    return re.search(r'(?<![\w\'"/$-])(?:"' + quoted + r'"|' + quoted + r')(?![\w\'"/-])', statement) is not None
+
+
+def checkout_launch(value: str, address: str) -> bool:
+    """Whether `value` is `<launcher at its checkout address> [its own options] -m lib.<x> | -c ...`."""
+    if address not in CHECKOUT_LAUNCHER_ADDRESSES or not expanded_as_written(address, value):
+        return False
+    try:
+        words = shlex.split(value)
+    except ValueError:
+        return False
+    while words and re.fullmatch(r"[A-Za-z_]\w*=.*", words[0]):
+        words.pop(0)
+    if not words or words.pop(0) != address:
+        return False
+    seen: set[str] = set()
+    while words and words[0] in {"--system", "--existing-env", "--uv-python", "--uv-env"}:
+        option = words.pop(0)
+        seen.add(option)  # a repeated option is accepted by the launcher: the last value wins
+        if option in {"--uv-python", "--uv-env"}:
+            if not words or words[0].startswith("-"):
+                return False
+            words.pop(0)
+    # The combinations the launcher itself refuses are not launches.
+    interpreters, uv_options = seen & {"--system", "--existing-env"}, seen & {"--uv-python", "--uv-env"}
+    if len(interpreters) == 2 or (interpreters and uv_options):
+        return False
+    if len(words) >= 2 and words[0] == "-m":
+        return re.fullmatch(r"lib(\.[A-Za-z_]\w*)+", words[1]) is not None
+    return len(words) >= 2 and words[0] == "-c"
+
+
 def inventory(
     text: str,
     *,
@@ -436,6 +484,8 @@ def inventory(
                 if bundled_exempt is not None:
                     bundled = re.fullmatch(r"\$\{CPP_SKILL_DIR(?::-[^}]*)?\}/scripts/[\w-]+\.(?:py|sh)", address)
                     checkout_only = name in bundled_exempt and address == "scripts/" + name
+                    if name == CHECKOUT_LAUNCHER and not bundled and checkout_launch(value, address):
+                        checkout_only = True
                     if (bundled or checkout_only) and bundled_gates is not None:
                         bundled_gates.add(key)
                     if bundled and bundled_helpers is not None:
