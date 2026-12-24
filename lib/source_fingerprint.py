@@ -133,12 +133,23 @@ def _git_env() -> dict[str, str]:
     return env
 
 
+def _git_verb(argv: list[str]) -> str:
+    """The git subcommand in ``argv``, skipping global options and their arguments."""
+    args = iter(argv[1:])
+    for arg in args:
+        if arg in ("-c", "-C", "--git-dir", "--work-tree", "--namespace"):
+            next(args, None)
+        elif not arg.startswith("-"):
+            return arg
+    return "?"
+
+
 def _git_proc(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
     """``subprocess.run`` for a fingerprint git call, bounded by GIT_TIMEOUT_SECONDS."""
     try:
         return subprocess.run(argv, timeout=GIT_TIMEOUT_SECONDS, **kwargs)
     except subprocess.TimeoutExpired:
-        verb = next((a for a in argv[1:] if not a.startswith("-") and a not in GIT_SAFE_CONFIG), "?")
+        verb = _git_verb(argv)
         raise Refused(
             f"git did not answer within {GIT_TIMEOUT_SECONDS} s (git {verb}); a slow host, or a FIFO "
             "where git expects a file in the source checkout"
@@ -202,37 +213,43 @@ def _rel_components(rel: str | bytes) -> list[bytes]:
 
 
 def _open_parent_beneath(root_fd: int, parts: list[bytes]) -> tuple[int | None, str, bytes]:
+    fd, outcome, name, _depth = _open_parent_beneath_at(root_fd, parts)
+    return fd, outcome, name
+
+
+def _open_parent_beneath_at(root_fd: int, parts: list[bytes]) -> tuple[int | None, str, bytes, int]:
     """Open each intermediate directory below ``root_fd`` without following links.
 
-    Returns ``(fd, outcome, name)``. On ``ok`` the fd is the directory holding the
+    Returns ``(fd, outcome, name, depth)``, ``depth`` the index of ``name`` in
+    ``parts``. On ``ok`` the fd is the directory holding the
     final component ``name``. On ``ancestor-link`` or ``ancestor-notdir`` an
     ancestor ``name`` is a symlink or a non-directory and the fd is ITS parent:
     the walk stops there, so nothing beyond the checkout is ever reached. On
     ``missing`` the fd is None. The caller closes a returned fd.
     """
     fd = os.dup(root_fd)
-    for part in parts[:-1]:
+    for depth, part in enumerate(parts[:-1]):
         try:
             nxt = os.open(part, _DIR_FLAGS, dir_fd=fd)
         except FileNotFoundError:
             os.close(fd)
-            return None, "missing", part
+            return None, "missing", part, depth
         except OSError as exc:
             if exc.errno in (errno.ELOOP, errno.ENOTDIR):
                 try:
                     st = os.stat(part, dir_fd=fd, follow_symlinks=False)
                 except FileNotFoundError:
                     os.close(fd)
-                    return None, "missing", part
+                    return None, "missing", part, depth
                 except OSError:
                     os.close(fd)
                     raise Refused("source checkout contains an unreadable directory") from None
-                return fd, ("ancestor-link" if stat.S_ISLNK(st.st_mode) else "ancestor-notdir"), part
+                return fd, ("ancestor-link" if stat.S_ISLNK(st.st_mode) else "ancestor-notdir"), part, depth
             os.close(fd)
             raise Refused("source checkout contains an unreadable directory") from None
         os.close(fd)
         fd = nxt
-    return fd, "ok", parts[-1]
+    return fd, "ok", parts[-1], len(parts) - 1
 
 
 def _read_regular_at(
@@ -353,21 +370,32 @@ def _hash_entry_at(digest: Any, dir_fd: int, name: bytes) -> None:
         _frame(digest, b"OTHER", b"")  # FIFO, socket or device: type and mode only, never opened
 
 
-def _hash_entry_beneath(digest: Any, label: str, root_fd: int, rel: str | bytes) -> None:
+def _hash_entry_beneath(
+    digest: Any, label: str, root_fd: int, rel: str | bytes, seen: set[bytes] | None = None
+) -> None:
     """Fingerprint ``rel`` under ``root_fd`` without following any component (#2227).
 
-    A symlinked or non-directory ancestor is recorded by kind and then hashed as
-    the entry it is (its link target, or the file that replaced a directory),
-    and the walk stops there: no byte outside the checkout reaches the digest.
+    A symlinked or non-directory ancestor is recorded by its full root-relative
+    prefix (so ``a/a/file`` tells the outer ``a`` from the inner one) and hashed
+    as the entry it is (its link target, or the file that replaced a
+    directory), once per ``seen`` set: later descendants record only the
+    prefix. The walk stops there: no byte outside the checkout reaches the digest.
     """
     _frame(digest, b"ENTRY", label.encode("utf-8", errors="surrogateescape"))
-    fd, outcome, name = _open_parent_beneath(root_fd, _rel_components(rel))
+    parts = _rel_components(rel)
+    fd, outcome, name, depth = _open_parent_beneath_at(root_fd, parts)
     if fd is None:
         _frame(digest, b"MISSING", b"")
         return
     try:
         if outcome != "ok":
-            _frame(digest, outcome.upper().encode(), name)
+            prefix = b"/".join(parts[: depth + 1])
+            _frame(digest, outcome.upper().encode(), prefix)
+            if seen is not None:
+                if prefix in seen:
+                    _frame(digest, b"SEEN", b"")  # hashed in full at its first descendant
+                    return
+                seen.add(prefix)
         _hash_entry_at(digest, fd, name)
     finally:
         os.close(fd)
@@ -496,6 +524,33 @@ def _ignored_rel_paths(root: Path, rel_paths: list[str]) -> set[str]:
     return {os.fsdecode(p).removeprefix("./").rstrip("/") for p in proc.stdout.split(b"\0") if p}
 
 
+def _open_gitdir_target(dir_fd: int, target: Path) -> int | None:
+    """Open a ``gitdir:`` target one component at a time without following links.
+
+    Relative targets start at the nested directory's fd and absolute ones at
+    ``/``; ``..`` is the real parent. Any symlink, non-directory or absent
+    component gives None (Codex #2227 pass 2: a target through a checkout
+    symlink must not be read).
+    """
+    if target.is_absolute():
+        fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_CLOEXEC", 0))
+        parts = target.parts[1:]
+    else:
+        fd = os.dup(dir_fd)
+        parts = target.parts
+    for part in parts:
+        try:
+            nxt = os.open(os.fsencode(part), _DIR_FLAGS, dir_fd=fd)
+        except OSError as exc:
+            os.close(fd)
+            if isinstance(exc, FileNotFoundError) or exc.errno in (errno.ELOOP, errno.ENOTDIR, errno.ENAMETOOLONG):
+                return None
+            raise Refused("source checkout contains unreadable git metadata") from None
+        os.close(fd)
+        fd = nxt
+    return fd
+
+
 def _probe_head_at(git_fd: int) -> bool:
     """True when ``HEAD`` in the open git dir is a readable regular file; never follows or blocks."""
     try:
@@ -523,9 +578,10 @@ def _is_nested_git_repo(root: Path, root_fd: int, rel: str) -> bool:
     Every path inside the checkout is opened beneath ``root_fd``, one component
     at a time without following links (#2227), so a directory swapped for a
     symlink mid-walk cannot steer the probe outside the checkout. A ``.git``
-    FILE names its git dir by path; that target is where git itself would go
-    for the nested repository, so it is probed there (HEAD only, never
-    following its final link and never blocking) and then git confirms it.
+    FILE's ``gitdir:`` target is walked the same way, from the nested directory
+    (relative) or from ``/`` (absolute): a path through any symlink means "not
+    a nested repository", so the directory is fingerprinted as ordinary
+    content (bound, never skipped). Git then confirms a probed repository.
     """
     parent, outcome, name = _open_parent_beneath(root_fd, _rel_components(rel))
     if parent is None:
@@ -592,20 +648,14 @@ def _is_nested_git_repo(root: Path, root_fd: int, rel: str) -> bool:
                 target_path = Path(os.fsdecode(raw_target))
             except ValueError:
                 return False
-            if not target_path.is_absolute():
-                target_path = directory / target_path
+            target_fd = _open_gitdir_target(dir_fd, target_path)
+            if target_fd is None:
+                return False
             try:
-                target_st = os.stat(target_path)
-            except FileNotFoundError:
-                return False
-            except OSError as exc:
-                if exc.errno in (errno.ENOTDIR, errno.ENAMETOOLONG):
+                if not _probe_head_at(target_fd):
                     return False
-                raise Refused("source checkout contains unreadable git metadata") from None
-            if not stat.S_ISDIR(target_st.st_mode):
-                return False
-            if not _probe_head(target_path):
-                return False
+            finally:
+                os.close(target_fd)
         else:
             return False
     finally:
@@ -645,39 +695,61 @@ def _non_ignored_worktree_dirs(root: Path) -> list[str]:
 
 
 def _walk_non_ignored_dirs(root: Path, root_fd: int, submodules: set[str]) -> list[str]:
+    """Every non-ignored directory below the root, walked by descriptor, one check-ignore per depth.
+
+    ``scandir`` on a directory fd, ``is_symlink`` before ``is_dir(follow_symlinks=False)``
+    and children opened with O_NOFOLLOW: a symlink's target is never looked up,
+    so a link into a stalled mount cannot block the fingerprint (Codex #2227
+    pass 2), and a directory swapped for a link mid-walk is not entered.
+    """
     kept: list[str] = []
-    frontier: list[Path] = [root]
-    while frontier:
-        candidates: list[tuple[Path, str]] = []
-        for parent in frontier:
-            try:
-                entries = sorted(os.scandir(parent), key=lambda e: e.name)
-            except OSError:
-                raise Refused("source checkout contains unreadable directory or git metadata") from None
-            for entry in entries:
-                if parent == root and entry.name == ".git":
-                    continue
+    frontier: list[tuple[int, str]] = [(os.dup(root_fd), "")]
+    try:
+        while frontier:
+            candidates: list[tuple[int, str, str]] = []
+            for parent_fd, parent_rel in frontier:
                 try:
-                    if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
-                        continue
+                    entries = sorted(os.scandir(parent_fd), key=lambda e: e.name)
                 except OSError:
                     raise Refused("source checkout contains unreadable directory or git metadata") from None
-                rel = Path(entry.path).relative_to(root).as_posix()
-                if rel in submodules:
-                    continue
-                candidates.append((Path(entry.path), rel))
-        if not candidates:
-            break
-        ignored = _ignored_rel_paths(root, [rel for _, rel in candidates])
-        next_frontier: list[Path] = []
-        for full, rel in candidates:
-            if rel in ignored:
-                continue
-            if _is_nested_git_repo(root, root_fd, rel):
-                continue
-            kept.append(rel)
-            next_frontier.append(full)
-        frontier = next_frontier
+                for entry in entries:
+                    if not parent_rel and entry.name == ".git":
+                        continue
+                    try:
+                        if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+                            continue
+                    except OSError:
+                        raise Refused("source checkout contains unreadable directory or git metadata") from None
+                    rel = f"{parent_rel}/{entry.name}" if parent_rel else entry.name
+                    if rel in submodules:
+                        continue
+                    candidates.append((parent_fd, entry.name, rel))
+            ignored = _ignored_rel_paths(root, [rel for _, _, rel in candidates])
+            next_frontier: list[tuple[int, str]] = []
+            try:
+                for parent_fd, name, rel in candidates:
+                    if rel in ignored or _is_nested_git_repo(root, root_fd, rel):
+                        continue
+                    try:
+                        child = os.open(name, _DIR_FLAGS, dir_fd=parent_fd)
+                    except FileNotFoundError:
+                        continue
+                    except OSError as exc:
+                        if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                            continue  # swapped for a link or a file mid-walk: listed by git as an entry
+                        raise Refused("source checkout contains unreadable directory or git metadata") from None
+                    kept.append(rel)
+                    next_frontier.append((child, rel))
+            except BaseException:
+                for child, _rel in next_frontier:
+                    os.close(child)
+                raise
+            for parent_fd, _rel in frontier:
+                os.close(parent_fd)
+            frontier = next_frontier
+    finally:
+        for parent_fd, _rel in frontier:
+            os.close(parent_fd)
     kept.sort()
     return kept
 
@@ -951,7 +1023,9 @@ def _submodule_digest(root: Path, inside: tuple[Path, ...], depth: int) -> bytes
     return digest.digest()
 
 
-def _hash_embedded_working_tree(digest: Any, root: Path, root_fd: int, rel: str) -> None:
+def _hash_embedded_working_tree(
+    digest: Any, root: Path, root_fd: int, rel: str, seen: set[bytes] | None = None
+) -> None:
     """Bind the working files of an untracked embedded repository (#2227, rev 101).
 
     git status reports such a repository as ONE entry, but its files are this
@@ -961,15 +1035,67 @@ def _hash_embedded_working_tree(digest: Any, root: Path, root_fd: int, rel: str)
     The OUTER repository's ignore rules decided whether this directory is listed
     at all; the embedded repository's own ignore rules are not consulted.
     """
-    top = root / rel
-    if top.is_symlink() or not top.is_dir():
-        return
-    for dirpath, dirnames, filenames in os.walk(top, followlinks=False, onerror=_walk_fail_closed):
-        dirnames[:] = sorted(name for name in dirnames if name != ".git")
-        base = os.path.relpath(dirpath, root).replace(os.sep, "/")
-        for name in dirnames + sorted(name for name in filenames if name != ".git"):
-            entry = f"{base}/{name}"
-            _hash_entry_beneath(digest, f"EMBEDDED:{entry}", root_fd, entry)
+    for entry in _embedded_entries(root_fd, rel):
+        _hash_entry_beneath(digest, f"EMBEDDED:{entry}", root_fd, entry, seen)
+
+
+def _embedded_entries(root_fd: int, rel: str) -> list[str]:
+    """Every entry below ``rel`` except any ``.git``, walked by descriptor.
+
+    Directories are opened beneath the root with O_NOFOLLOW and listed with
+    ``scandir(fd)``; a symlink is listed (and later hashed by its link text)
+    but its target is never looked up. An unreadable directory refuses and
+    names itself (#2227 rev 101/106).
+    """
+    parts = _rel_components(rel)
+    parent, outcome, name, _depth = _open_parent_beneath_at(root_fd, parts)
+    if parent is None:
+        return []
+    try:
+        if outcome != "ok":
+            return []
+        try:
+            top = os.open(name, _DIR_FLAGS, dir_fd=parent)
+        except OSError as exc:
+            if isinstance(exc, FileNotFoundError) or exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                return []
+            raise Refused(f"source checkout contains an unreadable directory: {rel}") from None
+    finally:
+        os.close(parent)
+    found: list[str] = []
+    stack: list[tuple[int, str]] = [(top, rel)]
+    try:
+        while stack:
+            dir_fd, dir_rel = stack.pop()
+            try:
+                try:
+                    entries = sorted(os.scandir(dir_fd), key=lambda e: e.name)
+                except OSError:
+                    raise Refused(f"source checkout contains an unreadable directory: {dir_rel}") from None
+                for entry in entries:
+                    if entry.name == ".git":
+                        continue
+                    entry_rel = f"{dir_rel}/{entry.name}"
+                    found.append(entry_rel)
+                    try:
+                        is_dir = not entry.is_symlink() and entry.is_dir(follow_symlinks=False)
+                    except OSError:
+                        raise Refused(f"source checkout contains an unreadable entry: {entry_rel}") from None
+                    if not is_dir:
+                        continue
+                    try:
+                        child = os.open(entry.name, _DIR_FLAGS, dir_fd=dir_fd)
+                    except OSError as exc:
+                        if isinstance(exc, FileNotFoundError) or exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                            continue  # changed mid-walk: hashed below as whatever it now is
+                        raise Refused(f"source checkout contains an unreadable directory: {entry_rel}") from None
+                    stack.append((child, entry_rel))
+            finally:
+                os.close(dir_fd)
+    finally:
+        for dir_fd, _rel in stack:
+            os.close(dir_fd)
+    return sorted(found)
 
 
 def source_fingerprint(root: Path) -> dict[str, Any]:
@@ -980,22 +1106,27 @@ def source_fingerprint(root: Path) -> dict[str, Any]:
     inside = (root, common, git_dir)
 
     files = hashlib.sha256()
-    _hash_path_entry(files, "DIR:.", root)
     root_fd = _open_dir(root)
     if root_fd is None:
         raise Refused("the source checkout disappeared while it was fingerprinted")
+    seen: set[bytes] = set()
     try:
+        # The root's own metadata through its fd: opening root.parent would need
+        # read permission there, where search permission is enough (Codex #2227 pass 2).
+        _frame(files, b"ENTRY", b"DIR:.")
+        _frame(files, b"MODE", str(os.fstat(root_fd).st_mode).encode())
+        _frame(files, b"DIR", b"")
         _hash_entry_beneath(files, "GIT_ENTRY:.git", root_fd, ".git")
         for rel_b in _git_bytes(root, "ls-files", "-z").split(b"\0"):
             if rel_b:
-                _hash_entry_beneath(files, f"TRACKED:{os.fsdecode(rel_b)}", root_fd, rel_b)
+                _hash_entry_beneath(files, f"TRACKED:{os.fsdecode(rel_b)}", root_fd, rel_b, seen)
         for rel_b in _git_bytes(root, "ls-files", "--others", "--exclude-standard", "-z").split(b"\0"):
             if rel_b:
-                _hash_entry_beneath(files, f"UNTRACKED:{os.fsdecode(rel_b)}", root_fd, rel_b)
+                _hash_entry_beneath(files, f"UNTRACKED:{os.fsdecode(rel_b)}", root_fd, rel_b, seen)
                 if rel_b.endswith(b"/"):
-                    _hash_embedded_working_tree(files, root, root_fd, os.fsdecode(rel_b.rstrip(b"/")))
+                    _hash_embedded_working_tree(files, root, root_fd, os.fsdecode(rel_b.rstrip(b"/")), seen)
         for rel_dir in _non_ignored_worktree_dirs(root):
-            _hash_entry_beneath(files, f"DIR:{rel_dir}", root_fd, rel_dir)
+            _hash_entry_beneath(files, f"DIR:{rel_dir}", root_fd, rel_dir, seen)
     finally:
         os.close(root_fd)
 

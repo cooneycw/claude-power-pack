@@ -2185,19 +2185,19 @@
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "7f739fa3192540e4e754ecd6b52211c707fb8b0ef120e62d6763c14d4b9786b6",
+        "573e1267f10f83cab49e14e2ce9c0512e09c5f386a9f49f5faf760b88d05061b",
         420
       ],
-      "source_commit": "33b006a65a5fc4f4cfc4905f23d1745119d19d2c",
+      "source_commit": "1cef5a8cd0ea58da6c497d467082201f6c8ce5c2",
       "reason": "#2227 part 1: lib/claude_run.py source fingerprint path safety (no symlinked-ancestor escape, no blocking read, bounded git calls, symlinks never walked as directories, length-framed and kind-tagged digest fields, symlinked root refs bound only by valid ref-name link text) and its recomputed manifest"
     },
     "flow-doctor/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "197d4cbe6723bd840e227d0043584aaaec838d9350fd83ed681b934a26a2beab",
+        "7654d2bbdfb41a3b51e106cc9f65372956c94682611facbb180034f0988ed957",
         420
       ],
-      "source_commit": "33b006a65a5fc4f4cfc4905f23d1745119d19d2c",
+      "source_commit": "1cef5a8cd0ea58da6c497d467082201f6c8ce5c2",
       "reason": "#2227 part 1: lib/claude_run.py source fingerprint path safety (no symlinked-ancestor escape, no blocking read, bounded git calls, symlinks never walked as directories, length-framed and kind-tagged digest fields, symlinked root refs bound only by valid ref-name link text) and its recomputed manifest"
     },
     "flow-doctor/lib/copilot.py": {
@@ -2890,19 +2890,19 @@
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "7f739fa3192540e4e754ecd6b52211c707fb8b0ef120e62d6763c14d4b9786b6",
+        "573e1267f10f83cab49e14e2ce9c0512e09c5f386a9f49f5faf760b88d05061b",
         420
       ],
-      "source_commit": "33b006a65a5fc4f4cfc4905f23d1745119d19d2c",
+      "source_commit": "1cef5a8cd0ea58da6c497d467082201f6c8ce5c2",
       "reason": "#2227 part 1: lib/claude_run.py source fingerprint path safety (no symlinked-ancestor escape, no blocking read, bounded git calls, symlinks never walked as directories, length-framed and kind-tagged digest fields, symlinked root refs bound only by valid ref-name link text) and its recomputed manifest"
     },
     "flow-repair/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "197d4cbe6723bd840e227d0043584aaaec838d9350fd83ed681b934a26a2beab",
+        "7654d2bbdfb41a3b51e106cc9f65372956c94682611facbb180034f0988ed957",
         420
       ],
-      "source_commit": "33b006a65a5fc4f4cfc4905f23d1745119d19d2c",
+      "source_commit": "1cef5a8cd0ea58da6c497d467082201f6c8ce5c2",
       "reason": "#2227 part 1: lib/claude_run.py source fingerprint path safety (no symlinked-ancestor escape, no blocking read, bounded git calls, symlinks never walked as directories, length-framed and kind-tagged digest fields, symlinked root refs bound only by valid ref-name link text) and its recomputed manifest"
     },
     "flow-repair/lib/copilot.py": {
