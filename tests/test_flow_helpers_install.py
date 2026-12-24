@@ -1870,7 +1870,10 @@ def test_a_plugin_source_with_an_edited_shared_module_installs_nothing(tmp_path:
 @pytest.mark.parametrize(
     ("variant", "accepted"),
     [("single-space", False), ("extra-bare-line", True), ("no-final-newline", True),
-     ("comment-line", True), ("two-rows", False)],
+     ("comment-line", True), ("two-rows", False),
+     # Codex pass 2: one LF-only grammar - a bare CR is a byte, not a line break
+     ("bare-cr-in-comment", True), ("crlf-row", False), ("whitespace-only-line", False),
+     ("nul-in-row", False)],
 )
 def test_the_installer_and_the_loaders_agree_on_the_manifest_grammar(
     tmp_path: Path, plugin_source: Path, variant: str, accepted: bool
@@ -1886,8 +1889,12 @@ def test_the_installer_and_the_loaders_agree_on_the_manifest_grammar(
         "no-final-newline": row,
         "comment-line": f"# the shared fingerprint\n{row}\n",
         "two-rows": f"{row}\n{row}\n",
+        "bare-cr-in-comment": f"# note\runexpected\n{row}\n",
+        "crlf-row": f"{row}\r\n",
+        "whitespace-only-line": f" \n{row}\n",
+        "nul-in-row": f"{row}\0\n",
     }[variant]
-    manifest.write_text(text)
+    manifest.write_bytes(text.encode())
     assert _loader_accepts(lib) is accepted  # the loader's verdict is the reference
     home = tmp_path / "home"
     proc = _run(home=home, source=plugin_source)
@@ -1912,3 +1919,29 @@ def test_check_verifies_the_shared_pair_under_every_installed_root(tmp_path: Pat
     assert _verdict(check) != "ok", check.stdout
     assert "STALE lib/source_fingerprint.py (lib/source_fingerprint.py digest mismatch" in check.stdout
     assert str(second) in check.stdout
+
+
+@pytest.mark.parametrize(("case", "verdict", "code"), [
+    ("missing-module", "error", 2), ("symlinked-module", "error", 2), ("edited-module", "tampered", 5),
+])
+def test_a_plugin_sources_shared_pair_failures_are_classified_by_kind(
+    tmp_path: Path, plugin_source: Path, case: str, verdict: str, code: int
+):
+    """Codex #2227 single-PR pass 2: an incomplete pair is an error (as each runner's own
+    paired module is); a pair present but wrong is tampered. Documented, and pinned here."""
+    module = plugin_source.parent / "lib" / "source_fingerprint.py"
+    assert module.is_file()  # precondition: an intact pair to break
+    if case == "missing-module":
+        module.unlink()
+    elif case == "symlinked-module":
+        real = tmp_path / "elsewhere.py"
+        real.write_bytes(module.read_bytes())
+        module.unlink()
+        module.symlink_to(real)
+    else:
+        module.write_bytes(module.read_bytes() + b"\n# injected\n")
+    home = tmp_path / "home"
+    proc = _run(home=home, source=plugin_source)
+    assert _verdict(proc) == verdict, proc.stdout + proc.stderr
+    assert proc.returncode == code
+    assert _installed(home) == []

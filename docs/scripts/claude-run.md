@@ -55,7 +55,11 @@ claude-run.py validate    --input PACKET
    and opens a `.git` file's `gitdir:` target only when it lies beneath
    a descriptor already held (the root, its git dir or common dir), one
    component at a time without following links; a target anywhere else is
-   never opened. The repository check reads only beneath those held
+   never opened by the fingerprint's own reads. Git's own untracked discovery
+   (`status`, `ls-files --others`) may still read a nested `.git` pointer and
+   check its target, read-only and time-bounded, exactly as a user's
+   `git status` in that checkout does; a timeout refuses, never a partial
+   listing. The repository check reads only beneath those held
    descriptors, as git's own check does (a valid `HEAD`, and `objects/` and
    `refs/` in the common dir that `commondir` names); git is never asked to
    resolve the pathname again, so a component swapped in between cannot steer
@@ -109,7 +113,9 @@ claude-run.py validate    --input PACKET
        non-ignored directory set, read with the path-safe walker. An untracked
        embedded repository's working files are bound too, minus its `.git`. The
        outer repository's ignore rules decide whether the embedded directory is
-       walked; the embedded repository's own ignore rules are not consulted.
+       walked; the embedded repository's own ignore rules are not consulted. A
+       nested repository git does not list as untracked (the outer repository
+       tracks files in it) is bound the same way.
      - `index` - the index (`ls-files -s`) and status.
      - `head_state` - HEAD's commit, the symbolic ref git reports, the HEAD file
        text and that branch's value.
@@ -119,7 +125,8 @@ claude-run.py validate    --input PACKET
      - `substitution` - `refs/replace/*` by value, `objects/info/alternates` and
        `http-alternates`, `info/grafts`, `shallow`. One that is a symlink is
        bound by its link text and, when the target is inside the repository, by
-       the target's bytes (git reads through the link).
+       the target's bytes (git reads through the link). One reached through a
+       symlinked directory refuses, since its bytes cannot be bound.
      - `config` - local and worktree-scope config with includes, as git
        evaluates it for this checkout (`config --list --show-scope`), minus
        `branch.<other>.*`; `info/attributes`, `info/exclude` and
@@ -130,14 +137,18 @@ claude-run.py validate    --input PACKET
        (`rev-parse --git-path hooks`, so `core.hooksPath` and worktree config
        count). A hook symlink is bound by its link text, plus its target's bytes
        when the target is inside the repository, streamed at any size.
-     - `gitdir` - this checkout's own git-dir state: `config.worktree`,
+     - `gitdir` - this checkout's own git-dir state: `config.worktree` (its
+       entry shape; its values are in `config`, minus `branch.<other>.*`),
        `rebase-merge/`, `rebase-apply/`, `sequencer/`, its locks and the rest of
        its admin dir except `modules/` (for the main checkout: `index`,
        `config.worktree`, `rebase-merge/`, `rebase-apply/`, `sequencer/` and
        split-index files, with their locks, and nothing else, so an unknown
        name is released in both layouts).
      - `submodules` - each submodule initialized in this checkout: its HEAD,
-       status, config, hooks and object substitution, recursively.
+       status, config, hooks (from its git dir or its common dir) and object
+       substitution, recursively. A gitlink is established beneath the root
+       without following any component; one reached through a symlinked
+       ancestor is recorded by that ancestor and never looked into.
    - **Released** (the keys of `RELEASED`, each with its reason in the module):
      - `other refs` - other branches, tags, remotes, notes, stash,
        `packed-refs`, `reftable` and logs.

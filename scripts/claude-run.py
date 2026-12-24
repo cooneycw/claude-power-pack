@@ -122,7 +122,7 @@ def _verify_counter_model_pre_import(cm_expected: Path) -> None:
             )
 
 
-_SOURCE_FINGERPRINT_ROW = re.compile(r"\A([0-9a-f]{64})  source_fingerprint\.py\Z")
+_SOURCE_FINGERPRINT_ROW = re.compile(rb"\A([0-9a-f]{64})  source_fingerprint\.py\Z")
 
 
 def _read_pinned_lib_file(path: Path, module: str) -> bytes:
@@ -154,17 +154,17 @@ def _load_verified_source_fingerprint(lib_dir: Path) -> types.ModuleType:
     """
     module = "lib.source_fingerprint"
     manifest = _read_pinned_lib_file(lib_dir / "source_fingerprint.MANIFEST.sha256", module)
-    rows = [
-        line for line in manifest.decode("utf-8", errors="replace").splitlines()
-        if line.strip() and not line.startswith("#")
-    ]
+    # One physical-line grammar, shared with scripts/flow-helpers-install.sh: lines
+    # split at LF only, an EMPTY line or one starting "#" is skipped, and exactly one
+    # row remains. Any other byte (a CR included) makes the row malformed.
+    rows = [line for line in manifest.split(b"\n") if line and not line.startswith(b"#")]
     match = _SOURCE_FINGERPRINT_ROW.match(rows[0]) if len(rows) == 1 else None
     if match is None:
         raise ImportError("lib/source_fingerprint.MANIFEST.sha256 must hold exactly one source_fingerprint.py row",
                           name=module)
     path = lib_dir / "source_fingerprint.py"
     data = _read_pinned_lib_file(path, module)
-    if hashlib.sha256(data).hexdigest() != match.group(1):
+    if hashlib.sha256(data).hexdigest() != match.group(1).decode():
         raise ImportError("paired lib/source_fingerprint.py digest mismatch", name=module)
     spec = importlib.util.spec_from_loader(module, loader=None, origin=str(path))
     assert spec is not None

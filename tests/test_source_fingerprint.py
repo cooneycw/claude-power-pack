@@ -423,12 +423,20 @@ def test_submodule_relative_hooks_path_resolves_like_git(with_submodule) -> None
     root, sub = with_submodule
     _git(sub, "config", "core.hooksPath", ".subhooks")
     (sub / ".subhooks").mkdir()
+    hook = sub / ".subhooks" / "post-checkout"
+    hook.write_text("#!/bin/sh\nexit 0\n")  # exists BEFORE the first fingerprint
     assert sf._git_path(sub, "hooks") == sub / ".subhooks"  # precondition: git's own answer
 
-    def act() -> None:
-        (sub / ".subhooks" / "post-checkout").write_text("#!/bin/sh\n")
+    def status() -> str:
+        return _git(sub, "status", "--porcelain=v1", "--untracked-files=all")
 
-    assert "submodules" in _changed(root, act)
+    before = status()
+
+    def act() -> None:
+        hook.write_text("#!/bin/sh\nexit 1\n")  # same size class, new bytes
+        assert status() == before  # precondition: the status alone cannot see this edit
+
+    assert _changed(root, act) == ["submodules"]  # Codex #2227 single-PR pass 2: the hook bytes do
 
 
 def test_submodule_git_file_redirect_is_bound(with_submodule, tmp_path: Path) -> None:
@@ -1854,3 +1862,203 @@ def test_a_git_older_than_2_31_refuses_by_name(tmp_path: Path, monkeypatch) -> N
     monkeypatch.setattr(sf, "_git_bytes", old_git)
     with pytest.raises(sf.Refused, match=r"needs git 2\.31\+"):
         sf.source_fingerprint(root)
+
+
+def test_a_git_failure_refuses_without_gits_stderr(tmp_path: Path) -> None:
+    """Codex #2227 single-PR pass 2 MEDIUM: raw stderr (paths, repository text) reached refusals."""
+    private = tmp_path / "private-marker-dir"
+    private.mkdir()
+    with pytest.raises(sf.Refused) as excinfo:
+        sf._run_git(private, ("rev-parse", "--verify", "HEAD"))
+    message = str(excinfo.value)
+    assert "git rev-parse failed (exit" in message, message
+    assert "private-marker-dir" not in message and "fatal" not in message, message
+
+
+# --- real operations (Codex #2227 single-PR pass 2: not only the files they write) ---
+
+
+def test_a_real_sibling_fetch_is_released(layout, tmp_path: Path) -> None:
+    root, sibling = layout
+    upstream = _repo(tmp_path / "upstream", {"u.txt": b"u\n"})
+    _git(sibling, "remote", "add", "up", str(upstream))  # shared config: set before the baseline
+    _git(upstream, "commit", "--allow-empty", "-qm", "new upstream work")
+
+    def fetch() -> None:
+        _git(sibling, "-c", "protocol.file.allow=always", "fetch", "-q", "up")
+        assert _git(sibling, "for-each-ref", "refs/remotes/up/")  # precondition: it fetched
+
+    assert _changed(root, fetch) == []
+
+
+def test_a_real_paused_sibling_rebase_is_released(layout) -> None:
+    root, sibling = layout
+    branch = "to-rebase"
+    _git(sibling, "checkout", "-q", "-b", branch)
+    for n in (1, 2):
+        (sibling / f"r{n}.txt").write_text(f"{n}\n")
+        _git(sibling, "add", f"r{n}.txt")
+        _git(sibling, "commit", "-qm", f"r{n}")
+
+    def rebase() -> None:
+        subprocess.run(
+            ["git", "-C", str(sibling), "-c", "sequence.editor=sed -i 1s/^pick/edit/",
+             "rebase", "-q", "-i", "HEAD~2"],
+            check=True, capture_output=True,
+        )
+        state = Path(_git(sibling, "rev-parse", "--path-format=absolute", "--git-path", "rebase-merge"))
+        assert state.is_dir()  # precondition: the rebase really paused
+
+    assert _changed(root, rebase) == []
+
+
+def test_a_real_fetch_in_a_linked_reviews_submodule_is_released(tmp_path: Path) -> None:
+    upstream = _repo(tmp_path / "upstream", {"lib.txt": b"lib\n"})
+    main = _repo(tmp_path / "super")
+    _git(main, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(upstream), "sub")
+    _git(main, "commit", "-qm", "add sub")
+    linked = tmp_path / "linked"
+    _git(main, "worktree", "add", "-q", "-b", "side", str(linked))
+    _git(linked, "-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init")
+    sub = linked / "sub"
+    _git(upstream, "commit", "--allow-empty", "-qm", "new upstream work")
+    before = _git(sub, "rev-parse", "refs/remotes/origin/HEAD")
+
+    def fetch() -> None:
+        _git(sub, "-c", "protocol.file.allow=always", "fetch", "-q", "origin")
+        assert _git(sub, "rev-parse", "refs/remotes/origin/HEAD") != before  # precondition: it fetched
+
+    assert _changed(linked, fetch) == []
+
+
+# --- Codex #2227 single-PR pass 2 HIGHs -----------------------------------------------
+
+
+def test_a_symlinked_gitlink_ancestor_never_reaches_the_other_repository(tmp_path: Path, monkeypatch) -> None:
+    """H1: a replaced ancestor of a multi-component gitlink led git and the anchors outside."""
+    upstream = _repo(tmp_path / "upstream", {"lib.txt": b"lib\n"})
+    root = _repo(tmp_path / "super")
+    _git(root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(upstream), "vendor/sub")
+    _git(root, "commit", "-qm", "add sub")
+    assert sf._initialized_submodules(root) == ["vendor/sub"]  # precondition
+    elsewhere = tmp_path / "elsewhere"
+    _repo(elsewhere / "sub")
+    shutil.rmtree(root / "vendor")
+    (root / "vendor").symlink_to(elsewhere, target_is_directory=True)
+    assert (root / "vendor" / "sub" / ".git").exists()  # precondition: a repository through the link
+    asked: list[Path] = []
+    real = sf._git_dirs
+
+    def recording(where: Path) -> tuple[Path, Path]:
+        asked.append(where)
+        return real(where)
+
+    monkeypatch.setattr(sf, "_git_dirs", recording)
+    assert sf._initialized_submodules(root) == []
+    sf.source_fingerprint(root)
+    assert [p for p in asked if "vendor" in p.parts] == []
+
+
+def test_an_outside_hook_target_is_never_resolved(tmp_path: Path, monkeypatch) -> None:
+    """H3: resolve() ran before the lexical decision, so an outside target that became a
+    link back inside started contributing bytes."""
+    root = _repo(tmp_path / "r")
+    hooks = sf._git_path(root, "hooks")
+    assert hooks.is_relative_to(_common_dir(root))  # precondition: the fixture's own hooks
+    hooks.mkdir(exist_ok=True)
+    inside_file = _common_dir(root) / "description"  # released bookkeeping inside the repository
+    inside_file.write_text("before\n")
+    outside = tmp_path / "outside-hook"
+    outside.symlink_to(inside_file)  # outside, and itself a link back inside
+    link = hooks / "pre-commit"
+    link.symlink_to(outside)
+    resolved: list[Path] = []
+    real_resolve = Path.resolve
+
+    def recording(self: Path, strict: bool = False) -> Path:
+        resolved.append(self)
+        return real_resolve(self, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", recording)
+    assert _changed(root, lambda: inside_file.write_text("after\n")) == []
+    assert link not in resolved
+
+
+def test_a_substitution_file_behind_a_symlinked_directory_refuses(tmp_path: Path) -> None:
+    """H4: an ancestor link stopped the walk, so the file's bytes were never bound."""
+    root = _repo(tmp_path / "r")
+    common = _common_dir(root)
+    info = common / "objects" / "info"
+    moved = common / "logs" / "objects-info"
+    moved.parent.mkdir(exist_ok=True)
+    info.rename(moved)
+    info.symlink_to(moved, target_is_directory=True)
+    assert sf.source_fingerprint(root)  # no alternates behind the link: nothing to bind, no refusal
+    (moved / "alternates").write_text(str(_repo(tmp_path / "other") / ".git" / "objects") + "\n")
+    with pytest.raises(sf.Refused, match="behind a symlinked directory"):
+        sf.source_fingerprint(root)
+
+
+def test_a_nested_repository_in_a_tracked_subtree_stays_bound(tmp_path: Path) -> None:
+    """H5: git need not list it as untracked, and the directory walk pruned it."""
+    root = _repo(tmp_path / "r", {"pkg/file.txt": b"tracked\n"})
+    subprocess.run(["git", "init", "-q", str(root / "pkg")], check=True, capture_output=True)
+    empty = root / "pkg" / "empty"
+    empty.mkdir()
+    empty.chmod(0o755)
+    root_fd = sf._open_dir(root)
+    assert root_fd is not None
+    try:
+        assert sf._is_nested_git_repo(root, root_fd, "pkg")  # precondition: a verified nested repository
+    finally:
+        os.close(root_fd)
+
+    def act() -> None:
+        empty.chmod(0o700)
+        assert stat.S_IMODE(empty.stat().st_mode) == 0o700  # precondition: the mode moved
+
+    assert _changed(root, act) == ["files"]
+
+
+def test_an_other_branch_key_in_config_worktree_is_released(layout) -> None:
+    """H6: raw config.worktree bytes rebound what the config component releases."""
+    root, _sibling = layout
+    _git(root, "config", "extensions.worktreeConfig", "true")
+    _git(root, "branch", "elsewhere")
+    _git(root, "config", "--worktree", "branch.elsewhere.vscode-merge-base", "origin/main")
+    own = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-path", "config.worktree"))
+    assert own.is_file()  # precondition: the file exists before the baseline
+
+    def act() -> None:
+        _git(root, "config", "--worktree", "branch.elsewhere.vscode-merge-base", "origin/other")
+
+    assert _changed(root, act) == []
+    own_branch = _git(root, "symbolic-ref", "--short", "HEAD")
+    assert _changed(root, lambda: _git(root, "config", "--worktree", f"branch.{own_branch}.remote", "x")) == [
+        "config"]
+
+
+def test_a_linked_submodules_common_hooks_are_bound(tmp_path: Path) -> None:
+    """H7: a submodule that is a linked worktree runs its hooks from its COMMON dir."""
+    external = _repo(tmp_path / "external", {"lib.txt": b"lib\n"})
+    root = _repo(tmp_path / "super")
+    sha = _git(external, "rev-parse", "HEAD")
+    _git(external, "worktree", "add", "-q", "--detach", str(root / "sub"), sha)
+    (root / ".gitmodules").write_text(f'[submodule "sub"]\n\tpath = sub\n\turl = {external}\n')
+    _git(root, "update-index", "--add", "--cacheinfo", f"160000,{sha},sub")
+    _git(root, "add", ".gitmodules")
+    _git(root, "commit", "-qm", "linked submodule")
+    sub = root / "sub"
+    assert sf._initialized_submodules(root) == ["sub"]  # precondition: an initialized submodule
+    hooks = Path(_git(sub, "rev-parse", "--path-format=absolute", "--git-path", "hooks"))
+    assert hooks.is_relative_to(external / ".git")  # precondition: the common dir's hooks
+    hooks.mkdir(exist_ok=True)
+    hook = hooks / "pre-commit"
+    hook.write_text("#!/bin/sh\nexit 0\n")
+    status = _git(sub, "status", "--porcelain=v1", "--untracked-files=all")
+
+    def act() -> None:
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        assert _git(sub, "status", "--porcelain=v1", "--untracked-files=all") == status  # precondition
+
+    assert _changed(root, act) == ["submodules"]

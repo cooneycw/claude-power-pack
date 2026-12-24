@@ -191,8 +191,9 @@ def _run_git(root: Path, args: tuple[str, ...], ok: tuple[int, ...] = (0,)) -> s
         env=_git_env(),
     )
     if proc.returncode not in ok:
-        detail = proc.stderr.decode(errors="replace").strip()[:200] or f"exit {proc.returncode}"
-        raise Refused(f"git {' '.join(args[:2])} failed: {detail}")
+        # The operation and its status only: git's stderr can carry private absolute
+        # paths and repository-controlled text (Codex #2227 single-PR pass 2).
+        raise Refused(f"git {_git_verb(['git', *args])} failed (exit {proc.returncode})")
     return proc
 
 
@@ -671,6 +672,10 @@ def _open_gitdir_target(root: Path, root_fd: int, path: str) -> int | None:
     anywhere else is never opened, stat'ed or read (Codex #2227: a pointer may
     name any directory); like a target through a symlink, an absent or
     unreadable one, it means "not a repository", never a refusal.
+
+    This bounds the fingerprint's OWN reads. Git's untracked discovery may read the
+    same pointer and check its target, as any ``git status`` there does (referee,
+    Codex #2227 single-PR pass 2: narrowed, not changed).
     """
     norm = os.path.normpath(path)
     found = _anchor_for(Path(norm))
@@ -852,7 +857,7 @@ def _is_nested_git_repo(root: Path, root_fd: int, rel: str) -> bool:
     return True
 
 
-def _non_ignored_worktree_dirs(root: Path) -> list[str]:
+def _non_ignored_worktree_dirs(root: Path, nested: list[str] | None = None) -> list[str]:
     """Every non-ignored directory under root, with one check-ignore per depth (#2196).
 
     A symlink is never entered or probed, and is not a directory here: it is
@@ -865,12 +870,14 @@ def _non_ignored_worktree_dirs(root: Path) -> list[str]:
     if root_fd is None:
         raise Refused("the source checkout disappeared while it was fingerprinted")
     try:
-        return _walk_non_ignored_dirs(root, root_fd, submodules)
+        return _walk_non_ignored_dirs(root, root_fd, submodules, nested)
     finally:
         os.close(root_fd)
 
 
-def _walk_non_ignored_dirs(root: Path, root_fd: int, submodules: set[str]) -> list[str]:
+def _walk_non_ignored_dirs(
+    root: Path, root_fd: int, submodules: set[str], nested: list[str] | None = None
+) -> list[str]:
     """Every non-ignored directory below the root, walked by descriptor, one check-ignore per depth.
 
     Each directory is opened beneath the root without following links, listed
@@ -879,6 +886,11 @@ def _walk_non_ignored_dirs(root: Path, root_fd: int, submodules: set[str]) -> li
     target is never looked up (``is_symlink`` before
     ``is_dir(follow_symlinks=False)``), so a link into a stalled mount cannot
     block the fingerprint, and a directory swapped for a link is not entered.
+
+    A verified nested repository is not entered; it is appended to ``nested``
+    so the caller binds its working tree (Codex #2227 single-PR pass 2: git
+    does not list one as untracked when the outer repository tracks files
+    beside it, so the untracked listing alone would leave it unbound).
     """
     kept: list[str] = []
     frontier: list[str] = [""]
@@ -907,7 +919,15 @@ def _walk_non_ignored_dirs(root: Path, root_fd: int, submodules: set[str]) -> li
             finally:
                 os.close(parent_fd)
         ignored = _ignored_rel_paths(root, candidates)
-        frontier = [rel for rel in candidates if rel not in ignored and not _is_nested_git_repo(root, root_fd, rel)]
+        frontier = []
+        for rel in candidates:
+            if rel in ignored:
+                continue
+            if _is_nested_git_repo(root, root_fd, rel):
+                if nested is not None:
+                    nested.append(rel)
+            else:
+                frontier.append(rel)
         kept.extend(frontier)
     kept.sort()
     return kept
@@ -1042,22 +1062,26 @@ def _hash_inside_link_target(digest: Any, label: bytes, link: Path, inside: tupl
     target. A target outside the repository is bound by the link text the
     caller already hashed and is never read (#2227 ruling c: hooks, and the
     object-substitution files under the same rule). Inside or outside is
-    decided from the target as written when it cannot be resolved, so an
-    outside target that disappears or changes type contributes nothing, as it
-    did while it existed (Codex #2227 single-PR pass 1). An inside target is
-    streamed with no size cap and never blocks.
+    decided from the target AS WRITTEN, before anything is resolved: an outside
+    target is never looked up at all, so what it becomes (gone, a directory, a
+    link back inside) and whether its mount answers never reach the digest
+    (Codex #2227 single-PR passes 1-2). A target written inside that resolves
+    outside, through a further link, is bound by where it resolves. An inside
+    target is streamed with no size cap and never blocks.
     """
     try:
         lexical = Path(os.path.normpath(os.path.join(link.parent, os.readlink(link))))
     except OSError:
         return  # the link itself changed: its shape is bound by the caller
+    if not any(lexical.is_relative_to(top) for top in inside):
+        return
     try:
         target = link.resolve(strict=True)
     except (OSError, RuntimeError):  # RuntimeError: a symlink loop on Python 3.11
-        if any(lexical.is_relative_to(top) for top in inside):
-            _frame(digest, label, b"absent")
+        _frame(digest, label, b"absent")
         return
     if not any(target.is_relative_to(top) for top in inside):
+        _frame(digest, label, b"resolves outside:" + os.fsencode(str(target)))
         return
     found = _anchor_for(target)
     if found is None or not found[1]:
@@ -1130,17 +1154,62 @@ def _root_ref_values(root: Path, git_dir: Path) -> list[tuple[bytes, bytes]]:
     ]
 
 
-def _initialized_submodules(root: Path) -> list[str]:
+def _gitlink_dir_state(root: Path, rel: str) -> str:
+    """How the gitlink directory ``rel`` stands, established beneath the root without
+    following any component: ``ok`` (a real directory holding a ``.git``), ``absent``
+    (uninitialized), or the ancestor that is not a plain directory. Nothing beyond a
+    replaced ancestor is looked at (Codex #2227 single-PR pass 2)."""
+    root_fd = _open_dir(root)
+    if root_fd is None:
+        raise Refused("the source checkout disappeared while it was fingerprinted")
+    try:
+        fd, outcome, name, depth = _open_parent_beneath_at(root_fd, _rel_components(rel))
+        if fd is None:
+            return "absent"
+        try:
+            if outcome != "ok":
+                return f"{outcome}:{'/'.join(rel.split('/')[: depth + 1])}"
+            try:
+                st = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            except FileNotFoundError:
+                return "absent"
+            if stat.S_ISLNK(st.st_mode):
+                return f"ancestor-link:{rel}"
+            if not stat.S_ISDIR(st.st_mode):
+                return "absent"
+            sub_fd = os.open(name, _PATH_FLAGS, dir_fd=fd)
+            try:
+                os.stat(b".git", dir_fd=sub_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                return "absent"
+            finally:
+                os.close(sub_fd)
+            return "ok"
+        finally:
+            os.close(fd)
+    except OSError:
+        raise Refused(f"cannot read the source checkout's submodule {rel}") from None
+    finally:
+        os.close(root_fd)
+
+
+def _initialized_submodules(root: Path, digest: Any = None) -> list[str]:
     paths = []
+    real_root = os.path.realpath(root)
     for rel in sorted(_gitlink_paths(root)):
         sub = root / rel
-        if not (sub / ".git").exists() or sub.is_symlink():
+        state = _gitlink_dir_state(root, rel)
+        if state != "ok":
+            if digest is not None and state != "absent":
+                _frame(digest, b"SUBMODULE_UNREACHED", os.fsencode(f"{rel}\0{state}"))
             continue
         proc = _run_git(sub, ("rev-parse", "--show-toplevel"), ok=(0, 128))
         try:
             resolved = sub.resolve()
         except (OSError, RuntimeError):  # RuntimeError: a symlink loop on Python 3.11
             raise Refused(f"cannot resolve the source checkout's submodule {rel}") from None
+        if resolved != Path(real_root) / rel:  # a component changed since the walk above
+            raise Refused(f"the source checkout's submodule {rel} moved while it was fingerprinted")
         if proc.returncode == 0 and Path(os.fsdecode(proc.stdout.removesuffix(b"\n"))) == resolved:
             paths.append(rel)
     return paths
@@ -1160,8 +1229,14 @@ def _substitution(digest: Any, root: Path, inside: tuple[Path, ...]) -> None:
     for name in ("objects/info/alternates", "objects/info/http-alternates", "info/grafts", "shallow"):
         path = _git_path(root, name)
         _hash_path_entry(digest, f"SUBST:{name}", path)
-        if _entry_shape(path).startswith(b"120000:"):
+        shape = _entry_shape(path)
+        if shape.startswith(b"120000:"):
             _hash_inside_link_target(digest, os.fsencode(f"SUBST_TARGET:{name}"), path, inside)
+        elif shape.startswith(b"ancestor-link") and os.path.lexists(path):
+            # Git reads the file through the linked directory; the link text alone
+            # would not move when the file's bytes do (Codex #2227 single-PR pass 2).
+            raise Refused(f"the object-substitution file {name} sits behind a symlinked directory, "
+                          "so the fingerprint cannot bind it")
 
 
 def _own_gitdir(digest: Any, git_dir: Path, common: Path) -> None:
@@ -1177,6 +1252,11 @@ def _own_gitdir(digest: Any, git_dir: Path, common: Path) -> None:
     def released(rel: str) -> bool:
         return rel.split("/", 1)[0] in ("logs", "reftable", "modules")
 
+    def config_file(rel: str) -> bool:
+        # Its EFFECTIVE values are bound by the config component (minus branch.<other>.*);
+        # here only its entry shape, so an other-branch key there does not refuse (pass 2).
+        return rel == "config.worktree" or rel.startswith("config.worktree.")
+
     def owned(name: str) -> bool:
         stem = name
         for suffix in _TEMP_SUFFIXES:
@@ -1184,10 +1264,16 @@ def _own_gitdir(digest: Any, git_dir: Path, common: Path) -> None:
         return stem in _MAIN_OWNED_NAMES or stem.startswith("sharedindex.")
 
     if git_dir != common:
-        _hash_tree(digest, "GITDIR", git_dir, skip=lambda rel: released(rel) or _ROOT_REF_RE.match(rel) is not None)
+        _hash_tree(digest, "GITDIR", git_dir, skip=lambda rel: released(rel) or config_file(rel)
+                   or _ROOT_REF_RE.match(rel) is not None)
+        for name, _kind in _anchored_entries(git_dir, recursive=False):
+            if config_file(name):
+                _frame(digest, f"SHAPE:{name}".encode(), _entry_shape(git_dir / name))
         return
     for name, _kind in _anchored_entries(common, recursive=False):
-        if owned(name) and not _ROOT_REF_RE.match(name):
+        if config_file(name):
+            _frame(digest, f"SHAPE:{name}".encode(), _entry_shape(common / name))
+        elif owned(name) and not _ROOT_REF_RE.match(name):
             _hash_tree(digest, f"OWN:{name}", common / name, skip=released)
 
 
@@ -1210,7 +1296,7 @@ def _submodule_digest(root: Path, inside: tuple[Path, ...], depth: int) -> bytes
     digest = hashlib.sha256()
     if depth > _SUBMODULE_DEPTH:
         raise Refused("submodules nest deeper than the fingerprint follows")
-    for rel in _initialized_submodules(root):
+    for rel in _initialized_submodules(root, digest):
         sub = root / rel
         sub_git_dir, sub_common = _git_dirs(sub)
         _frame(digest, b"SUBMODULE", os.fsencode(rel))
@@ -1222,9 +1308,12 @@ def _submodule_digest(root: Path, inside: tuple[Path, ...], depth: int) -> bytes
             head, head_ref, own_branch, _ = _head_state(sub, sub_git_dir)
             _frame(digest, b"SUB_HEAD", os.fsencode(f"{head} {head_ref}"))
             _frame(digest, b"SUB_STATUS", _git_bytes(sub, "status", "--porcelain=v1", "-z", "--untracked-files=all"))
-            _steering(digest, sub, own_branch, inside + (sub_git_dir,))
-            _substitution(digest, sub, inside + (sub_git_dir,))
-            _frame(digest, b"SUB_NESTED", _submodule_digest(sub, inside, depth + 1))
+            # Both of the submodule's dirs: a linked submodule runs its hooks from
+            # its COMMON dir by default (Codex #2227 single-PR pass 2).
+            sub_inside = inside + (sub_git_dir, sub_common)
+            _steering(digest, sub, own_branch, sub_inside)
+            _substitution(digest, sub, sub_inside)
+            _frame(digest, b"SUB_NESTED", _submodule_digest(sub, sub_inside, depth + 1))
     return digest.digest()
 
 
@@ -1351,14 +1440,25 @@ def source_fingerprint(root: Path) -> dict[str, Any]:
             for rel_b in _git_bytes(root, "ls-files", "-z").split(b"\0"):
                 if rel_b:
                     _hash_entry_beneath(files, f"TRACKED:{os.fsdecode(rel_b)}", root_fd, rel_b, seen)
+            embedded: set[str] = set()
             for rel_b in _git_bytes(root, "ls-files", "--others", "--exclude-standard", "-z").split(b"\0"):
                 if rel_b:
                     _hash_entry_beneath(files, f"UNTRACKED:{os.fsdecode(rel_b)}", root_fd, rel_b, seen)
                     rel_dir = os.fsdecode(rel_b.rstrip(b"/"))
                     if rel_b.endswith(b"/") and not _is_own_linked_worktree(root, root_fd, rel_dir, common):
                         _hash_embedded_working_tree(files, root, root_fd, rel_dir, seen)
-            for rel_dir in _non_ignored_worktree_dirs(root):
+                        embedded.add(rel_dir)
+            nested: list[str] = []
+            for rel_dir in _non_ignored_worktree_dirs(root, nested):
                 _hash_entry_beneath(files, f"DIR:{rel_dir}", root_fd, rel_dir, seen)
+            for rel_dir in nested:
+                # A nested repository git did not list as untracked (the outer repository
+                # tracks files in it): its directory and working tree are still this
+                # checkout's files. A linked sibling worktree stays released.
+                if rel_dir in embedded or _is_own_linked_worktree(root, root_fd, rel_dir, common):
+                    continue
+                _hash_entry_beneath(files, f"NESTED_DIR:{rel_dir}", root_fd, rel_dir, seen)
+                _hash_embedded_working_tree(files, root, root_fd, rel_dir, seen)
         finally:
             os.close(root_fd)
 

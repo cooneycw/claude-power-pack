@@ -197,18 +197,27 @@ _needs_source_fingerprint() {
 }
 
 # The loaders' exact manifest grammar (scripts/claude-run.py, scripts/agy-run.py):
-# blank and '#' lines are skipped, and exactly one row remains, the digest, TWO
-# spaces, the file name. The installer applies the same rule, so a bundle it
+# lines split at LF only, an EMPTY line or one starting '#' is skipped, and exactly
+# one row remains, the digest, TWO spaces, the file name; any other byte (a CR
+# included) makes the row malformed. The installer applies the same rule, so a bundle it
 # accepts is one the loaders load (Codex #2227 single-PR pass 1).
 SOURCE_FINGERPRINT_ROW_RE='^([0-9a-f]{64})  source_fingerprint\.py$'
 
 # Print the recorded digest of lib/source_fingerprint.py from MANIFEST, or a
 # reason on stderr and return 1 when the manifest breaks the loaders' grammar.
+# True when FILE holds a NUL byte, which bash `read` drops and the loaders keep.
+_has_nul() {
+    ! tr -d '\000' < "$1" | cmp -s - "$1"
+}
+
 _source_fingerprint_recorded() {
     local manifest="$1" line rows=0 recorded=""
+    if _has_nul "$manifest"; then
+        echo "lib/$SOURCE_FINGERPRINT_MANIFEST holds a NUL byte" >&2
+        return 1
+    fi
     while IFS= read -r line || [[ -n "$line" ]]; do
-        line="${line%$'\r'}"
-        [[ "$line" =~ ^[[:space:]]*$ || "$line" == '#'* ]] && continue
+        [[ -z "$line" || "$line" == '#'* ]] && continue
         rows=$((rows + 1))
         if [[ "$line" =~ $SOURCE_FINGERPRINT_ROW_RE ]]; then
             recorded="${BASH_REMATCH[1]}"
@@ -603,9 +612,11 @@ if [[ -f "$MANIFEST_PATH" ]]; then
                 echo "TAMPERED lib/$SOURCE_FINGERPRINT_MANIFEST (required paired digest manifest absent from bundle)" >&2
                 bad=$((bad + 1))
             else
+                if _has_nul "$sf_manifest"; then
+                    sf_rows=2  # never the one valid row: a NUL is dropped by read, kept by the loaders
+                fi
                 while IFS= read -r sf_line || [[ -n "$sf_line" ]]; do
-                    sf_line="${sf_line%$'\r'}"
-                    [[ "$sf_line" =~ ^[[:space:]]*$ || "$sf_line" == '#'* ]] && continue
+                    [[ -z "$sf_line" || "$sf_line" == '#'* ]] && continue
                     sf_rows=$((sf_rows + 1))
                     if [[ "$sf_line" =~ $SOURCE_FINGERPRINT_ROW_RE ]]; then
                         sf_expected="${BASH_REMATCH[1]}"
