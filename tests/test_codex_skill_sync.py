@@ -2494,17 +2494,22 @@ def test_flow_checks_lib_closure_is_the_three_files_it_actually_runs():
     (commit 3672b12), which bundles all 29 `lib/cicd/*.py` files for these
     two scripts.
 
-    #2036 adds `lib/copilot.py` for the gateway-log adapter, and #1929 extracts
+    #2036 adds `lib/copilot.py` for the gateway-log adapter, #1929 extracts
     the minimal Claude/Codex runtime-evidence adapter interface into
-    `lib/counter_model/` (4 files). The point of the test is unchanged - the
+    `lib/counter_model/` (4 files), and #2230 adds `lib/agy_run.py` and
+    `lib/claude_run.py` because `lib/counter_model/{agy,claude}.py` import
+    their packet validators and measured-version constants so receipt checks
+    and runners cannot disagree. The point of the test is unchanged - the
     cicd half is still three files, never the whole package.
     """
     mod = codex_skill_sync
     got = mod.find_bundled_libs(["execution-evidence-verify.py", "counter-model-receipt.py"])
     assert set(got) == {
+        "lib/agy_run.py",
         "lib/cicd/__init__.py",
         "lib/cicd/evidence.py",
         "lib/cicd/state.py",
+        "lib/claude_run.py",
         "lib/copilot.py",
         "lib/counter_model/__init__.py",
         "lib/counter_model/adapter.py",

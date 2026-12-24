@@ -1436,11 +1436,9 @@ def test_snapshot_json_object_traverses_search_only_0100_ancestor(tmp_path: Path
 
 @requires_git
 def test_installed_flow_helpers_bundle_writes_and_validates_bound_packet(tmp_path: Path) -> None:
-    """flow-helpers-install.sh installed counter-model-receipt.py binds and validates AGY packets."""
+    """flow-helpers-install.sh copied plugin bundle verifies all manifests and binds AGY + Claude packets."""
     import os
 
-    fake_home = tmp_path / "home"
-    fake_home.mkdir()
     drop_vars = {
         "CLAUDE_CODE_SESSION_ID",
         "CODEX_THREAD_ID",
@@ -1449,18 +1447,83 @@ def test_installed_flow_helpers_bundle_writes_and_validates_bound_packet(tmp_pat
         "ANTIGRAVITY_CONVERSATION_ID",
     }
     env = {k: v for k, v in os.environ.items() if k not in drop_vars}
-    env["FLOW_HELPERS_HOME"] = str(fake_home)
-    inst = subprocess.run(
-        ["bash", str(ROOT / "scripts" / "flow-helpers-install.sh")],
+    # Build a fresh copied plugin bundle (flow family -> flow-repair) so this test does not
+    # depend on ignored codex/skills/ build output and exercises non-checkout manifest verification.
+    bundle_root = tmp_path / "codex-skills"
+    sync = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "codex-skill-sync.py"),
+            "--write",
+            "--output-root",
+            str(bundle_root),
+            "flow",
+        ],
         cwd=ROOT,
         env=env,
         capture_output=True,
         text=True,
         check=False,
     )
+    assert sync.returncode == 0, sync.stdout + sync.stderr
+    bundle_installer = bundle_root / "flow-repair" / "scripts" / "flow-helpers-install.sh"
+    assert bundle_installer.is_file()
+
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+    env["FLOW_HELPERS_HOME"] = str(fake_home)
+    inst = subprocess.run(
+        ["bash", str(bundle_installer)],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     assert inst.returncode == 0, inst.stdout + inst.stderr
+    assert "FLOW_HELPERS_SOURCE_KIND: plugin" in inst.stdout
+    assert "FLOW_HELPERS_MANIFEST: verified" in inst.stdout
     installed_cm = fake_home / ".claude" / "scripts" / "counter-model-receipt.py"
-    assert installed_cm.exists()
+    installed_lib = fake_home / ".claude" / "lib"
+    assert installed_cm.is_file() and not installed_cm.is_symlink()
+    for rel in (
+        "agy_run.py",
+        "agy_run.MANIFEST.sha256",
+        "claude_run.py",
+        "claude_run.MANIFEST.sha256",
+        "counter_model/MANIFEST.sha256",
+        "counter_model/agy.py",
+        "counter_model/claude.py",
+    ):
+        p = installed_lib / rel
+        assert p.is_file() and not p.is_symlink(), f"missing copied lib file: {rel}"
+
+    # Verify the copied counter-model-receipt.py imports both runners from fake_home/.claude/lib.
+    probe = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import importlib.util, pathlib, sys; "
+                "cm_path = pathlib.Path(sys.argv[1]); "
+                "lib_root = pathlib.Path(sys.argv[2]).resolve(); "
+                "sys.path.insert(0, str(cm_path.parent)); "
+                "spec = importlib.util.spec_from_file_location('cm', cm_path); "
+                "mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); "
+                "import lib.agy_run as ar, lib.claude_run as cr; "
+                "assert pathlib.Path(ar.__file__).resolve().is_relative_to(lib_root), ar.__file__; "
+                "assert pathlib.Path(cr.__file__).resolve().is_relative_to(lib_root), cr.__file__"
+            ),
+            str(installed_cm),
+            str(installed_lib),
+        ],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert probe.returncode == 0, probe.stdout + probe.stderr
 
     (tmp_path / "repo").mkdir()
     target, head, _ = _make_repo(tmp_path / "repo")
@@ -1476,7 +1539,7 @@ def test_installed_flow_helpers_bundle_writes_and_validates_bound_packet(tmp_pat
     _write_agy_logs(brain_dir, conv_id, _agy_full_review_records("gemini-4-neon-high", head))
     _write_codex_rollout(sessions_dir, "codex-impl-inst", "gpt-6.3-astra", head=head)
     tree = _write_review_tree(target, tmp_path / "tree.json", scope="full")
-    out_dir = tmp_path / "out-installed"
+    out_dir = tmp_path / "out-installed-agy"
 
     write_res = subprocess.run(
         [
@@ -1511,3 +1574,59 @@ def test_installed_flow_helpers_bundle_writes_and_validates_bound_packet(tmp_pat
     )
     assert val_res.returncode == 0, val_res.stdout + val_res.stderr
     assert "COUNTER_MODEL_PACKET_VERIFIED: reviewer:agy" in val_res.stdout
+
+    # Also write and live-validate a bound Claude packet through the same copied installed bundle.
+    claude_projects = tmp_path / "claude-projects"
+    claude_session = "11111111-2222-3333-4444-555555555555"
+    patch_bytes = _canonical_patch(target)
+    _write_claude_review_session(
+        claude_projects,
+        claude_session,
+        "claude-fable-5-2",
+        patch_bytes,
+        answer="## Findings\n\nNone - no defects found.\n",
+    )
+    claude_pkt = _write_claude_packet(
+        tmp_path / "claude-installed.json",
+        session_id=claude_session,
+        projects_dir=claude_projects,
+        model="claude-fable-5-2",
+        head=head,
+        patch_bytes=patch_bytes,
+    )
+    out_claude = tmp_path / "out-installed-claude"
+    claude_tree = _write_review_tree(target, tmp_path / "tree-claude.json", scope="diff-only")
+    cwrite = subprocess.run(
+        [
+            sys.executable, str(installed_cm), "write",
+            "--dir", str(out_claude), "--issue", "2230", "--branch", "issue-2230-inst-claude",
+            "--status", "ran", "--passes", "1", "--accepted", "0", "--rejected", "0", "--deferred", "0",
+            "--scope", "diff-only", "--network", "unverified",
+            "--local-credentials", "unknown", "--review-base", "origin/main", "--review-tree", str(claude_tree),
+            "--head", head, "--at", "2026-12-24T00:00:00Z",
+            "--claude-projects-dir", str(claude_projects), "--codex-sessions-dir", str(sessions_dir),
+            "--implementer-thread-id", "codex-impl-inst",
+            "--reviewer-claude-packet", str(claude_pkt),
+        ],
+        cwd=target,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert cwrite.returncode == 0, cwrite.stdout + cwrite.stderr
+    creceipt_path, = out_claude.glob("*.json")
+    cval = subprocess.run(
+        [
+            sys.executable, str(installed_cm), "validate",
+            "--file", str(creceipt_path),
+            "--reviewer-claude-packet", str(claude_pkt),
+        ],
+        cwd=target,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert cval.returncode == 0, cval.stdout + cval.stderr
+    assert "COUNTER_MODEL_PACKET_VERIFIED: reviewer:claude" in cval.stdout
