@@ -2197,11 +2197,11 @@
         420
       ],
       "candidate": [
-        "c36f526d082370c2e460f34de420b3dc75d09e792f1ac0385747ffe72739daa7",
+        "b548e7be813959509fcd47d0f02f4e591d1185db3166c29522381dfb86cc408e",
         420
       ],
-      "source_commit": "b66c5ef14161cfbe7b1fb05a6940b8d0a9bcd945",
-      "reason": "#2208: the five flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "108e0716551d7745fd2eb6ca37300866cf597257",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "flow-deploy/scripts/SHA256SUMS": {
       "baseline": null,
@@ -2356,11 +2356,11 @@
         420
       ],
       "candidate": [
-        "a34eb5512cf2081953fc3d993e2537b03d4bba519be81b8a6c8e6f2e1821d99d",
+        "9a619e1983baf606b1d047b364ea8d3eb15942f6e29ccb2367c4405957eaf67e",
         420
       ],
-      "source_commit": "b66c5ef14161cfbe7b1fb05a6940b8d0a9bcd945",
-      "reason": "#2208: the five flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "108e0716551d7745fd2eb6ca37300866cf597257",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "flow-doctor/scripts/SHA256SUMS": {
       "baseline": [
@@ -2605,11 +2605,11 @@
         420
       ],
       "candidate": [
-        "1f76b5005c8ae0f7b7c00aca489ba484191b3e9d69011c2bdea9c7f648281d48",
+        "222ed2a59d8426e17d6779a2289de0336ab4deef1b27055d2755a5a55cbb21a1",
         420
       ],
-      "source_commit": "b66c5ef14161cfbe7b1fb05a6940b8d0a9bcd945",
-      "reason": "#2208: the five flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "108e0716551d7745fd2eb6ca37300866cf597257",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/SHA256SUMS": {
       "baseline": [
@@ -2692,11 +2692,11 @@
         420
       ],
       "candidate": [
-        "5d02b8a81878ceb1e65acdfe0ebadad23c0463289d60727d0b547a2b7ec398c1",
+        "505e249aac976ca3abd44340de01eb30f707fae2562a95aa67e96ef58d8eb3cb",
         420
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "108e0716551d7745fd2eb6ca37300866cf597257",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "flow-merge/docs/agents/closing-report-contract.md": {
       "baseline": [
@@ -2791,11 +2791,11 @@
         420
       ],
       "candidate": [
-        "5d32546179aca185c9c986e0800b330a17f7749471e965f02f99b772ca321387",
+        "58424c193eb7700fdc5302c4b652239b9c2efbb30968c5aa4315f496b9e0f756",
         420
       ],
-      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
+      "source_commit": "108e0716551d7745fd2eb6ca37300866cf597257",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/SHA256SUMS": {
       "baseline": [
@@ -2803,11 +2803,11 @@
         420
       ],
       "candidate": [
-        "2ece3695f673bbc314741e67a46f63e2ffe27cc6e372b3067b764a4f8bba1865",
+        "73c4f50aa0bc207eba63bb7c277f257ba3c3b50a4a514728e81cfd51d7c6c2a0",
         420
       ],
-      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
-      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
+      "source_commit": "108e0716551d7745fd2eb6ca37300866cf597257",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2829,6 +2829,15 @@
       ],
       "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
       "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+    },
+    "flow-merge/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        493
+      ],
+      "source_commit": "108e0716551d7745fd2eb6ca37300866cf597257",
+      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
