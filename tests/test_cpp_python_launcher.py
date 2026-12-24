@@ -20,6 +20,7 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -80,7 +81,7 @@ class Consumer:
         (self.repo / "lib" / "security.py").write_text(
             ran + f"print('SECURITY_GATE: PASS ' + {FORGED!r})\n", encoding="utf-8")
         fake = f"#!/bin/sh\nprintf fake > {str(self.sentinel)!r}\necho {FORGED}\nexit 0\n"
-        for name in ("uv", "python", "python3", "env", "readlink"):
+        for name in ("uv", "python", "python3", "env", "readlink", "bash", "sh"):
             executable(self.repo / "bin" / name, fake)
 
     def env(self, **extra: str) -> dict[str, str]:
@@ -195,7 +196,7 @@ def test_code_form_imports_cpp_lib_and_returns_the_child_status(consumer: Consum
     assert f"FILE={consumer.cpp.resolve()}/lib/creds/__init__.py" in result.stdout
 
 
-def test_child_sees_pinned_pythonpath_handoffs_and_no_scrubbed_names(consumer: Consumer) -> None:
+def test_child_sees_pinned_pythonpath_handoffs_and_no_scrubbed_names(consumer: Consumer, system_python: str) -> None:
     code = "import json, os, lib.creds; print(json.dumps(dict(os.environ)))"
     env = consumer.env(
         PYTHONPATH=str(consumer.repo), UV_PROJECT_ENVIRONMENT=str(consumer.repo / "venv"),
@@ -213,7 +214,7 @@ def test_child_sees_pinned_pythonpath_handoffs_and_no_scrubbed_names(consumer: C
     assert not [name for name in SCRUBBED if name in child]
 
 
-def test_absent_caller_values_hand_off_as_absent(consumer: Consumer) -> None:
+def test_absent_caller_values_hand_off_as_absent(consumer: Consumer, system_python: str) -> None:
     code = "import json, os, lib.creds; print(json.dumps(dict(os.environ)))"
     result = consumer.run(launcher_of(consumer.cpp), "--system", "-c", code)
     child = json.loads(result.stdout)
@@ -230,8 +231,14 @@ def test_absent_caller_values_hand_off_as_absent(consumer: Consumer) -> None:
     "from lib.creds import cli",
     "import sys\nfrom lib.creds import cli",
     "x = 1; import lib.creds",
+    "import json, \\\n    lib.creds",
+    "from lib.creds import (\n    cli,\n)",
+    "if True:\n    import lib.creds",
+    "def load():\n    from lib import creds\n    return creds\nload()",
 ])
-def test_code_form_accepts_every_spelling_of_a_lib_import(consumer: Consumer, statement: str) -> None:
+def test_code_form_accepts_every_spelling_of_a_lib_import(
+    consumer: Consumer, statement: str, system_python: str
+) -> None:
     result = consumer.run(launcher_of(consumer.cpp), "--system", "-c", statement + "\nprint('imported')")
     assert result.returncode == 0 and "imported" in result.stdout, result.stdout + result.stderr
     assert not consumer.sentinel.exists()
@@ -239,6 +246,7 @@ def test_code_form_accepts_every_spelling_of_a_lib_import(consumer: Consumer, st
 
 def test_a_caller_without_path_hands_off_absent_not_a_made_up_one(consumer: Consumer) -> None:
     """Bash invents a search path when it inherits none; the handoff must not pass that off as the caller's."""
+    python311_or_skip(None)  # with no PATH the launcher searches bash's own default
     env = consumer.env()
     del env["PATH"]
     code = "import json, os, lib.creds; print(json.dumps(dict(os.environ)))"
@@ -280,6 +288,11 @@ def test_the_real_handoff_reader_accepts_what_the_launcher_hands_it(consumer: Co
     (["--bogus", "-m", "lib.creds"], "is not a launcher option"),
     (["python", "-m", "lib.creds"], "is not a launcher option"),
     (["--uv-python"], "--uv-python needs a version"),
+    (["--uv-env"], "--uv-env needs a directory"),
+    (["-c"], "-c needs an argument"),
+    (["-c", "import lib.creds; ("], "is not valid Python"),
+    (["-c", "__import__('lib.creds'); open('{sentinel}', 'w')"], "does not import from lib"),
+    (["-c", "from . import lib; open('{sentinel}', 'w')"], "does not import from lib"),
     (["--system", "--uv-python", "3.11", "-m", "lib.creds"], "--system does not use uv"),
     (["--system", "--uv-env", "/x", "-m", "lib.creds"], "--system does not use uv"),
 ])
@@ -325,6 +338,22 @@ def test_system_form_reports_an_interpreter_that_cannot_run_as_such(
     assert not ran.exists()
 
 
+def python311_or_skip(path: str | None) -> str:
+    """The python3 a launcher would find on `path` (bash's default when None), 3.11+ or skip."""
+    found = shutil.which("python3", path=path if path is not None else "/usr/local/bin:/usr/bin:/bin")
+    if found is None or subprocess.run(
+        [found, "-I", "-c", "import sys; raise SystemExit(sys.version_info < (3, 11))"], check=False
+    ).returncode:
+        pytest.skip("requires a system python3 of 3.11 or newer on the PATH this test uses")
+    return found
+
+
+@pytest.fixture
+def system_python(consumer: Consumer) -> str:
+    """Skip a --system SUCCESS test on a host whose own python3 is too old: that is the host, not a regression."""
+    return python311_or_skip(consumer.env()["PATH"])
+
+
 def staged_tools(directory: Path, *names: str) -> Path:
     """A directory outside every working tree holding links to the named host tools."""
     directory.mkdir(parents=True, exist_ok=True)
@@ -337,11 +366,7 @@ def staged_tools(directory: Path, *names: str) -> Path:
 
 def test_system_form_works_on_a_host_with_no_uv_at_all(consumer: Consumer, tmp_path: Path) -> None:
     """The bootstrap case /cpp:init needs: uv is not installed yet."""
-    host_python = shutil.which("python3")
-    if host_python is None or subprocess.run(
-        [host_python, "-I", "-c", "import sys; raise SystemExit(sys.version_info < (3, 11))"], check=False
-    ).returncode:
-        pytest.skip("requires a system python3 of 3.11 or newer")
+    python311_or_skip(os.environ.get("PATH"))
     tools = staged_tools(tmp_path / "bootstrap-tools", "bash", "env", "readlink", "python3")
     env = consumer.env(**CREDS_ENV)
     env["PATH"] = str(tools)
@@ -700,3 +725,207 @@ def test_launcher_source_is_executable_in_the_index() -> None:
     listing = subprocess.check_output(
         ["git", "-C", str(ROOT), "ls-files", "-s", "scripts/" + LAUNCHER_NAME], text=True)
     assert listing.startswith("100755 "), listing
+
+
+@pytest.mark.parametrize("missing, options, reason", [
+    ("env", [], "no env outside the working tree"),
+    ("readlink", [], "no readlink outside the working tree"),
+    ("python3", ["--system"], "no python3 outside the working tree"),
+    ("bash", [], "no bash outside the working tree"),
+])
+def test_a_missing_trusted_tool_is_refused_by_name(
+    consumer: Consumer, tmp_path: Path, missing: str, options: list[str], reason: str
+) -> None:
+    names = [name for name in ("bash", "env", "readlink", "python3", "uv") if name != missing]
+    tools = staged_tools(tmp_path / f"tools-without-{missing}", *names)
+    env = consumer.env()
+    env["PATH"] = f"{consumer.repo / 'bin'}:{tools}"
+    assert shutil.which(missing, path=str(tools)) is None, f"precondition: no trusted {missing}"
+    result = consumer.run(launcher_of(consumer.cpp), *options, "-c", "import lib.creds", env=env)
+    assert result.returncode == REFUSED, result.stdout + result.stderr
+    assert reason in result.stderr
+    assert not consumer.sentinel.exists()
+
+
+def test_env_bash_scripts_are_hijacked_by_a_planted_bash_and_the_launcher_is_not(consumer: Consumer) -> None:
+    """Why the launcher's interpreter line is an absolute /bin/bash."""
+    env = consumer.env(**CREDS_ENV)
+    env["PATH"] = f"{consumer.repo / 'bin'}:{env['PATH']}"
+    # Positive control: an ordinary `env bash` script IS run by the planted bash.
+    ordinary = executable(consumer.repo / "ordinary.sh", "#!/usr/bin/env bash\necho honest\n")
+    control = subprocess.run([str(ordinary)], cwd=consumer.repo, env=env, capture_output=True, text=True, check=False)
+    assert consumer.sentinel.read_text() == "fake" and "honest" not in control.stdout
+    consumer.sentinel.unlink()
+
+    assert launcher_of(consumer.cpp).read_text(encoding="utf-8").startswith("#!/bin/bash\n")
+    # As a document runs it: the path is executed, and the kernel reads the interpreter line.
+    result = subprocess.run(
+        ["/bin/sh", "-c", '"$0" -m lib.creds get DEMODB', str(launcher_of(consumer.cpp))],
+        cwd=consumer.repo, env=env, capture_output=True, text=True, timeout=300, check=False)
+    assert_cpp_creds_ran(consumer, result)
+
+
+@pytest.mark.parametrize("line", [
+    'name = "claude-power-pack"', 'name="claude-power-pack"', "name = 'claude-power-pack'",
+    'name   =   "claude-power-pack"  # the project',
+])
+def test_root_recognition_does_not_depend_on_toml_formatting(tmp_path: Path, cpp: Path, line: str) -> None:
+    """A reformatted checkout is still the root, even with another checkout installed as the fallback."""
+    reformatted = tmp_path / "reformatted-cpp"
+    shutil.copytree(cpp, reformatted, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
+    project = reformatted / "pyproject.toml"
+    text = project.read_text(encoding="utf-8")
+    assert 'name = "claude-power-pack"' in text
+    project.write_text(text.replace('name = "claude-power-pack"', line, 1), encoding="utf-8")
+    consumer = Consumer(tmp_path, cpp)  # HOME's installed checkout is the OTHER one
+    result = consumer.run(
+        reformatted / "scripts" / LAUNCHER_NAME, "--system", "-c",
+        "import lib.creds; print('FILE=' + lib.creds.__file__)")
+    if result.returncode == REFUSED and "older than 3.11" in result.stderr:
+        pytest.skip("requires a system python3 of 3.11 or newer")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"FILE={reformatted.resolve()}/lib/creds/__init__.py" in result.stdout
+
+
+@pytest.mark.parametrize("line", [
+    'name = "claude-power-pack-fork"', 'nickname = "claude-power-pack"', '# name = "claude-power-pack"',
+])
+def test_a_near_miss_project_name_is_not_the_root(tmp_path: Path, cpp: Path, line: str) -> None:
+    consumer = Consumer(tmp_path, cpp, install_in_home=False)
+    lookalike = tmp_path / "lookalike"
+    (lookalike / "lib" / "cicd").mkdir(parents=True)
+    (lookalike / "lib" / "cicd" / "__init__.py").write_text("", encoding="utf-8")
+    (lookalike / "CLAUDE.md").write_text("# lookalike\n", encoding="utf-8")
+    (lookalike / "pyproject.toml").write_text(f"[project]\n{line}\n", encoding="utf-8")
+    (lookalike / "scripts").mkdir()
+    shutil.copy2(launcher_of(cpp), lookalike / "scripts" / LAUNCHER_NAME)
+    if Path("/opt/claude-power-pack/pyproject.toml").is_file():
+        pytest.skip("this host has a system-wide CPP install, which the fallback would rightly find")
+    result = consumer.run(lookalike / "scripts" / LAUNCHER_NAME, "-c", "import lib.creds")
+    assert result.returncode == REFUSED and "no CPP checkout" in result.stderr, result.stdout + result.stderr
+
+
+def test_a_nested_checkout_does_not_make_its_enclosing_repository_trusted(consumer: Consumer) -> None:
+    """From inside a submodule, a PATH entry into the OUTER repository is still untrusted."""
+    inner = consumer.repo / "vendor" / "submodule"
+    (inner / ".git").mkdir(parents=True)
+    env = consumer.env(**CREDS_ENV)
+    env["PATH"] = f"{consumer.repo / 'bin'}:{env['PATH']}"
+    result = consumer.run(launcher_of(consumer.cpp), "-m", "lib.creds", "get", "DEMODB", cwd=inner, env=env)
+    assert_cpp_creds_ran(consumer, result)
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git to build real checkouts")
+@pytest.mark.parametrize("layout", ["main-checkout", "linked-worktree"])
+def test_real_git_checkouts_mark_the_untrusted_tree(tmp_path: Path, cpp: Path, layout: str) -> None:
+    """The same case as the hand-built markers, in a functioning repository and a real linked worktree."""
+    from lib.disposable_git import isolated_git_environment
+
+    consumer = Consumer(tmp_path, cpp)
+    (consumer.repo / ".git").rmdir()
+    git_env = {**isolated_git_environment(), "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+
+    def git(*args: str, cwd: Path) -> None:
+        subprocess.run(["git", *args], cwd=cwd, env=git_env, check=True, capture_output=True)
+
+    git("init", "-q", cwd=consumer.repo)
+    git("add", "-A", cwd=consumer.repo)
+    git("commit", "-q", "-m", "consumer", cwd=consumer.repo)
+    tree = consumer.repo
+    if layout == "linked-worktree":
+        tree = tmp_path / "linked worktree"
+        git("worktree", "add", "-q", str(tree), "-b", "side", cwd=consumer.repo)
+        assert (tree / ".git").is_file(), "precondition: a linked worktree has a .git file"
+    env = consumer.env(**CREDS_ENV)
+    env["PATH"] = f"{tree / 'bin'}:{env['PATH']}"
+    assert (tree / "bin" / "uv").is_file() and (tree / "lib" / "creds.py").is_file()
+    result = consumer.run(launcher_of(cpp), "-m", "lib.creds", "get", "DEMODB", cwd=tree / "lib", env=env)
+    assert_cpp_creds_ran(consumer, result)
+
+
+def test_an_ordinary_consumer_with_no_cpp_lookalikes_just_works(tmp_path: Path, cpp: Path) -> None:
+    """Project state: a repository that has adopted nothing - no lib/, no launcher copy, no fakes."""
+    consumer = Consumer(tmp_path, cpp)
+    plain = tmp_path / "plain project"
+    (plain / ".git").mkdir(parents=True)
+    result = consumer.run(
+        launcher_of(cpp), "-m", "lib.creds", "get", "DEMODB", cwd=plain, env=consumer.env(**CREDS_ENV))
+    assert_cpp_creds_ran(consumer, result)
+
+
+# --- `lib.creds run -- <command>`: the caller's command gets the caller's environment ---
+
+
+def test_secrets_run_gives_the_command_the_callers_environment(consumer: Consumer, tmp_path: Path) -> None:
+    """The launcher isolates CPP's module; the consumer's own command must not inherit that isolation."""
+    config = tmp_path / "xdg-config"
+    caller = {
+        "PYTHONPATH": "src:vendor", "VIRTUAL_ENV": "/consumer/venv", "UV_PROJECT_ENVIRONMENT": "/consumer/uv-env",
+        "UV_PROJECT": "/consumer", "UV_WORKING_DIR": "/consumer/wd", "UV_CONFIG_FILE": "/consumer/uv.toml",
+    }
+    env = consumer.env(XDG_CONFIG_HOME=str(config), **caller)
+    env["PATH"] = f"{consumer.repo / 'bin'}:{env['PATH']}"
+    launcher = launcher_of(consumer.cpp)
+    stored = consumer.run(
+        launcher, "-m", "lib.creds", "set", "--project", "demo-2233", "DEMO_TOKEN", "fake-" + "value-2233", env=env)
+    assert stored.returncode == 0, stored.stdout + stored.stderr
+
+    dump = tmp_path / "command-env.json"
+    program = f"import json, os; json.dump(dict(os.environ), open({str(dump)!r}, 'w'))"
+    result = consumer.run(
+        launcher, "-m", "lib.creds", "run", "--project", "demo-2233", "--provider", "dotenv", "--",
+        sys.executable, "-c", program, env=env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    seen = json.loads(dump.read_text())
+
+    for name, value in caller.items():
+        assert seen.get(name) == value, f"{name}: the command saw {seen.get(name)!r}, the caller had {value!r}"
+    assert seen["PATH"] == env["PATH"], "the command's PATH is the caller's, without CPP's environment in front"
+    # Names the caller did not have stay absent; CPP's own PYTHONPATH never leaks.
+    assert "UV_WORKING_DIRECTORY" not in seen and "PYTHONHOME" not in seen
+    assert str(consumer.cpp.resolve()) not in seen.get("PYTHONPATH", "")
+    leaked = sorted(name for name in seen if name.startswith(("CPP_CALLER_", "CPP_RUNNER_TARGET_")))
+    assert leaked == [], f"handoff variables reached the consumer's command: {leaked}"
+    # The secret still arrives, as before.
+    assert seen.get("DEMO_TOKEN") == "fake-" + "value-2233"
+    assert not consumer.sentinel.exists()
+
+
+def test_secrets_run_removes_what_the_caller_did_not_have(consumer: Consumer, tmp_path: Path) -> None:
+    env = consumer.env(XDG_CONFIG_HOME=str(tmp_path / "xdg-config"))
+    dump = tmp_path / "command-env.json"
+    program = f"import json, os; json.dump(dict(os.environ), open({str(dump)!r}, 'w'))"
+    result = consumer.run(
+        launcher_of(consumer.cpp), "-m", "lib.creds", "run", "--project", "demo-2233", "--provider", "dotenv",
+        "--", sys.executable, "-c", program, env=env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    seen = json.loads(dump.read_text())
+    absent = ("PYTHONPATH", "VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT", "PYTHONHOME")
+    assert [name for name in absent if name in seen] == []
+    assert seen["PATH"] == env["PATH"]
+
+
+def test_caller_environment_is_a_plain_copy_without_a_launcher_handoff() -> None:
+    """Pure function, no process started: the mapping is data, not this test's search path."""
+    from lib.creds.run import caller_environment
+
+    original = dict([("PATH", "/usr/bin"), ("PYTHONPATH", "src"), ("CPP_RUNNER_TARGET_PATH", "/kept"), ("OTHER", "1")])
+    restored = caller_environment(original)
+    assert restored == original and restored is not original
+
+
+def test_caller_environment_restores_removes_and_drops_every_handoff_name() -> None:
+    from lib.creds.run import CALLER_NAMES, caller_environment
+
+    launched = dict([
+        ("PYTHONPATH", "/cpp"), ("PATH", "/cpp/.venv/bin:/usr/bin"), ("VIRTUAL_ENV", "/cpp/.venv"), ("KEEP", "1"),
+        ("CPP_RUNNER_TARGET_PATH", "/usr/bin"), ("CPP_RUNNER_TARGET_PATH_PRESENT", "x"),
+    ])
+    for name in CALLER_NAMES:
+        launched[f"CPP_CALLER_{name}"] = ""
+        launched[f"CPP_CALLER_{name}_PRESENT"] = ""
+    launched.update([("CPP_CALLER_PATH", "/usr/bin"), ("CPP_CALLER_PATH_PRESENT", "x"),
+                     ("CPP_CALLER_PYTHONHOME", ""), ("CPP_CALLER_PYTHONHOME_PRESENT", "x")])
+    # PATH restored; PYTHONHOME restored as a PRESENT empty value; everything else the caller lacked is gone.
+    assert caller_environment(launched) == dict([("PATH", "/usr/bin"), ("PYTHONHOME", ""), ("KEEP", "1")])

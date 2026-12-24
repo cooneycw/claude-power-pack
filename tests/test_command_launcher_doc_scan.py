@@ -21,6 +21,7 @@ generator, and the AGY and Qwen packages from their real builders.
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import re
 import shutil
@@ -74,9 +75,12 @@ EXPECTED_LAUNCHES: dict[str, int] = {
 _FENCE = re.compile(r"^\s*(`{3,}|~{3,})\s*([A-Za-z0-9_-]*)")
 _SHELL_LANGS = frozenset({"", "bash", "sh", "shell"})
 _INTERPRETER = r"(?:python[0-9.]*|\$\{?[A-Za-z_]*PYTHON[A-Za-z_]*\}?)"
-_FLAGS = r"(?:\s+-[A-Za-z]+)*?"
-#: `python -m lib.x`, `python -P -m lib.x`, `python -Bm lib.x`, `python -mlib.x`.
-_DIRECT_MODULE = re.compile(rf"(?<![\w.-]){_INTERPRETER}\"?{_FLAGS}\s+-[A-Za-z]*m\s*lib\.")
+#: Interpreter options before -m / -c: flag clusters, and -X / -W with their value
+#: attached or as the next word.
+_FLAGS = r"(?:\s+-(?:[XW]\s*[^\s-]\S*|[A-Za-z]+))*?"
+#: `python -m lib.x`, `python -P -m lib.x`, `python -Bm lib.x`, `python -mlib.x`,
+#: `python -m "lib.x"`, `python -X utf8 -m lib.x`.
+_DIRECT_MODULE = re.compile(rf"(?<![\w.-]){_INTERPRETER}\"?{_FLAGS}\s+-[A-Za-z]*m\s*[\"']?lib\.")
 #: `python -c`, `python -B -c`, `python -Bc`, then the code that follows.
 _DIRECT_CODE = re.compile(rf"(?<![\w.-]){_INTERPRETER}\"?{_FLAGS}\s+-[A-Za-z]*c(?=[\s'\"])")
 _LIB_IMPORT = re.compile(
@@ -88,8 +92,18 @@ _LIB_IMPORT = re.compile(
 _LAUNCH = re.compile(
     r"(?:^|[;&|(])[ \t]*(?:(?:if|then|else|elif|while|until|do|!)[ \t]+)*"
     r"(?:[A-Za-z_]\w*=(?:\"[^\"\n]*\"|\S*)[ \t]+|[A-Za-z_]\w*=\$\()*"
-    r"\"?[^\s\"']*cpp-python\.sh\"?(?:[ \t]+--(?:system|uv-python[ \t]+\S+|uv-env[ \t]+\S+))*"
+    r"\"?(?P<path>[^\s\"']*cpp-python\.sh)\"?(?:[ \t]+--(?:system|uv-python[ \t]+\S+|uv-env[ \t]+\S+))*"
     r"[ \t]+-(?:m[ \t]+lib\.|c\b)", re.MULTILINE)
+
+
+#: The only spellings of the launcher's path a document may use: the installed
+#: checkout, or the checkout the document itself resolved into `CPP_DIR`.
+LAUNCHER_PATHS = frozenset({
+    "${HOME}/Projects/claude-power-pack/scripts/cpp-python.sh",
+    "$HOME/Projects/claude-power-pack/scripts/cpp-python.sh",
+    "$CPP_DIR/scripts/cpp-python.sh",
+    "${CPP_DIR}/scripts/cpp-python.sh",
+})
 
 
 def shell_text(markdown: str) -> list[tuple[int, str]]:
@@ -116,6 +130,25 @@ def shell_text(markdown: str) -> list[tuple[int, str]]:
     return [(number, re.sub(r"\\\n\s*", " ", text)) for number, text in blocks]
 
 
+def imports_lib(code: str) -> bool:
+    """Whether Python code imports `lib`: by Python's own parser when the text
+    parses, and by the textual pattern as well, so code the shell would still
+    interpolate (and that therefore does not parse here) is not waved through."""
+    if _LIB_IMPORT.search(code):
+        return True
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return False
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import) and any(a.name == "lib" or a.name.startswith("lib.") for a in node.names):
+            return True
+        if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module and (
+                node.module == "lib" or node.module.startswith("lib.")):
+            return True
+    return False
+
+
 def _quoted_code(text: str, start: int) -> str:
     """The code argument that follows a `-c` at `start`: a quoted string, else the rest of the line."""
     rest = text[start:].lstrip()
@@ -133,11 +166,16 @@ def scan(markdown: str, label: str) -> tuple[int, list[str]]:
     launches = 0
     findings: list[str] = []
     for line, text in shell_text(markdown):
-        launches += len(_LAUNCH.findall(text))
+        for launch in _LAUNCH.finditer(text):
+            if launch.group("path") in LAUNCHER_PATHS:
+                launches += 1
+            else:
+                findings.append(
+                    f"{label}: block at line {line}: launcher called by an unrecognised path `{launch.group('path')}`")
         for match in _DIRECT_MODULE.finditer(text):
             findings.append(f"{label}: block at line {line}: direct module launch `{match.group(0).strip()}...`")
         for match in _DIRECT_CODE.finditer(text):
-            if _LIB_IMPORT.search(_quoted_code(text, match.end())):
+            if imports_lib(_quoted_code(text, match.end())):
                 findings.append(f"{label}: block at line {line}: direct `-c` code importing lib")
     return launches, findings
 
@@ -173,6 +211,15 @@ def _doc(body: str) -> str:
     'uv run python -c "\nfrom lib.cicd.detector import detect_framework\nprint(1)\n"',
     "python -Bc 'import json, lib.creds'",
     "python3 -c 'import json as j, lib.creds'",
+    'python -m "lib.creds" list',
+    "python -m 'lib.creds' list",
+    "python -X utf8 -c 'import lib.creds'",
+    "python -X utf8 -W error -m lib.creds list",
+    "python3 -Xutf8 -m lib.creds list",
+    "python -c 'import json, \\\n    lib.creds'",
+    "python -c 'if True:\n    from lib import creds'",
+    '"$CPP_DIR/script/cpp-python.sh" -m lib.creds list',
+    '/tmp/elsewhere/scripts/cpp-python.sh -m lib.creds list',
 ])
 def test_scan_reports_every_direct_launch_shape(body: str) -> None:
     launches, findings = scan(_doc(body), "bad.md")
@@ -195,7 +242,8 @@ def test_scan_reports_every_direct_launch_shape(body: str) -> None:
     ('if "$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd check; then :; fi', 1),
     ('if ! "$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd check; then exit 1; fi', 1),
     ('UV_LOCKED=1 UV_CACHE_DIR="$R/uv" "$CPP_DIR/scripts/cpp-python.sh" --uv-python 3.11 -m lib.cicd host-ci', 1),
-    ('true && "$C/scripts/cpp-python.sh" -m lib.creds list; "$C/scripts/cpp-python.sh" -c \'import lib.x\'', 2),
+    ('true && "$CPP_DIR/scripts/cpp-python.sh" -m lib.creds list; '
+     '"$CPP_DIR/scripts/cpp-python.sh" -c \'import lib.x\'', 2),
 ])
 def test_scan_accepts_launcher_lines_and_unrelated_commands(body: str, launches: int) -> None:
     assert scan(_doc(body), "good.md") == (launches, [])
@@ -210,10 +258,17 @@ def test_scan_ignores_prose_and_non_shell_fences_and_says_so() -> None:
     assert scan(doc, "prose.md") == (0, [])
 
 
-def test_scan_counts_a_launch_and_a_direct_launch_in_one_block() -> None:
-    body = '"$CPP_DIR/scripts/cpp-python.sh" -m lib.creds list\npython -m lib.creds list'
+@pytest.mark.parametrize("direct", [
+    "python -m lib.creds list",
+    'python -m "lib.creds" list',
+    "python -X utf8 -c 'import lib.creds'",
+    '"$CPP_DIR/script/cpp-python.sh" -m lib.creds list',
+])
+def test_a_bad_line_beside_a_good_launcher_line_is_still_reported(direct: str) -> None:
+    """An existing correct invocation must not hide a second, wrong one."""
+    body = '"$CPP_DIR/scripts/cpp-python.sh" -m lib.creds list\n' + direct
     launches, findings = scan(_doc(body), "mixed.md")
-    assert launches == 1 and len(findings) == 1
+    assert launches == 1 and len(findings) == 1, findings
 
 
 # --- The real documents ---------------------------------------------------------
@@ -360,20 +415,28 @@ def run_command_block_text(markdown: str) -> str:
 
 
 @requires_git
-def test_agy_package_carries_a_launcher_line_verbatim() -> None:
+@pytest.mark.skipif(shutil.which("bash") is None or shutil.which("uv") is None, reason="needs bash and uv")
+def test_agy_package_keeps_a_launcher_block_runnable(tmp_path: Path, owned_cpp_checkout: Path) -> None:
     """AGY packages none of the documents converted here, so this feeds its REAL
     builder one packaged document with a launcher block APPENDED - a controlled
     input that does not depend on what else that document contains or on when
-    #2208 converts it. Real builder, real output; the first really converted AGY
+    #2208 converts it. The block is then taken from the GENERATED skill, still
+    inside its own fence, and executed. The first really converted AGY
     documents arrive with #2208 and #2223."""
     source = ".claude/commands/flow/check.md"
-    launcher_line = '"$CPP_DIR/scripts/cpp-python.sh" -m lib.security gate launcher_probe_2233'
+    launcher_line = '"$CPP_DIR/scripts/cpp-python.sh" -c \'import lib.creds; print("launcher_probe_2233")\''
     original = (ROOT / source).read_text(encoding="utf-8")
-    assert launcher_line not in original, "precondition: the probe line is not already in the document"
+    assert "launcher_probe_2233" not in original, "precondition: the probe is not already in the document"
     probe = f"\n## Launcher probe\n\n```bash\n{launcher_line}\n```\n"
     snapshot, commit = _snapshot({source: (original + probe).encode("utf-8")})
 
     text = _package_markdown(agy_commands.build_commands(snapshot, commit, link_parser()), "flow-check")
-    carried = [line for line in text.splitlines() if "launcher_probe_2233" in line]
-    assert carried == [launcher_line], carried
-    assert scan(f"```bash\n{carried[0]}\n```\n", "agy/flow-check probe") == (1, [])
+    blocks = [block for _, block in shell_text(text) if "launcher_probe_2233" in block]
+    assert len(blocks) == 1, "the probe is no longer inside exactly one fenced shell block of the AGY skill"
+    assert scan(f"```bash\n{blocks[0]}\n```\n", "agy/flow-check probe") == (1, [])
+
+    home, consumer, sentinel = build_consumer(tmp_path, owned_cpp_checkout)
+    env = child_env(home, None, {"CPP_DIR": str(home / "Projects" / "claude-power-pack")})
+    result = run_block(blocks[0], consumer, env)
+    assert result.returncode == 0 and "launcher_probe_2233" in result.stdout, result.stdout + result.stderr
+    assert not sentinel.exists()

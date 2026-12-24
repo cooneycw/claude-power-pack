@@ -22,6 +22,7 @@ import os
 import shlex
 import subprocess
 import sys
+from collections.abc import Mapping
 
 from .audit import log_action
 from .project import get_project_id
@@ -44,6 +45,45 @@ def _get_bundle_provider(provider_name: str | None = None):
         if aws.is_available():
             return aws
         return DotEnvSecretsProvider()
+
+
+#: What `scripts/cpp-python.sh` replaces or removes to isolate CPP's own Python
+#: (issue #2233). It hands the caller's value of each over as
+#: `CPP_CALLER_<NAME>` with a `CPP_CALLER_<NAME>_PRESENT` marker ("x" or "").
+CALLER_NAMES = (
+    "PYTHONPATH", "PATH", "VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT", "UV_PROJECT",
+    "UV_WORKING_DIR", "UV_WORKING_DIRECTORY", "UV_CONFIG_FILE", "PYTHONHOME",
+)
+_HANDOFF_PREFIXES = ("CPP_CALLER_", "CPP_RUNNER_TARGET_")
+
+
+def caller_environment(environ: Mapping[str, str]) -> dict[str, str]:
+    """The environment the caller typed the command in.
+
+    Launched through `cpp-python.sh`, this process runs with `PYTHONPATH` set to
+    the CPP root, CPP's own environment first on `PATH`, and the caller's uv
+    and Python settings removed - right for CPP's module, wrong for the
+    caller's command, which would import CPP's packages or build against the
+    wrong environment. Each handed-over name is put back exactly: restored when
+    the caller had it, removed when the caller did not. Every handoff variable
+    is then dropped, so the command sees none of them.
+
+    Without a handoff (started some other way) the environment is returned
+    unchanged apart from being a copy.
+    """
+    env = dict(environ)
+    for name in CALLER_NAMES:
+        marker = env.get(f"CPP_CALLER_{name}_PRESENT")
+        if marker is None:
+            continue
+        if marker == "x":
+            env[name] = env.get(f"CPP_CALLER_{name}", "")
+        else:
+            env.pop(name, None)
+    if any(f"CPP_CALLER_{name}_PRESENT" in environ for name in CALLER_NAMES):
+        for key in [key for key in env if key.startswith(_HANDOFF_PREFIXES)]:
+            del env[key]
+    return env
 
 
 def run_with_secrets(
@@ -80,8 +120,8 @@ def run_with_secrets(
         logger.info(f"No secrets found for project '{project_id}', "
                      "running command without injection")
 
-    # Build subprocess environment
-    env = os.environ.copy()
+    # Build subprocess environment: the caller's own, not the launcher's.
+    env = caller_environment(os.environ)
     env.update(bundle.secrets)
     if extra_env:
         env.update(extra_env)

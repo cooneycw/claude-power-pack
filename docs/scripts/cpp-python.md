@@ -20,8 +20,17 @@ over their word budgets, and the owner chose one launcher over raising them.
 "$CPP_DIR/scripts/cpp-python.sh" --uv-python 3.11 --uv-env "$RUNTIME/venv" -m lib.cicd host-ci
 ```
 
-Documents call it by checkout path. It is deliberately not installed into
-`~/.claude/scripts/`: one resolution route is easier to reason about than two.
+Documents call it by checkout path. Like every executable directly under
+`scripts/`, it is also linked into `~/.claude/scripts/` by `/cpp:init` and
+`/cpp:update`; that link resolves back to the checkout, so the route is
+supported and tested, but no document depends on it.
+
+Its interpreter line is an absolute `#!/bin/bash`, not `env bash`: `env` would
+find bash through the caller's `PATH`, and a `bash` planted in the consumer
+would then run in place of the launcher. The script keeps to what bash 3.2
+offers, so the system bash is enough, macOS included. That 3.2 subset is not
+covered by a test (no 3.2 interpreter is available to the suite); a host with
+no `/bin/bash` cannot run the launcher directly.
 
 ### What it runs
 
@@ -34,6 +43,13 @@ known to exist. `--uv-python V` adds `--python V --no-python-downloads`;
 `--uv-env DIR` sets `UV_PROJECT_ENVIRONMENT` for CPP's own environment after the
 scrub. The launcher `exec`s, so its exit status is the module's.
 
+For `-c`, Python's own parser reads the code first and the launcher refuses
+unless some statement imports `lib` or `lib.<name>`; only then does the code
+run, as `__main__` with `sys.argv[0] == "-c"`. A text match was tried first and
+kept rejecting valid spellings (aliases, continued lines); the parser has no
+such gaps. A dynamic `__import__("lib.x")` is not an import statement and is
+refused.
+
 The caller's `PATH` and `UV_PROJECT_ENVIRONMENT` are handed to `lib.cicd` as
 `CPP_RUNNER_TARGET_PATH`, `CPP_RUNNER_TARGET_PATH_PRESENT`,
 `CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT` and
@@ -43,15 +59,26 @@ without one, and the launcher does not pass that off as the caller's (the
 handoff then says absent, which `lib.cicd` refuses by name). `lib/cicd/__main__.py`
 is their only reader; `lib.creds` and `lib.security` do not read them. The
 module's own `PATH` is the caller's behind the CPP environment's `bin`
-directory, so `lib.creds run -- <command>` still finds the consumer's tools.
+directory.
+
+The launcher also hands over the caller's own value of everything it replaces
+or removes - `PYTHONPATH`, `PATH`, `VIRTUAL_ENV`, `UV_PROJECT_ENVIRONMENT`,
+`UV_PROJECT`, `UV_WORKING_DIR`, `UV_WORKING_DIRECTORY`, `UV_CONFIG_FILE`,
+`PYTHONHOME` - as `CPP_CALLER_<NAME>` with a `CPP_CALLER_<NAME>_PRESENT` marker.
+`lib/creds/run.py` is their reader: `lib.creds run -- <command>` starts the
+caller's own command, which must run in the environment it was typed in and
+not in CPP's isolated one. It restores each name exactly (set when the caller
+had it, removed when not) and drops every `CPP_CALLER_*` and
+`CPP_RUNNER_TARGET_*` variable, so the command sees none of them.
 
 ### How it finds the CPP root
 
 From its own location first: it resolves its path through every symbolic link
 (at most 40 hops) and takes the parent of `scripts/`. That directory is the root
 only if it holds `lib/cicd/__init__.py`, `pyproject.toml` and `CLAUDE.md`, and
-`pyproject.toml` names the project `claude-power-pack`. The name check is what
-stops a tree that merely has those three files from being adopted.
+`pyproject.toml` names the project `claude-power-pack` (any TOML spacing or
+quoting). The name check is what stops a tree that merely has those three files
+from being adopted.
 
 When its own location is not a root - a copy outside a checkout, or the copy
 the Codex generator bundles into a skill - it tries
@@ -65,11 +92,11 @@ read to find the root.
 
 It finds `uv`, `python3`, `env` and `readlink` itself and runs them by absolute
 path, skipping `PATH` entries that are empty, relative, or inside the working
-tree. The working tree is the nearest ancestor of the physical working
-directory that holds `.git`, else the working directory. `/` and `HOME` are
+tree. The working tree is the outermost ancestor of the physical working
+directory that holds `.git` - so standing in a submodule does not make the
+enclosing repository trusted - else the working directory. `/` and `HOME` are
 never treated as the tree: every tool lives under `/`, and a `HOME` kept in git
-would otherwise hide `~/.local/bin`. It also refuses to continue when the bash
-running it was itself found inside the working tree.
+would otherwise hide `~/.local/bin`.
 
 uv itself is started under that filtered `PATH`. This matters on a first run,
 when uv has to create CPP's environment and looks for a Python on `PATH`: a
@@ -85,10 +112,10 @@ this boundary.
 ### Refusals
 
 Exit 64, one line on standard error beginning `cpp-python: refused -`, and
-nothing is launched: no `-m` or `-c`; a module that is not `lib.<name>`; `-c`
-code with no `import lib` or `from lib` statement, aliases and comma lists
-included (a shape check that keeps this
-from being a general Python runner - it is not a sandbox); any other leading
+none of the caller's module or code runs: no `-m` or `-c`; a module that is not
+`lib.<name>`; `-c` code that does not parse, or that has no statement importing
+`lib` (this keeps the launcher from being a general Python runner - it is not a
+sandbox); any other leading
 option; `--system` with a `python3` older than 3.11, which has no `-P`, or one
 that cannot be run at all (reported as such, not as old); no
 trusted `uv`, `python3`, `env` or `readlink`; no CPP checkout found.

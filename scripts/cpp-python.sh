@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # cpp-python.sh - the one audited launcher for CPP's own Python modules (issue #2233).
 #
 # Command documents run CPP modules while standing inside a consumer repository.
@@ -14,8 +14,10 @@
 #                 ( -m lib.<module> [args...] | -c CODE [args...] )
 #
 #   -m lib.<module>     run a CPP module (dotted identifiers under `lib` only)
-#   -c CODE             run CODE; it must import from `lib` (a shape check that
-#                       keeps this from being a general runner, not a sandbox)
+#   -c CODE             run CODE; it must contain an import of `lib` (checked by
+#                       Python's own parser before any of CODE runs - this keeps
+#                       the launcher from being a general runner; it is not a
+#                       sandbox)
 #   --system            use the system python3 (3.11+) instead of uv - the form
 #                       /cpp:init needs before uv is known to exist
 #   --uv-python VERSION pass `--python VERSION --no-python-downloads` to uv
@@ -43,8 +45,14 @@
 # the user's own and are trusted. A caller that controls the whole environment
 # is outside this boundary.
 #
-# Exit status: the child's. 64 = refused, nothing was launched (one line on
-# stderr names the reason).
+# The interpreter line is an absolute /bin/bash on purpose: `env bash` would
+# find bash through the caller's PATH, and a bash planted in the consumer would
+# then run in place of this file. The script keeps to what bash 3.2 offers, so
+# the system bash is enough everywhere, macOS included. A host with no /bin/bash
+# cannot run it directly.
+#
+# Exit status: the child's. 64 = refused, none of the caller's module or code
+# ran (one line on stderr names the reason).
 
 set -u
 
@@ -54,28 +62,29 @@ refuse() {
 }
 
 # --- The working tree whose PATH entries are not trusted ---------------------
-# The nearest ancestor of the physical working directory that holds `.git`, else
-# the working directory itself. `/` and HOME are never treated as a tree: every
-# tool lives under `/`, and a HOME kept in git would otherwise hide ~/.local/bin.
+# The OUTERMOST ancestor of the physical working directory that holds `.git`
+# (so a submodule or nested checkout does not make its enclosing repository
+# trusted), else the working directory itself. The walk stops below HOME and
+# `/`, which are never treated as a tree: every tool lives under `/`, and a HOME
+# kept in git would otherwise hide ~/.local/bin.
 physical_dir() {
     (CDPATH='' cd -P -- "$1" 2>/dev/null && pwd -P)
 }
 
 working_tree() {
-    local here probe home
+    local here probe home tree=""
     here="$(pwd -P 2>/dev/null)" || here=""
     [ -n "$here" ] || { printf ''; return; }
-    probe="$here"
-    while [ -n "$probe" ] && [ "$probe" != "/" ]; do
-        if [ -e "$probe/.git" ]; then
-            here="$probe"
-            break
-        fi
-        probe="${probe%/*}"
-    done
     home=""
     [ -z "${HOME:-}" ] || home="$(physical_dir "$HOME")"
-    if [ "$here" = "/" ] || { [ -n "$home" ] && [ "$here" = "$home" ]; }; then
+    probe="$here"
+    while [ -n "$probe" ] && [ "$probe" != "/" ] && [ "$probe" != "$home" ]; do
+        [ ! -e "$probe/.git" ] || tree="$probe"
+        probe="${probe%/*}"
+    done
+    if [ -n "$tree" ]; then
+        printf '%s' "$tree"
+    elif [ "$here" = "/" ] || [ "$here" = "$home" ]; then
         printf ''
     else
         printf '%s' "$here"
@@ -143,7 +152,9 @@ trusted_path() {
     printf '%s' "$out"
 }
 
-# The shell running this file was found through PATH by the `env` shebang.
+# Defence in depth for a caller that runs `bash cpp-python.sh` itself: an honest
+# bash found inside the working tree is refused. (A hostile one would never
+# evaluate this; the absolute interpreter line above is what closes that case.)
 case "${BASH:-}" in
     /*)
         _bash_dir="$(physical_dir "${BASH%/*}")" || _bash_dir=""
@@ -163,9 +174,10 @@ is_cpp_root() {
     local dir="$1" line
     [ -f "$dir/lib/cicd/__init__.py" ] && [ -f "$dir/pyproject.toml" ] && [ -f "$dir/CLAUDE.md" ] || return 1
     while IFS= read -r line || [ -n "$line" ]; do
-        case "$line" in
-            'name = "claude-power-pack"'*) return 0 ;;
-        esac
+        # `name = "claude-power-pack"`, whatever TOML spacing and quotes are used.
+        if [[ "$line" =~ ^name[[:space:]]*=[[:space:]]*[\"\']claude-power-pack[\"\'] ]]; then
+            return 0
+        fi
     done < "$dir/pyproject.toml"
     return 1
 }
@@ -243,11 +255,37 @@ done
 
 if [ "$MODE" = "-m" ]; then
     [[ "$1" =~ ^lib(\.[A-Za-z_][A-Za-z0-9_]*)+$ ]] || refuse "'$1' is not a CPP module (lib.<name>)"
+fi
+
+# -c: Python itself decides whether CODE imports from lib, before any of it
+# runs. A text match here kept rejecting valid spellings (aliases, continued
+# lines), and Python's parser has none of those gaps. BOOT parses CODE, refuses
+# with 64 unless some statement imports `lib` or `lib.<x>`, then runs it as -c
+# would: `__main__`, and sys.argv[0] == "-c".
+BOOT='import ast, sys
+code = sys.argv[1]
+def refuse(reason):
+    sys.stderr.write("cpp-python: refused - " + reason + "\n")
+    raise SystemExit(64)
+try:
+    tree = ast.parse(code, "<string>")
+except SyntaxError as error:
+    refuse("the -c code is not valid Python (line %s: %s)" % (error.lineno, error.msg))
+def imports_lib(node):
+    if isinstance(node, ast.Import):
+        return any(alias.name == "lib" or alias.name.startswith("lib.") for alias in node.names)
+    if isinstance(node, ast.ImportFrom):
+        return node.level == 0 and node.module is not None and (
+            node.module == "lib" or node.module.startswith("lib."))
+    return False
+if not any(imports_lib(node) for node in ast.walk(tree)):
+    refuse("the -c code does not import from lib; this is not a general Python runner")
+sys.argv = ["-c"] + sys.argv[2:]
+exec(compile(tree, "<string>", "exec"), {"__name__": "__main__", "__builtins__": __builtins__})'
+if [ "$MODE" = "-c" ]; then
+    PY_ARGS=(-c "$BOOT" "$@")
 else
-    # `import lib.x`, `import json, lib.x`, `import json as j, lib.x` and `from lib.x import y`.
-    _name='[A-Za-z0-9_.]+([[:space:]]+as[[:space:]]+[A-Za-z0-9_]+)?'
-    _import_re="(^|[;[:space:]])(import[[:space:]]+(${_name}[[:space:]]*,[[:space:]]*)*lib([.,;[:space:]]|\$)|from[[:space:]]+lib[.[:space:]])"
-    [[ "$1" =~ $_import_re ]] || refuse "the -c code does not import from lib; this is not a general Python runner"
+    PY_ARGS=(-m "$@")
 fi
 
 if [ "$SYSTEM" -eq 1 ] && { [ -n "$UV_PYTHON" ] || [ -n "$UV_ENV" ]; }; then
@@ -261,6 +299,22 @@ HANDOFF=("CPP_RUNNER_TARGET_PATH=$CALLER_PATH"
     "CPP_RUNNER_TARGET_PATH_PRESENT=$CALLER_PATH_PRESENT"
     "CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-}"
     "CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT=${UV_PROJECT_ENVIRONMENT+x}")
+
+# The caller's own values of everything this launcher replaces or removes, so a
+# module that starts the CALLER's command (`lib.creds run -- <command>`) can give
+# that command back the environment it was typed in. lib/creds/run.py reads
+# these and removes them; nothing else needs them.
+CALLER_NAMES=(PYTHONPATH PATH VIRTUAL_ENV UV_PROJECT_ENVIRONMENT UV_PROJECT UV_WORKING_DIR
+    UV_WORKING_DIRECTORY UV_CONFIG_FILE PYTHONHOME)
+for _name in "${CALLER_NAMES[@]}"; do
+    _attrs="$(declare -p "$_name" 2>/dev/null)"
+    _attrs="${_attrs#declare -}"
+    _attrs="${_attrs%% *}"
+    case "$_attrs" in
+        *x*) HANDOFF+=("CPP_CALLER_${_name}=${!_name}" "CPP_CALLER_${_name}_PRESENT=x") ;;
+        *) HANDOFF+=("CPP_CALLER_${_name}=" "CPP_CALLER_${_name}_PRESENT=") ;;
+    esac
+done
 
 if [ "$SYSTEM" -eq 1 ]; then
     PYTHON_BIN="$(trusted_tool python3)" || refuse "no python3 outside the working tree on PATH"
@@ -276,7 +330,7 @@ if [ "$SYSTEM" -eq 1 ]; then
         refuse "python3 at $PYTHON_BIN is $_version, older than 3.11, which has no -P (safe path); CPP needs Python 3.11+"
     fi
     exec "$ENV_BIN" "${SCRUB[@]}" "${HANDOFF[@]}" "PYTHONPATH=$ROOT" \
-        "$PYTHON_BIN" -P -B "$MODE" "$@"
+        "$PYTHON_BIN" -P -B "${PY_ARGS[@]}"
 fi
 
 UV_BIN="$(trusted_tool uv)" || refuse "no uv outside the working tree on PATH"
@@ -304,4 +358,4 @@ exec "$VIRTUAL_ENV/bin/python" -P "$@"'
 
 exec "$ENV_BIN" "${SCRUB[@]}" "${HANDOFF[@]}" "PYTHONPATH=$ROOT" "${EXTRA_ENV[@]+"${EXTRA_ENV[@]}"}" \
     "PATH=$(trusted_path)" \
-    "$UV_BIN" "${UV_ARGS[@]}" "$BASH_BIN" -c "$SHIM" cpp-python "$CALLER_PATH" "$CALLER_PATH_PRESENT" "$MODE" "$@"
+    "$UV_BIN" "${UV_ARGS[@]}" "$BASH_BIN" -c "$SHIM" cpp-python "$CALLER_PATH" "$CALLER_PATH_PRESENT" "${PY_ARGS[@]}"
