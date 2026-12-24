@@ -406,6 +406,59 @@ def test_submodule_relative_hooks_path_resolves_like_git(with_submodule) -> None
     assert "submodules" in _changed(root, act)
 
 
+def test_submodule_git_file_redirect_is_bound(with_submodule, tmp_path: Path) -> None:
+    """#2196 pass 5 HIGH 2: a populated gitlink's .git file pointed at another git dir
+    at the same commit, with different hooks, changes what git runs there."""
+    root, sub = with_submodule
+    own_gitdir = Path(_git(sub, "rev-parse", "--absolute-git-dir"))
+    clone = tmp_path / "other-gitdir"
+    shutil.copytree(own_gitdir, clone, symlinks=True)
+    _git(tmp_path, "config", "--file", str(clone / "config"), "core.worktree", str(sub))
+    (clone / "hooks").mkdir(exist_ok=True)
+    (clone / "hooks" / "post-checkout").write_text("#!/bin/sh\nexit 0\n")
+    original = (sub / ".git").read_text()
+
+    def act() -> None:
+        (sub / ".git").write_text(f"gitdir: {clone}\n")
+
+    changed = _changed(root, act)
+    assert _git(sub, "rev-parse", "--absolute-git-dir") == str(clone)  # precondition: git follows it
+    assert _git(sub, "rev-parse", "HEAD") == _git(root, "rev-parse", "HEAD:sub")  # same commit
+    assert changed == ["submodules"], changed
+    (sub / ".git").write_text(original)
+
+
+def test_symlinked_alternates_target_inside_the_repository_is_bound(layout) -> None:
+    """#2196 pass 5 MEDIUM: a symlinked alternates file pointing into released logs/."""
+    root, _sibling = layout
+    common = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+    target = common / "logs" / "alternates-target"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("/elsewhere/one/objects\n")
+    alternates = sf._git_path(root, "objects/info/alternates")
+    alternates.parent.mkdir(parents=True, exist_ok=True)
+    alternates.symlink_to(target)
+    assert alternates.read_text() == target.read_text()  # precondition: git reads through the link
+    assert _changed(root, lambda: target.write_text("/elsewhere/two/objects\n")) == ["object substitution"]
+
+
+def test_sibling_split_index_is_released(layout) -> None:
+    """#2227 body item 6: a real split index (shared index file written), not a placeholder."""
+    root, sibling = layout
+
+    def act() -> None:
+        _git(sibling, "update-index", "--split-index")
+        (sibling / "s.txt").write_text("s\n")
+        _git(sibling, "add", "s.txt")
+        _git(sibling, "commit", "-qm", "split")
+
+    common = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+    before = set(common.rglob("sharedindex.*"))
+    changed = _changed(root, act)
+    assert set(common.rglob("sharedindex.*")) - before, "precondition: the sibling wrote a shared index"
+    assert changed == [], changed
+
+
 # --- diagnostics and old git ------------------------------------------------
 
 

@@ -70,7 +70,10 @@ BOUND: dict[str, str] = {
     "index": "the index (ls-files -s) and status",
     "head_state": "HEAD's commit, the symbolic ref git reports, the HEAD file text, and that branch's value",
     "refs": "every root ref of this checkout (ORIG_HEAD, MERGE_HEAD and friends): its own operation state",
-    "substitution": "refs/replace/* by value, objects/info/alternates and http-alternates, info/grafts, shallow",
+    "substitution": (
+        "refs/replace/* by value, objects/info/alternates and http-alternates, info/grafts, shallow; "
+        "one that is a symlink also by its target's bytes when the target is inside the repository"
+    ),
     "config": (
         "effective local and worktree-scope config with includes, as git evaluates it here, minus "
         "branch.<other>.*; info/attributes, info/exclude and info/sparse-checkout"
@@ -107,7 +110,10 @@ RELEASED: dict[str, str] = {
         "it is this checkout's hooks directory and bound"
     ),
     "embedded .git": "an untracked embedded repository's own store (its working files stay bound)",
-    "outside hook targets": "a hook symlink's target outside the repository is bound by link text, never read",
+    "outside hook targets": (
+        "a hook symlink's target outside the repository is bound by link text, never read; "
+        "object-substitution files follow the same rule"
+    ),
 }
 
 
@@ -127,8 +133,20 @@ def _git_env() -> dict[str, str]:
     return env
 
 
+def _git_proc(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+    """``subprocess.run`` for a fingerprint git call, bounded by GIT_TIMEOUT_SECONDS."""
+    try:
+        return subprocess.run(argv, timeout=GIT_TIMEOUT_SECONDS, **kwargs)
+    except subprocess.TimeoutExpired:
+        verb = next((a for a in argv[1:] if not a.startswith("-") and a not in GIT_SAFE_CONFIG), "?")
+        raise Refused(
+            f"git did not answer within {GIT_TIMEOUT_SECONDS} s (git {verb}); a slow host, or a FIFO "
+            "where git expects a file in the source checkout"
+        ) from None
+
+
 def _run_git(root: Path, args: tuple[str, ...], ok: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess[bytes]:
-    proc = subprocess.run(
+    proc = _git_proc(
         ["git", *GIT_SAFE_CONFIG, "-C", str(root), *args],
         capture_output=True,
         check=False,
@@ -151,6 +169,14 @@ def _git(root: Path, *args: str) -> str:
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
 _FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0)
 _READ_CHUNK = 1 << 20
+#: Seconds one fingerprint git call may take before the run refuses (#2227).
+#: Measured 2026-12-24: the slowest single call over a 150,000-file checkout was
+#: 12.3 s with 16 competing CPU-bound processes (10.2 s with cold caches), and
+#: 0.07 s on this repository. A FIFO where git expects a file (CHERRY_PICK_HEAD,
+#: REVERT_HEAD, index, config, info/exclude, sequencer/todo, or a FIFO a
+#: submodule's config include names) makes git itself wait forever; this bound
+#: turns that into a refusal that names itself.
+GIT_TIMEOUT_SECONDS = 120
 
 
 class _NotRegularFile(Exception):
@@ -302,13 +328,21 @@ def _hash_entry_at(digest: Any, dir_fd: int, name: bytes) -> None:
             fst = os.fstat(fd)
             if not stat.S_ISREG(fst.st_mode) or (fst.st_dev, fst.st_ino) != (st.st_dev, st.st_ino):
                 raise Refused("source checkout file was replaced while it was read")
-            chunks: list[bytes] = []
+            # The same bytes _frame(b"FILE", data) would hash, streamed: the
+            # length comes from fstat and must match what was read.
+            digest.update(len(b"FILE").to_bytes(8, "big") + b"FILE")
+            digest.update(fst.st_size.to_bytes(8, "big"))
+            seen = 0
             while True:
                 chunk = os.read(fd, _READ_CHUNK)
                 if not chunk:
                     break
-                chunks.append(chunk)
-            _frame(digest, b"FILE", b"".join(chunks))
+                seen += len(chunk)
+                if seen > fst.st_size:
+                    break
+                digest.update(chunk)
+            if seen != fst.st_size:
+                raise Refused("source checkout file changed size while it was read")
         except OSError:
             raise Refused("source checkout contains unreadable file") from None
         finally:
@@ -375,13 +409,28 @@ def _walk_fail_closed(_err: OSError) -> None:
 
 
 
+def _is_valid_ref_name(text: bytes) -> bool:
+    """Whether git's files backend would read ``text`` as a symbolic ref's target.
+
+    Git treats a symlinked ref as symbolic only when its link text starts with
+    ``refs/`` AND passes check_refname_format; otherwise it follows the link and
+    reads the target's bytes (refs/files-backend.c), so a prefix alone is not
+    enough (Codex #2227 pass 1).
+    """
+    proc = _git_proc(
+        ["git", *GIT_SAFE_CONFIG, "check-ref-format", os.fsdecode(text)],
+        capture_output=True, env=_git_env(), check=False,
+    )
+    return proc.returncode == 0
+
+
 def _read_git_entry(path: Path, what: str) -> tuple[str, bytes]:
     """A git-dir file as ``(kind, bytes)``: ``absent``, ``file`` or ``link`` (#2227).
 
     Never blocks and never follows: a regular file is read whole (git writes
     some root refs, FETCH_HEAD above all, with one line per fetched ref, so no
     size cap). A symlink is returned by its link text and only when that text
-    is a ref name (``refs/...``), the symbolic ref git itself may write under
+    is a valid ref name under ``refs/``, the symbolic ref git itself may write under
     core.preferSymlinkRefs; git would follow any other link to its target, so
     one refuses rather than be bound by text while its target moves. A FIFO,
     socket or device refuses instead of hanging.
@@ -397,7 +446,7 @@ def _read_git_entry(path: Path, what: str) -> tuple[str, bytes]:
             st = os.stat(name, dir_fd=fd, follow_symlinks=False)
             if stat.S_ISLNK(st.st_mode):
                 text = os.fsencode(os.readlink(name, dir_fd=fd))
-                if text.startswith(b"refs/"):
+                if text.startswith(b"refs/") and _is_valid_ref_name(text):
                     return "link", text
                 raise Refused(f"the source checkout's {what} is a symlink to something other than a ref") from None
         except FileNotFoundError:
@@ -435,7 +484,7 @@ def _ignored_rel_paths(root: Path, rel_paths: list[str]) -> set[str]:
     # Prefix with "./" so leading ":" names (e.g. ":(notes)archive") are treated
     # literally; git check-ignore rejects --literal-pathspecs on every path.
     payload = b"\0".join(os.fsencode(f"./{p}") for p in rel_paths) + b"\0"
-    proc = subprocess.run(
+    proc = _git_proc(
         ["git", *GIT_SAFE_CONFIG, "-C", str(root), "check-ignore", "--stdin", "-z"],
         input=payload,
         capture_output=True,
@@ -445,6 +494,14 @@ def _ignored_rel_paths(root: Path, rel_paths: list[str]) -> set[str]:
     if proc.returncode not in (0, 1):
         raise Refused("git check-ignore failed during source checkout observation")
     return {os.fsdecode(p).removeprefix("./").rstrip("/") for p in proc.stdout.split(b"\0") if p}
+
+
+def _probe_head_at(git_fd: int) -> bool:
+    """True when ``HEAD`` in the open git dir is a readable regular file; never follows or blocks."""
+    try:
+        return _read_regular_at(git_fd, b"HEAD", prefix=1) is not None
+    except _NotRegularFile:
+        return False
 
 
 def _probe_head(git_dir: Path) -> bool:
@@ -460,72 +517,104 @@ def _probe_head(git_dir: Path) -> bool:
         os.close(fd)
 
 
-def _is_nested_git_repo(directory: Path) -> bool:
-    """Return True only when directory is a verified nested Git repo boundary."""
-    git_entry = directory / ".git"
+def _is_nested_git_repo(root: Path, root_fd: int, rel: str) -> bool:
+    """Return True only when ``rel`` (under the checkout root) is a verified nested repository.
+
+    Every path inside the checkout is opened beneath ``root_fd``, one component
+    at a time without following links (#2227), so a directory swapped for a
+    symlink mid-walk cannot steer the probe outside the checkout. A ``.git``
+    FILE names its git dir by path; that target is where git itself would go
+    for the nested repository, so it is probed there (HEAD only, never
+    following its final link and never blocking) and then git confirms it.
+    """
+    parent, outcome, name = _open_parent_beneath(root_fd, _rel_components(rel))
+    if parent is None:
+        return False
     try:
-        st = os.lstat(git_entry)
-    except FileNotFoundError:
-        return False
-    except OSError as exc:
-        if exc.errno == errno.ENOTDIR:
-            return False
-        raise Refused("source checkout contains unreadable directory") from None
-
-    # Never follow .git symlinks when checking nested repository boundaries.
-    if stat.S_ISLNK(st.st_mode):
-        return False
-
-    if stat.S_ISDIR(st.st_mode):
-        if not _probe_head(git_entry):
-            return False
-    elif stat.S_ISREG(st.st_mode):
-        parent_fd = _open_dir(directory)
-        if parent_fd is None:
+        if outcome != "ok":
             return False
         try:
-            raw_or_none = _read_regular_at(parent_fd, b".git", prefix=4097)
-        except _NotRegularFile:
-            return False
-        finally:
-            os.close(parent_fd)
-        if raw_or_none is None:
-            return False
-        raw = raw_or_none
-        if len(raw) > 4096 or not raw.startswith(b"gitdir: "):
-            return False
-        lines = raw.splitlines()
-        if len(lines) != 1:
-            return False
-        # Preserve exact path after "gitdir: " (do not strip trailing whitespace).
-        raw_target = lines[0][len(b"gitdir: ") :]
-        if not raw_target or b"\x00" in raw_target:
-            return False
-        try:
-            target_path = Path(os.fsdecode(raw_target))
-        except ValueError:
-            return False
-        if not target_path.is_absolute():
-            target_path = directory / target_path
-        try:
-            target_st = os.stat(target_path)
+            dir_fd = os.open(name, _DIR_FLAGS, dir_fd=parent)
         except FileNotFoundError:
             return False
         except OSError as exc:
-            if exc.errno in (errno.ENOTDIR, errno.ENAMETOOLONG):
+            if exc.errno in (errno.ELOOP, errno.ENOTDIR):
                 return False
-            raise Refused("source checkout contains unreadable git metadata") from None
-        if not stat.S_ISDIR(target_st.st_mode):
+            raise Refused("source checkout contains unreadable directory") from None
+    finally:
+        os.close(parent)
+    directory = root / rel
+    try:
+        try:
+            st = os.stat(b".git", dir_fd=dir_fd, follow_symlinks=False)
+        except FileNotFoundError:
             return False
-        if not _probe_head(target_path):
+        except OSError as exc:
+            if exc.errno == errno.ENOTDIR:
+                return False
+            raise Refused("source checkout contains unreadable directory") from None
+
+        # Never follow .git symlinks when checking nested repository boundaries.
+        if stat.S_ISLNK(st.st_mode):
             return False
-    else:
-        return False
+        if stat.S_ISDIR(st.st_mode):
+            try:
+                git_fd = os.open(b".git", _DIR_FLAGS, dir_fd=dir_fd)
+            except FileNotFoundError:
+                return False
+            except OSError as exc:
+                if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                    return False
+                raise Refused("source checkout contains unreadable git metadata") from None
+            try:
+                if not _probe_head_at(git_fd):
+                    return False
+            finally:
+                os.close(git_fd)
+        elif stat.S_ISREG(st.st_mode):
+            try:
+                raw_or_none = _read_regular_at(dir_fd, b".git", prefix=4097)
+            except _NotRegularFile:
+                return False
+            if raw_or_none is None:
+                return False
+            raw = raw_or_none
+            if len(raw) > 4096 or not raw.startswith(b"gitdir: "):
+                return False
+            lines = raw.splitlines()
+            if len(lines) != 1:
+                return False
+            # Preserve exact path after "gitdir: " (do not strip trailing whitespace).
+            raw_target = lines[0][len(b"gitdir: ") :]
+            if not raw_target or b"\x00" in raw_target:
+                return False
+            try:
+                target_path = Path(os.fsdecode(raw_target))
+            except ValueError:
+                return False
+            if not target_path.is_absolute():
+                target_path = directory / target_path
+            try:
+                target_st = os.stat(target_path)
+            except FileNotFoundError:
+                return False
+            except OSError as exc:
+                if exc.errno in (errno.ENOTDIR, errno.ENAMETOOLONG):
+                    return False
+                raise Refused("source checkout contains unreadable git metadata") from None
+            if not stat.S_ISDIR(target_st.st_mode):
+                return False
+            if not _probe_head(target_path):
+                return False
+        else:
+            return False
+    finally:
+        os.close(dir_fd)
 
     # Authoritatively verify via Git itself (rejects dummy HEAD-only dirs,
     # invalid HEAD contents, and non-repo targets).
-    proc = subprocess.run(
-        ["git", *GIT_SAFE_CONFIG, "rev-parse", "--resolve-git-dir", os.path.abspath(str(git_entry))],
+    proc = _git_proc(
+        ["git", *GIT_SAFE_CONFIG, "rev-parse", "--resolve-git-dir", os.path.abspath(str(directory / ".git"))],
         capture_output=True,
         check=False,
         env=_git_env(),
@@ -546,6 +635,16 @@ def _non_ignored_worktree_dirs(root: Path) -> list[str]:
     #2227).
     """
     submodules = _gitlink_paths(root)
+    root_fd = _open_dir(root)
+    if root_fd is None:
+        raise Refused("the source checkout disappeared while it was fingerprinted")
+    try:
+        return _walk_non_ignored_dirs(root, root_fd, submodules)
+    finally:
+        os.close(root_fd)
+
+
+def _walk_non_ignored_dirs(root: Path, root_fd: int, submodules: set[str]) -> list[str]:
     kept: list[str] = []
     frontier: list[Path] = [root]
     while frontier:
@@ -574,7 +673,7 @@ def _non_ignored_worktree_dirs(root: Path) -> list[str]:
         for full, rel in candidates:
             if rel in ignored:
                 continue
-            if _is_nested_git_repo(full):
+            if _is_nested_git_repo(root, root_fd, rel):
                 continue
             kept.append(rel)
             next_frontier.append(full)
@@ -667,6 +766,36 @@ def _scoped_config(root: Path, own_branch: str | None) -> bytes:
     return b"\0".join(kept)
 
 
+def _hash_inside_link_target(digest: Any, label: bytes, link: Path, inside: tuple[Path, ...]) -> None:
+    """Bind a symlink's target bytes when the target is inside the repository.
+
+    Git follows the link, so its link text alone would miss a change at the
+    target. A target outside the repository is bound by the link text the
+    caller already hashed and is never read (#2227 ruling c: hooks, and the
+    object-substitution files under the same rule). A dangling link reads as
+    absent; a non-regular target never blocks.
+    """
+    try:
+        target = link.resolve(strict=True)
+    except (OSError, RuntimeError):  # RuntimeError: a symlink loop on Python 3.11
+        _frame(digest, label, b"absent")
+        return
+    if not any(target.is_relative_to(top) for top in inside):
+        return
+    fd = _open_dir(target.parent)
+    if fd is None:
+        _frame(digest, label, b"absent")
+        return
+    try:
+        try:
+            data = _read_regular_at(fd, os.fsencode(target.name), limit=16 << 20)
+        except _NotRegularFile:
+            data = b"<not a regular file>"
+    finally:
+        os.close(fd)
+    _frame(digest, label, b"absent" if data is None else b"file\0" + data)
+
+
 def _hash_hooks(digest: Any, root: Path, inside: tuple[Path, ...]) -> None:
     """The hooks directory git would run for this checkout, asked of git.
 
@@ -683,7 +812,7 @@ def _hash_hooks(digest: Any, root: Path, inside: tuple[Path, ...]) -> None:
     _frame(digest, b"HOOKS_DIR_ENTRY", _entry_shape(hooks))
     try:
         resolved = hooks.resolve(strict=True)
-    except OSError:
+    except (OSError, RuntimeError):
         return  # absent or dangling: its path and shape are bound above
     if not resolved.is_dir() or not any(resolved.is_relative_to(top) for top in inside):
         return
@@ -692,26 +821,10 @@ def _hash_hooks(digest: Any, root: Path, inside: tuple[Path, ...]) -> None:
     for dirpath, _dirnames, filenames in os.walk(resolved, followlinks=False, onerror=_walk_fail_closed):
         for name in sorted(filenames):
             link = Path(dirpath) / name
-            if not link.is_symlink():
-                continue
-            try:
-                target = link.resolve(strict=True)
-            except OSError:
-                continue  # dangling: its link text is already bound
-            if not any(target.is_relative_to(top) for top in inside):
-                continue
-            fd = _open_dir(target.parent)
-            if fd is None:
-                continue
-            try:
-                try:
-                    data = _read_regular_at(fd, os.fsencode(target.name), limit=16 << 20)
-                except _NotRegularFile:
-                    data = b"<not a regular file>"
-            finally:
-                os.close(fd)
-            label = os.fsencode("HOOK_TARGET:" + os.path.relpath(link, resolved))
-            _frame(digest, label, b"absent" if data is None else b"file\0" + data)
+            if link.is_symlink():
+                _hash_inside_link_target(
+                    digest, os.fsencode("HOOK_TARGET:" + os.path.relpath(link, resolved)), link, inside
+                )
 
 
 def _root_ref_values(root: Path, git_dir: Path) -> list[tuple[bytes, bytes]]:
@@ -750,7 +863,11 @@ def _initialized_submodules(root: Path) -> list[str]:
         if not (sub / ".git").exists() or sub.is_symlink():
             continue
         proc = _run_git(sub, ("rev-parse", "--show-toplevel"), ok=(0, 128))
-        if proc.returncode == 0 and Path(os.fsdecode(proc.stdout.removesuffix(b"\n"))) == sub.resolve():
+        try:
+            resolved = sub.resolve()
+        except (OSError, RuntimeError):  # RuntimeError: a symlink loop on Python 3.11
+            raise Refused(f"cannot resolve the source checkout's submodule {rel}") from None
+        if proc.returncode == 0 and Path(os.fsdecode(proc.stdout.removesuffix(b"\n"))) == resolved:
             paths.append(rel)
     return paths
 
@@ -763,11 +880,14 @@ def _steering(digest: Any, root: Path, own_branch: str | None, inside: tuple[Pat
         _hash_path_entry(digest, f"INFO:{name}", _git_path(root, name))
 
 
-def _substitution(digest: Any, root: Path) -> None:
+def _substitution(digest: Any, root: Path, inside: tuple[Path, ...]) -> None:
     """What substitutes objects or history, so changes the reviewed base..HEAD diff."""
     _frame(digest, b"REPLACE", _git_bytes(root, "for-each-ref", "--format=%(objectname) %(refname)", "refs/replace/"))
     for name in ("objects/info/alternates", "objects/info/http-alternates", "info/grafts", "shallow"):
-        _hash_path_entry(digest, f"SUBST:{name}", _git_path(root, name))
+        path = _git_path(root, name)
+        _hash_path_entry(digest, f"SUBST:{name}", path)
+        if path.is_symlink():
+            _hash_inside_link_target(digest, os.fsencode(f"SUBST_TARGET:{name}"), path, inside)
 
 
 def _own_gitdir(digest: Any, git_dir: Path, common: Path) -> None:
@@ -826,7 +946,7 @@ def _submodule_digest(root: Path, inside: tuple[Path, ...], depth: int) -> bytes
         _frame(digest, b"SUB_HEAD", os.fsencode(f"{head} {head_ref}"))
         _frame(digest, b"SUB_STATUS", _git_bytes(sub, "status", "--porcelain=v1", "-z", "--untracked-files=all"))
         _steering(digest, sub, own_branch, inside + (sub_git_dir,))
-        _substitution(digest, sub)
+        _substitution(digest, sub, inside + (sub_git_dir,))
         _frame(digest, b"SUB_NESTED", _submodule_digest(sub, inside, depth + 1))
     return digest.digest()
 
@@ -889,7 +1009,7 @@ def source_fingerprint(root: Path) -> dict[str, Any]:
     for ref_dir in _PER_WORKTREE_REF_DIRS:
         _hash_tree(refs, f"REFS:{ref_dir}", _git_path(root, ref_dir))
     substitution = hashlib.sha256()
-    _substitution(substitution, root)
+    _substitution(substitution, root, inside)
     config = hashlib.sha256()
     _frame(config, b"CONFIG", _scoped_config(root, own_branch))
     # The files' kind, mode and link text (never their bytes, whose released keys

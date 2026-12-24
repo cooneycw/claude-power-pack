@@ -93,7 +93,9 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
    modes, bytes) are fingerprinted before and after; any difference refuses.
    This is a snapshot-integrity rule, not proof that agy wrote nothing: it
    cannot see a write to an existing ignored file, and a concurrent edit by the
-   user refuses exactly as a child write would.
+   user refuses exactly as a child write would. Reads are path-safe, never
+   block, and every git call is bounded, exactly as
+   [claude-run](claude-run.md) layer 4 describes: it is the same code.
 
    **What the source fingerprint claims (#2227, design B).** Both runners call
    one implementation, `lib/source_fingerprint.py`, verified by digest before
@@ -120,7 +122,9 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
        like) by stored value and exact name, and its per-worktree refs
        (`refs/bisect/`, `refs/worktree/`, `refs/rewritten/`).
      - `substitution` - `refs/replace/*` by value, `objects/info/alternates` and
-       `http-alternates`, `info/grafts`, `shallow`.
+       `http-alternates`, `info/grafts`, `shallow`. One that is a symlink is
+       bound by its link text and, when the target is inside the repository, by
+       the target's bytes (git reads through the link).
      - `config` - local and worktree-scope config with includes, as git
        evaluates it for this checkout (`config --list --show-scope`), minus
        `branch.<other>.*`; `info/attributes`, `info/exclude` and
@@ -153,7 +157,8 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
        this checkout's hooks directory and bound.
      - `embedded .git` - an untracked embedded repository's own store.
      - `outside hook targets` - a hook symlink's target outside the repository
-       is bound by link text and never read.
+       is bound by link text and never read; a symlinked object-substitution
+       file follows the same rule.
    - **The named consequence:** a sandbox-escaped write that plants a sibling
      worktree's hook, rewrites another branch, or edits `rr-cache`, the LFS
      store or another checkout's state is NOT detected. Those steer another
