@@ -79,7 +79,7 @@ def source_template(tmp_path_factory):
     for name in [*(f"lib/host_update/{n}.py" for n in names), "lib/skill_command_builder.py",
                  "lib/antigravity_skills.py", "lib/antigravity_mcp.py", "lib/antigravity_commands.py",
                  "lib/qwen_skills.py", "lib/qwen_commands.py",
-                 "scripts/cpp-host-update.py", ".claude/commands/cpp/update.md"]:
+                 "scripts/codex-skill-sync.py", "scripts/cpp-host-update.py", ".claude/commands/cpp/update.md"]:
         target = source / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes((ROOT / name).read_bytes())
@@ -192,6 +192,7 @@ def test_prefix_alias_refused_before_source_git(source, tmp_path, monkeypatch, p
     outside.mkdir()
     sentinel = outside / "do-not-read"
     sentinel.write_bytes(b"preserve")
+    before = files(outside)
     link = home / prefix
     link.parent.mkdir(parents=True, exist_ok=True)
     link.symlink_to(outside, target_is_directory=True)
@@ -204,7 +205,7 @@ def test_prefix_alias_refused_before_source_git(source, tmp_path, monkeypatch, p
     monkeypatch.setattr("lib.host_update.driver._source_git", forbidden)
     result = refresh(adapter, req)
     assert result.exit_code == 1 and result.after.state == "unmanaged"
-    assert files(outside) == {"do-not-read": (b"preserve", 0o644)}
+    assert files(outside) == before
 
 
 @pytest.mark.parametrize("changed", [False, True])

@@ -32,7 +32,14 @@ def _codex_module(name, code):
 
 
 def _assert_generator_parity(pinned, candidate, output):
-    assert pinned.main(["--write", "--output-root", str(output / "pinned")]) == 0
+    # Immutable historical generator predates #2213 mode normalization and runs
+    # under 0o022; the current candidate runs under the caller's active umask
+    # and must match exact 0644/0755 modes.
+    previous = os.umask(0o022)
+    try:
+        assert pinned.main(["--write", "--output-root", str(output / "pinned")]) == 0
+    finally:
+        os.umask(previous)
     assert candidate.main(["--write", "--output-root", str(output / "candidate")]) == 0
     actual, expected = _codex_inventory(output / "candidate"), _codex_inventory(output / "pinned")
     assert actual and actual == expected
@@ -48,6 +55,35 @@ def test_same_inputs_two_generators_and_changed_transform(tmp_path, monkeypatch,
     pinned = _codex_module("pi_pinned_generator", pinned_code)
     candidate = _codex_module("pi_candidate_generator", (ROOT / "scripts/codex-skill-sync.py").read_bytes())
     assert pinned.REPO_ROOT == candidate.REPO_ROOT == ROOT
+    # Immutable historical generator copies source modes verbatim via
+    # shutil.copymode; feed it canonical 0644/0755 scripts derived from the git
+    # index when available (falling back to st_mode & 0o111), while keeping the
+    # current candidate pointed directly at ROOT under the parameterized mask.
+    git_exec_modes: dict[str, bool] = {}
+    if (ROOT / ".git").exists() and shutil.which("git") is not None:
+        from lib.disposable_git import isolated_git_environment
+
+        listed = subprocess.run(
+            ["git", "-c", "core.fsmonitor=false", "-c", f"safe.directory={ROOT}",
+             "-C", str(ROOT), "ls-files", "-s", "-z", "--", "scripts"],
+            env=isolated_git_environment(), capture_output=True, check=False,
+        )
+        if listed.returncode == 0:
+            for entry in listed.stdout.split(b"\0"):
+                if not entry or b"\t" not in entry:
+                    continue
+                meta_b, rel_b = entry.split(b"\t", 1)
+                parts_b = meta_b.split()
+                if len(parts_b) >= 3 and parts_b[2] == b"0":
+                    git_exec_modes[os.fsdecode(rel_b)] = parts_b[0] == b"100755"
+    pinned_scripts = tmp_path / "pinned-scripts"
+    shutil.copytree(ROOT / "scripts", pinned_scripts, symlinks=True)
+    for item in pinned_scripts.rglob("*"):
+        if not item.is_symlink() and item.is_file():
+            rel = "scripts/" + item.relative_to(pinned_scripts).as_posix()
+            is_exec = git_exec_modes[rel] if rel in git_exec_modes else bool(item.stat().st_mode & 0o111)
+            item.chmod(0o755 if is_exec else 0o644)
+    monkeypatch.setattr(pinned, "SCRIPTS_ROOT", pinned_scripts)
     previous_mask = os.umask(mask)
     try:
         actual = _assert_generator_parity(pinned, candidate, tmp_path / "good")

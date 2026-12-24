@@ -1789,11 +1789,11 @@
         420
       ],
       "candidate": [
-        "1510c4c3a30f1530eb0597b375af2ed6e72670c080119dc0f02bc475975b2b1f",
+        "ff26be0fc564468590976d29a260e395801111c0aea2e170fa8ab6b2bc81a428",
         420
       ],
-      "source_commit": "c2563e7d66ddbd965fe9fc8b22151c68cf351271",
-      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
+      "source_commit": "8723f9f0383d2fd230b87d3e4ebc56c8958ad332",
+      "reason": "issue #2213: umask 0002 mode normalization in scripts/codex-skill-sync.py and lib/host_update/host.py"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1822,11 +1822,11 @@
         493
       ],
       "candidate": [
-        "f459e5f68226ee88104cdd9693ca4ce12277a05abc9326d43b22c0da6b5003cd",
+        "197fb87d9fcaaabc05a86fecdb7a6ce78147f674cba4b53207fcee0f7c1f9fba",
         493
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "source_commit": "8723f9f0383d2fd230b87d3e4ebc56c8958ad332",
+      "reason": "issue #2213: umask 0002 mode normalization in scripts/codex-skill-sync.py and lib/host_update/host.py"
     },
     "flow-auto/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -1867,11 +1867,11 @@
         493
       ],
       "candidate": [
-        "0fada7c25ddacebbd2fb1c73c6b7a43b1830dcbbc72023c1b9cd297e3f888761",
+        "f3311a4bd4e54a7e472b56f4f34b295173f746c6ee5da2197433249e05cb8a45",
         493
       ],
-      "source_commit": "c2563e7d66ddbd965fe9fc8b22151c68cf351271",
-      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
+      "source_commit": "4686d431b4d62cd6370169aad260c9b686db9127",
+      "reason": "Approved #2148 flow-finish-gate.sh Python import-path isolation mirrored into Codex skills after merging origin/main (bd446942); checksum rows derived from the same umask 022 Make build."
     },
     "flow-auto/scripts/flow-plan-record.py": {
       "baseline": [
@@ -1921,11 +1921,11 @@
     "flow-auto/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
       "candidate": [
-        "fb816d906c91c5d446ac10c43b66106cac0a9995c920348305a9b675918a0ee0",
+        "c32c4fc3ea74ba763e7711ae382a163cd0e683aa6819c37bd0787b704d183e95",
         493
       ],
-      "source_commit": "c2563e7d66ddbd965fe9fc8b22151c68cf351271",
-      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
+      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
+      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
     },
     "flow-auto/scripts/gh-pr-merge.sh": {
       "baseline": [
@@ -2044,11 +2044,11 @@
         420
       ],
       "candidate": [
-        "685671f22dabd96e5faca5d27dc18ac5f0e631e304f21184864fa78492c1daa8",
+        "b04a7b3f2290b999d1791d35c9940d7228ca4b5d9daf1c473ed1191d2856e490",
         420
       ],
-      "source_commit": "c2563e7d66ddbd965fe9fc8b22151c68cf351271",
-      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
+      "source_commit": "80355f5c76176b36a65bf4cae979ba2db1f5737d",
+      "reason": "Approved #2192/#2206 gate-tmp.sh sizing and python3 -I isolation mirrored into Codex skills after merging origin/main (499b9f8c, #2205 + #2148); checksum rows derived from a fresh umask 022 clone Make build."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2077,11 +2077,11 @@
         493
       ],
       "candidate": [
-        "0fada7c25ddacebbd2fb1c73c6b7a43b1830dcbbc72023c1b9cd297e3f888761",
+        "f3311a4bd4e54a7e472b56f4f34b295173f746c6ee5da2197433249e05cb8a45",
         493
       ],
-      "source_commit": "c2563e7d66ddbd965fe9fc8b22151c68cf351271",
-      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
+      "source_commit": "4686d431b4d62cd6370169aad260c9b686db9127",
+      "reason": "Approved #2148 flow-finish-gate.sh Python import-path isolation mirrored into Codex skills after merging origin/main (bd446942); checksum rows derived from the same umask 022 Make build."
     },
     "flow-check/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2167,20 +2167,20 @@
     "flow-doctor/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "b2718a7ef744d6207745fd040b169bbbe51ba5b7b443c95bd22d5ad2b0704add",
+        "da1d94098dc225bbc1c1e7f9726159630b1abfb16974d4baa05d1a29e977bb49",
         420
       ],
-      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
-      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
+      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
+      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
     },
     "flow-doctor/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "dad9d46a307ad60818c89feb7170e4d1ea47ce30b4f2c127d9c1ebc5a28d29a8",
+        "488927c91f8a301c29b873e4a533838b84693b852c8e17634ce6c3731c36aff0",
         420
       ],
-      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
-      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
+      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
+      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
     },
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
@@ -2539,11 +2539,11 @@
         420
       ],
       "candidate": [
-        "5781093df2fe7115bc8d967f06b5d5059f537cae56aa92b01281dc346c4cd855",
+        "6d74e2fbacaf6af0dafd00cd0d10469f2a7a90e2d94848017f300933359839f5",
         420
       ],
-      "source_commit": "c2563e7d66ddbd965fe9fc8b22151c68cf351271",
-      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
+      "source_commit": "8723f9f0383d2fd230b87d3e4ebc56c8958ad332",
+      "reason": "issue #2213: umask 0002 mode normalization in scripts/codex-skill-sync.py and lib/host_update/host.py"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2551,11 +2551,11 @@
         493
       ],
       "candidate": [
-        "f459e5f68226ee88104cdd9693ca4ce12277a05abc9326d43b22c0da6b5003cd",
+        "197fb87d9fcaaabc05a86fecdb7a6ce78147f674cba4b53207fcee0f7c1f9fba",
         493
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "source_commit": "8723f9f0383d2fd230b87d3e4ebc56c8958ad332",
+      "reason": "issue #2213: umask 0002 mode normalization in scripts/codex-skill-sync.py and lib/host_update/host.py"
     },
     "flow-finish/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2584,11 +2584,11 @@
         493
       ],
       "candidate": [
-        "0fada7c25ddacebbd2fb1c73c6b7a43b1830dcbbc72023c1b9cd297e3f888761",
+        "f3311a4bd4e54a7e472b56f4f34b295173f746c6ee5da2197433249e05cb8a45",
         493
       ],
-      "source_commit": "c2563e7d66ddbd965fe9fc8b22151c68cf351271",
-      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
+      "source_commit": "4686d431b4d62cd6370169aad260c9b686db9127",
+      "reason": "Approved #2148 flow-finish-gate.sh Python import-path isolation mirrored into Codex skills after merging origin/main (bd446942); checksum rows derived from the same umask 022 Make build."
     },
     "flow-finish/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2716,11 +2716,11 @@
         420
       ],
       "candidate": [
-        "4c28444764d21339bd7a7d74f2c8a1de1c453ca713eb4af47b67993f7fc792fb",
+        "2ece3695f673bbc314741e67a46f63e2ffe27cc6e372b3067b764a4f8bba1865",
         420
       ],
-      "source_commit": "c2563e7d66ddbd965fe9fc8b22151c68cf351271",
-      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
+      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
+      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2749,11 +2749,11 @@
         493
       ],
       "candidate": [
-        "0fada7c25ddacebbd2fb1c73c6b7a43b1830dcbbc72023c1b9cd297e3f888761",
+        "f3311a4bd4e54a7e472b56f4f34b295173f746c6ee5da2197433249e05cb8a45",
         493
       ],
-      "source_commit": "c2563e7d66ddbd965fe9fc8b22151c68cf351271",
-      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
+      "source_commit": "4686d431b4d62cd6370169aad260c9b686db9127",
+      "reason": "Approved #2148 flow-finish-gate.sh Python import-path isolation mirrored into Codex skills after merging origin/main (bd446942); checksum rows derived from the same umask 022 Make build."
     },
     "flow-merge/scripts/flow-worktree-claim.sh": {
       "baseline": [
@@ -2779,11 +2779,11 @@
     "flow-merge/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
       "candidate": [
-        "fb816d906c91c5d446ac10c43b66106cac0a9995c920348305a9b675918a0ee0",
+        "c32c4fc3ea74ba763e7711ae382a163cd0e683aa6819c37bd0787b704d183e95",
         493
       ],
-      "source_commit": "c2563e7d66ddbd965fe9fc8b22151c68cf351271",
-      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
+      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
+      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
     },
     "flow-merge/scripts/gh-pr-merge.sh": {
       "baseline": [
@@ -2872,20 +2872,20 @@
     "flow-repair/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "b2718a7ef744d6207745fd040b169bbbe51ba5b7b443c95bd22d5ad2b0704add",
+        "da1d94098dc225bbc1c1e7f9726159630b1abfb16974d4baa05d1a29e977bb49",
         420
       ],
-      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
-      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
+      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
+      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
     },
     "flow-repair/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "dad9d46a307ad60818c89feb7170e4d1ea47ce30b4f2c127d9c1ebc5a28d29a8",
+        "488927c91f8a301c29b873e4a533838b84693b852c8e17634ce6c3731c36aff0",
         420
       ],
-      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
-      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
+      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
+      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
     },
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
