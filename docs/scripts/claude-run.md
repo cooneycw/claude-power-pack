@@ -142,6 +142,27 @@ rate-limit exhaustion refuses by name (`claude quota or rate limit is exhausted
 on this host; wait for reset or check usage, then retry`), and generic non-zero
 exits emit only closed fixed diagnostics (`raw stderr omitted`).
 
+The quota classifier (`_classify_stream_auth_or_quota`) reads exactly these
+stream keys, each still validated by the closed classifier: on a `result` event
+`error`, `result` (only when `is_error` is `true`) and the `errors` list; on an
+`assistant` event `error`. It never reads a `rate_limit_event`.
+
+### Stream drift is observable, not blocking (#2220)
+
+By owner direction (2026-12-23, accepted risk R1, #2220), drift in a frame
+nothing reads warns instead of refusing. A `rate_limit_event` must still carry a
+non-empty `uuid`, a dict `rate_limit_info` and the session's `session_id`, or the
+run refuses. Beyond those required keys, an unrecognised top-level key, a
+malformed optional `written_at`, or a `rate_limit_info` shape outside the
+recorded allowlist (#2105, #2205) is ignored and named in one stderr line:
+`CLAUDE_RUN_WARNING: claude rate_limit_event carries unrecognised fields
+(ignored): <names>`, or `CLAUDE_RUN_WARNING: claude rate_limit_info has an
+unrecognised shape (ignored): <detail>`. Key names are sanitized (at most 64
+characters of `[A-Za-z0-9_.-]`, anything else shown as `<unrecognised>`); values
+are never printed, and nothing reaches stdout or the packet. Unknown event
+TYPES, unknown tools and unparseable streams still refuse: a new event type
+could carry tool activity, so it is not drift.
+
 ## Counter-model receipt integration
 
 `/claude:ask` runs with `--no-session-persistence`. `/claude:code_review`

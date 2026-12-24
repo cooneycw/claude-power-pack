@@ -1,1 +1,0 @@
-{"case":"version-mismatch","scenario":{"version":"@next_patch"},"refusal":"'@next_patch' is not in measured versions (@measured_set)"}
