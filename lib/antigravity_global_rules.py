@@ -525,6 +525,15 @@ def check(
     if selected == "no":
         notes.append("Antigravity global rules explicitly unselected (--selected no).")
         return make("not-applicable", EXIT_NA)
+    if selected == "unknown":
+        notes.append(
+            "Antigravity selection/ownership is unknown (--selected unknown); "
+            "refusing to classify as absent or not-applicable."
+        )
+        return make("unknown", EXIT_UNKNOWN)
+    if selected not in ("auto", "yes"):
+        notes.append(f"invalid Antigravity selection value {selected!r}.")
+        return make("unknown", EXIT_UNKNOWN)
 
     home_err = _check_home_not_symlink(base_home)
     if home_err is not None:
@@ -674,6 +683,14 @@ def write(
     if selected == "no":
         notes.append("Antigravity global rules explicitly unselected (--selected no); nothing written.")
         return make("not-applicable", EXIT_NA)
+    if selected == "unknown":
+        notes.append(
+            "Antigravity selection/ownership is unknown (--selected unknown); nothing written."
+        )
+        return make("unknown", EXIT_UNKNOWN)
+    if selected not in ("auto", "yes"):
+        notes.append(f"invalid Antigravity selection value {selected!r}; nothing written.")
+        return make("unknown", EXIT_UNKNOWN)
 
     home_err = _check_home_not_symlink(base_home)
     if home_err is not None:

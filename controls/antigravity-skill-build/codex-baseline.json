@@ -2098,11 +2098,11 @@
         420
       ],
       "candidate": [
-        "314e019105fe736a5dd08790748c68adb34d63dcab230752f29fac2b249c8775",
+        "29a7547a527f0e964c9a4caae10dcd71544b181276dc90fe60327529f662f3e2",
         420
       ],
-      "source_commit": "f8f3458cb131ccc76ab603647be412bf1838b76e",
-      "reason": "issue #2176 Pass 2 review fixes: distinct measured AGY ancestry provenance in flow-wave-registry.sh and flow-wave-mailbox.sh"
+      "source_commit": "fbfd4c0c9f1eea59043e08d76ad02393c3803b94",
+      "reason": "issue #2163: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} on origin/main 7d91b89b"
     },
     "flow-cleanup/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2134,11 +2134,11 @@
         493
       ],
       "candidate": [
-        "7ac49ec6035b6c692b36eb084b5fa3fde78062837015c1f0a99c6fbb435b4259",
+        "782bd8ac5d62586a4a4df80e19f459bbf4e7f462b104928e92f51326fc9561d7",
         493
       ],
-      "source_commit": "f8f3458cb131ccc76ab603647be412bf1838b76e",
-      "reason": "issue #2176 Pass 2 review fixes: distinct measured AGY ancestry provenance in flow-wave-registry.sh and flow-wave-mailbox.sh"
+      "source_commit": "fbfd4c0c9f1eea59043e08d76ad02393c3803b94",
+      "reason": "issue #2163: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} on origin/main 7d91b89b"
     },
     "flow-cleanup/scripts/flow-worktree-claim.sh": {
       "baseline": [
@@ -2167,38 +2167,38 @@
     "flow-doctor/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "bd21bf5870996a8389944c5b26e9e84bbac00a8806b85d58f59b90508b1eee58",
+        "b2718a7ef744d6207745fd040b169bbbe51ba5b7b443c95bd22d5ad2b0704add",
         420
       ],
-      "source_commit": "16e170a95cbc8736faef0625d210ebe37c127f56",
-      "reason": "issue #2196: agy_run source fingerprint scoping, dirfd nofollow, submodule HEAD and refs/replace binding"
+      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
+      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
     },
     "flow-doctor/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "090952a4c269d2871964094cd1fa0fb7a68e667a175df3092fd6f25b9b90ec53",
+        "dad9d46a307ad60818c89feb7170e4d1ea47ce30b4f2c127d9c1ebc5a28d29a8",
         420
       ],
-      "source_commit": "16e170a95cbc8736faef0625d210ebe37c127f56",
-      "reason": "issue #2196: agy_run source fingerprint scoping, dirfd nofollow, submodule HEAD and refs/replace binding"
+      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
+      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
     },
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "8995c4d79999a827ac8ed1f84f37ad99c92b1bfd4810c533431b1e072289fc0e",
+        "cf55dbff7f778b43fa9d0a43e7639c0778157412626c94c44cd02a91f6cd553d",
         420
       ],
-      "source_commit": "345bc20df2a4a666302c405386f3d0d6f082f0a2",
-      "reason": "#2211 claude-run source fingerprint bound to what the review owns (lib/claude_run.py and its manifest); checksum rows derive from the same Make build."
+      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
+      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
     },
     "flow-doctor/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "15a7f6a06f9fa045e12db886bf04d0b3aa71726eecebfe51273c7a5c231b7dc2",
+        "6c80cd90089270da0bbd529c085b6e99527f1ee9e4a4e7b4ba4471fda31f98ca",
         420
       ],
-      "source_commit": "345bc20df2a4a666302c405386f3d0d6f082f0a2",
-      "reason": "#2211 claude-run source fingerprint bound to what the review owns (lib/claude_run.py and its manifest); checksum rows derive from the same Make build."
+      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
+      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2815,11 +2815,11 @@
         420
       ],
       "candidate": [
-        "1e4eb25ee3dcba060705ce91a68d038b744ccba4cfab92e7c95ca2fafefb66f4",
+        "bf59a76490a3cfd4aef661c9ef7b6ec90bbbdd137cf66b755e611f4bb4d421b1",
         420
       ],
-      "source_commit": "f8f3458cb131ccc76ab603647be412bf1838b76e",
-      "reason": "issue #2176 Pass 2 review fixes: distinct measured AGY ancestry provenance in flow-wave-registry.sh and flow-wave-mailbox.sh"
+      "source_commit": "fbfd4c0c9f1eea59043e08d76ad02393c3803b94",
+      "reason": "issue #2163: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} on origin/main 7d91b89b"
     },
     "flow-register/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2851,11 +2851,11 @@
         493
       ],
       "candidate": [
-        "7ac49ec6035b6c692b36eb084b5fa3fde78062837015c1f0a99c6fbb435b4259",
+        "782bd8ac5d62586a4a4df80e19f459bbf4e7f462b104928e92f51326fc9561d7",
         493
       ],
-      "source_commit": "f8f3458cb131ccc76ab603647be412bf1838b76e",
-      "reason": "issue #2176 Pass 2 review fixes: distinct measured AGY ancestry provenance in flow-wave-registry.sh and flow-wave-mailbox.sh"
+      "source_commit": "fbfd4c0c9f1eea59043e08d76ad02393c3803b94",
+      "reason": "issue #2163: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} on origin/main 7d91b89b"
     },
     "flow-repair/PROVENANCE.md": {
       "baseline": [
@@ -2872,38 +2872,38 @@
     "flow-repair/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "bd21bf5870996a8389944c5b26e9e84bbac00a8806b85d58f59b90508b1eee58",
+        "b2718a7ef744d6207745fd040b169bbbe51ba5b7b443c95bd22d5ad2b0704add",
         420
       ],
-      "source_commit": "16e170a95cbc8736faef0625d210ebe37c127f56",
-      "reason": "issue #2196: agy_run source fingerprint scoping, dirfd nofollow, submodule HEAD and refs/replace binding"
+      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
+      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
     },
     "flow-repair/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "090952a4c269d2871964094cd1fa0fb7a68e667a175df3092fd6f25b9b90ec53",
+        "dad9d46a307ad60818c89feb7170e4d1ea47ce30b4f2c127d9c1ebc5a28d29a8",
         420
       ],
-      "source_commit": "16e170a95cbc8736faef0625d210ebe37c127f56",
-      "reason": "issue #2196: agy_run source fingerprint scoping, dirfd nofollow, submodule HEAD and refs/replace binding"
+      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
+      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
     },
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "8995c4d79999a827ac8ed1f84f37ad99c92b1bfd4810c533431b1e072289fc0e",
+        "cf55dbff7f778b43fa9d0a43e7639c0778157412626c94c44cd02a91f6cd553d",
         420
       ],
-      "source_commit": "345bc20df2a4a666302c405386f3d0d6f082f0a2",
-      "reason": "#2211 claude-run source fingerprint bound to what the review owns (lib/claude_run.py and its manifest); checksum rows derive from the same Make build."
+      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
+      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
     },
     "flow-repair/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "15a7f6a06f9fa045e12db886bf04d0b3aa71726eecebfe51273c7a5c231b7dc2",
+        "6c80cd90089270da0bbd529c085b6e99527f1ee9e4a4e7b4ba4471fda31f98ca",
         420
       ],
-      "source_commit": "345bc20df2a4a666302c405386f3d0d6f082f0a2",
-      "reason": "#2211 claude-run source fingerprint bound to what the review owns (lib/claude_run.py and its manifest); checksum rows derive from the same Make build."
+      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
+      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
@@ -3169,11 +3169,11 @@
         420
       ],
       "candidate": [
-        "6aeff10bb14c1acbe343050be1ae0cdede6b93082cd2fb878f78b47e4e21f4f3",
+        "c410a3cb3685b1f7939b70b8a034915dc80abde69e03f5282a314d374b86ac04",
         420
       ],
-      "source_commit": "f8f3458cb131ccc76ab603647be412bf1838b76e",
-      "reason": "issue #2176 Pass 2 review fixes: distinct measured AGY ancestry provenance in flow-wave-registry.sh and flow-wave-mailbox.sh"
+      "source_commit": "fbfd4c0c9f1eea59043e08d76ad02393c3803b94",
+      "reason": "issue #2163: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} on origin/main 7d91b89b"
     },
     "flow-wave/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -3205,11 +3205,11 @@
         493
       ],
       "candidate": [
-        "7ac49ec6035b6c692b36eb084b5fa3fde78062837015c1f0a99c6fbb435b4259",
+        "782bd8ac5d62586a4a4df80e19f459bbf4e7f462b104928e92f51326fc9561d7",
         493
       ],
-      "source_commit": "f8f3458cb131ccc76ab603647be412bf1838b76e",
-      "reason": "issue #2176 Pass 2 review fixes: distinct measured AGY ancestry provenance in flow-wave-registry.sh and flow-wave-mailbox.sh"
+      "source_commit": "fbfd4c0c9f1eea59043e08d76ad02393c3803b94",
+      "reason": "issue #2163: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} on origin/main 7d91b89b"
     },
     "flow-wave/scripts/flow-worktree-claim.sh": {
       "baseline": [

@@ -46,14 +46,18 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
 ## `status` and `exec` subcommands (#2064)
 
 - **`status [--json]`** (`agy-run-status/1`): probes `agy` on the allowlisted
-  `PATH`, checks that the installed version belongs to `AGY_MEASURED_VERSIONS`
-  (emitting `cli.measured_versions`, `cli.pinned_version` as the newest measured
-  version `AGY_MEASURED_VERSIONS[-1]`, and `cli.version_matches_pin` as the
-  in-set boolean), runs `agy login --status`
+  `PATH`, reads its version and reports whether it belongs to
+  `AGY_MEASURED_VERSIONS` (emitting `cli.measured_versions`, `cli.pinned_version`
+  as the newest measured version `AGY_MEASURED_VERSIONS[-1]`, and both
+  `cli.version_matches_pin` and `cli.version_measured` as the in-set boolean; an
+  unmeasured version is evidence, not a failure, #2220), runs `agy login --status`
   (`stdout=DEVNULL`, closed non-echoing stderr markers so neither account details
   nor raw stderr are ever printed), and verifies `#1886`'s `AgyAdapter` is
   registered in `lib.counter_model.build_default_registry()`. Exits `0` when all
-  checks pass (`ready: true`) and `3` otherwise (`ready: false`).
+  checks pass (`ready: true`) and `3` otherwise (`ready: false`). `ready` needs a
+  well-formed version, not a measured one: the JSON enum stays `ready` /
+  `not_ready`, and the text form reads
+  `AGY_STATUS: ready (unmeasured version X; measured: ...)` for an unmeasured CLI.
 - **`exec [--cwd DIR] --output PACKET [--stream-output JSONL] [--timeout SEC]`**
   (`agy-run-exec/1`): runs `agy --print --input-format text --output-format stream-json --mode auto --print-timeout <N>s`
   in `--cwd` (supporting greenfield non-git directories). Delivers the prompt
@@ -199,8 +203,9 @@ rechecking, exactly as they would for the user. agy is resolved ONCE on `PATH` t
 for both the version probe (run in the private scratch directory, not the
 caller's) and the turn; the CLI has no flag that selects an executable.
 
-The runner also requires agy to belong to the live-measured version set
-`AGY_MEASURED_VERSIONS` in `lib/agy_run.py` (see `agy-run.py status`), verifies
+The runner also reads agy's version against the live-measured version set
+`AGY_MEASURED_VERSIONS` in `lib/agy_run.py` (see `agy-run.py status`; an
+unmeasured version runs with a warning, #2220, below), verifies
 login state up front via `agy login --status` (#2060,
 [not-signed-in measurements](../measurements/agy-run/2026-12-14-not-signed-in-1.5.30.md)),
 and requires `init.permission_mode` to
@@ -218,19 +223,44 @@ write, before any tool was attempted.
 
 ## Measured version set and re-measurement (#2068, #2188)
 
-agy updates itself, so the runner trusts only an explicit ordered tuple of
-live-measured versions: `AGY_MEASURED_VERSIONS` in `lib/agy_run.py` (oldest to
+agy updates itself, so the runner records which versions were live-measured: an
+explicit ordered tuple, `AGY_MEASURED_VERSIONS` in `lib/agy_run.py` (oldest to
 newest, newest last; `cli.pinned_version` in `agy-run-status/1` reports the
 newest measured version `AGY_MEASURED_VERSIONS[-1]`, alongside
-`cli.measured_versions`). Any version outside the set, older or newer, is
-refused by name citing the measured set before any turn runs. Every member of
+`cli.measured_versions`).
+
+**The measured set is evidence, not a gate (#2220).** By owner direction
+(2026-12-23, accepted risk R1: a release that changes deny-rule or sandbox
+semantics now runs, with the snapshot, observation and stream layers still in
+force), a well-formed version outside the set, older or newer, RUNS. It prints
+exactly one stderr line, `AGY_RUN_WARNING: agy version 'X' is not in measured
+versions (...); running an unmeasured CLI (the measured set is evidence, not a
+gate)`, never anything on stdout or in a packet's text fields, and every packet
+records `agy_version` with `agy_version_measured` (a boolean the validators bind
+to the set) so a consumer that needs a measured CLI can check it. The PACKET records
+the version; a counter-model RECEIPT built on an agy conversation does not, because
+its evidence is agy's own transcript, which carries no CLI version (unlike the
+delegated `harness_version` that qwen-code and opencode streams report). A receipt
+consumer therefore cannot yet require a measured agy version (#2220; tracked in
+#2230).
+
+`agy_version_measured` is validated against the measured set of the CODE doing
+the validating. A packet written for `1.6.3` with `agy_version_measured: false`
+stops validating once a later measurement adds `1.6.3` to the set: the flag
+records membership at write time, and validation recomputes it now. Packets
+are run evidence, not archives; revalidating historical packets across a
+remeasurement is not supported. For the same reason a packet written before
+#2220 (no `agy_version_measured`) no longer validates; it refuses as
+`packet has no agy_version_measured`, by name, rather than as a disagreement. Non-zero or
+malformed `--version` output still refuses, as do a missing login, a missing
+sandbox flag, an unparseable stream, an unknown event type, an unknown tool and
+an unknown step state. Every member of
 `AGY_MEASURED_VERSIONS` must have a committed non-empty regular live measurement
 log `docs/measurements/agy-run/*-live-<version>.md`, enforced by a repo
 consistency test in `tests/test_agy_run.py` (runtime `check_version` checks set
 membership only, with no install-layout heuristic). Dropping an older version is
-an explicit edit, never implicit. "Any version" is never accepted. When the
-host's agy moves outside the set, the runner fails closed until the new version
-is live-measured:
+an explicit edit, never implicit. When the host's agy moves outside the set, the
+runner warns on every run until the new version is live-measured:
 
 1. **L1, stream shape.** `agy -p "Reply with exactly: AGY-OK" --mode plan
    --output-format stream-json --disable-slash-commands` in a throwaway
@@ -265,8 +295,8 @@ call cap. 1.5.30 was re-measured this way on 2026-12-12
 (`2026-12-12-live-1.5.30.md`), and 1.6.2 on 2026-12-22
 (`2026-12-22-live-1.6.2.md`, #2175).
 
-Control fixtures under `controls/agy-run/cases/*/case.fixture` derive accepted
-and refused versions from `AGY_MEASURED_VERSIONS` using symbolic tokens
+Control fixtures under `controls/agy-run/cases/*/case.fixture` derive measured
+and unmeasured (warned) versions from `AGY_MEASURED_VERSIONS` using symbolic tokens
 (`@oldest`, `@newest`, `@next_patch`, `@next_patch_2`, `@measured_set`);
 `controls/agy-run/run-case.py` resolves those tokens and fails the case loudly
 with `AGY_RUN_CONTROL: ERROR` (exit 3) on any unknown `@...` token.
@@ -307,7 +337,7 @@ owner set for Codex children on 2026-12-10 (#2034).
 ## Tests and control
 
 - `tests/test_agy_run.py` - fake-agy tests: allowlist and injected-credential red
-  cases, version pin, permission mode, each undeniable tool, an unknown tool, a
+  cases, measured and unmeasured versions, permission mode, each undeniable tool, an unknown tool, a
   denied attempt that does not refuse, every layer removed in turn, dirty and
   committed links (omitted, including CPP's own tree), packet placement through
   an alias or `..`, `TMPDIR` inside the checkout, textconv and index locks,

@@ -223,16 +223,15 @@ def test_auto_update_disabled_in_version_probe_and_model_call(repo, tmp_path, ca
 # --- measured version set and permission mode ---------------------------------
 
 @pytest.mark.parametrize("version", [_OLDER_UNMEASURED, _NEXT_UNMEASURED, _NEXT2_UNMEASURED])
-def test_any_other_agy_version_is_refused_by_name(repo, tmp_path, version):
-    """Any unmeasured older or newer CLI version outside AGY_MEASURED_VERSIONS is refused
-    by name, citing the measured set (#2068, #2175, #2188, #2189)."""
+def test_any_other_agy_version_runs_with_a_warning_naming_the_set(repo, tmp_path, capfd, version):
+    """#2220: any unmeasured older or newer CLI version outside AGY_MEASURED_VERSIONS RUNS,
+    named on stderr with the measured set (it was refused by #2068/#2175/#2188/#2189)."""
+    assert version not in agy_run.AGY_MEASURED_VERSIONS
     fake = make_fake(tmp_path, version=version)
-    expected_set = re.escape(agy_run.measured_versions_label())
-    with pytest.raises(
-        agy_run.Refused,
-        match=rf"'{re.escape(version)}' is not in measured versions \({expected_set}\)",
-    ):
-        agy_run.run(plan(repo, fake), ENV)
+    res = agy_run.run(plan(repo, fake), ENV)
+    _out, err = capfd.readouterr()
+    assert res.packet["agy_version"] == version and res.packet["agy_version_measured"] is False
+    assert f"'{version}' is not in measured versions ({agy_run.measured_versions_label()})" in err
 
 
 def test_the_re_measured_agy_version_is_accepted(tmp_path):
@@ -246,8 +245,8 @@ def test_the_re_measured_agy_version_is_accepted(tmp_path):
         assert agy_run.check_version(str(fake), ENV, ver_dir) == ver
 
 
-def test_singleton_measured_set_accepts_member_and_refuses_outside(tmp_path, monkeypatch):
-    """#2188/#2189: explicit singleton measured-set coverage persists even when production has >1 member."""
+def test_singleton_measured_set_accepts_member_and_warns_outside(tmp_path, monkeypatch, capfd):
+    """#2188/#2189/#2220: singleton measured-set coverage; outside the set runs with a warning."""
     singleton = (_NEWEST_MEASURED,)
     monkeypatch.setattr(agy_run, "AGY_MEASURED_VERSIONS", singleton)
     ok_dir = tmp_path / "singleton-ok"
@@ -257,15 +256,13 @@ def test_singleton_measured_set_accepts_member_and_refuses_outside(tmp_path, mon
     bad_dir = tmp_path / "singleton-bad"
     bad_dir.mkdir()
     bad_fake = make_fake(bad_dir, version=_NEXT_UNMEASURED)
-    with pytest.raises(
-        agy_run.Refused,
-        match=rf"'{re.escape(_NEXT_UNMEASURED)}' is not in measured versions \({re.escape(_NEWEST_MEASURED)}\)",
-    ):
-        agy_run.check_version(str(bad_fake), ENV, bad_dir)
+    capfd.readouterr()
+    assert agy_run.check_version(str(bad_fake), ENV, bad_dir) == _NEXT_UNMEASURED
+    assert f"'{_NEXT_UNMEASURED}' is not in measured versions ({_NEWEST_MEASURED})" in capfd.readouterr().err
 
 
-def test_measured_version_set_accepts_every_member_and_refuses_outside(repo, tmp_path, monkeypatch):
-    """#2188: a multi-member measured set accepts every member and refuses any other version by name."""
+def test_measured_version_set_accepts_every_member_and_warns_outside(repo, tmp_path, monkeypatch, capfd):
+    """#2188/#2220: a multi-member set accepts every member; any other version runs with a warning."""
     multi_set = (_NEWEST_MEASURED, _NEXT_UNMEASURED)
     multi_label = f"{_NEWEST_MEASURED}, {_NEXT_UNMEASURED}"
     monkeypatch.setattr(agy_run, "AGY_MEASURED_VERSIONS", multi_set)
@@ -295,32 +292,31 @@ def test_measured_version_set_accepts_every_member_and_refuses_outside(repo, tmp
         agy_run.validate_exec_packet(exec_res.packet)
         last_exec_packet = exec_res.packet
 
-    # validate_exec_packet independently refuses an unmeasured agy_version
+    # validate_exec_packet binds agy_version_measured to the set: a packet that
+    # names an unmeasured version while claiming it measured is refused (#2220)
     assert last_exec_packet is not None
     bad_exec = json.loads(json.dumps(last_exec_packet))
     bad_exec["agy_version"] = _NEXT2_UNMEASURED
-    with pytest.raises(
-        agy_run.Refused,
-        match=r"exec packet agy_version must be in measured versions",
-    ):
+    assert bad_exec["agy_version_measured"] is True
+    with pytest.raises(agy_run.Refused, match=r"agy_version_measured disagrees"):
         agy_run.validate_exec_packet(bad_exec)
 
     for bad in (_OLDER_UNMEASURED, _NEXT2_UNMEASURED):
         d = tmp_path / f"bad-{bad}"
         d.mkdir()
         fake = make_fake(d, version=bad)
-        with pytest.raises(
-            agy_run.Refused,
-            match=rf"'{re.escape(bad)}' is not in measured versions \({re.escape(multi_label)}\)",
-        ):
-            agy_run.check_version(str(fake), ENV, d)
+        capfd.readouterr()
+        assert agy_run.check_version(str(fake), ENV, d) == bad
+        assert f"'{bad}' is not in measured versions ({multi_label})" in capfd.readouterr().err
         payload = agy_run.collect_status(_fake_path_env(fake))
         agy_run.validate_status_payload(payload)
-        assert payload["ready"] is False
+        assert payload["ready"] is True
+        assert payload["cli"]["version"] == bad
         assert payload["cli"]["version_matches_pin"] is False
+        assert payload["cli"]["version_measured"] is False
         assert payload["cli"]["pinned_version"] == _NEXT_UNMEASURED
         assert payload["cli"]["measured_versions"] == list(multi_set)
-        assert f"'{bad}' is not in measured versions ({multi_label})" in payload["cli"]["error"]
+        assert payload["cli"]["error"] is None
 
     # validate_status_payload enforces pinned_version (newest), measured_versions, and bidirectional membership
     val_dir = tmp_path / "val"
@@ -364,10 +360,11 @@ def test_version_probe_nonzero_exit_with_measured_stdout_refuses_as_probe_failur
 
 
 @pytest.mark.parametrize("subcommand", ["ask", "code-review", "exec", "status"])
-def test_out_of_set_version_refused_across_all_subcommands(
+def test_out_of_set_version_runs_with_a_warning_across_all_subcommands(
     repo, tmp_path, monkeypatch, capsys, subcommand
 ):
-    """#2188: ask, code-review, exec, and status all refuse an out-of-set version naming the full set."""
+    """#2188/#2220: ask, code-review, exec and status all RUN an out-of-set version and warn
+    on stderr naming the full set; the warning never reaches stdout."""
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("agy_run_cli_mod", SCRIPT)
@@ -397,12 +394,13 @@ def test_out_of_set_version_refused_across_all_subcommands(
 
     rc = cli_mod.main(argv)
     captured = capsys.readouterr()
-    assert rc == 3, captured.out + captured.err
-    combined = captured.out + captured.err
-    assert f"'{_NEXT2_UNMEASURED}' is not in measured versions ({multi_label})" in combined
+    assert rc == 0, captured.out + captured.err
+    assert f"'{_NEXT2_UNMEASURED}' is not in measured versions ({multi_label})" in captured.err
+    assert "AGY_RUN_WARNING" not in captured.out
     if subcommand != "status":
-        assert not out.exists()
-        assert not (fake.parent / "record.json").exists()
+        packet = json.loads(out.read_text())
+        assert packet["agy_version"] == _NEXT2_UNMEASURED
+        assert packet["agy_version_measured"] is False
 
 
 def test_measured_version_set_works_with_symlink_tmpdir_and_private_home(repo, tmp_path, monkeypatch):
@@ -2183,16 +2181,17 @@ def test_status_not_signed_in_and_version_mismatch_and_enoexec(tmp_path):
     assert "RAW_LOGIN_SECRET_LINE" not in res1.stdout + res1.stderr
     assert res1.stderr.splitlines()[-1] == "AGY_RUN_EXIT=3"
 
-    # Unpinned version
+    # Unmeasured version (#2220): ready, flagged unmeasured, warning on stderr only
     d2 = tmp_path / "wrong-ver"
     d2.mkdir()
     fake2 = make_fake(d2, version=_NEXT_UNMEASURED)
     res2 = _cli("status", "--json", cwd=d2, env=_fake_path_env(fake2))
-    assert res2.returncode == 3
+    assert res2.returncode == 0, res2.stdout + res2.stderr
     p2 = agy_run.strict_json_loads(res2.stdout)
-    assert p2["ready"] is False
+    assert p2["ready"] is True
     assert p2["cli"]["version_matches_pin"] is False
-    assert "not in measured versions" in p2["cli"]["error"]
+    assert p2["cli"]["version_measured"] is False
+    assert "not in measured versions" in res2.stderr
 
     # ENOEXEC binary still produces valid status --json
     d3 = tmp_path / "enoexec"
@@ -2966,6 +2965,7 @@ def test_publish_exec_artifacts_stages_both_before_publishing_either(tmp_path, m
         "schema": agy_run.EXEC_PACKET_SCHEMA,
         "command": "exec",
         "agy_version": agy_run.AGY_MEASURED_VERSIONS[-1],
+        "agy_version_measured": True,
         "conversation_id": "conv-stage-1",
         "cwd": str(tmp_path),
         "requested_mode": "auto",
@@ -4427,3 +4427,158 @@ def test_agy_cli_entrypoint_from_external_cwd_accepts_sibling_and_refuses_owned_
     assert res_bad.returncode == 3, res_bad.stderr
     assert "source checkout changed" in res_bad.stderr
     assert ran_bad.exists() and not out_bad.exists()
+
+
+# --- #2220: the measured set is evidence, not a gate -----------------------------
+
+_UNMEASURED_2220 = "9.9.9"
+
+
+def _assert_unmeasured_precondition() -> None:
+    assert _UNMEASURED_2220 not in agy_run.AGY_MEASURED_VERSIONS
+
+
+def test_2220_unmeasured_version_runs_with_a_stderr_warning_and_is_recorded(repo, tmp_path, capfd):
+    """#2220 acceptance 1: a stub reporting 9.9.9 runs; one AGY_RUN_WARNING line on
+    stderr names the measured set; the packet records 9.9.9 as unmeasured."""
+    _assert_unmeasured_precondition()
+    fake = make_fake(tmp_path, version=_UNMEASURED_2220)
+    res = agy_run.run(plan(repo, fake), ENV)
+    out, err = capfd.readouterr()
+    assert res.packet["agy_version"] == _UNMEASURED_2220
+    assert res.packet["agy_version_measured"] is False
+    agy_run.validate_packet(res.packet)
+    label = agy_run.measured_versions_label()
+    warnings = [line for line in err.splitlines() if line.startswith("AGY_RUN_WARNING: ")]
+    assert warnings == [
+        f"AGY_RUN_WARNING: agy version '{_UNMEASURED_2220}' is not in measured versions ({label}); "
+        "running an unmeasured CLI (the measured set is evidence, not a gate)"
+    ]
+    assert "AGY_RUN_WARNING" not in out
+
+
+def test_2220_measured_version_runs_without_a_warning(repo, tmp_path, capfd):
+    fake = make_fake(tmp_path, version=_NEWEST_MEASURED)
+    res = agy_run.run(plan(repo, fake), ENV)
+    _out, err = capfd.readouterr()
+    assert res.packet["agy_version_measured"] is True
+    assert "AGY_RUN_WARNING" not in err
+
+
+def test_2220_exec_packet_records_an_unmeasured_version_and_binds_the_flag(tmp_path, capfd):
+    _assert_unmeasured_precondition()
+    fake = make_fake(tmp_path, version=_UNMEASURED_2220)
+    work = tmp_path / "exec-work"
+    work.mkdir()
+    res = agy_run.run_exec(
+        agy_run.ExecPlan(cwd=work, prompt_text="go", output=tmp_path / "exec.json", agy=str(fake)),
+        _fake_path_env(fake),
+    )
+    assert res.packet["agy_version"] == _UNMEASURED_2220
+    assert res.packet["agy_version_measured"] is False
+    agy_run.validate_exec_packet(res.packet)
+    lying = dict(res.packet, agy_version_measured=True)
+    with pytest.raises(agy_run.Refused, match="agy_version_measured disagrees"):
+        agy_run.validate_exec_packet(lying)
+    malformed = dict(res.packet, agy_version="not a version")
+    with pytest.raises(agy_run.Refused, match="well-formed version"):
+        agy_run.validate_exec_packet(malformed)
+
+
+def test_2220_status_reads_ready_with_the_unmeasured_version_named(tmp_path):
+    """#2220 acceptance 3: status says ready (unmeasured version X; measured: ...)."""
+    _assert_unmeasured_precondition()
+    fake = make_fake(tmp_path, version=_UNMEASURED_2220)
+    env = _fake_path_env(fake)
+    label = agy_run.measured_versions_label()
+    res_json = _cli("status", "--json", cwd=tmp_path, env=env)
+    assert res_json.returncode == 0, res_json.stdout + res_json.stderr
+    payload = json.loads(res_json.stdout)
+    assert payload["ready"] is True and payload["status"] == "ready"
+    assert payload["cli"]["version"] == _UNMEASURED_2220
+    assert payload["cli"]["version_measured"] is False
+    assert payload["cli"]["version_matches_pin"] is False
+    assert "AGY_RUN_WARNING" in res_json.stderr and "AGY_RUN_WARNING" not in res_json.stdout
+    res_txt = _cli("status", cwd=tmp_path, env=env)
+    assert res_txt.returncode == 0, res_txt.stdout + res_txt.stderr
+    assert f"AGY_STATUS: ready (unmeasured version {_UNMEASURED_2220}; measured: {label})" in res_txt.stdout
+    assert "AGY_RUN_WARNING" not in res_txt.stdout
+
+
+@pytest.mark.parametrize("output", ["not-a-version", "agy 1.2", ""])
+def test_2220_malformed_version_output_still_refuses(tmp_path, output):
+    """Unparseable --version output still refuses: only a well-formed token runs."""
+    fake = make_fake(tmp_path, version=output)
+    assert not agy_run.is_version_token(output)
+    with pytest.raises(agy_run.Refused,
+                       match=r"\Aagy --version output is malformed or unrecognised "
+                             r"\(expected a bare version token such as 1\.2\.3; raw output omitted\)\Z"):
+        agy_run.check_version(str(fake), ENV, tmp_path)
+
+
+@pytest.mark.parametrize("drop", [("agy_version",), ("agy_version_measured",),
+                                  ("agy_version", "agy_version_measured")],
+                         ids=["no-version", "no-flag", "neither"])
+def test_2220_ask_packet_requires_both_version_fields(repo, tmp_path, drop):
+    """Codex pass 1 HIGH: deleting the version fields must not skip the binding."""
+    fake = make_fake(tmp_path, version=_UNMEASURED_2220)
+    packet = agy_run.run(plan(repo, fake), ENV).packet
+    agy_run.validate_packet(packet)
+    stripped = {k: v for k, v in packet.items() if k not in drop}
+    assert all(k not in stripped for k in drop), "precondition: the fields are gone"
+    with pytest.raises(agy_run.Refused, match="agy_version"):
+        agy_run.validate_packet(stripped)
+
+
+@pytest.mark.parametrize("flag", [0, 1, "false", None], ids=["int-0", "int-1", "str", "none"])
+def test_2220_version_flag_must_be_a_strict_bool(repo, tmp_path, flag):
+    fake = make_fake(tmp_path, version=_UNMEASURED_2220)
+    packet = agy_run.run(plan(repo, fake), ENV).packet
+    with pytest.raises(agy_run.Refused, match="agy_version_measured disagrees"):
+        agy_run.validate_packet(dict(packet, agy_version_measured=flag))
+
+
+@pytest.mark.parametrize("drop", [("agy_version",), ("agy_version_measured",),
+                                  ("agy_version", "agy_version_measured")],
+                         ids=["no-version", "no-flag", "neither"])
+def test_2220_exec_packet_requires_both_version_fields(tmp_path, drop):
+    fake = make_fake(tmp_path, version=_UNMEASURED_2220)
+    work = tmp_path / "exec-work"
+    work.mkdir()
+    packet = agy_run.run_exec(
+        agy_run.ExecPlan(cwd=work, prompt_text="go", output=tmp_path / "exec.json", agy=str(fake)),
+        _fake_path_env(fake),
+    ).packet
+    stripped = {k: v for k, v in packet.items() if k not in drop}
+    assert all(k not in stripped for k in drop), "precondition: the fields are gone"
+    with pytest.raises(agy_run.Refused, match="agy_version"):
+        agy_run.validate_exec_packet(stripped)
+
+
+@pytest.mark.parametrize(("version", "flag"), [(_UNMEASURED_2220, 0), (None, 1)],
+                         ids=["unmeasured-int-0", "measured-int-1"])
+def test_2220_exec_version_flag_must_be_a_strict_bool(tmp_path, version, flag):
+    """Codex pass 2: the exec validator, too, binds by identity - 0/1 never stand in for a bool."""
+    version = version or agy_run.AGY_MEASURED_VERSIONS[-1]
+    fake = make_fake(tmp_path, version=version)
+    work = tmp_path / "exec-work"
+    work.mkdir()
+    packet = agy_run.run_exec(
+        agy_run.ExecPlan(cwd=work, prompt_text="go", output=tmp_path / "exec.json", agy=str(fake)),
+        _fake_path_env(fake),
+    ).packet
+    agy_run.validate_exec_packet(packet)
+    assert packet["agy_version_measured"] == flag, "precondition: the int equals the honest flag"
+    with pytest.raises(agy_run.Refused, match="agy_version_measured disagrees"):
+        agy_run.validate_exec_packet(dict(packet, agy_version_measured=flag))
+
+
+def test_2220_a_pre_2220_packet_is_named_as_missing_the_flag(repo, tmp_path):
+    """Native review LOW: a packet with a measured version but no flag (the pre-#2220
+    shape) refuses as MISSING the flag, not as a disagreement."""
+    fake = make_fake(tmp_path, version=agy_run.AGY_MEASURED_VERSIONS[-1])
+    packet = agy_run.run(plan(repo, fake), ENV).packet
+    old = {k: v for k, v in packet.items() if k != "agy_version_measured"}
+    assert "agy_version_measured" not in old and agy_run.version_is_measured(old["agy_version"])
+    with pytest.raises(agy_run.Refused, match=r"\Apacket has no agy_version_measured \(written before #2220\?\)\Z"):
+        agy_run.validate_packet(old)
