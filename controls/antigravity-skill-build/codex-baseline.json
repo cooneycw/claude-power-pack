@@ -1789,11 +1789,11 @@
         420
       ],
       "candidate": [
-        "90293aa45948b40d6ab33ee4ec20d82787c4c383970e547a3f3dd84b068a7bd5",
+        "1510c4c3a30f1530eb0597b375af2ed6e72670c080119dc0f02bc475975b2b1f",
         420
       ],
-      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
-      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
+      "source_commit": "c2563e7d66ddbd965fe9fc8b22151c68cf351271",
+      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1867,11 +1867,11 @@
         493
       ],
       "candidate": [
-        "f3311a4bd4e54a7e472b56f4f34b295173f746c6ee5da2197433249e05cb8a45",
+        "0fada7c25ddacebbd2fb1c73c6b7a43b1830dcbbc72023c1b9cd297e3f888761",
         493
       ],
-      "source_commit": "4686d431b4d62cd6370169aad260c9b686db9127",
-      "reason": "Approved #2148 flow-finish-gate.sh Python import-path isolation mirrored into Codex skills after merging origin/main (bd446942); checksum rows derived from the same umask 022 Make build."
+      "source_commit": "c2563e7d66ddbd965fe9fc8b22151c68cf351271",
+      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
     },
     "flow-auto/scripts/flow-plan-record.py": {
       "baseline": [
@@ -1921,11 +1921,11 @@
     "flow-auto/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
       "candidate": [
-        "c32c4fc3ea74ba763e7711ae382a163cd0e683aa6819c37bd0787b704d183e95",
+        "fb816d906c91c5d446ac10c43b66106cac0a9995c920348305a9b675918a0ee0",
         493
       ],
-      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
-      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
+      "source_commit": "c2563e7d66ddbd965fe9fc8b22151c68cf351271",
+      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
     },
     "flow-auto/scripts/gh-pr-merge.sh": {
       "baseline": [
@@ -2044,11 +2044,11 @@
         420
       ],
       "candidate": [
-        "b04a7b3f2290b999d1791d35c9940d7228ca4b5d9daf1c473ed1191d2856e490",
+        "685671f22dabd96e5faca5d27dc18ac5f0e631e304f21184864fa78492c1daa8",
         420
       ],
-      "source_commit": "80355f5c76176b36a65bf4cae979ba2db1f5737d",
-      "reason": "Approved #2192/#2206 gate-tmp.sh sizing and python3 -I isolation mirrored into Codex skills after merging origin/main (499b9f8c, #2205 + #2148); checksum rows derived from a fresh umask 022 clone Make build."
+      "source_commit": "c2563e7d66ddbd965fe9fc8b22151c68cf351271",
+      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2077,11 +2077,11 @@
         493
       ],
       "candidate": [
-        "f3311a4bd4e54a7e472b56f4f34b295173f746c6ee5da2197433249e05cb8a45",
+        "0fada7c25ddacebbd2fb1c73c6b7a43b1830dcbbc72023c1b9cd297e3f888761",
         493
       ],
-      "source_commit": "4686d431b4d62cd6370169aad260c9b686db9127",
-      "reason": "Approved #2148 flow-finish-gate.sh Python import-path isolation mirrored into Codex skills after merging origin/main (bd446942); checksum rows derived from the same umask 022 Make build."
+      "source_commit": "c2563e7d66ddbd965fe9fc8b22151c68cf351271",
+      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
     },
     "flow-check/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2539,11 +2539,11 @@
         420
       ],
       "candidate": [
-        "17abacb346f3f500c5e09adea7eda81f741d25015ce12e7e3ff4ae5aee4b29f8",
+        "5781093df2fe7115bc8d967f06b5d5059f537cae56aa92b01281dc346c4cd855",
         420
       ],
-      "source_commit": "80355f5c76176b36a65bf4cae979ba2db1f5737d",
-      "reason": "Approved #2192/#2206 gate-tmp.sh sizing and python3 -I isolation mirrored into Codex skills after merging origin/main (499b9f8c, #2205 + #2148); checksum rows derived from a fresh umask 022 clone Make build."
+      "source_commit": "c2563e7d66ddbd965fe9fc8b22151c68cf351271",
+      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2584,11 +2584,11 @@
         493
       ],
       "candidate": [
-        "f3311a4bd4e54a7e472b56f4f34b295173f746c6ee5da2197433249e05cb8a45",
+        "0fada7c25ddacebbd2fb1c73c6b7a43b1830dcbbc72023c1b9cd297e3f888761",
         493
       ],
-      "source_commit": "4686d431b4d62cd6370169aad260c9b686db9127",
-      "reason": "Approved #2148 flow-finish-gate.sh Python import-path isolation mirrored into Codex skills after merging origin/main (bd446942); checksum rows derived from the same umask 022 Make build."
+      "source_commit": "c2563e7d66ddbd965fe9fc8b22151c68cf351271",
+      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
     },
     "flow-finish/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2716,11 +2716,11 @@
         420
       ],
       "candidate": [
-        "2ece3695f673bbc314741e67a46f63e2ffe27cc6e372b3067b764a4f8bba1865",
+        "4c28444764d21339bd7a7d74f2c8a1de1c453ca713eb4af47b67993f7fc792fb",
         420
       ],
-      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
-      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
+      "source_commit": "c2563e7d66ddbd965fe9fc8b22151c68cf351271",
+      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2749,11 +2749,11 @@
         493
       ],
       "candidate": [
-        "f3311a4bd4e54a7e472b56f4f34b295173f746c6ee5da2197433249e05cb8a45",
+        "0fada7c25ddacebbd2fb1c73c6b7a43b1830dcbbc72023c1b9cd297e3f888761",
         493
       ],
-      "source_commit": "4686d431b4d62cd6370169aad260c9b686db9127",
-      "reason": "Approved #2148 flow-finish-gate.sh Python import-path isolation mirrored into Codex skills after merging origin/main (bd446942); checksum rows derived from the same umask 022 Make build."
+      "source_commit": "c2563e7d66ddbd965fe9fc8b22151c68cf351271",
+      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
     },
     "flow-merge/scripts/flow-worktree-claim.sh": {
       "baseline": [
@@ -2779,11 +2779,11 @@
     "flow-merge/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
       "candidate": [
-        "c32c4fc3ea74ba763e7711ae382a163cd0e683aa6819c37bd0787b704d183e95",
+        "fb816d906c91c5d446ac10c43b66106cac0a9995c920348305a9b675918a0ee0",
         493
       ],
-      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
-      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
+      "source_commit": "c2563e7d66ddbd965fe9fc8b22151c68cf351271",
+      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
     },
     "flow-merge/scripts/gh-pr-merge.sh": {
       "baseline": [
