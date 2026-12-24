@@ -1,0 +1,115 @@
+{
+  "branch": "issue-2213-umask-0002-codex-mirrors-and-host-update-produce-e",
+  "counts": {
+    "accepted": 22,
+    "deferred": 9,
+    "rejected": 2
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 2,
+      "edge-case": 2,
+      "plan-bookkeeping": 1,
+      "security": 2,
+      "simplification": 0,
+      "test-adequacy": 4,
+      "unstated": 0
+    },
+    "report_record": 85,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 4,
+    "reference": "outbox-worker-04.md rev 34",
+    "ruled_by": "orchestrator (claude-complete)"
+  },
+  "extra_passes_reason": "Pass 3 fixed Pass 2 H1-H5+6 MEDIUMs (outbox rev 32); Pass 4 receipt-binding final pass after deleting redundant single_rel and documenting run_write transient limit (outbox rev 34)",
+  "head": "d91cd5d4e62fb5f85f390701b9c4e9487224dd0d",
+  "implementer": "agy/gemini-4-neon-high",
+  "implementer_evidence": {
+    "agy_conversation_id": "7da6e691-e7cf-4cd9-a927-f49be375f124",
+    "kind": "agy_conversation_id",
+    "models": [
+      "agy/gemini-4-neon-high"
+    ],
+    "runtime": "agy",
+    "sources": [
+      {
+        "bytes": 10172163,
+        "path": "7da6e691-e7cf-4cd9-a927-f49be375f124/.system_generated/logs/transcript_full.jsonl",
+        "sha256": "0b8b6c917a9fe3a3c52074f0405f18afd56244c912e776e8084256641af68352"
+      }
+    ],
+    "transcript": "7da6e691-e7cf-4cd9-a927-f49be375f124/.system_generated/logs/transcript_full.jsonl"
+  },
+  "issue": "2213",
+  "local_credentials": "absent",
+  "network": "unverified",
+  "passes": 4,
+  "recorded_at": "2026-12-24T13:15:26Z",
+  "red_cases": {
+    "already_covered": 13,
+    "proposed": 17
+  },
+  "required_review_skip_reason": "codex sandbox could not start in host bubblewrap probe (scope=diff-only, network=unverified); completed 4 full-diff Codex passes plus 1 native Claude security pass",
+  "reviewed_artifact": {
+    "base_sha": "7d91b89ba7ded85efea05ba6a59e2e710b2e1128",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "9cc99f555bf1274ffcb50e6d72afc636051e3db7",
+    "method": "captured-patch",
+    "patch_sha256": "aa3aebfd09fa0b3ed6b722167490509abe88c4ffd01afd00cf4133c3486c9c7e",
+    "report_record": 85,
+    "review_delta": false,
+    "target_head": "d91cd5d4e62fb5f85f390701b9c4e9487224dd0d",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "cf1bc6eb78ec83422358478f151afc130a6be7788a8e9ce8bc29b7b513c13217",
+        "head": "d91cd5d4e62fb5f85f390701b9c4e9487224dd0d",
+        "paths": 6712,
+        "tree": "0ef6a539e97708448f76b367f9b696bf697e7333"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "cf1bc6eb78ec83422358478f151afc130a6be7788a8e9ce8bc29b7b513c13217",
+        "head": "d91cd5d4e62fb5f85f390701b9c4e9487224dd0d",
+        "paths": 6712,
+        "tree": "0ef6a539e97708448f76b367f9b696bf697e7333"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "15495b75413d83e389732cc4280f4866fc16543f9ec0cc01275a974689718782",
+        "network": "unverified",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "diff-only"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.YWhdA5",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/24/rollout-2026-12-24T08-06-53-01a2a829-5df5-7951-9c33-6b69c0a33614.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 13981,
+        "path": "codex-review-stream.YWhdA5",
+        "sha256": "15495b75413d83e389732cc4280f4866fc16543f9ec0cc01275a974689718782"
+      },
+      {
+        "bytes": 764032,
+        "path": "2026/12/24/rollout-2026-12-24T08-06-53-01a2a829-5df5-7951-9c33-6b69c0a33614.jsonl",
+        "sha256": "a11d6ec3c02ac26a275fe336e919656727a68bbcd748e414b6ed1fcd21ba836d"
+      }
+    ],
+    "thread_id": "01a2a829-5df5-7951-9c33-6b69c0a33614"
+  },
+  "schema": 5,
+  "scope": "diff-only",
+  "status": "ran"
+}
