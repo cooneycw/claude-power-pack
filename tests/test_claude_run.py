@@ -67,6 +67,19 @@ def _git(repo: Path, *args: str) -> str:
     ).stdout.strip()
 
 
+@pytest.fixture(autouse=True)
+def _fingerprint_git_sees_no_personal_config(tmp_path_factory, monkeypatch) -> None:
+    """The shared fingerprint's git keeps HOME and XDG_CONFIG_HOME (rev 117 ruling 6), so a
+    developer's global core.hooksPath would move the hooks directory these tests plant in.
+    Point both at an empty config (native #2227 review)."""
+    home = tmp_path_factory.mktemp("fingerprint-home")
+    (home / ".config").mkdir()
+    (home / ".gitconfig").write_text("")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
     from lib.disposable_git import init_disposable_repository

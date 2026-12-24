@@ -2319,3 +2319,57 @@ def test_root_refs_are_streamed_never_buffered_whole(tmp_path: Path, monkeypatch
     with open(fetch_head, "ab") as handle:
         handle.write(b"x")
     assert sf.source_fingerprint(root)["refs"] != first["refs"]
+
+
+@pytest.mark.parametrize("layout", ["main", "linked"], indirect=True)
+def test_the_fsmonitor_daemon_socket_is_released_in_both_layouts(layout, tmp_path: Path) -> None:
+    """Native review of the rework, MEDIUM: git's fsmonitor daemon keeps a socket and a
+    cookie directory in each worktree's git dir; a linked worktree refused on the socket
+    while the main layout released the same name."""
+    import socket
+
+    root, _sibling = layout
+    gitdir = Path(_git(root, "rev-parse", "--absolute-git-dir"))
+    before = sf.source_fingerprint(root)
+    sock_path = gitdir / "fsmonitor--daemon.ipc"
+    # AF_UNIX paths are short; bind from inside the git dir by a relative name.
+    cwd = os.getcwd()
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        os.chdir(gitdir)
+        server.bind("fsmonitor--daemon.ipc")
+    finally:
+        os.chdir(cwd)
+    try:
+        assert stat.S_ISSOCK(sock_path.lstat().st_mode)  # precondition: a real socket
+        (gitdir / "fsmonitor--daemon" / "cookies").mkdir(parents=True)
+        (gitdir / "fsmonitor--daemon" / "cookies" / "1-2").write_text("")
+        after = sf.source_fingerprint(root)
+        assert sf.changed_components(before, after) == []
+    finally:
+        server.close()
+        sock_path.unlink()
+
+
+def test_any_other_socket_in_a_linked_admin_dir_still_refuses(layout) -> None:
+    """The release is by name: an unknown special file in the bound admin dir refuses."""
+    import socket
+
+    root, _sibling = layout
+    gitdir = Path(_git(root, "rev-parse", "--absolute-git-dir"))
+    if gitdir == Path(_git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")):
+        pytest.skip("the main layout binds only its owned names")
+    cwd = os.getcwd()
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        os.chdir(gitdir)
+        server.bind("planted.sock")
+    finally:
+        os.chdir(cwd)
+    try:
+        assert stat.S_ISSOCK((gitdir / "planted.sock").lstat().st_mode)  # precondition
+        with pytest.raises(sf.Refused, match="not plain: gitdir .*planted.sock is a FIFO, socket or device"):
+            sf.source_fingerprint(root)
+    finally:
+        server.close()
+        (gitdir / "planted.sock").unlink()

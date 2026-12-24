@@ -205,14 +205,28 @@ SOURCE_FINGERPRINT_ROW_RE='^([0-9a-f]{64})  source_fingerprint\.py$'
 
 # Print the recorded digest of lib/source_fingerprint.py from MANIFEST, or a
 # reason on stderr and return 1 when the manifest breaks the loaders' grammar.
-# True when FILE holds a NUL byte, which bash `read` drops and the loaders keep.
+# Status 0 when FILE holds a NUL byte (which bash `read` drops and the loaders
+# keep), 1 when it holds none, 2 when the check itself could not run: a missing
+# `tr` or `cmp` is "could not ask", never "holds a NUL" (native #2227 review).
 _has_nul() {
-    ! tr -d '\000' < "$1" | cmp -s - "$1"
+    local rc=0
+    command -v tr >/dev/null 2>&1 && command -v cmp >/dev/null 2>&1 || return 2
+    tr -d '\000' < "$1" | cmp -s - "$1" || rc=$?
+    case "$rc" in
+        0) return 1 ;;
+        1) return 0 ;;
+        *) return 2 ;;
+    esac
 }
 
 _source_fingerprint_recorded() {
-    local manifest="$1" line rows=0 recorded=""
-    if _has_nul "$manifest"; then
+    local manifest="$1" line rows=0 recorded="" nul=0
+    _has_nul "$manifest" || nul=$?
+    if [[ "$nul" -eq 2 ]]; then
+        echo "could not check lib/$SOURCE_FINGERPRINT_MANIFEST for NUL bytes (tr or cmp failed)" >&2
+        return 6
+    fi
+    if [[ "$nul" -eq 0 ]]; then
         echo "lib/$SOURCE_FINGERPRINT_MANIFEST holds a NUL byte" >&2
         return 1
     fi
@@ -235,9 +249,11 @@ _source_fingerprint_recorded() {
 
 # Verify the pair under LIB_DIR as the loaders will: both regular files (not
 # symlinks), the manifest in the loaders' grammar, and the module's digest equal
-# to its one row. Prints the reason and returns 1 on any failure.
+# to its one row. Prints the reason and returns 1 on a failure, or 6 when the
+# check itself could not run (no digest, no tr/cmp): "could not ask" is
+# unverifiable, never tampered (the contract above).
 _source_fingerprint_pair_error() {
-    local lib_dir="$1" recorded actual
+    local lib_dir="$1" recorded actual rc=0
     local module="$lib_dir/$SOURCE_FINGERPRINT_LIB" manifest="$lib_dir/$SOURCE_FINGERPRINT_MANIFEST"
     if [[ -L "$lib_dir" || -L "$module" || ! -f "$module" ]]; then
         echo "lib/$SOURCE_FINGERPRINT_LIB missing or symlinked"
@@ -247,13 +263,15 @@ _source_fingerprint_pair_error() {
         echo "lib/$SOURCE_FINGERPRINT_MANIFEST missing or symlinked"
         return 1
     fi
-    if ! recorded="$(_source_fingerprint_recorded "$manifest" 2>&1)"; then
+    recorded="$(_source_fingerprint_recorded "$manifest" 2>&1)" || rc=$?
+    if [[ "$rc" -ne 0 ]]; then
         echo "${recorded##*$'\n'}"
+        [[ "$rc" -eq 6 ]] && return 6
         return 1
     fi
     if ! actual="$(_digest_of "$module")"; then
         echo "could not compute a digest for lib/$SOURCE_FINGERPRINT_LIB"
-        return 1
+        return 6
     fi
     if [[ "$actual" != "$recorded" ]]; then
         echo "lib/$SOURCE_FINGERPRINT_LIB digest mismatch (recorded ${recorded:0:12}, found ${actual:0:12})"
@@ -1036,6 +1054,7 @@ _safe_copy_lib_file() {
 if [[ "$MODE" == "check" ]]; then
     missing=0
     stale=0
+    unverified=0
     for name in "${HELPERS[@]}"; do
         src="$SOURCE_DIR/$name"
         dest="$TARGET_DIR/$name"
@@ -1276,8 +1295,15 @@ if [[ "$MODE" == "check" ]]; then
                     fi
                 done
                 # The installed pair as its loader will check it, under each root.
-                if [[ -f "$sfinst_root/lib/$SOURCE_FINGERPRINT_LIB" && -f "$sfinst_root/lib/$SOURCE_FINGERPRINT_MANIFEST" ]] \
-                    && ! sf_err="$(_source_fingerprint_pair_error "$sfinst_root/lib")"; then
+                sf_rc=0
+                if [[ -f "$sfinst_root/lib/$SOURCE_FINGERPRINT_LIB" && -f "$sfinst_root/lib/$SOURCE_FINGERPRINT_MANIFEST" ]]; then
+                    sf_err="$(_source_fingerprint_pair_error "$sfinst_root/lib")" || sf_rc=$?
+                fi
+                if [[ "$sf_rc" -eq 6 ]]; then
+                    # Could not ask: neither stale nor ok (native #2227 review).
+                    echo "UNVERIFIABLE lib/$SOURCE_FINGERPRINT_LIB ($sf_err under $sfinst_root)"
+                    unverified=$((unverified + 1))
+                elif [[ "$sf_rc" -ne 0 ]]; then
                     EXAMINED=$((EXAMINED + 1))
                     echo "STALE lib/$SOURCE_FINGERPRINT_LIB ($sf_err under $sfinst_root)"
                     stale=$((stale + 1))
@@ -1453,6 +1479,14 @@ if [[ "$MODE" == "check" ]]; then
         echo "FLOW_HELPERS: stale"
         exit 1
     fi
+    if [[ "$unverified" -gt 0 ]]; then
+        echo "flow-helpers-install: $unverified installed pair(s) could not be checked, so this is" >&2
+        echo "  UNVERIFIABLE, not ok." >&2
+        REASON="digest-failed"
+        emit_provenance
+        echo "FLOW_HELPERS: unverifiable"
+        exit 0
+    fi
     emit_provenance
     echo "FLOW_HELPERS: ok"
     exit 0
@@ -1522,7 +1556,17 @@ if _needs_source_fingerprint; then
     done
     # The digest itself, for every source kind: with no bundle manifest (a
     # checkout, a plugin) nothing above compared it (Codex #2227 single-PR pass 1).
-    if ! sf_err="$(_source_fingerprint_pair_error "$SOURCE_DIR/../lib")"; then
+    sf_rc=0
+    sf_err="$(_source_fingerprint_pair_error "$SOURCE_DIR/../lib")" || sf_rc=$?
+    if [[ "$sf_rc" -eq 6 ]]; then
+        echo "flow-helpers-install: $sf_err, so this run cannot verify the source. Nothing installed." >&2
+        MANIFEST_STATE="digest-failed"
+        REASON="digest-failed"
+        emit_provenance
+        echo "FLOW_HELPERS: unverifiable-source"
+        exit 6
+    fi
+    if [[ "$sf_rc" -ne 0 ]]; then
         echo "TAMPERED lib/$SOURCE_FINGERPRINT_LIB ($sf_err)" >&2
         echo "flow-helpers-install: the shared source fingerprint fails the loaders' check, so the runners" >&2
         echo "  would refuse to start. REFUSING to install." >&2

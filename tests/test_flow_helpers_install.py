@@ -1945,3 +1945,36 @@ def test_a_plugin_sources_shared_pair_failures_are_classified_by_kind(
     assert _verdict(proc) == verdict, proc.stdout + proc.stderr
     assert proc.returncode == code
     assert _installed(home) == []
+
+
+@pytest.mark.parametrize("mode", ["install", "check"])
+def test_a_shared_pair_the_installer_cannot_check_is_unverifiable_not_tampered(
+    tmp_path: Path, plugin_source: Path, mode: str
+):
+    """Native #2227 review: a failing `cmp` read as "holds a NUL byte", so tampered (exit 5).
+    "Could not ask" is unverifiable-source (exit 6) on install and unverifiable on --check."""
+    if shutil.which("cmp") is None or shutil.which("tr") is None:
+        pytest.skip("cmp and tr are required to build the shim")
+    home = tmp_path / "home"
+    if mode == "check":
+        assert _verdict(_run(home=home, source=plugin_source)) == "installed"  # precondition
+    shims = tmp_path / "shims"
+    shims.mkdir()
+    (shims / "cmp").write_text("#!/bin/sh\nexit 2\n")
+    (shims / "cmp").chmod(0o755)
+    env_path = f"{shims}{os.pathsep}{os.environ['PATH']}"
+    assert shutil.which("cmp", path=env_path) == str(shims / "cmp")  # precondition: the shim wins
+    env = os.environ.copy()
+    env.update(FLOW_HELPERS_HOME=str(home), FLOW_HELPERS_SOURCE=str(plugin_source), PATH=env_path)
+    env.pop("CLAUDE_PLUGIN_ROOT", None)
+    args = [str(INSTALLER)] + (["--check"] if mode == "check" else [])
+    proc = subprocess.run(args, check=False, capture_output=True, text=True, env=env)
+    out = proc.stdout + proc.stderr
+    assert "tampered" not in _verdict(proc) and "TAMPERED" not in out, out
+    if mode == "install":
+        assert _verdict(proc) == "unverifiable-source" and proc.returncode == 6, out
+        assert "could not check lib/source_fingerprint.MANIFEST.sha256 for NUL bytes" in out
+        assert _installed(home) == []
+    else:
+        assert _verdict(proc) == "unverifiable", out
+        assert "UNVERIFIABLE lib/source_fingerprint.py (could not check" in proc.stdout

@@ -2499,7 +2499,8 @@ def test_flow_checks_lib_closure_is_the_three_files_it_actually_runs():
     `lib/counter_model/` (4 files), and #2230 adds `lib/agy_run.py` and
     `lib/claude_run.py` because `lib/counter_model/{agy,claude}.py` import
     their packet validators and measured-version constants so receipt checks
-    and runners cannot disagree. The point of the test is unchanged - the
+    and runners cannot disagree. #2227 adds `lib/source_fingerprint.py`, the
+    one fingerprint both runners now import. The point of the test is unchanged - the
     cicd half is still three files, never the whole package.
     """
     mod = codex_skill_sync
@@ -2516,6 +2517,7 @@ def test_flow_checks_lib_closure_is_the_three_files_it_actually_runs():
         "lib/counter_model/agy.py",
         "lib/counter_model/claude.py",
         "lib/counter_model/codex.py",
+        "lib/source_fingerprint.py",
     }, f"the minimal runtime closure changed shape; got {sorted(got)}"
 
 

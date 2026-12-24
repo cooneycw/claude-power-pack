@@ -172,8 +172,9 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
      - `intermediate HEAD hops` - only the final ref and the commit are bound.
      - `bookkeeping` - another checkout's `FETCH_HEAD`, `rr-cache/`, `lfs/`,
        `description`, `branches/`, `remotes/`, `svn/` (git-svn metadata),
-       `gc.log`, `gc.pid`, shared locks, and a submodule's objects, refs, logs
-       and `FETCH_HEAD`.
+       `gc.log`, `gc.pid`, shared locks, git's fsmonitor daemon state
+       (`fsmonitor--daemon*`, a socket and a cookie directory), and a
+       submodule's objects, refs, logs and `FETCH_HEAD`.
      - `unknown common-dir names` - a directory such as `team-hooks/` that git
        does not read unless configured; once `core.hooksPath` names it, it is
        this checkout's hooks directory and bound.

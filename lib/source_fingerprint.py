@@ -74,6 +74,8 @@ _PER_WORKTREE_REF_DIRS = ("refs/bisect", "refs/worktree", "refs/rewritten")
 _MAIN_OWNED_NAMES = frozenset({"index", "rebase-merge", "rebase-apply", "sequencer"})
 _TEMP_SUFFIXES = (".lock", ".new")
 #: config.worktree and its lock: bound by entry shape (its effective values are in ``config``).
+#: git's built-in fsmonitor daemon state (a socket and a cookie directory), never bound.
+_FSMONITOR_PREFIX = "fsmonitor--daemon"
 _CONFIG_WORKTREE_NAMES = frozenset({"config.worktree", "config.worktree.lock"})
 #: The environment git runs with (rev 117 ruling 6). Everything else, every
 #: ``GIT_*`` override above all, is dropped; XDG_CONFIG_HOME stays because git
@@ -124,7 +126,7 @@ RELEASED: dict[str, str] = {
     "intermediate HEAD hops": "only the final ref and the commit are bound; the reviewed bytes are the same",
     "bookkeeping": (
         "FETCH_HEAD of another checkout, rr-cache, lfs/, description, branches/, remotes/, svn/, gc.log, gc.pid, "
-        "locks, and a submodule's objects, refs, logs and FETCH_HEAD"
+        "locks, fsmonitor--daemon state, and a submodule's objects, refs, logs and FETCH_HEAD"
     ),
     "unknown common-dir names": (
         "a directory such as team-hooks/ git does not read unless configured; once core.hooksPath names it, "
@@ -1195,8 +1197,13 @@ def _own_gitdir(digest: Any, checkout: _Checkout) -> None:
     def released(sub: str) -> bool:
         return sub.split("/", 1)[0] in ("logs", "reftable", "modules")
 
+    def linked_released(sub: str) -> bool:
+        # git's fsmonitor daemon keeps a socket and a cookie dir in each worktree's
+        # git dir; the main layout releases them as unowned names, so this one does too.
+        return released(sub) or sub.split("/", 1)[0].startswith(_FSMONITOR_PREFIX)
+
     if checkout.git is not checkout.common:
-        checkout.git.plain(digest, "GITDIR", "", "gitdir", skip=lambda sub: released(sub)
+        checkout.git.plain(digest, "GITDIR", "", "gitdir", skip=lambda sub: linked_released(sub)
                            or sub in _CONFIG_WORKTREE_NAMES or _ROOT_REF_RE.match(sub) is not None)
         for name in sorted(_CONFIG_WORKTREE_NAMES):
             _frame(digest, f"SHAPE:{name}".encode(), checkout.git.shape(name, "gitdir"))
