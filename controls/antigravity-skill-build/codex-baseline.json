@@ -2167,20 +2167,20 @@
     "flow-doctor/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "9daf0139b264713f80efc683a155c2b7f3d28890111fcfb964a170fc9b701135",
+        "3ce29403c670c65c68992065f1bfd1af67fcdae7776cd7bc8b1124c636a38f9c",
         420
       ],
-      "source_commit": "c1b3e2d7410505e4fbbcf6ccf9e309d3d0f22312",
-      "reason": "#2196 agy-run source fingerprint bound to what the review owns (lib/agy_run.py and its manifest, Pass 1 fixes); checksum rows derive from the same Make build."
+      "source_commit": "ee9e40c551c0181a2ffbde6250d30ee1776c6a54",
+      "reason": "issue #2196: agy_run source fingerprint scoping and submodule bookkeeping release"
     },
     "flow-doctor/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "d03107b20531c78dded9ec09b4683939bc4a27f304a732143a5f6081b5d5baef",
+        "e31e1e78c807ae46f0869cc40b7e52904cf34d390d0c0fc6c6d1fb221585194e",
         420
       ],
-      "source_commit": "c1b3e2d7410505e4fbbcf6ccf9e309d3d0f22312",
-      "reason": "#2196 agy-run source fingerprint bound to what the review owns (lib/agy_run.py and its manifest, Pass 1 fixes); checksum rows derive from the same Make build."
+      "source_commit": "ee9e40c551c0181a2ffbde6250d30ee1776c6a54",
+      "reason": "issue #2196: agy_run source fingerprint scoping and submodule bookkeeping release"
     },
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
@@ -2872,20 +2872,20 @@
     "flow-repair/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "9daf0139b264713f80efc683a155c2b7f3d28890111fcfb964a170fc9b701135",
+        "3ce29403c670c65c68992065f1bfd1af67fcdae7776cd7bc8b1124c636a38f9c",
         420
       ],
-      "source_commit": "c1b3e2d7410505e4fbbcf6ccf9e309d3d0f22312",
-      "reason": "#2196 agy-run source fingerprint bound to what the review owns (lib/agy_run.py and its manifest, Pass 1 fixes); checksum rows derive from the same Make build."
+      "source_commit": "ee9e40c551c0181a2ffbde6250d30ee1776c6a54",
+      "reason": "issue #2196: agy_run source fingerprint scoping and submodule bookkeeping release"
     },
     "flow-repair/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "d03107b20531c78dded9ec09b4683939bc4a27f304a732143a5f6081b5d5baef",
+        "e31e1e78c807ae46f0869cc40b7e52904cf34d390d0c0fc6c6d1fb221585194e",
         420
       ],
-      "source_commit": "c1b3e2d7410505e4fbbcf6ccf9e309d3d0f22312",
-      "reason": "#2196 agy-run source fingerprint bound to what the review owns (lib/agy_run.py and its manifest, Pass 1 fixes); checksum rows derive from the same Make build."
+      "source_commit": "ee9e40c551c0181a2ffbde6250d30ee1776c6a54",
+      "reason": "issue #2196: agy_run source fingerprint scoping and submodule bookkeeping release"
     },
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
