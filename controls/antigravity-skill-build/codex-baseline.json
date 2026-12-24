@@ -1777,11 +1777,11 @@
         420
       ],
       "candidate": [
-        "46e495dfda0efba0effb20cfd6ac320bb15f786d3c45d1898d1a55bd36f62cd8",
+        "2dd31495b09059101a418db7bd0b5afcb68109a73e13362b0c255881b6df0ccb",
         420
       ],
-      "source_commit": "53b9ef18176baac4a5f22ae71ee052cbf909358e",
-      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md Issue #1877: route PR creation through fix capture #2167 - include the read-only referee before editing while retaining #1877 fix provenance capture."
+      "source_commit": "b99de902dbc154dff82061dee40a5103ceba9f35",
+      "reason": "Issue #2208: isolate -P and pinned PYTHONPATH on flow command fallbacks; re-derived on origin/main c457c88e."
     },
     "flow-auto/scripts/SHA256SUMS": {
       "baseline": [
@@ -2032,11 +2032,11 @@
         420
       ],
       "candidate": [
-        "33009756d1f9af0c3eb92e191fba1fb9db22415b0eae4443e62ff993aaa50605",
+        "c93e5eba138618270865975a05b3d72ff7d6703dea446d36b1ea8a97bd32c67c",
         420
       ],
-      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
-      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
+      "source_commit": "b99de902dbc154dff82061dee40a5103ceba9f35",
+      "reason": "Issue #2208: isolate -P and pinned PYTHONPATH on flow command fallbacks; re-derived on origin/main c457c88e."
     },
     "flow-check/scripts/SHA256SUMS": {
       "baseline": [
@@ -2151,6 +2151,18 @@
       ],
       "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
       "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
+    },
+    "flow-deploy/reference.md": {
+      "baseline": [
+        "a8fcb875582cba6b42f2a1be79a59e747fe43fbd008a4e3006181e30ddc2d160",
+        420
+      ],
+      "candidate": [
+        "53de503150741172469718524c41479be21c8391fa03aa33741df4743ceee53e",
+        420
+      ],
+      "source_commit": "b99de902dbc154dff82061dee40a5103ceba9f35",
+      "reason": "Issue #2208: isolate -P and pinned PYTHONPATH on flow command fallbacks; re-derived on origin/main c457c88e."
     },
     "flow-doctor/PROVENANCE.md": {
       "baseline": [
@@ -2287,11 +2299,11 @@
         420
       ],
       "candidate": [
-        "0dacaaa068a18fc636ec7eb8ededff27bf5e9ef5b834c235d6327b65aee7ac51",
+        "a7c5d2e5c2871462a312b18827a2b18eaf78ca7715a3332f4352ca57727118c5",
         420
       ],
-      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
-      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
+      "source_commit": "b99de902dbc154dff82061dee40a5103ceba9f35",
+      "reason": "Issue #2208: isolate -P and pinned PYTHONPATH on flow command fallbacks; re-derived on origin/main c457c88e."
     },
     "flow-doctor/scripts/SHA256SUMS": {
       "baseline": [
@@ -2527,11 +2539,11 @@
         420
       ],
       "candidate": [
-        "4e44a7049f178cfdde0bd6e5229ae06958fdc531a0cfda962e974931f768dca8",
+        "95b48d340892ff1770d20e93a6e56a6a3423dd04671190f25fc442d4787b2088",
         420
       ],
-      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
-      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards. Issue #1877: route PR creation through fix capture"
+      "source_commit": "b99de902dbc154dff82061dee40a5103ceba9f35",
+      "reason": "Issue #2208: isolate -P and pinned PYTHONPATH on flow command fallbacks; re-derived on origin/main c457c88e."
     },
     "flow-finish/scripts/SHA256SUMS": {
       "baseline": [
