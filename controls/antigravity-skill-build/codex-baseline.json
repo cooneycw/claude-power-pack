@@ -2185,20 +2185,20 @@
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "4eb47466335e4cd4b1dd2c2e6ec25b6218357bcda646d525c6a8446397ad8ea8",
+        "399177d0ef2fa8ec385609d2598facadba0ad76154135bd4e38a7a9f1a7822c1",
         420
       ],
-      "source_commit": "997f5b0cd5805c8a3c16723c7379f95001db3607",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+      "source_commit": "12c145eebe7ef1d27ef513f9ea14bed58be6618f",
+      "reason": "#2227 part 1: lib/claude_run.py source fingerprint path safety (no symlinked-ancestor escape, no blocking read, length-framed and kind-tagged digest fields, symlinked root refs bound by ref-name link text) and its recomputed manifest"
     },
     "flow-doctor/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "dfab93ad53e72cba1ef065c725ad21b1058ed9d0c3ec846d5062ff335df9f9d0",
+        "92071e7c4b7fbc1375c4992b76171e746a40eb1898ef12400224933e40b281bc",
         420
       ],
-      "source_commit": "997f5b0cd5805c8a3c16723c7379f95001db3607",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+      "source_commit": "12c145eebe7ef1d27ef513f9ea14bed58be6618f",
+      "reason": "#2227 part 1: lib/claude_run.py source fingerprint path safety (no symlinked-ancestor escape, no blocking read, length-framed and kind-tagged digest fields, symlinked root refs bound by ref-name link text) and its recomputed manifest"
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2890,20 +2890,20 @@
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "4eb47466335e4cd4b1dd2c2e6ec25b6218357bcda646d525c6a8446397ad8ea8",
+        "399177d0ef2fa8ec385609d2598facadba0ad76154135bd4e38a7a9f1a7822c1",
         420
       ],
-      "source_commit": "997f5b0cd5805c8a3c16723c7379f95001db3607",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+      "source_commit": "12c145eebe7ef1d27ef513f9ea14bed58be6618f",
+      "reason": "#2227 part 1: lib/claude_run.py source fingerprint path safety (no symlinked-ancestor escape, no blocking read, length-framed and kind-tagged digest fields, symlinked root refs bound by ref-name link text) and its recomputed manifest"
     },
     "flow-repair/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "dfab93ad53e72cba1ef065c725ad21b1058ed9d0c3ec846d5062ff335df9f9d0",
+        "92071e7c4b7fbc1375c4992b76171e746a40eb1898ef12400224933e40b281bc",
         420
       ],
-      "source_commit": "997f5b0cd5805c8a3c16723c7379f95001db3607",
-      "reason": "Approved #2013/#2015 review capture, branch admission and honest limitation inputs; checksum rows derive from the same Make build."
+      "source_commit": "12c145eebe7ef1d27ef513f9ea14bed58be6618f",
+      "reason": "#2227 part 1: lib/claude_run.py source fingerprint path safety (no symlinked-ancestor escape, no blocking read, length-framed and kind-tagged digest fields, symlinked root refs bound by ref-name link text) and its recomputed manifest"
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
