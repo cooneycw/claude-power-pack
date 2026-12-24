@@ -68,3 +68,78 @@ Reader search: `git grep -n -E 'flow/(finish|deploy|check)|lib\.security gate|fl
 | Reader: `tests/test_flow_finish_security_fallback.py` | tested against real output | Runs actual bash block extracted verbatim from `.claude/commands/flow/finish.md` |
 | Reader: `tests/test_flow_deploy_target.py` | tested against real output | Runs actual bash blocks extracted verbatim from `.claude/commands/flow/deploy.md` |
 | Reader: `tests/test_pythonpath_lib_depth.py` | tested against real output | Scans real `.claude/commands/**` directly |
+
+<!-- flow-run n=2 id=6d01dadee8ad4371b3b79b2d1a400444 -->
+## Run 2
+
+- Run-id:            6d01dadee8ad4371b3b79b2d1a400444
+- Run-start:         17c8146e40d20f66ad6dd823524ab3cf394e6ab2
+- Issue:             #2208
+- Base SHA:          250ccf7f45137ebc23980c54d954da8555402266
+- Necessity verdict: Needs reframing
+- Approval:          granted
+- Approver:          orchestrator (claude-complete wave, outbox-worker-new-01.md rev 28, GATE: GO-WITH-CONDITIONS #2208)
+- Recorded at:       2026-12-24T20:40:00Z
+
+### Section B evidence
+Run 1 (worker-04) approved and built the inline #2148 shape; it was reviewed four times and failed only the command-doc word budgets (217 words over on five flow docs). Owner ruling 2026-12-24: budgets are not raised; one audited launcher instead (#2233, merged as 250ccf7f, PR #2240). This run re-plans #2208 on that launcher, by worker-new-01, in a standalone clone on the same branch (origin head 573d3a22, main 250ccf7f merged in).
+Commits on origin/main since run 1's base 861b7713: through 250ccf7f (#2240/#2233); none converts a flow document.
+Duplicate/superseding issues: none. #2233 (CLOSED, prerequisite), #2223 (OPEN, follows this), #2148 (CLOSED).
+Measured word counts, main / inline / launcher / cap: auto 9132/9158/9106/9132; check 1837/1853/1832/1837; deploy 1561/1679/1508/1561; doctor 3677/3726/3657/3686; finish 4633/4665/4623/4648.
+Recorded after the code: approval arrived before any commit, and this section was written once the conversion was committed.
+
+### Section C - the approved plan
+Gate conditions: the 16 launches in the five flow docs call the launcher; --existing-env is a fourth launcher mode for doctor-ci (<root>/.venv/bin/python -P -B by absolute path, never uv, never create or sync, refuse 64 when absent or not executable); the four AGY anchors' source strings become the launcher lines byte for byte and AGY's emitted text keeps its #2148 prefix (one Nit Store comment records moving it); the inline-shape detector and its scans are deleted and the shadowing reproductions, the adopted-clean-consumer case, the UV_PROJECT_ENVIRONMENT scrub test and the deploy-runner test are kept, with deleted and kept counts in the PR body; the launch-handoff inventory credits a launch through the launcher and refuses a look-alike or a foreign option; a stub uv that must move moves, the launcher's PATH filter is never loosened; cpp/init and cicd/* literals in shared test files stay for #2223. Reviews: the whole branch diff, make shellcheck on pretest50 before the first pass, Codex --required from a standalone clone, a native Claude review, cap 3, the suite and gate on pretest50.
+
+1. `.claude/commands/flow/auto.md` - 2 launches call the launcher with --uv-python 3.11
+2. `.claude/commands/flow/check.md` - 1 launch
+3. `.claude/commands/flow/deploy.md` - 7 launches; the CPP_RUNNER_TARGET_* words go
+4. `.claude/commands/flow/doctor.md` - 2 `-m` launches, the `-c` detect block, and doctor-ci through --existing-env
+5. `.claude/commands/flow/finish.md` - 2 launches
+6. `scripts/cpp-python.sh` - the --existing-env mode
+7. `docs/scripts/cpp-python.md` - the mode and why it exists
+8. `tests/test_cpp_python_launcher.py` - the mode runs the module, never starts uv, refuses when absent, accepts the usual symlinked interpreter
+9. `lib/antigravity_commands.py` - four anchor source strings
+10. `tests/test_flow_command_import_isolation.py` - detector and scans deleted; reproductions and the three anchor tests kept and re-pinned
+11. `tests/test_command_launcher_doc_scan.py` - scope gains .claude/commands/flow; exact counts for the five docs
+12. `tests/test_cicd_launch_handoff.py` - credit the launcher; negative cases
+13. `docs/measurements/runner-target-path-1801.md` - the committed launch inventory, regenerated
+14. `tests/test_check_claude_md_behavior.py` - the step ledger's replacement chain
+15. `tests/fixtures/flow-command-steps.fixture` - the two ledger rows
+16. `tests/test_cicd_verify_invocation.py` - the flow verify guard pins the launcher spellings
+17. `tests/test_cpp_init_preflight.py` - the flow/auto site check only
+18. `tests/test_step9_verify_executes.py` - extractor shapes and mutation controls
+19. `tests/fixtures/step9_verify_contract/blind_extractor.py` - the blind anchor's shape
+20. `tests/test_flow_finish_security_fallback.py` - the stand-in checkout carries the launcher
+21. `tests/test_flow_deploy_target.py` - the same, and the location assertion reads --project
+22. `controls/antigravity-skill-build/codex-baseline.json` - re-derived in a fresh umask-022 clone
+
+Scope: 22 files; about 16 doc lines, 60 lines of launcher, a net deletion of about 700 test lines.
+Risks: the launch-handoff inventory; AGY anchors must match byte for byte; the stub-uv fixtures; the shared test files overlap #2223, which merges main after this lands.
+
+### Lanes for this change
+
+| Lane | Disposition | Values / evidence |
+|---|---|---|
+| Checkout | will test | main checkout (temporary consumer repositories, and this run's standalone clone); linked worktree is not tested by this change (covered for the launcher in #2233) |
+| Harness | will test | Claude install (the flow documents' own blocks run), Codex install (real generation and the launch inventory over the mirrors), real AGY build |
+| Driver | not applicable | no driver parity verb changed |
+| Coordination | not applicable | no coordination code touched |
+| CI provider | not applicable | no provider detection or workflow generation changed |
+| Project state | will test | a repository that has adopted a feature's file or record (adopted clean consumer) and one that has not (consumer with decoy lib/ modules) |
+| Toolchain version | not covered | host and CI pinned uv and Python only |
+| Clone shape | not applicable | no history inspection |
+| Run location | will test | invoked from the CPP root (scans) and from another directory (documents' blocks run in a consumer repository) |
+| Gate target | will test | CPP itself and a consumer with its own interpreter and PATH (the deploy-runner UV_PROJECT_ENVIRONMENT and PATH test) |
+| Wave role state | not applicable | no registry or role code touched |
+| CI shape identity | not applicable | no CI-shape harness change; demonstrated by the PR pipeline |
+| Source permissions | will test | codex-baseline.json re-derived under umask 022 in a fresh clone |
+| Home and temporary paths | will test | throwaway HOME under tmp_path |
+| Tool discovery | will test | a recording uv outside the project, and real uv |
+| CI environment | not applicable | no CI=true branching |
+| Reader: `scripts/codex-skill-sync.py` | tested against real output | real generation of the flow mirrors, scanned and inventoried |
+| Reader: `lib/antigravity_commands.py` | tested against real output | real AGY build; anchor drift and duplicate tests |
+| Reader: `tests/test_cicd_launch_handoff.py` | tested against real output | the committed inventory against the real sources and mirrors |
+| Reader: `lib/cicd/__main__.py` | tested against real output | the deploy-runner test runs a real lib.cicd run through the launcher |
+| Reader: `scripts/check-claude-md-behavior.py` | tested against real output | the flow-auto step ledger against the real document |
+| Reader: `scripts/check-claude-md-budget.py` | tested against real output | make command-docs-budget-check |
