@@ -1,6 +1,6 @@
 ---
 description: "Use when you are asked to run a project's quality checks (tests, lint, type checks, security scan): runs them in one step and reports what failed, without committing."
-allowed-tools: Bash(make:*), Bash(grep:*), Bash(test:*), Bash(python3:*), Bash(PYTHONPATH=*), Bash(git:*), Bash(~/.claude/scripts/flow-finish-gate.sh:*), Read
+allowed-tools: Bash(make:*), Bash(grep:*), Bash(test:*), Bash(python3:*), Bash(PYTHONPATH=*), Bash("$CPP_DIR/scripts/cpp-python.sh":*), Bash(git:*), Bash(~/.claude/scripts/flow-finish-gate.sh:*), Read
 ---
 
 # Flow: Check - Run Quality Gates Without Committing
@@ -104,7 +104,7 @@ omits it reports green on a tree CI will reject (issue #617).
 ```bash
 if [[ "$HAS_SECURITY" == "true" ]]; then
     echo "Running: security gate (flow_finish)"
-    PYTHONPATH="$CPP_DIR:$PYTHONPATH" uv run --project "$CPP_DIR" python -m lib.security gate flow_finish
+    "$CPP_DIR/scripts/cpp-python.sh" -m lib.security gate flow_finish
     SEC_EXIT=$?
     CHECKS_RUN=$((CHECKS_RUN + 1))
     if [[ $SEC_EXIT -eq 0 ]]; then

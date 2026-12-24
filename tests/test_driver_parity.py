@@ -666,3 +666,18 @@ def test_pre_child_rows_require_each_actual_driver_call(tmp_path: Path, driver: 
     assert done.returncode == 1, done.stdout + done.stderr
     assert done.stdout.count("DRIVER_PARITY_MISSING:") == 1
     assert f"driver={driver} gate={helper}" in done.stdout
+
+
+@pytest.mark.parametrize("line,credited", [
+    ('"$CPP_DIR/scripts/cpp-python.sh" --uv-python 3.11 -m lib.cicd verify --baseline', True),
+    ('$CPP_DIR/scripts/cpp-python.sh --system --system -c "print(1)"', True),
+    ("'$CPP_DIR'/scripts/cpp-python.sh -m lib.cicd verify", False),
+    ("'$CPP_DIR/scripts/cpp-python.sh' -m lib.cicd verify", False),
+    ('"\\$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd verify', False),
+    ('"$CPP_DIR/scripts/cpp-python.sh" --existing-env --system -m lib.cicd verify', False),
+])
+def test_checkout_launch_needs_a_path_the_shell_expands(line: str, credited: bool) -> None:
+    """shlex drops quoting, so the raw text decides: in single quotes, or behind a backslash,
+    `$CPP_DIR` is literal and the word is not the launcher. (The command parser already reports
+    the single-quoted spellings as unknown; this pins the helper on its own.)"""
+    assert parity.checkout_launch(line, "$CPP_DIR/scripts/cpp-python.sh") is credited
