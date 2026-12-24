@@ -1789,11 +1789,11 @@
         420
       ],
       "candidate": [
-        "b88d0702382f31e07eae70cb7781fb1dece8aee268e3285f5b968d8b8e92f1d0",
+        "0a209f99c11c255e260f58b5f763db5ce825b3be717bfbf0c6c322824ffa3a74",
         420
       ],
-      "source_commit": "390dc68189554667acb5d4e3f86d0302729de66f",
-      "reason": "issue #2235: refresh codex-baseline after Pass 1 fixes"
+      "source_commit": "1a6f428202ecf8f846213f75188e5bf4dac45c8b",
+      "reason": "issue #2235: refresh codex-baseline after native Claude review polish"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1843,11 +1843,11 @@
         493
       ],
       "candidate": [
-        "284fc5a86bab0e2bfe7ad251e2dd0224a6ad74eeea190cc2427c22ae558b2554",
+        "054ea23a001b5fcce0f36e3e5e679ae11498d7ea2589462b72709ad33b85ee0e",
         493
       ],
-      "source_commit": "390dc68189554667acb5d4e3f86d0302729de66f",
-      "reason": "issue #2235: refresh codex-baseline after Pass 1 fixes"
+      "source_commit": "1a6f428202ecf8f846213f75188e5bf4dac45c8b",
+      "reason": "issue #2235: refresh codex-baseline after native Claude review polish"
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2044,11 +2044,11 @@
         420
       ],
       "candidate": [
-        "134c6078087b9b002c9a52e6636c41a152facf81949294176c6a39e4fc32c9b9",
+        "14d5bc40ba6b14643bdf7d8b076b0d58a2f4f3304625a6a52dff1b5cf626b730",
         420
       ],
-      "source_commit": "390dc68189554667acb5d4e3f86d0302729de66f",
-      "reason": "issue #2235: refresh codex-baseline after Pass 1 fixes"
+      "source_commit": "1a6f428202ecf8f846213f75188e5bf4dac45c8b",
+      "reason": "issue #2235: refresh codex-baseline after native Claude review polish"
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2065,11 +2065,11 @@
         493
       ],
       "candidate": [
-        "284fc5a86bab0e2bfe7ad251e2dd0224a6ad74eeea190cc2427c22ae558b2554",
+        "054ea23a001b5fcce0f36e3e5e679ae11498d7ea2589462b72709ad33b85ee0e",
         493
       ],
-      "source_commit": "390dc68189554667acb5d4e3f86d0302729de66f",
-      "reason": "issue #2235: refresh codex-baseline after Pass 1 fixes"
+      "source_commit": "1a6f428202ecf8f846213f75188e5bf4dac45c8b",
+      "reason": "issue #2235: refresh codex-baseline after native Claude review polish"
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2299,11 +2299,11 @@
         420
       ],
       "candidate": [
-        "f53c3117191b4d056d03e0bf42dd5d1474a037a76e3a2ed6a55ede77cbf47f55",
+        "5f42d9454efc75589c88549b092e22b43e64f3deaaea6bd47e26855bb57027c4",
         420
       ],
-      "source_commit": "390dc68189554667acb5d4e3f86d0302729de66f",
-      "reason": "issue #2235: refresh codex-baseline after Pass 1 fixes"
+      "source_commit": "1a6f428202ecf8f846213f75188e5bf4dac45c8b",
+      "reason": "issue #2235: refresh codex-baseline after native Claude review polish"
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
@@ -2335,11 +2335,11 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "284fc5a86bab0e2bfe7ad251e2dd0224a6ad74eeea190cc2427c22ae558b2554",
+        "054ea23a001b5fcce0f36e3e5e679ae11498d7ea2589462b72709ad33b85ee0e",
         493
       ],
-      "source_commit": "390dc68189554667acb5d4e3f86d0302729de66f",
-      "reason": "issue #2235: refresh codex-baseline after Pass 1 fixes"
+      "source_commit": "1a6f428202ecf8f846213f75188e5bf4dac45c8b",
+      "reason": "issue #2235: refresh codex-baseline after native Claude review polish"
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2539,11 +2539,11 @@
         420
       ],
       "candidate": [
-        "8513a30668736e576dbfd46346fc894e512afd0b6678c4fb62f5a5f03d12002e",
+        "a48cb7827fa4605f34c6237ec879ecb74e698b90968ca7b88a8adabe258b1b91",
         420
       ],
-      "source_commit": "390dc68189554667acb5d4e3f86d0302729de66f",
-      "reason": "issue #2235: refresh codex-baseline after Pass 1 fixes"
+      "source_commit": "1a6f428202ecf8f846213f75188e5bf4dac45c8b",
+      "reason": "issue #2235: refresh codex-baseline after native Claude review polish"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2572,11 +2572,11 @@
         493
       ],
       "candidate": [
-        "284fc5a86bab0e2bfe7ad251e2dd0224a6ad74eeea190cc2427c22ae558b2554",
+        "054ea23a001b5fcce0f36e3e5e679ae11498d7ea2589462b72709ad33b85ee0e",
         493
       ],
-      "source_commit": "390dc68189554667acb5d4e3f86d0302729de66f",
-      "reason": "issue #2235: refresh codex-baseline after Pass 1 fixes"
+      "source_commit": "1a6f428202ecf8f846213f75188e5bf4dac45c8b",
+      "reason": "issue #2235: refresh codex-baseline after native Claude review polish"
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2716,11 +2716,11 @@
         420
       ],
       "candidate": [
-        "1dba165e908dae334c1bcba8a20471b1aeae67f494659d1c493a6171216e2f5f",
+        "5590220ea2644440b6985f9b1f9b9b90446c4d97dcbab4b160fd095273a00824",
         420
       ],
-      "source_commit": "390dc68189554667acb5d4e3f86d0302729de66f",
-      "reason": "issue #2235: refresh codex-baseline after Pass 1 fixes"
+      "source_commit": "1a6f428202ecf8f846213f75188e5bf4dac45c8b",
+      "reason": "issue #2235: refresh codex-baseline after native Claude review polish"
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2737,11 +2737,11 @@
         493
       ],
       "candidate": [
-        "284fc5a86bab0e2bfe7ad251e2dd0224a6ad74eeea190cc2427c22ae558b2554",
+        "054ea23a001b5fcce0f36e3e5e679ae11498d7ea2589462b72709ad33b85ee0e",
         493
       ],
-      "source_commit": "390dc68189554667acb5d4e3f86d0302729de66f",
-      "reason": "issue #2235: refresh codex-baseline after Pass 1 fixes"
+      "source_commit": "1a6f428202ecf8f846213f75188e5bf4dac45c8b",
+      "reason": "issue #2235: refresh codex-baseline after native Claude review polish"
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -3004,11 +3004,11 @@
         420
       ],
       "candidate": [
-        "16a260ae70b34b8f57c3aed3f3e7fda700b3052edb701ba8576563ee9349e106",
+        "d230902477fc351aeaca623a12b457bcb1301333ea85fb065b7aef4e5acb84b1",
         420
       ],
-      "source_commit": "390dc68189554667acb5d4e3f86d0302729de66f",
-      "reason": "issue #2235: refresh codex-baseline after Pass 1 fixes"
+      "source_commit": "1a6f428202ecf8f846213f75188e5bf4dac45c8b",
+      "reason": "issue #2235: refresh codex-baseline after native Claude review polish"
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
@@ -3058,11 +3058,11 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "284fc5a86bab0e2bfe7ad251e2dd0224a6ad74eeea190cc2427c22ae558b2554",
+        "054ea23a001b5fcce0f36e3e5e679ae11498d7ea2589462b72709ad33b85ee0e",
         493
       ],
-      "source_commit": "390dc68189554667acb5d4e3f86d0302729de66f",
-      "reason": "issue #2235: refresh codex-baseline after Pass 1 fixes"
+      "source_commit": "1a6f428202ecf8f846213f75188e5bf4dac45c8b",
+      "reason": "issue #2235: refresh codex-baseline after native Claude review polish"
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -3376,11 +3376,11 @@
         420
       ],
       "candidate": [
-        "d16eb6dd5e6c266c63b11bff14c94bf5145381777ec9f353d7a67f10cf724d21",
+        "339589c1cb17331b7882ba108f14edd3783f701211010c1705eca2261208ae61",
         420
       ],
-      "source_commit": "390dc68189554667acb5d4e3f86d0302729de66f",
-      "reason": "issue #2235: refresh codex-baseline after Pass 1 fixes"
+      "source_commit": "1a6f428202ecf8f846213f75188e5bf4dac45c8b",
+      "reason": "issue #2235: refresh codex-baseline after native Claude review polish"
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -3394,11 +3394,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "284fc5a86bab0e2bfe7ad251e2dd0224a6ad74eeea190cc2427c22ae558b2554",
+        "054ea23a001b5fcce0f36e3e5e679ae11498d7ea2589462b72709ad33b85ee0e",
         493
       ],
-      "source_commit": "390dc68189554667acb5d4e3f86d0302729de66f",
-      "reason": "issue #2235: refresh codex-baseline after Pass 1 fixes"
+      "source_commit": "1a6f428202ecf8f846213f75188e5bf4dac45c8b",
+      "reason": "issue #2235: refresh codex-baseline after native Claude review polish"
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [
