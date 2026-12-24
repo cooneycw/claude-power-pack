@@ -103,7 +103,7 @@ Before CI-dependent finish or merge work, run the canonical reader using the
 resolved CPP runtime (the checkout's `uv run --project` / `PYTHONPATH` contract):
 
 ```bash
-PYTHONPATH="$CPP_DIR:$PYTHONPATH" uv run --project "$CPP_DIR" python -m lib.cicd flow-host --path /path/to/worktree
+PYTHONPATH="$CPP_DIR" env -u UV_PROJECT_ENVIRONMENT -u VIRTUAL_ENV -u UV_PROJECT -u UV_WORKING_DIR -u UV_WORKING_DIRECTORY -u UV_CONFIG_FILE -u PYTHONHOME uv run --project "$CPP_DIR" python -P -m lib.cicd flow-host --path /path/to/worktree
 ```
 
 An unknown project selection stops with the `pipeline --providers ... --record`
@@ -257,7 +257,7 @@ for dir in ~/Projects/claude-power-pack /opt/claude-power-pack ~/.claude-power-p
   [ -f "$dir/lib/security/__init__.py" ] && { CPP_DIR="$dir"; break; }
 done
 [ -n "$CPP_DIR" ] || { echo "STOP: no scanner in ~/Projects/claude-power-pack, /opt/claude-power-pack, ~/.claude-power-pack" >&2; exit 1; }
-GATE_OUT=$(PYTHONPATH="$CPP_DIR:$PYTHONPATH" uv run --project "$CPP_DIR" python -m lib.security gate flow_finish 2>&1); GATE_EXIT=$?
+GATE_OUT=$(PYTHONPATH="$CPP_DIR" env -u UV_PROJECT_ENVIRONMENT -u VIRTUAL_ENV -u UV_PROJECT -u UV_WORKING_DIR -u UV_WORKING_DIRECTORY -u UV_CONFIG_FILE -u PYTHONHOME uv run --project "$CPP_DIR" python -P -m lib.security gate flow_finish 2>&1); GATE_EXIT=$?
 printf '%s\n' "$GATE_OUT"
 [ "$GATE_EXIT" -eq 0 ] && grep -q '^SECURITY_GATE: flow_finish PASS' <<<"$GATE_OUT" || { echo "STOP: scan did not pass (exit $GATE_EXIT)" >&2; exit 1; }
 ```
