@@ -176,8 +176,8 @@ def test_secrets_get_does_not_run_a_consumer_lib_creds(
     assert FAKE_PASSWORD not in output
 
 
-#: The security documents converted so far; #2223 adds the rest (`scan`).
-@pytest.mark.parametrize("command", ["quick"])
+#: Every security document that scans: `quick` (#2233), `scan` and `deep` (#2223).
+@pytest.mark.parametrize("command", ["quick", "scan", "deep"])
 @pytest.mark.parametrize("caller_pythonpath", ["unset", "consumer"])
 def test_security_scan_does_not_accept_a_consumer_lib_security(
     tmp_path: Path, owned_cpp_checkout: Path, command: str, caller_pythonpath: str
@@ -194,3 +194,20 @@ def test_security_scan_does_not_accept_a_consumer_lib_security(
     # has no .gitignore, which the real scanner always reports.
     assert "Security Scan Results" in result.stdout, output
     assert "No .gitignore file found" in result.stdout, output
+
+
+@pytest.mark.parametrize("caller_pythonpath", ["unset", "consumer"])
+def test_security_explain_does_not_run_a_consumer_lib_security(
+    tmp_path: Path, owned_cpp_checkout: Path, caller_pythonpath: str
+) -> None:
+    """`/security:explain <ID>` reads CPP's own explanation, never a consumer module's (#2223)."""
+    home, consumer, sentinel = build_consumer(tmp_path, owned_cpp_checkout)
+    block = run_command_block(COMMANDS / "security" / "explain.md")
+    env = child_env(home, None if caller_pythonpath == "unset" else str(consumer))
+    result = run_block(block, consumer, env, "GITIGNORE_MISSING")
+    output = result.stdout + result.stderr
+
+    assert not sentinel.exists(), f"a consumer lib/security.py ran in place of CPP's explainer\n{output}"
+    assert FORGED_PASS not in output
+    assert result.returncode == 0, output
+    assert result.stdout.startswith("## .gitignore Missing"), output

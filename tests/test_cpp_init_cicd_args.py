@@ -250,3 +250,24 @@ def test_a_launcher_line_the_checker_cannot_vouch_for_is_named(tmp_path, line, f
     document.write_text(document.read_text().replace("```bash\n", "```bash\n" + line + "\n", 1))
     report = checker.scan(tmp_path)
     assert any(finding in found for found in report.findings), report.findings
+
+
+def test_a_launcher_line_that_opens_a_multi_line_code_block_is_read(tmp_path):
+    """/cpp:init runs inline code as `"$CPP_DIR/scripts/cpp-python.sh" --system -c '` and the code
+    on the lines after it. The opening line cannot be tokenized whole; the launcher's path before
+    the quote can, and it must not be reported as unreadable quoting (#2223)."""
+    cases.populate(tmp_path, "good-basic")
+    document = tmp_path / checker.DOCUMENT
+    block = "RESULT=$(" + LAUNCHER + " --system -c '\nimport json\nprint(json.dumps([]))\n' \"$CPP_DIR\")\n"
+    document.write_text(document.read_text().replace("```bash\n", "```bash\n" + block, 1))
+    report = checker.scan(tmp_path)
+    assert not report.findings, report.findings
+
+
+def test_an_unreadable_helper_line_that_opens_no_code_block_is_still_named(tmp_path):
+    cases.populate(tmp_path, "good-basic")
+    document = tmp_path / checker.DOCUMENT
+    line = 'bash "$CPP_DIR/scripts/some-helper.sh" --note \'unterminated\n'
+    document.write_text(document.read_text().replace("```bash\n", "```bash\n" + line, 1))
+    report = checker.scan(tmp_path)
+    assert any("unrecognized helper-reference quoting" in found for found in report.findings), report.findings
