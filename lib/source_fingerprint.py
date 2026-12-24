@@ -714,6 +714,27 @@ def _submodule_digest(root: Path, inside: tuple[Path, ...], depth: int) -> bytes
     return digest.digest()
 
 
+def _hash_embedded_working_tree(digest: Any, root: Path, root_fd: int, rel: str) -> None:
+    """Bind the working files of an untracked embedded repository (#2227, rev 101).
+
+    git status reports such a repository as ONE entry, but its files are this
+    checkout's working tree: a write there lands where the user will run or
+    commit it. Every entry beneath it is hashed with the safe walker, except any
+    ``.git`` (the embedded repository's own store, released like any other).
+    The OUTER repository's ignore rules decided whether this directory is listed
+    at all; the embedded repository's own ignore rules are not consulted.
+    """
+    top = root / rel
+    if top.is_symlink() or not top.is_dir():
+        return
+    for dirpath, dirnames, filenames in os.walk(top, followlinks=False, onerror=_walk_fail_closed):
+        dirnames[:] = sorted(name for name in dirnames if name != ".git")
+        base = os.path.relpath(dirpath, root).replace(os.sep, "/")
+        for name in dirnames + sorted(name for name in filenames if name != ".git"):
+            entry = f"{base}/{name}"
+            _hash_entry_beneath(digest, f"EMBEDDED:{entry}", root_fd, entry)
+
+
 def source_fingerprint(root: Path) -> dict[str, Any]:
     """Fingerprint what this review owns (design B); see the module docstring."""
     git_dir, common = _git_dirs(root)
@@ -734,6 +755,8 @@ def source_fingerprint(root: Path) -> dict[str, Any]:
         for rel_b in _git_bytes(root, "ls-files", "--others", "--exclude-standard", "-z").split(b"\0"):
             if rel_b:
                 _hash_entry_beneath(files, f"UNTRACKED:{os.fsdecode(rel_b)}", root_fd, rel_b)
+                if rel_b.endswith(b"/"):
+                    _hash_embedded_working_tree(files, root, root_fd, os.fsdecode(rel_b.rstrip(b"/")))
         for rel_dir in _non_ignored_worktree_dirs(root):
             _hash_entry_beneath(files, f"DIR:{rel_dir}", root_fd, rel_dir)
     finally:

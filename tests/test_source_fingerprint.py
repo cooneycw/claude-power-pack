@@ -191,17 +191,37 @@ def test_intermediate_head_hop_is_released(tmp_path: Path) -> None:
     assert "HEAD" in _changed(root, lambda: _git(root, "symbolic-ref", "refs/heads/hop1", "refs/heads/twin"))
 
 
-def test_untracked_embedded_repository_files_are_released(tmp_path: Path) -> None:
-    """#2196 pass 4 HIGH 2: git's own boundary. Untracked files are never reviewed, and
-    git status reports an embedded repository as one entry; only that entry is bound."""
+def test_untracked_embedded_repository_working_files_are_bound(tmp_path: Path) -> None:
+    """#2196 pass 4 HIGH 2, ratified BOUND (rev 101): its working files are this checkout's."""
     root = _repo(tmp_path / "r")
-    embedded = _repo(root / "embedded", {"inner.txt": b"one\n"})
+    embedded = _repo(root / "vendor" / "embedded", {"tool.py": b"one\n", "pkg/mod.py": b"m\n"})
     assert (embedded / ".git").is_dir()  # precondition
-    before = sf.source_fingerprint(root)
-    (embedded / "inner.txt").write_text("two\n")
-    assert sf.changed_components(before, sf.source_fingerprint(root)) == []
-    shutil.rmtree(embedded)
-    assert "files" in sf.changed_components(before, sf.source_fingerprint(root))
+    assert _git(root, "ls-files", "--others", "--exclude-standard") == "vendor/embedded/"
+
+    assert _changed(root, lambda: (embedded / "tool.py").write_text("two\n")) == ["files"]
+    assert _changed(root, lambda: (embedded / "pkg" / "new.py").write_text("n\n")) == ["files"]
+    # The embedded repository's own ignore rules are not consulted.
+    (embedded / ".gitignore").write_text("*.log\n")
+    assert _changed(root, lambda: (embedded / "x.log").write_text("x\n")) == ["files"]
+
+
+def test_untracked_embedded_repository_git_activity_is_released(tmp_path: Path) -> None:
+    root = _repo(tmp_path / "r")
+    embedded = _repo(root / "embedded", {"tool.py": b"one\n"})
+    _git(embedded, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+    def act() -> None:
+        _git(embedded, "commit", "-q", "--allow-empty", "-m", "inner commit")
+        _git(embedded, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+    assert _changed(root, act) == []
+
+
+def test_outer_ignore_rules_decide_the_embedded_directory(tmp_path: Path) -> None:
+    root = _repo(tmp_path / "r", {".gitignore": b"ignored-embedded/\n"})
+    embedded = _repo(root / "ignored-embedded", {"tool.py": b"one\n"})
+    assert _git(root, "ls-files", "--others", "--exclude-standard") == ""  # precondition
+    assert _changed(root, lambda: (embedded / "tool.py").write_text("two\n")) == []
 
 
 # --- bound: a change refuses and is named ----------------------------------
