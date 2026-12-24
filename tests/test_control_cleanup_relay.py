@@ -34,6 +34,9 @@ runpy.run_path(str(Path(sys.argv[2]).parents[1] / "run-case.py"), run_name="__ma
 """
 
 
+# Measured 18.41s idle per case (two full isolated control runs: normal + crash);
+# exceeded default 120s cap under concurrent suite load (#2228).
+@pytest.mark.timeout(300)
 @pytest.mark.parametrize("control", ["antigravity-skill-install-fidelity", "host-update-core"])
 @pytest.mark.parametrize(
     "kind,case,expected_exit,expected_observation",

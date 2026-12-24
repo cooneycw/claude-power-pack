@@ -282,6 +282,8 @@ def _is_rule_b_target(rel_path: str) -> bool:
         return True
     if rel_path.startswith("controls/agy-run/"):
         return True
+    if rel_path.startswith("lib/counter_model/") and rel_path.endswith(".py"):
+        return True
     return rel_path.startswith("tests/test_agy") and rel_path.endswith(".py")
 
 
@@ -327,6 +329,56 @@ def test_no_stale_agy_version_literals_in_tracked_docs_controls_or_tests():
         "Hard-coded trusted agy version literal(s) found outside lib/agy_run.py and historical records:\n"
         + "\n".join(f"  - {item}" for item in findings)
     )
+
+
+@requires_git
+def test_agy_historical_measured_versions_backed_by_committed_cpp_logs():
+    """Every AGY_HISTORICAL_MEASURED_VERSIONS entry has a committed non-empty log at HEAD in CPP's tree."""
+    import os
+
+    assert agy_run.AGY_HISTORICAL_MEASURED_VERSIONS
+    assert set(agy_run.AGY_MEASURED_VERSIONS).issubset(agy_run.AGY_HISTORICAL_MEASURED_VERSIONS)
+    clean_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    proc = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(ROOT),
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=false",
+            "-c",
+            "protocol.allow=never",
+            "ls-tree",
+            "-l",
+            "HEAD",
+            "--",
+            "docs/measurements/agy-run/",
+        ],
+        capture_output=True,
+        text=True,
+        env=clean_env,
+        timeout=30,
+        check=True,
+    )
+    committed_names: set[str] = set()
+    for line in proc.stdout.splitlines():
+        meta, sep, rel_path = line.partition("\t")
+        if not sep:
+            continue
+        fields = meta.split()
+        if len(fields) != 4:
+            continue
+        mode, obj_type, _sha, size_str = fields
+        if mode in ("100644", "100755") and obj_type == "blob" and int(size_str) > 0:
+            committed_names.add(Path(rel_path).name)
+    for ver in agy_run.AGY_HISTORICAL_MEASURED_VERSIONS:
+        suffix = f"-live-{ver}.md"
+        assert any(name.endswith(suffix) and name != suffix for name in committed_names), (
+            f"AGY_HISTORICAL_MEASURED_VERSIONS entry {ver!r} has no committed non-empty "
+            f"docs/measurements/agy-run/*-live-{ver}.md log at HEAD in CPP"
+        )
 
 
 def test_detector_constants_have_explicit_reasons():

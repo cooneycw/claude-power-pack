@@ -80,6 +80,9 @@ from lib.counter_model import (  # noqa: E402
     AGY_PLACEHOLDER_MODELS as _AGY_PLACEHOLDER_MODELS,
 )
 from lib.counter_model import (  # noqa: E402
+    AGY_VERSION_TOKEN_RE as _AGY_VERSION_TOKEN_RE,
+)
+from lib.counter_model import (  # noqa: E402
     NO_ROLLOUT_HINT as _NO_ROLLOUT_HINT,
 )
 from lib.counter_model import (  # noqa: E402
@@ -109,6 +112,12 @@ from lib.counter_model import (  # noqa: E402
     is_valid_relative_posix_path as _is_valid_relative_posix_path,
 )
 from lib.counter_model import (  # noqa: E402
+    load_bound_agy_packet as _load_bound_agy_packet,
+)
+from lib.counter_model import (  # noqa: E402
+    load_bound_claude_packet as _load_bound_claude_packet,
+)
+from lib.counter_model import (  # noqa: E402
     redact_home_account as _redact_home_account,
 )
 from lib.counter_model import (  # noqa: E402
@@ -129,6 +138,13 @@ SCHEMA_FLOW_SCOPE = 3
 # reviewer remains scalar: independence means it intersects none of this set.
 SCHEMA_IMPLEMENTER_SET = 4
 SCHEMA_ADAPTERS = 5
+_PACKET_EVIDENCE_KEYS = frozenset({"run_packet", "cli_version", "cli_version_measured"})
+_PACKET_STATUS_RUNTIMES = frozenset({"agy", "claude", "codex", "qwen-code", "opencode"})
+
+
+def _single_line_status(text: object) -> str:
+    """Collapse newlines/CRs so untrusted data can never forge a COUNTER_MODEL_* status line."""
+    return " ".join(str(text).replace("\r", " ").replace("\n", " ").splitlines())
 # Current-schema validation and all writes use this ordinary ceiling.
 # Historical schema 1 predates it; its shape acceptance grants no permission.
 PASSES_HARD_CEILING = 3
@@ -1484,7 +1500,7 @@ def _mid_run_read_denials(exec_text: str) -> int:
 
 def _evidence_error(exc: Exception) -> None:
     verdict = "REFUSED" if isinstance(exc, EvidenceRefused) else "UNKNOWN"
-    print(f"COUNTER_MODEL_EVIDENCE: {verdict} - {exc}", file=sys.stderr)
+    print(f"COUNTER_MODEL_EVIDENCE: {verdict} - {_single_line_status(exc)}", file=sys.stderr)
 
 
 def _codex_stream_thread(records: list[dict]) -> tuple[str | None, str | None]:
@@ -2036,6 +2052,66 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
                 continue
             raise EvidenceUnknown(f"{role} evidence selector {kind!r} must be non-empty")
         selected.append((kind, value))
+    agy_pkt = (
+        getattr(args, "reviewer_agy_packet", None)
+        if role == "reviewer"
+        else getattr(args, "implementer_agy_packet", None)
+    )
+    claude_pkt = getattr(args, "reviewer_claude_packet", None) if role == "reviewer" else None
+    if agy_pkt is not None and claude_pkt is not None:
+        raise EvidenceRefused(f"{role} cannot combine AGY and Claude run packets")
+    expected_head: str | None = None
+    expected_patch_sha: str | None = None
+    if agy_pkt is not None or claude_pkt is not None:
+        explicit_head = getattr(args, "head", None)
+        derived_head, _ = _derive_head(explicit_head)
+        expected_head = derived_head if isinstance(derived_head, str) and derived_head.strip() else None
+        if role == "reviewer" and expected_head is not None:
+            review_base = getattr(args, "review_base", None) or "origin/main"
+            if agy_pkt is not None:
+                try:
+                    import lib.agy_run as agy_run
+                    expected_patch_sha = hashlib.sha256(
+                        agy_run.review_patch(Path.cwd(), review_base, expected_head)
+                    ).hexdigest()
+                except Exception as exc:
+                    raise EvidenceUnknown(
+                        f"cannot compute AGY review patch digest for {review_base}..{expected_head}: {exc}"
+                    ) from exc
+            elif claude_pkt is not None:
+                try:
+                    _, canonical_patch = _git_artifact(
+                        review_base, expected_head, require_default_branch=False
+                    )
+                    expected_patch_sha = hashlib.sha256(canonical_patch).hexdigest()
+                except Exception as exc:
+                    raise EvidenceUnknown(
+                        f"cannot compute Claude review patch digest for {review_base}..{expected_head}: {exc}"
+                    ) from exc
+    trusted_claude_root = (
+        Path(getattr(args, "claude_projects_dir", None) or _default_claude_projects_dir())
+        if claude_pkt is not None
+        else None
+    )
+    preloaded_packet: tuple[dict[str, Any], dict[str, Any]] | None = None
+    if agy_pkt is not None and not selected:
+        preloaded_packet = _load_bound_agy_packet(
+            Path(agy_pkt),
+            role=role,
+            expected_head=expected_head,
+            expected_patch_sha256=expected_patch_sha,
+        )
+        selected = [("agy_conversation_id", preloaded_packet[1]["conversation_id"])]
+    elif claude_pkt is not None and not selected:
+        assert trusted_claude_root is not None
+        preloaded_packet = _load_bound_claude_packet(
+            Path(claude_pkt),
+            role=role,
+            expected_head=expected_head,
+            expected_patch_sha256=expected_patch_sha,
+            expected_projects_dir=trusted_claude_root,
+        )
+        selected = [("session_id", preloaded_packet[1]["session_id"])]
     if not selected and role == "implementer":
         runtime, ident, error = _implementer_source(args)
         if error:
@@ -2049,6 +2125,14 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
     if len(selected) != 1:
         raise EvidenceUnknown(f"{role} requires exactly one evidence selector (thread, rollout, session or exec log)")
     kind, value = selected[0]
+    if agy_pkt is not None and kind != "agy_conversation_id":
+        raise EvidenceRefused(
+            f"{role} AGY run packet may only be paired with --{role}-agy-conversation-id"
+        )
+    if claude_pkt is not None and kind != "session_id":
+        raise EvidenceRefused(
+            f"{role} Claude run packet may only be paired with --{role}-session-id"
+        )
     if kind == "gateway_log":
         if role not in ("reviewer", "implementer"):
             raise EvidenceRefused("gateway evidence describes only a reviewer or implementer")
@@ -2085,6 +2169,20 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
             "codex_sessions_dir": getattr(args, "codex_sessions_dir", None),
             "agy_brain_dir": getattr(args, "agy_brain_dir", None),
         }
+        if agy_pkt is not None:
+            options["agy_packet"] = agy_pkt
+            options["expected_head"] = expected_head
+            options["expected_patch_sha256"] = expected_patch_sha
+            if preloaded_packet is not None:
+                options["_preloaded_packet"] = preloaded_packet
+        if claude_pkt is not None:
+            assert trusted_claude_root is not None
+            options["claude_packet"] = claude_pkt
+            options["expected_head"] = expected_head
+            options["expected_patch_sha256"] = expected_patch_sha
+            options["claude_projects_dir"] = trusted_claude_root
+            if preloaded_packet is not None:
+                options["_preloaded_packet"] = preloaded_packet
         if role == "implementer" and getattr(args, "implementer_flow_run", None):
             options["flow_args"] = args
         result: AdapterResult = registry.derive(
@@ -4621,10 +4719,66 @@ def _validate_role_adapter_evidence(
         require(
             isinstance(evidence.get(key), str) and bool(evidence[key].strip()), f"{role} evidence missing {key}"
         )
+    present_packet_keys = _PACKET_EVIDENCE_KEYS.intersection(evidence)
+    has_packet = bool(present_packet_keys)
+    if "cli_version_measured" in evidence and runtime != "agy":
+        require(False, f"{role} evidence cli_version_measured is only valid for runtime 'agy'")
+    if has_packet:
+        if runtime == "agy":
+            require(
+                kind == "agy_conversation_id",
+                f"{role} AGY packet-bound evidence requires kind 'agy_conversation_id'",
+            )
+            for pkey in ("run_packet", "cli_version", "cli_version_measured"):
+                require(
+                    pkey in evidence,
+                    f"{role} AGY packet-bound evidence requires {pkey} alongside run_packet/cli_version",
+                )
+            run_packet_val = evidence.get("run_packet")
+            require(
+                _is_valid_relative_posix_path(run_packet_val),
+                f"{role} run_packet must be a relative bounded path",
+            )
+            cli_ver = evidence.get("cli_version")
+            require(
+                isinstance(cli_ver, str) and bool(_AGY_VERSION_TOKEN_RE.fullmatch(cli_ver)),
+                f"{role} AGY cli_version must be a well-formed version token",
+            )
+            # Offline shape check only: never re-judge historical cli_version_measured
+            # against a later AGY_MEASURED_VERSIONS table (#2230).
+            require(
+                type(evidence.get("cli_version_measured")) is bool,
+                f"{role} AGY cli_version_measured must be a boolean",
+            )
+        elif runtime == "claude":
+            require(
+                role == "reviewer" and kind == "session_id",
+                f"{role} Claude packet-bound evidence is supported only for reviewer session_id",
+            )
+            for pkey in ("run_packet", "cli_version"):
+                require(
+                    pkey in evidence,
+                    f"{role} Claude packet-bound evidence requires {pkey} alongside run_packet/cli_version",
+                )
+            run_packet_val = evidence.get("run_packet")
+            require(
+                _is_valid_relative_posix_path(run_packet_val),
+                f"{role} run_packet must be a relative bounded path",
+            )
+            cli_ver = evidence.get("cli_version")
+            require(
+                isinstance(cli_ver, str) and bool(cli_ver.strip()) and cli_ver == cli_ver.strip(),
+                f"{role} Claude cli_version must be a non-empty trimmed string",
+            )
+        else:
+            require(
+                False,
+                f"{role} runtime {runtime!r} does not support packet-bound cli_version evidence",
+            )
     sources = evidence.get("sources")
     require(isinstance(sources, list) and bool(sources), f"{role} evidence requires consumed sources")
     if isinstance(sources, list):
-        expected = 2 if kind == "exec_log" else 1
+        expected = 2 if (kind == "exec_log" or has_packet) else 1
         require(len(sources) == expected, f"{role} evidence requires {expected} consumed source(s)")
         paths = [item.get("path") for item in sources if isinstance(item, dict)]
         pointer = (
@@ -4634,6 +4788,21 @@ def _validate_role_adapter_evidence(
         )
         require(isinstance(evidence.get(pointer), str) and evidence[pointer] in paths,
                 f"{role} {pointer} must identify a consumed source")
+        if has_packet:
+            run_packet_val = evidence.get("run_packet")
+            require(
+                isinstance(run_packet_val, str) and run_packet_val in paths,
+                f"{role} run_packet must identify a consumed source",
+            )
+            require(
+                isinstance(run_packet_val, str) and run_packet_val != evidence.get(pointer),
+                f"{role} run_packet must be distinct from {pointer}",
+            )
+            if len(sources) >= 2 and isinstance(sources[0], dict) and isinstance(sources[-1], dict):
+                require(
+                    sources[0].get("path") == run_packet_val and sources[-1].get("path") == evidence.get(pointer),
+                    f"{role} sources must place run_packet first and {pointer} last",
+                )
         if runtime == "agy" and kind == "agy_transcript":
             require(
                 "agy_conversation_id" not in evidence,
@@ -4706,6 +4875,10 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
         runtime = evidence.get("runtime")
         kind = evidence.get("kind")
         if kind == "rollout_facts":
+            require(
+                not (_PACKET_EVIDENCE_KEYS & set(evidence)),
+                "facts evidence does not support packet-bound cli_version fields",
+            )
             try:
                 _facts_require(role == "implementer", "facts evidence only describes a Codex implementer")
                 _validate_facts_evidence(evidence, receipt.get("head"), [str(i) for i in identities])
@@ -4713,6 +4886,10 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
                 require(False, str(exc))
             continue
         if kind == "gateway_log":
+            require(
+                not (_PACKET_EVIDENCE_KEYS & set(evidence)),
+                "gateway evidence does not support packet-bound cli_version fields",
+            )
             require(role in ("reviewer", "implementer") and runtime == "claude",
                     "gateway evidence is a Claude gateway role only")
             require(evidence.get("models") == identities, "gateway evidence models disagree with receipt identities")
@@ -4950,6 +5127,22 @@ def validate(
         bad.append(
             f"{source}: modern reviewed_artifact binding fields require schema {SCHEMA_ADAPTERS}"
         )
+    if receipt.get("schema") != SCHEMA_ADAPTERS:
+        rev_ev_raw = receipt.get("reviewer_evidence")
+        if isinstance(rev_ev_raw, dict) and (_PACKET_EVIDENCE_KEYS & set(rev_ev_raw)):
+            bad.append(
+                f"{source}: packet-bound reviewer_evidence fields require schema {SCHEMA_ADAPTERS}"
+            )
+        impl_ev_raw = receipt.get("implementer_evidence")
+        if isinstance(impl_ev_raw, dict) and (_PACKET_EVIDENCE_KEYS & set(impl_ev_raw)):
+            if not (
+                receipt.get("status") == "skipped"
+                and receipt.get("schema") in (SCHEMA, SCHEMA_IMPLEMENTER_SET)
+                and impl_ev_raw.get("runtime") == "agy"
+            ):
+                bad.append(
+                    f"{source}: packet-bound implementer_evidence fields require schema {SCHEMA_ADAPTERS}"
+                )
     legacy = receipt.get("schema") == SCHEMA
     adapters = receipt.get("schema") == SCHEMA_ADAPTERS
     has_extra_reason = "extra_passes_reason" in receipt
@@ -5814,7 +6007,7 @@ def cmd_write(args: argparse.Namespace) -> int:
             if kind not in ("session_id", "thread_id", "rollout", "exec_log", "facts")
             and getattr(args, f"implementer_{kind}", None) is not None
         ]
-        if explicit_custom:
+        if explicit_custom or getattr(args, "implementer_agy_packet", None) is not None:
             try:
                 implementing, args.implementer_evidence, _ = _adapter(args, "implementer")
                 args.implementer = implementing[0] if len(implementing) == 1 else implementing
@@ -6096,9 +6289,29 @@ def render_receipt(
     if isinstance(evidence, dict) and evidence.get("kind") == "rollout_facts":
         facts_note = ["Implementer facts: write-time authenticated fetch required; "
                       "this output checks retained shape/digests only"]
+    rev_ev = receipt.get("reviewer_evidence")
+    reviewer_cli_note: list[str] = []
+    if (
+        isinstance(rev_ev, dict)
+        and isinstance(rev_ev.get("run_packet"), str)
+        and rev_ev["run_packet"].strip()
+        and isinstance(rev_ev.get("cli_version"), str)
+        and rev_ev["cli_version"].strip()
+        and (
+            (rev_ev.get("runtime") == "agy" and rev_ev.get("kind") == "agy_conversation_id")
+            or (rev_ev.get("runtime") == "claude" and rev_ev.get("kind") == "session_id")
+        )
+    ):
+        ver = text(rev_ev["cli_version"])
+        if rev_ev.get("runtime") == "agy" and type(rev_ev.get("cli_version_measured")) is bool:
+            measured_label = "true" if rev_ev["cli_version_measured"] else "false"
+            reviewer_cli_note = [f"Reviewer CLI: {ver} (measured={measured_label})"]
+        elif rev_ev.get("runtime") == "claude":
+            reviewer_cli_note = [f"Reviewer CLI: {ver}"]
     return "\n".join([
         "## Counter-model review", "",
         "Reviewer: " + text(receipt.get("reviewer") or "none (review skipped)"),
+        *reviewer_cli_note,
         f"Scope: {scope} ({scope_note})",
         f"Network: {network} ({network_note})",
         "Required review policy: " + policy,
@@ -6129,6 +6342,292 @@ def cmd_render(args: argparse.Namespace) -> int:
         print("COUNTER_MODEL_RENDER: unknown", file=sys.stderr)
         return EXIT_INVALID
     return EXIT_OK
+
+
+def _recompute_agy_diff_sha256(
+    repo_root: Path, merge_base: str, target_head: str
+) -> tuple[str | None, str | None]:
+    """Recompute the exact AGY review patch sha256 for merge_base..target_head from a local checkout."""
+    git_base = [
+        "git",
+        "-C",
+        str(repo_root),
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "core.untrackedCache=false",
+        "-c",
+        "protocol.allow=never",
+    ]
+    env = _offline_git_env()
+    for label, commit in (("merge_base", merge_base), ("target_head", target_head)):
+        try:
+            probe = subprocess.run(
+                [*git_base, "cat-file", "-e", f"{commit}^{{commit}}"],
+                capture_output=True,
+                env=env,
+                timeout=15,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            return None, f"cannot verify {label} commit {commit}: {exc}"
+        if probe.returncode != 0:
+            return None, f"{label} commit {commit} is not available in checkout {repo_root}"
+    try:
+        diff_proc = subprocess.run(
+            [
+                *git_base,
+                "diff",
+                "--no-color",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--ignore-submodules=none",
+                f"{merge_base}..{target_head}",
+            ],
+            capture_output=True,
+            env=env,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return None, f"git diff failed: {exc}"
+    if diff_proc.returncode != 0:
+        err = (diff_proc.stderr or b"").decode("utf-8", errors="replace").strip()[:200]
+        return None, f"git diff exited {diff_proc.returncode} ({err or 'no detail'})"
+    return hashlib.sha256(diff_proc.stdout).hexdigest(), None
+
+
+def _verify_receipt_against_packets_by_role(
+    receipt: object,
+    source: str,
+    *,
+    reviewer_agy_packet: Path | None = None,
+    implementer_agy_packet: Path | None = None,
+    reviewer_claude_packet: Path | None = None,
+    repo_root: Path | None = None,
+) -> dict[str, list[str]]:
+    """Re-read supplied run packet(s) and return problems keyed by role (#2230)."""
+    checks: list[tuple[str, str, Path]] = []
+    if reviewer_agy_packet is not None:
+        checks.append(("reviewer", "agy", reviewer_agy_packet))
+    if implementer_agy_packet is not None:
+        checks.append(("implementer", "agy", implementer_agy_packet))
+    if reviewer_claude_packet is not None:
+        checks.append(("reviewer", "claude", reviewer_claude_packet))
+    by_role: dict[str, list[str]] = {"implementer": [], "reviewer": []}
+    if not checks:
+        return by_role
+    if not isinstance(receipt, dict):
+        for role, _rt, _pkt in checks:
+            by_role[role].append(f"{source}: cannot verify packet against non-object receipt")
+        return by_role
+
+    for role, expected_runtime, packet_path in checks:
+        bad = by_role[role]
+        evidence = receipt.get(f"{role}_evidence")
+        if not isinstance(evidence, dict):
+            bad.append(f"{source}: missing {role}_evidence object for {expected_runtime} packet verification")
+            continue
+        if evidence.get("runtime") != expected_runtime:
+            bad.append(
+                f"{source}: {role}_evidence runtime {evidence.get('runtime')!r} disagrees with "
+                f"{expected_runtime} packet"
+            )
+            continue
+        try:
+            if expected_runtime == "agy":
+                pkt_source, bound = _load_bound_agy_packet(
+                    packet_path,
+                    role=role,
+                    rejudge_measured=False,
+                )
+            else:
+                pkt_source, bound = _load_bound_claude_packet(packet_path, role=role)
+        except (EvidenceRefused, EvidenceUnknown, OSError, ValueError) as exc:
+            bad.append(f"{source}: {role} packet {packet_path} rejected ({exc})")
+            continue
+
+        run_packet = evidence.get("run_packet")
+        sources = evidence.get("sources")
+        if not isinstance(run_packet, str) or not isinstance(sources, list) or not sources:
+            bad.append(f"{source}: {role}_evidence is not bound to a run_packet source")
+            continue
+        pkt_entry = sources[0] if isinstance(sources[0], dict) else None
+        if pkt_entry is None or pkt_entry.get("path") != run_packet:
+            bad.append(f"{source}: {role}_evidence run_packet does not match sources[0]")
+            continue
+        if pkt_entry.get("sha256") != pkt_source["sha256"] or pkt_entry.get("bytes") != pkt_source["bytes"]:
+            bad.append(
+                f"{source}: {role}_evidence run_packet digest/size disagrees with {packet_path}"
+            )
+        if evidence.get("cli_version") != bound["cli_version"]:
+            bad.append(
+                f"{source}: {role}_evidence cli_version {evidence.get('cli_version')!r} "
+                f"disagrees with packet {bound['cli_version']!r}"
+            )
+        if expected_runtime == "agy":
+            if evidence.get("cli_version_measured") is not bound["cli_version_measured"]:
+                bad.append(
+                    f"{source}: {role}_evidence cli_version_measured "
+                    f"{evidence.get('cli_version_measured')!r} disagrees with packet "
+                    f"{bound['cli_version_measured']!r}"
+                )
+            if evidence.get("agy_conversation_id") != bound["conversation_id"]:
+                bad.append(
+                    f"{source}: {role}_evidence agy_conversation_id "
+                    f"{evidence.get('agy_conversation_id')!r} disagrees with packet "
+                    f"{bound['conversation_id']!r}"
+                )
+            if role == "reviewer":
+                head_val = receipt.get("head")
+                if not isinstance(head_val, str) or not re.fullmatch(r"[0-9a-f]{40}", head_val):
+                    bad.append(
+                        f"{source}: {role} AGY packet head unverifiable (receipt missing 40-hex head)"
+                    )
+                else:
+                    pkt_head = (bound["packet"].get("source") or {}).get("head")
+                    if pkt_head != head_val:
+                        bad.append(
+                            f"{source}: {role} AGY packet source.head {pkt_head!r} "
+                            f"disagrees with receipt head {head_val!r}"
+                        )
+                artifact = receipt.get("reviewed_artifact")
+                merge_base = artifact.get("merge_base") if isinstance(artifact, dict) else None
+                target_head = artifact.get("target_head") if isinstance(artifact, dict) else None
+                if (
+                    not isinstance(merge_base, str)
+                    or not re.fullmatch(r"[0-9a-f]{40}", merge_base)
+                    or not isinstance(target_head, str)
+                    or not re.fullmatch(r"[0-9a-f]{40}", target_head)
+                ):
+                    bad.append(
+                        f"{source}: {role} AGY packet patch unverifiable "
+                        "(receipt missing reviewed_artifact merge_base/target_head)"
+                    )
+                else:
+                    effective_root = repo_root or _resolve_receipt_repo_root(Path(source)) or Path.cwd()
+                    expected_agy_patch, diff_err = _recompute_agy_diff_sha256(
+                        effective_root, merge_base, target_head
+                    )
+                    if diff_err is not None or expected_agy_patch is None:
+                        bad.append(
+                            f"{source}: {role} AGY packet patch unverifiable ({diff_err})"
+                        )
+                    else:
+                        pkt_patch = (bound["packet"].get("source") or {}).get("patch_sha256")
+                        if pkt_patch != expected_agy_patch:
+                            bad.append(
+                                f"{source}: {role} AGY packet source.patch_sha256 {pkt_patch!r} "
+                                f"disagrees with checkout AGY diff {expected_agy_patch!r}"
+                            )
+        else:
+            if evidence.get("session_id") != bound["session_id"]:
+                bad.append(
+                    f"{source}: {role}_evidence session_id {evidence.get('session_id')!r} "
+                    f"disagrees with packet {bound['session_id']!r}"
+                )
+            reviewer_id = receipt.get("reviewer")
+            if not isinstance(reviewer_id, str) or not reviewer_id.startswith("claude/"):
+                bad.append(
+                    f"{source}: receipt missing valid claude/ reviewer identity for Claude packet check"
+                )
+            else:
+                rec_bare = _bare_model(reviewer_id.removeprefix("claude/"))
+                pkt_bare = _bare_model(str(bound["model"]).removeprefix("claude/"))
+                if rec_bare != pkt_bare:
+                    bad.append(
+                        f"{source}: receipt reviewer {reviewer_id!r} disagrees with "
+                        f"Claude packet model {bound['model']!r}"
+                    )
+            head_val = receipt.get("head")
+            if not isinstance(head_val, str) or not re.fullmatch(r"[0-9a-f]{40}", head_val):
+                bad.append(
+                    f"{source}: {role} Claude packet head unverifiable (receipt missing 40-hex head)"
+                )
+            else:
+                pkt_head = (bound["packet"].get("source") or {}).get("head")
+                if pkt_head != head_val:
+                    bad.append(
+                        f"{source}: {role} Claude packet source.head {pkt_head!r} "
+                        f"disagrees with receipt head {head_val!r}"
+                    )
+            artifact = receipt.get("reviewed_artifact")
+            art_patch = artifact.get("patch_sha256") if isinstance(artifact, dict) else None
+            if not isinstance(art_patch, str) or not re.fullmatch(r"[0-9a-f]{64}", art_patch):
+                bad.append(
+                    f"{source}: {role} Claude packet patch unverifiable "
+                    "(receipt missing 64-hex reviewed_artifact.patch_sha256)"
+                )
+            else:
+                pkt_patch = (bound["packet"].get("source") or {}).get("patch_sha256")
+                if pkt_patch != art_patch:
+                    bad.append(
+                        f"{source}: {role} Claude packet source.patch_sha256 {pkt_patch!r} "
+                        f"disagrees with receipt reviewed_artifact.patch_sha256 {art_patch!r}"
+                    )
+    return by_role
+
+
+def _verify_receipt_against_packets(
+    receipt: object,
+    source: str,
+    *,
+    reviewer_agy_packet: Path | None = None,
+    implementer_agy_packet: Path | None = None,
+    reviewer_claude_packet: Path | None = None,
+    repo_root: Path | None = None,
+) -> list[str]:
+    """Flat list wrapper over per-role packet verification (#2230)."""
+    by_role = _verify_receipt_against_packets_by_role(
+        receipt,
+        source,
+        reviewer_agy_packet=reviewer_agy_packet,
+        implementer_agy_packet=implementer_agy_packet,
+        reviewer_claude_packet=reviewer_claude_packet,
+        repo_root=repo_root,
+    )
+    return [*by_role["implementer"], *by_role["reviewer"]]
+
+
+def _packet_verification_coverage(
+    receipt: object,
+    *,
+    reviewer_agy_packet: Path | None = None,
+    implementer_agy_packet: Path | None = None,
+    reviewer_claude_packet: Path | None = None,
+    role_problems: dict[str, list[str]] | None = None,
+    offline_valid: bool = True,
+) -> tuple[list[str], list[str]]:
+    """Report (verified, unchecked) packet-bound roles (#2230).
+
+    Structural rule: a role is marked verified ONLY when the whole receipt passed
+    offline validation AND that role's live packet comparison found no problem.
+    When offline validation fails for any reason, no role is ever verified.
+    """
+    if not isinstance(receipt, dict):
+        return [], []
+    verified: list[str] = []
+    unchecked: list[str] = []
+    supplied = {
+        ("reviewer", "agy"): reviewer_agy_packet is not None,
+        ("implementer", "agy"): implementer_agy_packet is not None,
+        ("reviewer", "claude"): reviewer_claude_packet is not None,
+    }
+    for role in ("implementer", "reviewer"):
+        ev = receipt.get(f"{role}_evidence")
+        if not isinstance(ev, dict):
+            continue
+        if not (_PACKET_EVIDENCE_KEYS & set(ev)):
+            continue
+        raw_runtime = ev.get("runtime")
+        runtime = raw_runtime if isinstance(raw_runtime, str) and raw_runtime in _PACKET_STATUS_RUNTIMES else "invalid"
+        label = f"{role}:{runtime}"
+        if offline_valid and supplied.get((role, runtime), False):
+            if not (role_problems or {}).get(role):
+                verified.append(label)
+        else:
+            unchecked.append(label)
+    return verified, unchecked
 
 
 def cmd_validate(args: argparse.Namespace) -> int:
@@ -6165,12 +6664,20 @@ def cmd_validate(args: argparse.Namespace) -> int:
 
     problems: list[str] = []
     archival_count = 0
+    packet_verified: list[str] = []
+    packet_unchecked: list[str] = []
+    all_offline_valid = True
+    any_packet_flag = any(
+        getattr(args, flag, None) is not None
+        for flag in ("reviewer_agy_packet", "implementer_agy_packet", "reviewer_claude_packet")
+    )
     for path, data in entries:
         try:
             if isinstance(data, Exception):
                 raise data
             receipt = load_receipt_json(data)
         except (OSError, ValueError, ReceiptPathUnknown) as exc:
+            all_offline_valid = False
             problems.append(f"{path}: unreadable ({exc})")
             continue
         repo_root = _resolve_receipt_repo_root(path) if args.required else None
@@ -6181,16 +6688,45 @@ def cmd_validate(args: argparse.Namespace) -> int:
         )
         if archival:
             archival_count += 1
-        problems.extend(
-            validate(receipt, str(path), required=args.required, repo_root=repo_root, archival=archival)
+        offline_problems = validate(
+            receipt, str(path), required=args.required, repo_root=repo_root, archival=archival
         )
+        if offline_problems:
+            all_offline_valid = False
+        problems.extend(offline_problems)
+        role_problems = _verify_receipt_against_packets_by_role(
+            receipt,
+            str(path),
+            reviewer_agy_packet=getattr(args, "reviewer_agy_packet", None),
+            implementer_agy_packet=getattr(args, "implementer_agy_packet", None),
+            reviewer_claude_packet=getattr(args, "reviewer_claude_packet", None),
+            repo_root=repo_root,
+        )
+        problems.extend(role_problems["implementer"])
+        problems.extend(role_problems["reviewer"])
+        ver_roles, unchk_roles = _packet_verification_coverage(
+            receipt,
+            reviewer_agy_packet=getattr(args, "reviewer_agy_packet", None),
+            implementer_agy_packet=getattr(args, "implementer_agy_packet", None),
+            reviewer_claude_packet=getattr(args, "reviewer_claude_packet", None),
+            role_problems=role_problems,
+            offline_valid=not offline_problems,
+        )
+        packet_verified.extend(ver_roles)
+        packet_unchecked.extend(unchk_roles)
 
     print(f"COUNTER_MODEL_EXAMINED: {len(paths)}")
+    if any_packet_flag or packet_verified or packet_unchecked:
+        if packet_verified:
+            print(f"COUNTER_MODEL_PACKET_VERIFIED: {', '.join(packet_verified)}")
+        elif all_offline_valid:
+            print("COUNTER_MODEL_PACKET_VERIFIED: none")
+        print(f"COUNTER_MODEL_PACKET_UNCHECKED: {', '.join(packet_unchecked) if packet_unchecked else 'none'}")
     if args.required and archival_count > 0:
         print(f"COUNTER_MODEL_ARCHIVAL_EXAMINED: {archival_count}")
         print(f"COUNTER_MODEL_LIVE_EXAMINED: {len(paths) - archival_count}")
     for p in problems:
-        print(f"COUNTER_MODEL_PROBLEM: {p}")
+        print(f"COUNTER_MODEL_PROBLEM: {_single_line_status(p)}")
     if problems:
         verdict_label = "invalid"
     elif args.required and archival_count > 0:
@@ -6835,6 +7371,21 @@ def main(argv: list[str] | None = None) -> int:
     w.add_argument("--implementer-rollout", type=Path, help="explicit implementer Codex rollout file")
     w.add_argument("--implementer-facts", type=Path,
                    help="closed Kyle derived facts; WRITE requires authenticated immutable-record fetch and comparison")
+    w.add_argument(
+        "--reviewer-agy-packet",
+        type=_nonempty_path,
+        help="bind an agy-run/1 review packet to record cli_version and cli_version_measured (#2230)",
+    )
+    w.add_argument(
+        "--implementer-agy-packet",
+        type=_nonempty_path,
+        help="bind an agy-run-exec/1 packet to record cli_version and cli_version_measured (#2230)",
+    )
+    w.add_argument(
+        "--reviewer-claude-packet",
+        type=_nonempty_path,
+        help="bind a claude-run/1 code-review packet to record cli_version (#2230)",
+    )
     builtin_selector_flags = {
         "--implementer-thread-id",
         "--implementer-session-id",
@@ -6956,6 +7507,21 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--dir", default=str(RECEIPT_DIR))
     v.add_argument("--file", type=Path, help="validate a single receipt file instead of scanning --dir")
     v.add_argument("--required", action="store_true", help="also enforce REQUIRED-review scope/network policy")
+    v.add_argument(
+        "--reviewer-agy-packet",
+        type=_nonempty_path,
+        help="verify a single receipt's reviewer_evidence against this agy-run/1 packet (#2230)",
+    )
+    v.add_argument(
+        "--implementer-agy-packet",
+        type=_nonempty_path,
+        help="verify a single receipt's implementer_evidence against this agy-run-exec/1 packet (#2230)",
+    )
+    v.add_argument(
+        "--reviewer-claude-packet",
+        type=_nonempty_path,
+        help="verify a single receipt's reviewer_evidence against this claude-run/1 packet (#2230)",
+    )
     v.set_defaults(func=cmd_validate)
 
     audit = sub.add_parser("audit-flow", help="re-derive a scoped receipt from its recorded original rollout prefix")
@@ -7018,13 +7584,62 @@ def main(argv: list[str] | None = None) -> int:
                 supplied.append(val)
             if len(supplied) > 1:
                 ap.error(f"{role} evidence selectors cannot be combined; name exactly one source")
-        has_reviewer = any(getattr(args, f"reviewer_{kind}", None) is not None for kind in rev_kinds)
+        has_reviewer = (
+            any(getattr(args, f"reviewer_{kind}", None) is not None for kind in rev_kinds)
+            or getattr(args, "reviewer_agy_packet", None) is not None
+            or getattr(args, "reviewer_claude_packet", None) is not None
+        )
+        if (
+            getattr(args, "reviewer_agy_packet", None) is not None
+            and getattr(args, "reviewer_claude_packet", None) is not None
+        ):
+            ap.error("--reviewer-agy-packet and --reviewer-claude-packet cannot be combined")
+        if getattr(args, "reviewer_agy_packet", None) is not None:
+            other_rev = [
+                kind for kind in rev_kinds
+                if kind != "agy_conversation_id" and getattr(args, f"reviewer_{kind}", None) is not None
+            ]
+            if other_rev:
+                ap.error("--reviewer-agy-packet may only be paired with --reviewer-agy-conversation-id")
+        if getattr(args, "reviewer_claude_packet", None) is not None:
+            other_rev = [
+                kind for kind in rev_kinds
+                if kind != "session_id" and getattr(args, f"reviewer_{kind}", None) is not None
+            ]
+            if other_rev:
+                ap.error("--reviewer-claude-packet may only be paired with --reviewer-session-id")
+        if getattr(args, "implementer_agy_packet", None) is not None:
+            other_impl = [
+                kind for kind in impl_kinds
+                if kind != "agy_conversation_id"
+                and getattr(args, f"implementer_{kind}", None) is not None
+                and not (
+                    isinstance(getattr(args, f"implementer_{kind}", None), str)
+                    and not getattr(args, f"implementer_{kind}").strip()
+                    and kind in ("session_id", "thread_id")
+                )
+            ]
+            if other_impl:
+                ap.error("--implementer-agy-packet may only be paired with --implementer-agy-conversation-id")
         if args.implementer_exec_log and not has_reviewer:
             args.reviewer_session_id = os.environ.get("CLAUDE_CODE_SESSION_ID")
             has_reviewer = bool(args.reviewer_session_id)
         if args.status == "ran" and not has_reviewer:
-            rev_flags = ", ".join(f"--reviewer-{k.replace('_', '-')}" for k in rev_kinds)
+            rev_flags = ", ".join(
+                [*(f"--reviewer-{k.replace('_', '-')}" for k in rev_kinds),
+                 "--reviewer-agy-packet", "--reviewer-claude-packet"]
+            )
             ap.error(f"--status ran requires reviewer evidence: {rev_flags}")
+    if args.cmd == "validate":
+        val_pkts = (
+            getattr(args, "reviewer_agy_packet", None),
+            getattr(args, "implementer_agy_packet", None),
+            getattr(args, "reviewer_claude_packet", None),
+        )
+        if val_pkts[0] is not None and val_pkts[2] is not None:
+            ap.error("--reviewer-agy-packet and --reviewer-claude-packet cannot be combined")
+        if any(p is not None for p in val_pkts) and args.file is None:
+            ap.error("packet verification flags require --file <receipt>")
     if args.cmd == "write" and args.implementer_session_id and args.implementer_thread_id:
         ap.error("--implementer-session-id (Claude) and --implementer-thread-id (Codex) "
                  "name two different implementers; pass the one that wrote the change")
@@ -7033,10 +7648,15 @@ def main(argv: list[str] | None = None) -> int:
             ap.error("--implementer-facts requires --status ran and an explicit --head")
         if args.implementer_rollout is not None:
             ap.error("--implementer-rollout requires --status ran; a Codex skip uses --implementer-thread-id")
-        if args.implementer_exec_log is not None or any(
-            getattr(args, f"reviewer_{kind}", None) is not None
-            for kind in rev_kinds
-            if kind != "exec_log"
+        if (
+            args.implementer_exec_log is not None
+            or getattr(args, "reviewer_agy_packet", None) is not None
+            or getattr(args, "reviewer_claude_packet", None) is not None
+            or any(
+                getattr(args, f"reviewer_{kind}", None) is not None
+                for kind in rev_kinds
+                if kind != "exec_log"
+            )
         ):
             ap.error("reviewer/exec evidence requires --status ran; no review happened on a skip")
     if args.cmd == "write" and args.status == "skipped" and not args.reason:
