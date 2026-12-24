@@ -2167,20 +2167,20 @@
     "flow-doctor/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "3ce29403c670c65c68992065f1bfd1af67fcdae7776cd7bc8b1124c636a38f9c",
+        "949ebb8d6d31290367fe4b3b5cd18d1d66dd5eea3ab87f545cad5cde6809f63b",
         420
       ],
-      "source_commit": "ee9e40c551c0181a2ffbde6250d30ee1776c6a54",
-      "reason": "issue #2196: agy_run source fingerprint scoping and submodule bookkeeping release"
+      "source_commit": "2727d7b75ef31fe6403b42941aeb9e86bd243e0b",
+      "reason": "issue #2196: agy_run source fingerprint scoping, dirfd nofollow, submodule HEAD binding"
     },
     "flow-doctor/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "e31e1e78c807ae46f0869cc40b7e52904cf34d390d0c0fc6c6d1fb221585194e",
+        "890f48e161dc51c263793b5fa9a1921719ac7ffd940498a493686a7669ca6e29",
         420
       ],
-      "source_commit": "ee9e40c551c0181a2ffbde6250d30ee1776c6a54",
-      "reason": "issue #2196: agy_run source fingerprint scoping and submodule bookkeeping release"
+      "source_commit": "2727d7b75ef31fe6403b42941aeb9e86bd243e0b",
+      "reason": "issue #2196: agy_run source fingerprint scoping, dirfd nofollow, submodule HEAD binding"
     },
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
@@ -2872,20 +2872,20 @@
     "flow-repair/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "3ce29403c670c65c68992065f1bfd1af67fcdae7776cd7bc8b1124c636a38f9c",
+        "949ebb8d6d31290367fe4b3b5cd18d1d66dd5eea3ab87f545cad5cde6809f63b",
         420
       ],
-      "source_commit": "ee9e40c551c0181a2ffbde6250d30ee1776c6a54",
-      "reason": "issue #2196: agy_run source fingerprint scoping and submodule bookkeeping release"
+      "source_commit": "2727d7b75ef31fe6403b42941aeb9e86bd243e0b",
+      "reason": "issue #2196: agy_run source fingerprint scoping, dirfd nofollow, submodule HEAD binding"
     },
     "flow-repair/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "e31e1e78c807ae46f0869cc40b7e52904cf34d390d0c0fc6c6d1fb221585194e",
+        "890f48e161dc51c263793b5fa9a1921719ac7ffd940498a493686a7669ca6e29",
         420
       ],
-      "source_commit": "ee9e40c551c0181a2ffbde6250d30ee1776c6a54",
-      "reason": "issue #2196: agy_run source fingerprint scoping and submodule bookkeeping release"
+      "source_commit": "2727d7b75ef31fe6403b42941aeb9e86bd243e0b",
+      "reason": "issue #2196: agy_run source fingerprint scoping, dirfd nofollow, submodule HEAD binding"
     },
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
