@@ -574,3 +574,69 @@ def test_preexisting_group_writable_legacy_install_stays_frozen_with_permissions
     assert "bytes differ" in by_pkg["flow-check"], by_pkg["flow-check"]
     assert "permission" in by_pkg["flow-auto"] or "mode" in by_pkg["flow-auto"], by_pkg["flow-auto"]
     assert "bytes differ" not in by_pkg["flow-auto"], by_pkg["flow-auto"]
+
+
+@pytest.mark.parametrize("mask", [0o002, 0o022], ids=["0002", "0022"])
+def test_install_preserves_restrictive_modes_on_unmanaged_skills(
+    synced_source_template: Path, tmp_path: Path, mask: int
+) -> None:
+    """Unmanaged user skills must not have 0600/0700 widened to 0644/0755 on --install."""
+    clone = _clone_under_umask(synced_source_template, tmp_path / "clone", mask)
+    script = str(clone / "scripts/codex-skill-sync.py")
+    home = tmp_path / "home"
+    home.mkdir()
+    out = tmp_path / "out"
+    env = isolated_host_update_env(HOME=str(home))
+
+    assert subprocess.run(
+        [sys.executable, script, "--write", "--output-root", str(out)],
+        cwd=clone,
+        env=env,
+        capture_output=True,
+        text=True,
+        umask=mask,
+        timeout=60,
+    ).returncode == 0
+
+    # Add a marker-less user skill carrying restrictive 0600/0700 entries
+    # alongside group-writable 0664/0775 entries.
+    user_skill = out / "personal-private"
+    private_dir = user_skill / "private"
+    shared_dir = user_skill / "shared"
+    private_dir.mkdir(parents=True)
+    shared_dir.mkdir(parents=True)
+    (user_skill / "SKILL.md").write_text("---\nname: personal-private\ndescription: user skill\n---\nPrivate.\n")
+    secret_file = private_dir / "notes.txt"
+    secret_file.write_text("private notes\n")
+    priv_exec = private_dir / "tool.sh"
+    priv_exec.write_text("#!/bin/sh\nexit 0\n")
+    gw_file = shared_dir / "readme.txt"
+    gw_file.write_text("shared notes\n")
+    (user_skill / "SKILL.md").chmod(0o600)
+    secret_file.chmod(0o600)
+    priv_exec.chmod(0o700)
+    gw_file.chmod(0o664)
+    private_dir.chmod(0o700)
+    shared_dir.chmod(0o775)
+    user_skill.chmod(0o700)
+
+    installed = subprocess.run(
+        [sys.executable, script, "--output-root", str(out), "--install"],
+        cwd=clone,
+        env=env,
+        capture_output=True,
+        text=True,
+        umask=mask,
+        timeout=120,
+    )
+    assert installed.returncode == 0, installed.stdout + installed.stderr
+
+    dest = home / ".codex/skills/personal-private"
+    assert stat.S_IMODE(dest.lstat().st_mode) == 0o700
+    assert stat.S_IMODE((dest / "SKILL.md").lstat().st_mode) == 0o600
+    assert stat.S_IMODE((dest / "private").lstat().st_mode) == 0o700
+    assert stat.S_IMODE((dest / "private/notes.txt").lstat().st_mode) == 0o600
+    assert stat.S_IMODE((dest / "private/tool.sh").lstat().st_mode) == 0o700
+    assert stat.S_IMODE((dest / "shared").lstat().st_mode) == 0o755
+    assert stat.S_IMODE((dest / "shared/readme.txt").lstat().st_mode) == 0o644
+

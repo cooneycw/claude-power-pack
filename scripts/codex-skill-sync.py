@@ -2325,9 +2325,10 @@ def _normalize_codex_skill_modes(
             return exec_mode if (current & 0o111) else file_mode
         if is_cpp:
             return file_mode
-        return exec_mode if (current & 0o111) else file_mode
+        return current & ~0o022
 
-    ensure_dir(root, strip_only=strip_root_only)
+    is_cpp = True if outputs is not None else bool(managed)
+    ensure_dir(root, strip_only=strip_root_only or (not root_only and not is_cpp))
     if root_only:
         if root.name == "skills" and root.parent.name == ".codex":
             ensure_dir(root.parent, strip_only=True)
@@ -2350,14 +2351,13 @@ def _normalize_codex_skill_modes(
                     if current != target:
                         os.chmod(dest, target)
         return
-    is_cpp = bool(managed)
     if src_filter is not None:
         for dirpath, dirnames, filenames in os.walk(src_filter):
             dirnames[:] = [d for d in dirnames if d not in _GENERATED_BYTECODE]
             rel_dir = Path(dirpath).relative_to(src_filter)
             target_dir = root if rel_dir == Path(".") else root / rel_dir
             if rel_dir != Path("."):
-                ensure_dir(target_dir)
+                ensure_dir(target_dir, strip_only=not is_cpp)
             for name in filenames:
                 p = target_dir / name
                 if p.is_symlink() or not p.is_file():
@@ -2371,7 +2371,7 @@ def _normalize_codex_skill_modes(
     for dirpath, dirnames, filenames in os.walk(root):
         base = Path(dirpath)
         for name in dirnames:
-            ensure_dir(base / name)
+            ensure_dir(base / name, strip_only=not is_cpp)
         for name in filenames:
             p = base / name
             if p.is_symlink():
