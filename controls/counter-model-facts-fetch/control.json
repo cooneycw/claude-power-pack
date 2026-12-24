@@ -24,6 +24,11 @@
       "expect": "GOOD"
     },
     {
+      "name": "good-unmeasured-cli-version",
+      "input": "cases/good-unmeasured-cli-version",
+      "expect": "GOOD"
+    },
+    {
       "name": "bad-forged-uuid",
       "input": "cases/bad-forged-uuid",
       "expect": "BAD"

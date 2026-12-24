@@ -173,3 +173,34 @@ packet flag re-reads the packet on disk and refuses any digest, version,
 measured-flag, identity, model, or head disagreement. `render` prints
 `Reviewer CLI: <version> (measured=<true|false>)` for AGY and
 `Reviewer CLI: <version>` for Claude when recorded.
+
+## Codex rollout-facts CLI version policy (#2235)
+
+Following the #2220 warn-not-refuse policy, `FACTS_MEASURED_CLI_VERSIONS` in
+`scripts/counter-model-receipt.py` is **evidence, not a gate**. It is CPP's own
+constant naming `codex-cli` versions backed by a committed upstream core/ORM
+capture corpus (never supplied by the reviewed checkout or packet).
+
+- `rollout_facts_models()` accepts any well-formed bounded ASCII version token
+  (`is_facts_cli_version`, including independent optional `-prerelease` and
+  `+build` identifiers up to 64 characters), while refusing malformed versions
+  and keeping every reader/format refusal intact: `FACTS_READER_SHA256S`,
+  closed schemas and `FACTS_RECORDS`, `unknown_records == 0`,
+  `attribution_complete is True`, reviewed SHA binding, envelope SHA-256 digest,
+  live write-time origin fetch, and the sealed model projection
+  (`codex_model_not_projected` / `codex_effort_not_projected`).
+- `_read_implementer_facts()` records `cli_version` and `cli_version_measured`
+  as sibling fields on `implementer_evidence` without mutating the retained
+  `observation` (which is compared byte-for-byte against Kyle's response). When
+  `cli_version_measured` is `False`, the writer emits one sanitized single-line
+  `COUNTER_MODEL_FACTS_WARNING:` line on stderr (never stdout) and
+  `render --required` notes `unmeasured codex cli_version=<version>`.
+- `_validate_facts_evidence()` keeps the pre-#2235 6-key compatibility shape
+  strictly for `cli_version == "0.167.1"` (`_FACTS_LEGACY_6KEY_CLI_VERSIONS`,
+  independent of future growth of `FACTS_MEASURED_CLI_VERSIONS`) so deleting
+  both version fields from a newer receipt cannot bypass measurement evidence.
+  On 8-key receipts it refuses forged `cli_version_measured: true` outside
+  `FACTS_MEASURED_CLI_VERSIONS`, non-boolean flags, partial keys, or
+  disagreement with `observation`, while keeping a historical
+  `cli_version_measured: false` valid if `FACTS_MEASURED_CLI_VERSIONS` grows
+  later.

@@ -1523,6 +1523,20 @@ FACTS_READER_SHA256S = frozenset({
     "be60d8e4b49f91ef34cdc4caad5b503521ceedfed7f98cbb650d0bf9f851dbf3",  # afe559e7
     "65023deb0193ec925afeef9826e084b4ebc28316d0138fc55fa8f3636fc60140",  # #3001 PR-1
 })
+# #2235 (same warn-not-refuse policy as #2220): CPP's own constant naming
+# codex-cli versions with a committed upstream core/ORM capture corpus. This is
+# EVIDENCE, never a gate, and is never supplied by the reviewed checkout or packet.
+FACTS_MEASURED_CLI_VERSIONS: frozenset[str] = frozenset({"0.167.1"})
+# Historical pre-#2235 writers only accepted 0.167.1, so the 6-key
+# implementer_evidence compatibility shape is restricted to that version alone
+# even if FACTS_MEASURED_CLI_VERSIONS grows later.
+_FACTS_LEGACY_6KEY_CLI_VERSIONS: frozenset[str] = frozenset({"0.167.1"})
+_FACTS_CLI_VERSION_MAX_LEN = 64
+_FACTS_CLI_VERSION_RE = re.compile(
+    r"\A[0-9]{1,8}(?:\.[0-9]{1,8}){1,3}"
+    r"(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
+    r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\Z"
+)
 FACTS_MAX_BYTES = 256 * 1024
 FACTS_FETCH_TIMEOUT = 15.0
 # #2028: Kyle core/codex_model_choices.json at main commit 9f9c32879f0523b70f12a8f0c4a644639bbd83a7.
@@ -1538,6 +1552,31 @@ FACTS_RECORDS = {
     "compacted", "event_msg", "dynamic_tools_updated", "inter_agent_communication",
     "inter_agent_communication_metadata", "security_risk_score", "realtime_item", "retained_context",
 }
+
+
+def is_facts_cli_version(value: object) -> bool:
+    """Return True iff value is a bounded ASCII codex-cli version token."""
+    return (
+        isinstance(value, str)
+        and len(value) <= _FACTS_CLI_VERSION_MAX_LEN
+        and bool(_FACTS_CLI_VERSION_RE.fullmatch(value))
+    )
+
+
+def facts_cli_version_is_measured(version: object) -> bool:
+    """Whether version is in CPP's FACTS_MEASURED_CLI_VERSIONS evidence set (#2235)."""
+    return is_facts_cli_version(version) and version in FACTS_MEASURED_CLI_VERSIONS
+
+
+def _facts_unmeasured_warning(cli_version: str) -> str:
+    """Format one sanitized stderr-only warning line for an unmeasured codex-cli version."""
+    _facts_require(is_facts_cli_version(cli_version))
+    measured = ", ".join(sorted(FACTS_MEASURED_CLI_VERSIONS))
+    return _single_line_status(
+        f"COUNTER_MODEL_FACTS_WARNING: codex cli_version {cli_version!r} is not in "
+        f"measured versions ({measured}); accepting unmeasured CLI "
+        "(the measured set is evidence, not a gate)"
+    )
 
 
 def _facts_require(ok: bool, reason: str = "facts do not match the closed schema") -> None:
@@ -1653,7 +1692,7 @@ def rollout_facts_models(value: object, expected_head: object) -> list[str]:
                    and type(facts["reader_version"]) is int and facts["reader_version"] == 1)
     _facts_require(facts["availability"] == "available" and facts["reason"] is None
                    and facts["attribution_complete"] is True and facts["session_id"] == envelope["root"])
-    _facts_require(facts["cli_version"] == "0.167.1"
+    _facts_require(is_facts_cli_version(facts["cli_version"])
                    and isinstance(facts["reader_sha256"], str)
                    and facts["reader_sha256"] in FACTS_READER_SHA256S)
     _facts_require(facts["sha"] == expected_head, "reviewed SHA binding mismatch")
@@ -1799,8 +1838,11 @@ def _read_implementer_facts(path: Path, head: str) -> tuple[list[str], dict]:
     except (ValueError, UnicodeError, RecursionError):
         raise EvidenceRefused("facts are not unambiguous bounded JSON") from None
     models = rollout_facts_models(packet, head)
+    cli_version = packet["envelope"]["observation"]["facts"]["cli_version"]
+    cli_version_measured = facts_cli_version_is_measured(cli_version)
     evidence = {
         "kind": "rollout_facts", "runtime": "codex", "models": models, "facts_file": path.name,
+        "cli_version": cli_version, "cli_version_measured": cli_version_measured,
         "observation": packet, "sources": [{"path": path.name, "sha256": hashlib.sha256(raw).hexdigest(),
                                              "bytes": len(raw), "format": "kyle-rollout-facts-v1"}],
     }
@@ -1809,10 +1851,34 @@ def _read_implementer_facts(path: Path, head: str) -> tuple[list[str], dict]:
 
 
 def _validate_facts_evidence(evidence: dict, head: object, identities: list) -> None:
-    _facts_closed(evidence, ("kind", "runtime", "models", "facts_file", "observation", "sources"))
+    base_keys = ("kind", "runtime", "models", "facts_file", "observation", "sources")
+    versioned_keys = (
+        "kind", "runtime", "models", "facts_file",
+        "cli_version", "cli_version_measured", "observation", "sources",
+    )
+    if not isinstance(evidence, dict) or set(evidence) not in (set(base_keys), set(versioned_keys)):
+        raise EvidenceRefused("facts do not match the closed schema")
     _facts_require(evidence["kind"] == "rollout_facts" and evidence["runtime"] == "codex")
     models = rollout_facts_models(evidence["observation"], head)
     _facts_require(models == identities and evidence["models"] == identities)
+    obs_cli_version = evidence["observation"]["envelope"]["observation"]["facts"]["cli_version"]
+    if "cli_version" in evidence:
+        _facts_require(
+            isinstance(evidence["cli_version"], str) and evidence["cli_version"] == obs_cli_version,
+            "facts cli_version disagrees with retained observation",
+        )
+        measured_flag = evidence["cli_version_measured"]
+        _facts_require(type(measured_flag) is bool, "facts cli_version_measured must be a boolean")
+        if measured_flag is True:
+            _facts_require(
+                facts_cli_version_is_measured(obs_cli_version),
+                "facts cli_version_measured cannot be true for an unmeasured CLI version",
+            )
+    else:
+        _facts_require(
+            obs_cli_version in _FACTS_LEGACY_6KEY_CLI_VERSIONS,
+            "facts implementer_evidence requires cli_version and cli_version_measured",
+        )
     sources = evidence["sources"]
     _facts_require(isinstance(sources, list) and len(sources) == 1)
     source = _facts_closed(sources[0], ("path", "sha256", "bytes", "format"))
@@ -4876,8 +4942,8 @@ def _validate_adapters(receipt: dict, source: str, implementers: list[str], revi
         kind = evidence.get("kind")
         if kind == "rollout_facts":
             require(
-                not (_PACKET_EVIDENCE_KEYS & set(evidence)),
-                "facts evidence does not support packet-bound cli_version fields",
+                "run_packet" not in evidence,
+                "facts evidence does not support packet-bound run_packet fields",
             )
             try:
                 _facts_require(role == "implementer", "facts evidence only describes a Codex implementer")
@@ -6138,6 +6204,13 @@ def cmd_write(args: argparse.Namespace) -> int:
             return EXIT_INVALID
     finally:
         os.close(dirfd)
+    facts_evidence = receipt.get("implementer_evidence")
+    if (
+        isinstance(facts_evidence, dict)
+        and facts_evidence.get("kind") == "rollout_facts"
+        and facts_evidence.get("cli_version_measured") is False
+    ):
+        print(_facts_unmeasured_warning(facts_evidence["cli_version"]), file=sys.stderr)
     print(f"COUNTER_MODEL_RECEIPT: {path}")
     print(f"COUNTER_MODEL_STATUS: {receipt['status']}")
     tracked, reason = _tracking_state(path)
@@ -6287,8 +6360,22 @@ def render_receipt(
     evidence = receipt.get("implementer_evidence")
     facts_note = []
     if isinstance(evidence, dict) and evidence.get("kind") == "rollout_facts":
-        facts_note = ["Implementer facts: write-time authenticated fetch required; "
-                      "this output checks retained shape/digests only"]
+        note = ("Implementer facts: write-time authenticated fetch required; "
+                "this output checks retained shape/digests only")
+        obs_facts = (
+            evidence.get("observation", {}).get("envelope", {}).get("observation", {}).get("facts", {})
+            if isinstance(evidence.get("observation"), dict)
+            else {}
+        )
+        cli_ver = evidence.get("cli_version") if "cli_version" in evidence else obs_facts.get("cli_version")
+        cli_measured = (
+            evidence.get("cli_version_measured")
+            if "cli_version_measured" in evidence
+            else facts_cli_version_is_measured(cli_ver)
+        )
+        if cli_measured is False and is_facts_cli_version(cli_ver):
+            note += f"; unmeasured codex cli_version={text(cli_ver)}"
+        facts_note = [note]
     rev_ev = receipt.get("reviewer_evidence")
     reviewer_cli_note: list[str] = []
     if (

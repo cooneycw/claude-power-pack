@@ -1,0 +1,11 @@
+{
+  "mode": "facts",
+  "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "plant": [
+    "envelope",
+    "observation",
+    "facts",
+    "cli_version"
+  ],
+  "value": "0.179.0\nforged"
+}
