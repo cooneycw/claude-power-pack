@@ -329,7 +329,9 @@ directly to the run packet without a schema version bump:
   `claude_projects_dir` so an untrusted packet cannot redirect transcript
   discovery.
 - The writer loads the packet in a single read via full-path no-symlink
-  traversal (`O_NOFOLLOW` on every path component), validates it via
+  traversal (`O_PATH | O_DIRECTORY | O_NOFOLLOW` on Linux ancestors so readable
+  packets under `0711` search-only directories succeed, failing closed if
+  `O_NOFOLLOW` is unavailable), validates it via
   `lib/agy_run.py` or `lib/claude_run.py`, cross-checks conversation/session
   identity, role/command, Claude `model`, `source.head`, and
   `source.patch_sha256`, records `run_packet`, `cli_version`, and (AGY only,
@@ -346,12 +348,15 @@ directly to the run packet without a schema version bump:
   valid after a later PR measures that version. Live
   `validate --file <receipt> --reviewer-agy-packet|--implementer-agy-packet|--reviewer-claude-packet <file>`
   re-reads the packet on disk (no symlinks), refuses any digest, size,
-  `cli_version`, `cli_version_measured`, identity, model, head, or Claude
-  `patch_sha256` mismatch, preserves historical `false` flags across later
+  `cli_version`, `cli_version_measured`, identity, model, head, or patch
+  mismatch (recomputing AGY's `merge_base..target_head` diff from the checkout
+  and failing with a named `unverifiable` error if the checkout cannot produce
+  it - never silently passing), preserves historical `false` flags across later
   table growth while still requiring evidence (`AGY_MEASURED_VERSIONS` or a
-  committed `docs/measurements/agy-run/*-live-<version>.md` log) for any
-  positive `true` claim, and prints `COUNTER_MODEL_PACKET_VERIFIED` /
-  `COUNTER_MODEL_PACKET_UNCHECKED` so live coverage is explicit.
+  non-empty `docs/measurements/agy-run/*-live-<version>.md` committed at `HEAD`)
+  for any positive `true` claim, and prints per-role
+  `COUNTER_MODEL_PACKET_VERIFIED` / `COUNTER_MODEL_PACKET_UNCHECKED` lines
+  (retaining exit 1 whenever any role fails).
 - `render --receipt <file>` surfaces `Reviewer CLI: <version> (measured=<true|false>)`
   for AGY and `Reviewer CLI: <version>` for Claude when `cli_version` is recorded.
 

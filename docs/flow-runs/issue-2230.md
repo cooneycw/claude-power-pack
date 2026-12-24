@@ -60,6 +60,8 @@ section; nothing earlier is edited, and every check reads only its own run.
 
 ### Readers
 - Reader: `lib/counter_model/adapter.py` (`verify_adapter_result` verifies all `sources`/`observed_paths` bytes/sha256 and grounds served models in `sources[-1]` transcript while packet stays at `sources[0]`)
+- Reader: `lib/counter_model/agy.py` (`AgyAdapter.derive` and `load_bound_agy_packet` consume preloaded packet snapshots, validate AGY version/measured/patch bindings, and keep transcript last)
+- Reader: `lib/counter_model/claude.py` (`ClaudeAdapter.derive` and `load_bound_claude_packet` consume preloaded packet snapshots, enforce trusted projects root + model/patch bindings, and keep transcript last)
 - Reader: `scripts/counter-model-receipt.py` (`write`, `validate`, `render`, `enrolment`)
 - Reader: `scripts/flow-finish-gate.sh` (`--enrolment-only`)
 - Reader: `scripts/flow-helpers-install.sh` (`lib/counter_model/MANIFEST.sha256` verification)

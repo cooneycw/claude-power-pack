@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import re
 import stat
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -46,8 +47,59 @@ AGY_VERSION_TOKEN_RE = re.compile(r"\A[0-9]+(?:\.[0-9]+){1,3}(?:[-+][A-Za-z0-9.-
 _HEX64_RE = re.compile(r"\A[0-9a-f]{64}\Z")
 
 
-def _default_agy_measurements_dir() -> Path:
-    return Path(__file__).resolve().parents[2] / "docs" / "measurements" / "agy-run"
+def _has_committed_measurement_log(version: str, repo_root: Path | None = None) -> bool:
+    """True iff a non-empty regular `docs/measurements/agy-run/*-live-<version>.md` blob is committed at HEAD."""
+    if not AGY_VERSION_TOKEN_RE.fullmatch(version):
+        return False
+    root = Path(__file__).resolve().parents[2] if repo_root is None else repo_root
+    suffix = f"-live-{version}.md"
+    try:
+        proc = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(root),
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                "core.untrackedCache=false",
+                "-c",
+                "protocol.allow=never",
+                "ls-tree",
+                "-l",
+                "HEAD",
+                "--",
+                "docs/measurements/agy-run/",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    if proc.returncode != 0:
+        return False
+    for line in proc.stdout.splitlines():
+        meta, sep, rel_path = line.partition("\t")
+        if not sep:
+            continue
+        fields = meta.split()
+        if len(fields) != 4:
+            continue
+        mode, obj_type, _sha, size_str = fields
+        if mode not in ("100644", "100755") or obj_type != "blob":
+            continue
+        try:
+            size = int(size_str)
+        except ValueError:
+            continue
+        if size <= 0:
+            continue
+        name = Path(rel_path).name
+        if name.endswith(suffix) and name != suffix:
+            return True
+    return False
 
 
 def load_bound_agy_packet(
@@ -58,6 +110,7 @@ def load_bound_agy_packet(
     expected_head: str | None = None,
     expected_patch_sha256: str | None = None,
     rejudge_measured: bool = True,
+    measurements_repo_root: Path | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Read, validate, and cross-check an AGY run packet (agy-run/1 or agy-run-exec/1; #2230).
 
@@ -65,7 +118,7 @@ def load_bound_agy_packet(
     current ``AGY_MEASURED_VERSIONS`` table. When False (live ``validate`` against a
     historical packet), historical ``False`` flags are preserved across later table additions
     while a positive ``True`` claim still requires evidence in ``AGY_MEASURED_VERSIONS`` or
-    a committed ``docs/measurements/agy-run/*-live-<version>.md`` measurement log.
+    a non-empty regular ``docs/measurements/agy-run/*-live-<version>.md`` committed at HEAD.
     """
     source, packet = snapshot_json_object(packet_path, label="AGY run packet")
     try:
@@ -83,8 +136,8 @@ def load_bound_agy_packet(
         raise EvidenceRefused("AGY packet agy_version_measured must be a boolean")
 
     if not rejudge_measured and cli_version_measured is True:
-        has_live_log = bool(
-            agy_run.measurement_logs_for_version(cli_version, _default_agy_measurements_dir())
+        has_live_log = _has_committed_measurement_log(
+            cli_version, repo_root=measurements_repo_root
         )
         if not agy_run.version_is_measured(cli_version) and not has_live_log:
             raise EvidenceRefused(

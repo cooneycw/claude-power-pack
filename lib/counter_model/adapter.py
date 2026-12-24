@@ -139,14 +139,23 @@ def snapshot_jsonl(path: Path, root: Path | None = None) -> tuple[dict[str, Any]
 
 
 def _open_regular_no_symlinks(path: Path, label: str) -> int:
-    """Open a file without following any symlink along any path component (fail closed)."""
+    """Open a file without following any symlink along any path component (fail closed).
+
+    Uses ``O_PATH | O_DIRECTORY | O_NOFOLLOW`` for ancestor directory descriptors when
+    available so readable packets beneath search-only (``0711``) directories succeed,
+    falling back to ``O_RDONLY | O_DIRECTORY | O_NOFOLLOW`` on platforms without
+    ``O_PATH``, and failing closed whenever ``O_NOFOLLOW`` is unavailable.
+    """
     if not hasattr(os, "O_NOFOLLOW"):
         raise EvidenceUnknown(
             f"platform lacks O_NOFOLLOW; cannot safely read {label} without following symlinks"
         )
     cloexec = getattr(os, "O_CLOEXEC", 0)
     nonblock = getattr(os, "O_NONBLOCK", 0)
-    dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | cloexec
+    o_path = getattr(os, "O_PATH", None)
+    dir_access = o_path if o_path is not None else os.O_RDONLY
+    anchor_flags = dir_access | os.O_DIRECTORY | cloexec
+    dir_flags = dir_access | os.O_DIRECTORY | os.O_NOFOLLOW | cloexec
     file_flags = os.O_RDONLY | os.O_NOFOLLOW | nonblock | cloexec
 
     raw_parts = path.parts
@@ -164,7 +173,7 @@ def _open_regular_no_symlinks(path: Path, label: str) -> int:
         raise EvidenceRefused(f"{label} path {str(path)!r} must not contain '..'")
 
     try:
-        dir_fd = os.open(anchor, os.O_RDONLY | os.O_DIRECTORY | cloexec)
+        dir_fd = os.open(anchor, anchor_flags)
     except OSError as exc:
         raise EvidenceUnknown(f"cannot open root directory for {label} {path}: {exc}") from exc
     try:

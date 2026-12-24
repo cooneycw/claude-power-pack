@@ -6332,15 +6332,69 @@ def cmd_render(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _verify_receipt_against_packets(
+def _recompute_agy_diff_sha256(
+    repo_root: Path, merge_base: str, target_head: str
+) -> tuple[str | None, str | None]:
+    """Recompute the exact AGY review patch sha256 for merge_base..target_head from a local checkout."""
+    git_base = [
+        "git",
+        "-C",
+        str(repo_root),
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "core.untrackedCache=false",
+        "-c",
+        "protocol.allow=never",
+    ]
+    env = _offline_git_env()
+    for label, commit in (("merge_base", merge_base), ("target_head", target_head)):
+        try:
+            probe = subprocess.run(
+                [*git_base, "cat-file", "-e", f"{commit}^{{commit}}"],
+                capture_output=True,
+                env=env,
+                timeout=15,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            return None, f"cannot verify {label} commit {commit}: {exc}"
+        if probe.returncode != 0:
+            return None, f"{label} commit {commit} is not available in checkout {repo_root}"
+    try:
+        diff_proc = subprocess.run(
+            [
+                *git_base,
+                "diff",
+                "--no-color",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--ignore-submodules=none",
+                f"{merge_base}..{target_head}",
+            ],
+            capture_output=True,
+            env=env,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return None, f"git diff failed: {exc}"
+    if diff_proc.returncode != 0:
+        err = (diff_proc.stderr or b"").decode("utf-8", errors="replace").strip()[:200]
+        return None, f"git diff exited {diff_proc.returncode} ({err or 'no detail'})"
+    return hashlib.sha256(diff_proc.stdout).hexdigest(), None
+
+
+def _verify_receipt_against_packets_by_role(
     receipt: object,
     source: str,
     *,
     reviewer_agy_packet: Path | None = None,
     implementer_agy_packet: Path | None = None,
     reviewer_claude_packet: Path | None = None,
-) -> list[str]:
-    """Re-read supplied run packet(s) and verify receipt digests, CLI version, and identity (#2230)."""
+    repo_root: Path | None = None,
+) -> dict[str, list[str]]:
+    """Re-read supplied run packet(s) and return problems keyed by role (#2230)."""
     checks: list[tuple[str, str, Path]] = []
     if reviewer_agy_packet is not None:
         checks.append(("reviewer", "agy", reviewer_agy_packet))
@@ -6348,13 +6402,16 @@ def _verify_receipt_against_packets(
         checks.append(("implementer", "agy", implementer_agy_packet))
     if reviewer_claude_packet is not None:
         checks.append(("reviewer", "claude", reviewer_claude_packet))
+    by_role: dict[str, list[str]] = {"implementer": [], "reviewer": []}
     if not checks:
-        return []
+        return by_role
     if not isinstance(receipt, dict):
-        return [f"{source}: cannot verify packet against non-object receipt"]
+        for role, _rt, _pkt in checks:
+            by_role[role].append(f"{source}: cannot verify packet against non-object receipt")
+        return by_role
 
-    bad: list[str] = []
     for role, expected_runtime, packet_path in checks:
+        bad = by_role[role]
         evidence = receipt.get(f"{role}_evidence")
         if not isinstance(evidence, dict):
             bad.append(f"{source}: missing {role}_evidence object for {expected_runtime} packet verification")
@@ -6368,7 +6425,10 @@ def _verify_receipt_against_packets(
         try:
             if expected_runtime == "agy":
                 pkt_source, bound = _load_bound_agy_packet(
-                    packet_path, role=role, rejudge_measured=False
+                    packet_path,
+                    role=role,
+                    rejudge_measured=False,
+                    measurements_repo_root=repo_root,
                 )
             else:
                 pkt_source, bound = _load_bound_claude_packet(packet_path, role=role)
@@ -6407,13 +6467,43 @@ def _verify_receipt_against_packets(
                     f"{evidence.get('agy_conversation_id')!r} disagrees with packet "
                     f"{bound['conversation_id']!r}"
                 )
-            if role == "reviewer" and isinstance(receipt.get("head"), str):
-                pkt_head = (bound["packet"].get("source") or {}).get("head")
-                if pkt_head != receipt["head"]:
+            if role == "reviewer":
+                if isinstance(receipt.get("head"), str):
+                    pkt_head = (bound["packet"].get("source") or {}).get("head")
+                    if pkt_head != receipt["head"]:
+                        bad.append(
+                            f"{source}: {role} AGY packet source.head {pkt_head!r} "
+                            f"disagrees with receipt head {receipt['head']!r}"
+                        )
+                artifact = receipt.get("reviewed_artifact")
+                merge_base = artifact.get("merge_base") if isinstance(artifact, dict) else None
+                target_head = artifact.get("target_head") if isinstance(artifact, dict) else None
+                if (
+                    not isinstance(merge_base, str)
+                    or not re.fullmatch(r"[0-9a-f]{40}", merge_base)
+                    or not isinstance(target_head, str)
+                    or not re.fullmatch(r"[0-9a-f]{40}", target_head)
+                ):
                     bad.append(
-                        f"{source}: {role} AGY packet source.head {pkt_head!r} "
-                        f"disagrees with receipt head {receipt['head']!r}"
+                        f"{source}: {role} AGY packet patch unverifiable "
+                        "(receipt missing reviewed_artifact merge_base/target_head)"
                     )
+                else:
+                    effective_root = repo_root or _resolve_receipt_repo_root(Path(source)) or Path.cwd()
+                    expected_agy_patch, diff_err = _recompute_agy_diff_sha256(
+                        effective_root, merge_base, target_head
+                    )
+                    if diff_err is not None or expected_agy_patch is None:
+                        bad.append(
+                            f"{source}: {role} AGY packet patch unverifiable ({diff_err})"
+                        )
+                    else:
+                        pkt_patch = (bound["packet"].get("source") or {}).get("patch_sha256")
+                        if pkt_patch != expected_agy_patch:
+                            bad.append(
+                                f"{source}: {role} AGY packet source.patch_sha256 {pkt_patch!r} "
+                                f"disagrees with checkout AGY diff {expected_agy_patch!r}"
+                            )
         else:
             if evidence.get("session_id") != bound["session_id"]:
                 bad.append(
@@ -6444,7 +6534,28 @@ def _verify_receipt_against_packets(
                         f"{source}: {role} Claude packet source.patch_sha256 {pkt_patch!r} "
                         f"disagrees with receipt reviewed_artifact.patch_sha256 {artifact['patch_sha256']!r}"
                     )
-    return bad
+    return by_role
+
+
+def _verify_receipt_against_packets(
+    receipt: object,
+    source: str,
+    *,
+    reviewer_agy_packet: Path | None = None,
+    implementer_agy_packet: Path | None = None,
+    reviewer_claude_packet: Path | None = None,
+    repo_root: Path | None = None,
+) -> list[str]:
+    """Flat list wrapper over per-role packet verification (#2230)."""
+    by_role = _verify_receipt_against_packets_by_role(
+        receipt,
+        source,
+        reviewer_agy_packet=reviewer_agy_packet,
+        implementer_agy_packet=implementer_agy_packet,
+        reviewer_claude_packet=reviewer_claude_packet,
+        repo_root=repo_root,
+    )
+    return [*by_role["implementer"], *by_role["reviewer"]]
 
 
 def _packet_verification_coverage(
@@ -6453,8 +6564,9 @@ def _packet_verification_coverage(
     reviewer_agy_packet: Path | None = None,
     implementer_agy_packet: Path | None = None,
     reviewer_claude_packet: Path | None = None,
+    role_problems: dict[str, list[str]] | None = None,
 ) -> tuple[list[str], list[str]]:
-    """Report (verified, unchecked) packet-bound roles on a single receipt (#2230)."""
+    """Report (verified, unchecked) packet-bound roles independently per role (#2230)."""
     if not isinstance(receipt, dict):
         return [], []
     verified: list[str] = []
@@ -6473,7 +6585,8 @@ def _packet_verification_coverage(
         runtime = str(ev.get("runtime") or "unknown")
         label = f"{role}:{runtime}"
         if supplied.get((role, runtime), False):
-            verified.append(label)
+            if not (role_problems or {}).get(role):
+                verified.append(label)
         else:
             unchecked.append(label)
     return verified, unchecked
@@ -6538,22 +6651,24 @@ def cmd_validate(args: argparse.Namespace) -> int:
         problems.extend(
             validate(receipt, str(path), required=args.required, repo_root=repo_root, archival=archival)
         )
-        pkt_problems = _verify_receipt_against_packets(
+        role_problems = _verify_receipt_against_packets_by_role(
             receipt,
             str(path),
             reviewer_agy_packet=getattr(args, "reviewer_agy_packet", None),
             implementer_agy_packet=getattr(args, "implementer_agy_packet", None),
             reviewer_claude_packet=getattr(args, "reviewer_claude_packet", None),
+            repo_root=repo_root,
         )
-        problems.extend(pkt_problems)
+        problems.extend(role_problems["implementer"])
+        problems.extend(role_problems["reviewer"])
         ver_roles, unchk_roles = _packet_verification_coverage(
             receipt,
             reviewer_agy_packet=getattr(args, "reviewer_agy_packet", None),
             implementer_agy_packet=getattr(args, "implementer_agy_packet", None),
             reviewer_claude_packet=getattr(args, "reviewer_claude_packet", None),
+            role_problems=role_problems,
         )
-        if not pkt_problems:
-            packet_verified.extend(ver_roles)
+        packet_verified.extend(ver_roles)
         packet_unchecked.extend(unchk_roles)
 
     print(f"COUNTER_MODEL_EXAMINED: {len(paths)}")

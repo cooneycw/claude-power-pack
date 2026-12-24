@@ -10,7 +10,7 @@ diff through `agy-run.py`, and relay its findings attributed to **Antigravity
 (model unattested)** along with `agy_version` and `agy_version_measured`. The
 runner refuses `--receipt` directly; to record a schema-5 counter-model receipt
 bound to the packet's `cli_version` and `cli_version_measured`, run
-`python3 ~/.claude/scripts/counter-model-receipt.py write --scope diff-only --reviewer-agy-packet /tmp/agy-review-UNIQUE.json`.
+`python3 ~/.claude/scripts/counter-model-receipt.py write --scope diff-only --review-base BASE --reviewer-agy-packet /tmp/agy-review-UNIQUE.json`.
 
 Commit first; runner refuses dirty checkouts and reviews committed content only. Resolve the base (default `origin/main`) and the linked issue from the
 user's instructions. Gather stdin context, e.g. the issue title and

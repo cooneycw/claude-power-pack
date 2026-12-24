@@ -827,14 +827,14 @@ def test_live_validate_preserves_historical_measured_flag_after_table_grows(
 
     # Honest historical pair still passes live verification.
     assert cm_mod._verify_receipt_against_packets(
-        receipt, str(receipt_path), reviewer_agy_packet=packet_path
+        receipt, str(receipt_path), reviewer_agy_packet=packet_path, repo_root=target
     ) == []
 
     # Tampered receipt disagreeing with the historical packet still fails.
     tampered = json.loads(json.dumps(receipt))
     tampered["reviewer_evidence"]["cli_version_measured"] = True
     problems = cm_mod._verify_receipt_against_packets(
-        tampered, str(receipt_path), reviewer_agy_packet=packet_path
+        tampered, str(receipt_path), reviewer_agy_packet=packet_path, repo_root=target
     )
     assert any("cli_version_measured" in p for p in problems)
 
@@ -986,3 +986,330 @@ def test_standalone_packet_selection_snapshots_packet_once(
     assert models == ["agy/gemini-4-neon-high"]
     assert evidence["cli_version"] == _UNMEASURED_AGY
     assert calls == 1
+
+
+@requires_git
+def test_live_agy_validate_checks_patch_sha256_and_fails_explicitly_when_unverifiable(
+    tmp_path: Path,
+) -> None:
+    """Live AGY validate rejects mismatched source.patch_sha256 and fails explicitly when diff is unavailable."""
+    (tmp_path / "receipt-repo").mkdir()
+    target, head, _ = _make_repo(tmp_path / "receipt-repo")
+    conv_id = "conv-rev-2230-live-patch"
+    run_res = _run_fake_agy_code_review(
+        target, tmp_path / "agy-stub", version=_UNMEASURED_AGY, conversation_id=conv_id
+    )
+    packet_path = tmp_path / "agy-rev-live-patch.json"
+    agy_run.write_packet(run_res.packet, packet_path, target)
+
+    brain_dir = tmp_path / "agy-brain"
+    sessions_dir = tmp_path / "codex-sessions"
+    _write_agy_logs(brain_dir, conv_id, _agy_full_review_records("gemini-4-neon-high", head))
+    _write_codex_rollout(sessions_dir, "codex-impl-2230", "gpt-6.3-astra", head=head)
+    tree = _write_review_tree(target, tmp_path / "tree.json", scope="full")
+    receipt_dir = tmp_path / "out-live-patch"
+
+    res = _run_cli(target, [
+        "write", "--dir", str(receipt_dir), "--issue", "2230", "--branch", "issue-2230-live-patch",
+        "--status", "ran", "--passes", "1", "--accepted", "0", "--rejected", "0", "--deferred", "0",
+        "--scope", "full", "--network", "unverified", "--review-limitation", "network-unprobed",
+        "--local-credentials", "unknown", "--review-base", "origin/main", "--review-tree", str(tree),
+        "--head", head, "--at", "2026-12-24T00:00:00Z",
+        "--agy-brain-dir", str(brain_dir), "--codex-sessions-dir", str(sessions_dir),
+        "--implementer-thread-id", "codex-impl-2230",
+        "--reviewer-agy-packet", str(packet_path),
+    ])
+    assert res.returncode == 0, res.stdout + res.stderr
+    receipt_path, = receipt_dir.glob("*.json")
+    original = json.loads(receipt_path.read_text(encoding="utf-8"))
+
+    # 1. Swap packet source.patch_sha256 and refresh sources[0] digest/bytes -> live validate MUST reject.
+    swapped_pkt = json.loads(json.dumps(run_res.packet))
+    swapped_pkt["source"]["patch_sha256"] = "e" * 64
+    swapped_path = tmp_path / "agy-swapped-patch.json"
+    swapped_raw = (json.dumps(swapped_pkt, indent=2) + "\n").encode("utf-8")
+    swapped_path.write_bytes(swapped_raw)
+
+    swapped_rec = json.loads(json.dumps(original))
+    swapped_rec["reviewer_evidence"]["run_packet"] = swapped_path.name
+    swapped_rec["reviewer_evidence"]["sources"][0] = {
+        "path": swapped_path.name,
+        "sha256": hashlib.sha256(swapped_raw).hexdigest(),
+        "bytes": len(swapped_raw),
+    }
+    swapped_rec_path = tmp_path / "swapped-receipt.json"
+    swapped_rec_path.write_text(json.dumps(swapped_rec), encoding="utf-8")
+    bad_patch = _run_cli(target, [
+        "validate", "--file", str(swapped_rec_path), "--reviewer-agy-packet", str(swapped_path),
+    ])
+    assert bad_patch.returncode == 1
+    assert "source.patch_sha256" in bad_patch.stdout
+
+    # 2. Outside any checkout (no git history to recompute diff) -> explicit named unverifiable failure.
+    non_git = tmp_path / "not-a-repo"
+    non_git.mkdir()
+    unver = _run_cli(non_git, [
+        "validate", "--file", str(receipt_path), "--reviewer-agy-packet", str(packet_path),
+    ])
+    assert unver.returncode == 1
+    assert "unverifiable" in unver.stdout
+
+
+@requires_git
+def test_per_role_packet_verification_reports_independent_pass_when_other_role_fails(
+    tmp_path: Path,
+) -> None:
+    """Two-packet receipt reports surviving role in COUNTER_MODEL_PACKET_VERIFIED while exiting 1."""
+    (tmp_path / "repo").mkdir()
+    target, head, _ = _make_repo(tmp_path / "repo")
+    patch_bytes = _canonical_patch(target)
+    brain_dir = tmp_path / "agy-brain"
+    projects_dir = tmp_path / "claude-projects"
+    impl_conv = "conv-impl-2230-two-role"
+    rev_session = "22222222-3333-4444-5555-666666666666"
+    answer = "## Findings\n\nNone - no defects found.\n"
+
+    _write_agy_logs(brain_dir, impl_conv, [
+        {"type": "USER_INPUT", "source": "USER_EXPLICIT", "status": "DONE", "content": "impl"},
+        {
+            "type": "PLANNER_RESPONSE",
+            "source": "MODEL",
+            "status": "DONE",
+            "model": "gemini-4-carbon-high",
+            "content": "done",
+        },
+    ])
+    _write_claude_review_session(projects_dir, rev_session, "claude-opus-5-5", patch_bytes, answer=answer)
+
+    exec_pkt: dict[str, Any] = {
+        "schema": agy_run.EXEC_PACKET_SCHEMA,
+        "command": "exec",
+        "agy_version": _UNMEASURED_AGY,
+        "agy_version_measured": False,
+        "cwd": str(target),
+        "requested_mode": agy_run.EXEC_REQUESTED_MODE,
+        "provenance": agy_run.PROVENANCE,
+        "model": None,
+        "network": agy_run.EXEC_NETWORK_POSTURE,
+        "answer": "Done.",
+        "conversation_id": impl_conv,
+        "tool_attempts": 0,
+        "tool_errors": 0,
+        "tools": [],
+        "web_tools_used": [],
+    }
+    exec_pkt_path = tmp_path / "impl-exec.json"
+    exec_pkt_path.write_text(json.dumps(exec_pkt, indent=2) + "\n", encoding="utf-8")
+    claude_pkt_path = _write_claude_packet(
+        tmp_path / "rev-claude.json",
+        session_id=rev_session,
+        projects_dir=projects_dir,
+        model="claude-opus-5-5",
+        head=head,
+        patch_bytes=patch_bytes,
+        answer=answer,
+    )
+    tree = _write_review_tree(target, tmp_path / "tree.json", scope="diff-only")
+    out_dir = tmp_path / "out-two-role"
+
+    res = _run_cli(target, [
+        "write", "--dir", str(out_dir), "--issue", "2230", "--branch", "issue-2230-two-role",
+        "--status", "ran", "--passes", "1", "--accepted", "0", "--rejected", "0", "--deferred", "0",
+        "--scope", "diff-only", "--network", "unverified",
+        "--local-credentials", "unknown", "--review-base", "origin/main", "--review-tree", str(tree),
+        "--head", head, "--at", "2026-12-24T00:00:00Z",
+        "--agy-brain-dir", str(brain_dir), "--claude-projects-dir", str(projects_dir),
+        "--implementer-agy-packet", str(exec_pkt_path),
+        "--reviewer-claude-packet", str(claude_pkt_path),
+    ])
+    assert res.returncode == 0, res.stdout + res.stderr
+    receipt_path, = out_dir.glob("*.json")
+
+    # 1. Both valid.
+    ok_both = _run_cli(target, [
+        "validate", "--file", str(receipt_path),
+        "--implementer-agy-packet", str(exec_pkt_path),
+        "--reviewer-claude-packet", str(claude_pkt_path),
+    ])
+    assert ok_both.returncode == 0, ok_both.stdout + ok_both.stderr
+    assert "COUNTER_MODEL_PACKET_VERIFIED: implementer:agy, reviewer:claude" in ok_both.stdout
+
+    # 2. Tamper only reviewer Claude packet -> implementer:agy STILL reported verified, exit 1.
+    bad_claude = _write_claude_packet(
+        tmp_path / "rev-claude-bad.json",
+        session_id=rev_session,
+        projects_dir=projects_dir,
+        model="claude-opus-5-5",
+        head=head,
+        patch_bytes=patch_bytes,
+        cli_version="0.0.1 (Claude Code)",
+        answer=answer,
+    )
+    rev_fail = _run_cli(target, [
+        "validate", "--file", str(receipt_path),
+        "--implementer-agy-packet", str(exec_pkt_path),
+        "--reviewer-claude-packet", str(bad_claude),
+    ])
+    assert rev_fail.returncode == 1
+    assert "COUNTER_MODEL_PACKET_VERIFIED: implementer:agy" in rev_fail.stdout
+
+    # 3. Tamper only implementer AGY packet -> reviewer:claude STILL reported verified, exit 1.
+    bad_exec_path = tmp_path / "impl-exec-bad.json"
+    bad_exec_path.write_text(json.dumps(dict(exec_pkt, answer="Altered."), indent=2) + "\n", encoding="utf-8")
+    impl_fail = _run_cli(target, [
+        "validate", "--file", str(receipt_path),
+        "--implementer-agy-packet", str(bad_exec_path),
+        "--reviewer-claude-packet", str(claude_pkt_path),
+    ])
+    assert impl_fail.returncode == 1
+    assert "COUNTER_MODEL_PACKET_VERIFIED: reviewer:claude" in impl_fail.stdout
+
+
+@requires_git
+def test_historical_positive_measurement_fallback_requires_committed_log_at_head(
+    tmp_path: Path,
+) -> None:
+    """Only a measurement log committed at HEAD (never untracked or staged-only) authorizes positive fallback."""
+    from lib.counter_model import agy as cm_agy
+
+    (tmp_path / "repo").mkdir()
+    target, head, _ = _make_repo(tmp_path / "repo")
+    retired_ver = "8.8.8"
+    assert retired_ver not in agy_run.AGY_MEASURED_VERSIONS
+
+    run_res = _run_fake_agy_code_review(
+        target, tmp_path / "agy-stub", version=retired_ver, conversation_id="conv-hist-pos"
+    )
+    pos_pkt = dict(run_res.packet, agy_version_measured=True)
+    pos_path = tmp_path / "agy-retired-positive.json"
+    pos_path.write_text(json.dumps(pos_pkt, indent=2) + "\n", encoding="utf-8")
+
+    # 1. No measurement log -> refused.
+    with pytest.raises(EvidenceRefused, match="unmeasured version"):
+        cm_agy.load_bound_agy_packet(
+            pos_path, role="reviewer", rejudge_measured=False, measurements_repo_root=target
+        )
+
+    # 2. Untracked matching log in worktree -> STILL refused.
+    log_dir = target / "docs" / "measurements" / "agy-run"
+    log_dir.mkdir(parents=True)
+    log_file = log_dir / f"2026-12-24-live-{retired_ver}.md"
+    log_file.write_text(f"# Live probe for agy {retired_ver}\n", encoding="utf-8")
+    with pytest.raises(EvidenceRefused, match="unmeasured version"):
+        cm_agy.load_bound_agy_packet(
+            pos_path, role="reviewer", rejudge_measured=False, measurements_repo_root=target
+        )
+
+    # 3. Staged (git add) but NOT committed at HEAD -> STILL refused.
+    _git(target, "add", str(log_file.relative_to(target)))
+    with pytest.raises(EvidenceRefused, match="unmeasured version"):
+        cm_agy.load_bound_agy_packet(
+            pos_path, role="reviewer", rejudge_measured=False, measurements_repo_root=target
+        )
+
+    # 4. Committed at HEAD -> accepted as historical positive measurement.
+    _git(target, "commit", "-m", f"commit measurement log for agy {retired_ver}")
+    _src, bound = cm_agy.load_bound_agy_packet(
+        pos_path, role="reviewer", rejudge_measured=False, measurements_repo_root=target
+    )
+    assert bound["cli_version"] == retired_ver
+    assert bound["cli_version_measured"] is True
+
+
+def test_snapshot_json_object_traverses_search_only_0711_ancestor(tmp_path: Path) -> None:
+    """On Linux (O_PATH), readable packets beneath a search-only 0711 ancestor directory succeed."""
+    import os
+
+    if not hasattr(os, "O_PATH") or os.geteuid() == 0:
+        pytest.skip("requires non-root Linux with O_PATH")
+    parent = tmp_path / "search-only"
+    parent.mkdir()
+    pkt = parent / "pkt.json"
+    pkt.write_text('{"ok": true}\n', encoding="utf-8")
+    pkt.chmod(0o644)
+    parent.chmod(0o711)
+    try:
+        src, parsed = cm_adapter.snapshot_json_object(pkt, label="search-only packet")
+        assert parsed == {"ok": True}
+        assert src["path"] == "pkt.json"
+    finally:
+        parent.chmod(0o755)
+
+
+@requires_git
+def test_installed_flow_helpers_bundle_writes_and_validates_bound_packet(tmp_path: Path) -> None:
+    """flow-helpers-install.sh installed counter-model-receipt.py binds and validates AGY packets."""
+    import os
+
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+    drop_vars = {
+        "CLAUDE_CODE_SESSION_ID",
+        "CODEX_THREAD_ID",
+        "CLAUDE_PID",
+        "GH_REPO",
+        "ANTIGRAVITY_CONVERSATION_ID",
+    }
+    env = {k: v for k, v in os.environ.items() if k not in drop_vars}
+    env["FLOW_HELPERS_HOME"] = str(fake_home)
+    inst = subprocess.run(
+        ["bash", str(ROOT / "scripts" / "flow-helpers-install.sh")],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert inst.returncode == 0, inst.stdout + inst.stderr
+    installed_cm = fake_home / ".claude" / "scripts" / "counter-model-receipt.py"
+    assert installed_cm.exists()
+
+    (tmp_path / "repo").mkdir()
+    target, head, _ = _make_repo(tmp_path / "repo")
+    conv_id = "conv-installed-bundle-2230"
+    run_res = _run_fake_agy_code_review(
+        target, tmp_path / "agy-stub", version=_UNMEASURED_AGY, conversation_id=conv_id
+    )
+    packet_path = tmp_path / "agy-installed.json"
+    agy_run.write_packet(run_res.packet, packet_path, target)
+
+    brain_dir = tmp_path / "agy-brain"
+    sessions_dir = tmp_path / "codex-sessions"
+    _write_agy_logs(brain_dir, conv_id, _agy_full_review_records("gemini-4-neon-high", head))
+    _write_codex_rollout(sessions_dir, "codex-impl-inst", "gpt-6.3-astra", head=head)
+    tree = _write_review_tree(target, tmp_path / "tree.json", scope="full")
+    out_dir = tmp_path / "out-installed"
+
+    write_res = subprocess.run(
+        [
+            sys.executable, str(installed_cm), "write",
+            "--dir", str(out_dir), "--issue", "2230", "--branch", "issue-2230-inst",
+            "--status", "ran", "--passes", "1", "--accepted", "0", "--rejected", "0", "--deferred", "0",
+            "--scope", "full", "--network", "unverified", "--review-limitation", "network-unprobed",
+            "--local-credentials", "unknown", "--review-base", "origin/main", "--review-tree", str(tree),
+            "--head", head, "--at", "2026-12-24T00:00:00Z",
+            "--agy-brain-dir", str(brain_dir), "--codex-sessions-dir", str(sessions_dir),
+            "--implementer-thread-id", "codex-impl-inst",
+            "--reviewer-agy-packet", str(packet_path),
+        ],
+        cwd=target,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert write_res.returncode == 0, write_res.stdout + write_res.stderr
+    receipt_path, = out_dir.glob("*.json")
+    val_res = subprocess.run(
+        [
+            sys.executable, str(installed_cm), "validate",
+            "--file", str(receipt_path), "--reviewer-agy-packet", str(packet_path),
+        ],
+        cwd=target,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert val_res.returncode == 0, val_res.stdout + val_res.stderr
+    assert "COUNTER_MODEL_PACKET_VERIFIED: reviewer:agy" in val_res.stdout
