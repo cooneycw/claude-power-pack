@@ -78,6 +78,11 @@
       "name": "bad-new-producer-unknown-reader",
       "input": "cases/bad-new-producer-unknown-reader",
       "expect": "BAD"
+    },
+    {
+      "name": "bad-malformed-cli-version",
+      "input": "cases/bad-malformed-cli-version",
+      "expect": "BAD"
     }
   ],
   "anchors": [

@@ -373,3 +373,149 @@ def test_transition_pin_and_receiver_admit_exactly_the_reviewed_seals():
                 'be60d8e4b49f91ef34cdc4caad5b503521ceedfed7f98cbb650d0bf9f851dbf3',
                 pin['projection_reader']['reader_sha256']}
     assert set(pin['accepted_reader_sha256s']) == load().FACTS_READER_SHA256S == expected
+
+
+def test_unmeasured_cli_version_9_9_9_is_accepted_and_flagged_unmeasured():
+    value = packet()
+    value["envelope"]["observation"]["facts"]["cli_version"] = "9.9.9"
+    seal(value)
+    module = load()
+    assert module.rollout_facts_models(value, "a" * 40) == ["codex/gpt-6-astra", "codex/gpt-6.1-sol"]
+    assert module.facts_cli_version_is_measured("9.9.9") is False
+    assert module.facts_cli_version_is_measured("0.167.1") is True
+
+
+@pytest.mark.parametrize("mutation,expected_match", [
+    ("unknown-record-kind", "closed schema"),
+    ("unknown-records-positive", "closed schema"),
+    ("unlisted-reader", "closed schema"),
+    ("unprojected-model", "codex_model_not_projected"),
+])
+def test_unmeasured_cli_version_still_refuses_reader_shape_and_projection_defects(mutation, expected_match):
+    value = packet()
+    facts = value["envelope"]["observation"]["facts"]
+    facts["cli_version"] = "9.9.9"
+    if mutation == "unknown-record-kind":
+        facts["record_counts"]["novel_record_kind"] = 1
+    elif mutation == "unknown-records-positive":
+        facts["unknown_records"] = 1
+    elif mutation == "unlisted-reader":
+        facts["reader_sha256"] = "0" * 64
+    elif mutation == "unprojected-model":
+        facts["turns"][0]["model"] = "gpt-6.3-astra"
+    seal(value)
+    module = load()
+    with pytest.raises(module.EvidenceRefused, match=expected_match):
+        module.rollout_facts_models(value, "a" * 40)
+
+
+@pytest.mark.parametrize("bad_version", [
+    "",
+    "PRIVATE_CONTENT_MUST_NOT_EXPORT",
+    "0.179.0\nforged",
+    "0.179.0\rforged",
+    "0.179.0 extra",
+    "v0.179.0",
+    "1",
+    "9" * 50 + ".0",
+    167,
+    None,
+    True,
+])
+def test_malformed_cli_versions_are_refused(bad_version):
+    value = packet()
+    value["envelope"]["observation"]["facts"]["cli_version"] = bad_version
+    seal(value)
+    module = load()
+    with pytest.raises(module.EvidenceRefused) as caught:
+        module.rollout_facts_models(value, "a" * 40)
+    assert "PRIVATE_CONTENT_MUST_NOT_EXPORT" not in str(caught.value)
+    assert "forged" not in str(caught.value)
+
+
+def test_facts_measured_cli_versions_single_source_matches_pin():
+    pin = json.loads((FIXTURES / "pin.json").read_text())
+    module = load()
+    assert isinstance(module.FACTS_MEASURED_CLI_VERSIONS, frozenset)
+    assert module.FACTS_MEASURED_CLI_VERSIONS == frozenset({pin["cli_version"]})
+
+
+def test_facts_evidence_validation_enforces_non_forgeable_measured_flag_and_backward_compat():
+    module = load()
+    # Pre-#2235 6-key facts receipt still validates.
+    legacy = copy.deepcopy(facts_receipt())
+    assert "cli_version" not in legacy["implementer_evidence"]
+    assert module.validate(legacy) == []
+
+    # Unmeasured 8-key facts receipt with cli_version_measured=False validates.
+    unmeasured = copy.deepcopy(facts_receipt())
+    obs = unmeasured["implementer_evidence"]["observation"]
+    obs["envelope"]["observation"]["facts"]["cli_version"] = "9.9.9"
+    seal(obs)
+    unmeasured["implementer_evidence"]["cli_version"] = "9.9.9"
+    unmeasured["implementer_evidence"]["cli_version_measured"] = False
+    assert module.validate(unmeasured) == []
+
+    # Forging cli_version_measured=True for an unmeasured version is refused.
+    forged = copy.deepcopy(unmeasured)
+    forged["implementer_evidence"]["cli_version_measured"] = True
+    problems = module.validate(forged)
+    assert problems and any("unmeasured" in p for p in problems)
+
+    # Historical cli_version_measured=False on a now-measured version stays valid.
+    historical_false = copy.deepcopy(facts_receipt())
+    historical_false["implementer_evidence"]["cli_version"] = "0.167.1"
+    historical_false["implementer_evidence"]["cli_version_measured"] = False
+    assert module.validate(historical_false) == []
+
+    # Non-bool measured flag (e.g. integer 1 or 0) is refused.
+    int_flag = copy.deepcopy(facts_receipt())
+    int_flag["implementer_evidence"]["cli_version"] = "0.167.1"
+    int_flag["implementer_evidence"]["cli_version_measured"] = 1
+    assert module.validate(int_flag)
+
+    # Disagreement between implementer_evidence.cli_version and observation is refused.
+    mismatched = copy.deepcopy(unmeasured)
+    mismatched["implementer_evidence"]["cli_version"] = "0.167.1"
+    assert module.validate(mismatched)
+
+    # Partial presence (only one of the two keys) is refused.
+    only_version = copy.deepcopy(facts_receipt())
+    only_version["implementer_evidence"]["cli_version"] = "0.167.1"
+    assert module.validate(only_version)
+    only_flag = copy.deepcopy(facts_receipt())
+    only_flag["implementer_evidence"]["cli_version_measured"] = True
+    assert module.validate(only_flag)
+
+
+@requires_git
+def test_render_required_notes_unmeasured_codex_cli_version(tmp_path, monkeypatch):
+    from lib.disposable_git import isolated_git_environment
+
+    for git_var in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"):
+        monkeypatch.delenv(git_var, raising=False)
+    receipt = facts_receipt(tmp_path)
+    obs = receipt["implementer_evidence"]["observation"]
+    obs["envelope"]["observation"]["facts"]["cli_version"] = "9.9.9"
+    seal(obs)
+    receipt["implementer_evidence"]["cli_version"] = "9.9.9"
+    receipt["implementer_evidence"]["cli_version_measured"] = False
+    facts_repo = tmp_path / "facts-repo"
+    source = facts_repo / "pending.json"
+    source.write_text(json.dumps(receipt))
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), "render", "--required", "--receipt", str(source)],
+        cwd=facts_repo, env=isolated_git_environment(), text=True, capture_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "unmeasured codex cli_version=9.9.9" in result.stdout
+    assert "write-time authenticated fetch required" in result.stdout
+
+
+def test_committed_receipt_corpus_still_validates_with_validate_dir():
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), "validate", "--dir", str(ROOT / "docs/measurements/counter-model")],
+        text=True, capture_output=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "COUNTER_MODEL_RECEIPTS: ok" in result.stdout

@@ -1404,8 +1404,8 @@ def test_review_requires_the_original_sessions_directory(tmp_path: Path) -> None
 @pytest.fixture
 def real_codex() -> str:
     executable = shutil.which("codex")
-    if not executable or subprocess.check_output([executable, "--version"], text=True).strip() != "codex-cli 0.167.1":
-        pytest.skip("requires real codex-cli 0.167.1 for a local config or file-store probe")
+    if not executable:
+        pytest.skip("requires real codex on PATH for a local config or file-store probe")
     return executable
 
 

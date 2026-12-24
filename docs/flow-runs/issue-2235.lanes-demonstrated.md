@@ -1,0 +1,8 @@
+# Issue #2235 - Lanes Demonstrated
+
+| Lane | Value(s) | Demonstration |
+|---|---|---|
+| Harness | `codex install` | Live `real_codex` probes in `tests/test_codex_review_run.py` passed directly against host `codex-cli 0.179.0`; authenticated facts write + offline validate/render/enrolment demonstrated via `tests/test_counter_model_facts_fetch.py` and `controls/counter-model-facts-fetch --strict`; `make codex-skills-check` verified. `claude install` not applicable (facts route is Codex-only). |
+| Project state | `a repository that has adopted a feature's file or record`; `one that has not` | Real pre-#2235 receipt corpus under `docs/measurements/counter-model/` validated via `scripts/counter-model-receipt.py validate --dir` (exit 0); both 6-key historical and 8-key new facts receipts validated in `tests/test_counter_model_facts.py`; fresh disposable git repositories with no prior receipts exercised in `tests/test_counter_model_facts_fetch.py` and `controls/counter-model-facts-fetch`. |
+| Toolchain version | `the host or container's installed versions`; `ci's pinned uv and python` | Host `codex-cli 0.179.0` (97 real rollouts scanned: `unknown_records == 0` on all 97; live `real_codex` probes passed) and `proxVMpretest50` full gate (with `codex-cli 0.179.0`); synthetic `9.9.9` / `0.167.1` packets + `--strict` controls + named `codex`-absent skip verified under CI's pinned uv and Python. |
+| CI shape identity | local (non-root) tier GOOD; pinned-root tier (`image`) | Local non-root tier GOOD in Codex review; pinned-root `image` tier demonstrated by this PR's Woodpecker pipeline and recorded in the PR body once green (no post-CI commit). |

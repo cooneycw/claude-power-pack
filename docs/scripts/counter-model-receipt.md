@@ -155,3 +155,30 @@ unlisted model or disallowed effort return `codex_model_not_projected` or
 Reader seals are reviewed separately from the projection. A fact writer
 still verifies the retained record with the authenticated Kyle endpoint.
 Offline receipt readers verify the retained shape, bindings and digests.
+
+## Codex rollout-facts CLI version policy (#2235)
+
+Following the #2220 warn-not-refuse policy, `FACTS_MEASURED_CLI_VERSIONS` in
+`scripts/counter-model-receipt.py` is **evidence, not a gate**. It is CPP's own
+constant naming `codex-cli` versions backed by a committed upstream core/ORM
+capture corpus (never supplied by the reviewed checkout or packet).
+
+- `rollout_facts_models()` accepts any well-formed bounded ASCII version token
+  (`is_facts_cli_version`), while refusing malformed versions and keeping every
+  reader/format refusal intact: `FACTS_READER_SHA256S`, closed schemas and
+  `FACTS_RECORDS`, `unknown_records == 0`, `attribution_complete is True`,
+  reviewed SHA binding, envelope SHA-256 digest, live write-time origin fetch,
+  and the sealed model projection (`codex_model_not_projected` /
+  `codex_effort_not_projected`).
+- `_read_implementer_facts()` records `cli_version` and `cli_version_measured`
+  as sibling fields on `implementer_evidence` without mutating the retained
+  `observation` (which is compared byte-for-byte against Kyle's response). When
+  `cli_version_measured` is `False`, the writer emits one sanitized single-line
+  `COUNTER_MODEL_FACTS_WARNING:` line on stderr (never stdout) and
+  `render --required` notes `unmeasured codex cli_version=<version>`.
+- `_validate_facts_evidence()` remains backward-compatible with pre-#2235
+  6-key facts receipts and refuses forged 8-key receipts (`cli_version_measured:
+  true` for a version outside `FACTS_MEASURED_CLI_VERSIONS`, non-boolean flags,
+  partial keys, or disagreement with `observation`). A historical
+  `cli_version_measured: false` remains valid if `FACTS_MEASURED_CLI_VERSIONS`
+  grows later.

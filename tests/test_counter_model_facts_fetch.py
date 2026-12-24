@@ -337,3 +337,60 @@ def test_vendored_projection_reaches_real_writer(tmp_path, location):
             assert "COUNTER_MODEL_EVIDENCE: REFUSED - codex_model_projection_mismatch" in refused.stderr
             assert len(context.events) == 1
             assert list(context.receipts.glob("*.json")) == [receipt]
+
+
+@requires_git
+def test_authenticated_write_with_unmeasured_cli_version_warns_records_and_validates_offline(tmp_path):
+    source = packet()
+    source["envelope"]["observation"]["facts"]["cli_version"] = "9.9.9"
+    with support.writer_case(tmp_path, SCRIPT, source) as context:
+        written = subprocess.run(context.args, cwd=context.repo, env=context.env, capture_output=True, text=True)
+        assert written.returncode == 0, written.stdout + written.stderr
+        assert "COUNTER_MODEL_FACTS_WARNING" not in written.stdout
+        warnings = [ln for ln in written.stderr.splitlines() if ln.startswith("COUNTER_MODEL_FACTS_WARNING:")]
+        assert len(warnings) == 1, written.stderr
+        assert "9.9.9" in warnings[0]
+        assert "measured set is evidence, not a gate" in warnings[0]
+        receipt_path, = context.receipts.glob("*.json")
+        receipt = json.loads(receipt_path.read_text())
+        evidence = receipt["implementer_evidence"]
+        assert evidence["cli_version"] == "9.9.9"
+        assert evidence["cli_version_measured"] is False
+        assert evidence["observation"] == context.packet
+        assert len(context.events) == 1 and context.events[0]["authenticated"] is True
+
+        offline = {key: value for key, value in context.env.items() if not key.startswith("KYLE_")}
+        validated = subprocess.run(
+            [sys.executable, str(SCRIPT), "validate", "--required", "--dir", str(context.receipts)],
+            cwd=context.repo, env=offline, capture_output=True, text=True,
+        )
+        assert validated.returncode == 0, validated.stdout + validated.stderr
+        rendered = subprocess.run(
+            [sys.executable, str(SCRIPT), "render", "--required", "--receipt", str(receipt_path)],
+            cwd=context.repo, env=offline, capture_output=True, text=True,
+        )
+        assert rendered.returncode == 0, rendered.stderr
+        assert "unmeasured codex cli_version=9.9.9" in rendered.stdout
+
+        # Forging cli_version_measured=True in the stored receipt must fail offline validation.
+        receipt["implementer_evidence"]["cli_version_measured"] = True
+        receipt_path.write_text(json.dumps(receipt))
+        forged = subprocess.run(
+            [sys.executable, str(SCRIPT), "validate", "--required", "--dir", str(context.receipts)],
+            cwd=context.repo, env=offline, capture_output=True, text=True,
+        )
+        assert forged.returncode == 1, forged.stdout + forged.stderr
+        assert "unmeasured" in (forged.stdout + forged.stderr)
+
+
+@requires_git
+def test_authenticated_write_with_measured_cli_version_emits_no_warning_and_marks_measured(tmp_path):
+    with support.writer_case(tmp_path, SCRIPT, packet()) as context:
+        written = subprocess.run(context.args, cwd=context.repo, env=context.env, capture_output=True, text=True)
+        assert written.returncode == 0, written.stdout + written.stderr
+        assert "COUNTER_MODEL_FACTS_WARNING" not in written.stdout
+        assert "COUNTER_MODEL_FACTS_WARNING" not in written.stderr
+        receipt_path, = context.receipts.glob("*.json")
+        evidence = json.loads(receipt_path.read_text())["implementer_evidence"]
+        assert evidence["cli_version"] == "0.167.1"
+        assert evidence["cli_version_measured"] is True

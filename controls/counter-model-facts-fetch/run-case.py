@@ -24,6 +24,16 @@ with tempfile.TemporaryDirectory(prefix="cm-facts-fetch-") as tmp:
             # A blind print of success is not a receipt. The actual mutant
             # retains every other writer step and must emit a valid artifact.
             assert len(paths) == 1, "a clean writer answer must emit one receipt"
+            expected_unmeasured = config.get("expect_unmeasured_cli_version")
+            if expected_unmeasured is not None:
+                assert "COUNTER_MODEL_FACTS_WARNING" not in result.stdout, "warning leaked to stdout"
+                warnings = [ln for ln in result.stderr.splitlines()
+                            if ln.startswith("COUNTER_MODEL_FACTS_WARNING:")]
+                assert len(warnings) == 1, f"expected one unmeasured warning on stderr, got: {warnings!r}"
+                assert expected_unmeasured in warnings[0], warnings[0]
+                written_evidence = json.loads(paths[0].read_text())["implementer_evidence"]
+                assert written_evidence["cli_version"] == expected_unmeasured
+                assert written_evidence["cli_version_measured"] is False
             offline = {key: value for key, value in context.env.items() if not key.startswith("KYLE_")}
             checked = subprocess.run([sys.executable, str(REAL_GATE), "validate", "--required",
                                       "--dir", str(context.receipts)], cwd=context.repo, env=offline,
