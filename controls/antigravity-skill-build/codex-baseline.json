@@ -2101,8 +2101,8 @@
         "29a7547a527f0e964c9a4caae10dcd71544b181276dc90fe60327529f662f3e2",
         420
       ],
-      "source_commit": "f9fe1cdd8f8d149a3221895e1bdfeba0c7dd42aa",
-      "reason": "issue #2163 Pass 2: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} after Codex Pass 1 shared_host_pids fix (branch-local baseline; will re-derive at queue turn)"
+      "source_commit": "fbfd4c0c9f1eea59043e08d76ad02393c3803b94",
+      "reason": "issue #2163: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} on origin/main 7d91b89b"
     },
     "flow-cleanup/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2137,8 +2137,8 @@
         "782bd8ac5d62586a4a4df80e19f459bbf4e7f462b104928e92f51326fc9561d7",
         493
       ],
-      "source_commit": "f9fe1cdd8f8d149a3221895e1bdfeba0c7dd42aa",
-      "reason": "issue #2163 Pass 2: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} after Codex Pass 1 shared_host_pids fix (branch-local baseline; will re-derive at queue turn)"
+      "source_commit": "fbfd4c0c9f1eea59043e08d76ad02393c3803b94",
+      "reason": "issue #2163: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} on origin/main 7d91b89b"
     },
     "flow-cleanup/scripts/flow-worktree-claim.sh": {
       "baseline": [
@@ -2818,8 +2818,8 @@
         "bf59a76490a3cfd4aef661c9ef7b6ec90bbbdd137cf66b755e611f4bb4d421b1",
         420
       ],
-      "source_commit": "f9fe1cdd8f8d149a3221895e1bdfeba0c7dd42aa",
-      "reason": "issue #2163 Pass 2: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} after Codex Pass 1 shared_host_pids fix (branch-local baseline; will re-derive at queue turn)"
+      "source_commit": "fbfd4c0c9f1eea59043e08d76ad02393c3803b94",
+      "reason": "issue #2163: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} on origin/main 7d91b89b"
     },
     "flow-register/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2854,8 +2854,8 @@
         "782bd8ac5d62586a4a4df80e19f459bbf4e7f462b104928e92f51326fc9561d7",
         493
       ],
-      "source_commit": "f9fe1cdd8f8d149a3221895e1bdfeba0c7dd42aa",
-      "reason": "issue #2163 Pass 2: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} after Codex Pass 1 shared_host_pids fix (branch-local baseline; will re-derive at queue turn)"
+      "source_commit": "fbfd4c0c9f1eea59043e08d76ad02393c3803b94",
+      "reason": "issue #2163: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} on origin/main 7d91b89b"
     },
     "flow-repair/PROVENANCE.md": {
       "baseline": [
@@ -3172,8 +3172,8 @@
         "c410a3cb3685b1f7939b70b8a034915dc80abde69e03f5282a314d374b86ac04",
         420
       ],
-      "source_commit": "f9fe1cdd8f8d149a3221895e1bdfeba0c7dd42aa",
-      "reason": "issue #2163 Pass 2: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} after Codex Pass 1 shared_host_pids fix (branch-local baseline; will re-derive at queue turn)"
+      "source_commit": "fbfd4c0c9f1eea59043e08d76ad02393c3803b94",
+      "reason": "issue #2163: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} on origin/main 7d91b89b"
     },
     "flow-wave/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -3208,8 +3208,8 @@
         "782bd8ac5d62586a4a4df80e19f459bbf4e7f462b104928e92f51326fc9561d7",
         493
       ],
-      "source_commit": "f9fe1cdd8f8d149a3221895e1bdfeba0c7dd42aa",
-      "reason": "issue #2163 Pass 2: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} after Codex Pass 1 shared_host_pids fix (branch-local baseline; will re-derive at queue turn)"
+      "source_commit": "fbfd4c0c9f1eea59043e08d76ad02393c3803b94",
+      "reason": "issue #2163: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} on origin/main 7d91b89b"
     },
     "flow-wave/scripts/flow-worktree-claim.sh": {
       "baseline": [
