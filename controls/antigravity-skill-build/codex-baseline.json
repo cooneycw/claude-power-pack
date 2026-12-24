@@ -2167,20 +2167,20 @@
     "flow-doctor/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "897ff0b51205c26176cae315e82665a62fc8234f00d1cf3d099db42c96d16331",
+        "248e955267e834cae72eeaa1342d7c7e839a92abe6f97c59783a0e6acd25eab0",
         420
       ],
-      "source_commit": "87f6b35481ba2233280a1ea23e44ad10d7029a75",
-      "reason": "Issue #2188 pass 1 fix: refresh lib/agy_run.py and lib/agy_run.MANIFEST.sha256 mirrors"
+      "source_commit": "79c042f1d6f48c5ab9b1e1ba04b2cf15db887edd",
+      "reason": "#2196 agy-run source fingerprint bound to what the review owns (lib/agy_run.py and its manifest); checksum rows derive from the same Make build."
     },
     "flow-doctor/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "116865f6b8cc95fbbc55f660b8e9f3b5e3a835b33d113023f94d3f225ad8f990",
+        "ffc668141401ef9ee7117041ae8b8335c3ef4f7c21df34d8c14633b510c97045",
         420
       ],
-      "source_commit": "87f6b35481ba2233280a1ea23e44ad10d7029a75",
-      "reason": "Issue #2188 pass 1 fix: refresh lib/agy_run.py and lib/agy_run.MANIFEST.sha256 mirrors"
+      "source_commit": "79c042f1d6f48c5ab9b1e1ba04b2cf15db887edd",
+      "reason": "#2196 agy-run source fingerprint bound to what the review owns (lib/agy_run.py and its manifest); checksum rows derive from the same Make build."
     },
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
@@ -2872,20 +2872,20 @@
     "flow-repair/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "897ff0b51205c26176cae315e82665a62fc8234f00d1cf3d099db42c96d16331",
+        "248e955267e834cae72eeaa1342d7c7e839a92abe6f97c59783a0e6acd25eab0",
         420
       ],
-      "source_commit": "87f6b35481ba2233280a1ea23e44ad10d7029a75",
-      "reason": "Issue #2188 pass 1 fix: refresh lib/agy_run.py and lib/agy_run.MANIFEST.sha256 mirrors"
+      "source_commit": "79c042f1d6f48c5ab9b1e1ba04b2cf15db887edd",
+      "reason": "#2196 agy-run source fingerprint bound to what the review owns (lib/agy_run.py and its manifest); checksum rows derive from the same Make build."
     },
     "flow-repair/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "116865f6b8cc95fbbc55f660b8e9f3b5e3a835b33d113023f94d3f225ad8f990",
+        "ffc668141401ef9ee7117041ae8b8335c3ef4f7c21df34d8c14633b510c97045",
         420
       ],
-      "source_commit": "87f6b35481ba2233280a1ea23e44ad10d7029a75",
-      "reason": "Issue #2188 pass 1 fix: refresh lib/agy_run.py and lib/agy_run.MANIFEST.sha256 mirrors"
+      "source_commit": "79c042f1d6f48c5ab9b1e1ba04b2cf15db887edd",
+      "reason": "#2196 agy-run source fingerprint bound to what the review owns (lib/agy_run.py and its manifest); checksum rows derive from the same Make build."
     },
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
