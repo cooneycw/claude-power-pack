@@ -2185,20 +2185,20 @@
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "d397f826495e108bffd739188403ce66f39a9f0e671d605b1aa048f61e37c705",
+        "8995c4d79999a827ac8ed1f84f37ad99c92b1bfd4810c533431b1e072289fc0e",
         420
       ],
-      "source_commit": "e169917bf6c6dcba64f3d935211b4f17ba593897",
-      "reason": "#2205 claude-run rate_limit_event fields and multi-key drift diagnostics (lib/claude_run.py and its manifest), re-derived on main 558ec4b4; checksum rows derive from the same Make build."
+      "source_commit": "345bc20df2a4a666302c405386f3d0d6f082f0a2",
+      "reason": "#2211 claude-run source fingerprint bound to what the review owns (lib/claude_run.py and its manifest); checksum rows derive from the same Make build."
     },
     "flow-doctor/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "2d67d9aee16a4a58bee48c3e9b05bd75eb1fab217857287597e79815383b577f",
+        "15a7f6a06f9fa045e12db886bf04d0b3aa71726eecebfe51273c7a5c231b7dc2",
         420
       ],
-      "source_commit": "e169917bf6c6dcba64f3d935211b4f17ba593897",
-      "reason": "#2205 claude-run rate_limit_event fields and multi-key drift diagnostics (lib/claude_run.py and its manifest), re-derived on main 558ec4b4; checksum rows derive from the same Make build."
+      "source_commit": "345bc20df2a4a666302c405386f3d0d6f082f0a2",
+      "reason": "#2211 claude-run source fingerprint bound to what the review owns (lib/claude_run.py and its manifest); checksum rows derive from the same Make build."
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2890,20 +2890,20 @@
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "d397f826495e108bffd739188403ce66f39a9f0e671d605b1aa048f61e37c705",
+        "8995c4d79999a827ac8ed1f84f37ad99c92b1bfd4810c533431b1e072289fc0e",
         420
       ],
-      "source_commit": "e169917bf6c6dcba64f3d935211b4f17ba593897",
-      "reason": "#2205 claude-run rate_limit_event fields and multi-key drift diagnostics (lib/claude_run.py and its manifest), re-derived on main 558ec4b4; checksum rows derive from the same Make build."
+      "source_commit": "345bc20df2a4a666302c405386f3d0d6f082f0a2",
+      "reason": "#2211 claude-run source fingerprint bound to what the review owns (lib/claude_run.py and its manifest); checksum rows derive from the same Make build."
     },
     "flow-repair/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "2d67d9aee16a4a58bee48c3e9b05bd75eb1fab217857287597e79815383b577f",
+        "15a7f6a06f9fa045e12db886bf04d0b3aa71726eecebfe51273c7a5c231b7dc2",
         420
       ],
-      "source_commit": "e169917bf6c6dcba64f3d935211b4f17ba593897",
-      "reason": "#2205 claude-run rate_limit_event fields and multi-key drift diagnostics (lib/claude_run.py and its manifest), re-derived on main 558ec4b4; checksum rows derive from the same Make build."
+      "source_commit": "345bc20df2a4a666302c405386f3d0d6f082f0a2",
+      "reason": "#2211 claude-run source fingerprint bound to what the review owns (lib/claude_run.py and its manifest); checksum rows derive from the same Make build."
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
