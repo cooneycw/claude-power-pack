@@ -53,88 +53,80 @@ claude-run.py validate    --input PACKET
    refuses, because git would follow it to a target the fingerprint does not
    read, and a FIFO, socket or device refuses rather than block. Every field
    is length-framed, and every stored value names its kind (absent, file or
-   link), so two different file sets cannot hash alike. The fingerprint is compared only within one run;
-   none is stored. What the source fingerprint binds and what it releases
-   (#2211) is the whole claim this layer makes:
-   - **Bound:** HEAD, and the branch it points through by name and by value;
-     the index, status, tracked file/dir modes and bytes and untracked
-     non-ignored content of this worktree; this worktree's own git-dir except
-     its reflogs; `refs/replace/*` by value, loose or packed, because a replace
-     ref makes git substitute one object for another wherever it reads it; and,
-     from the shared common dir, the files that change how git behaves: the
-     effective `config` (includes followed; a symlinked `config` also by its
-     link target), `hooks/`, `info/`, `objects/info/alternates` and
-     `http-alternates`, `description`, `branches/`, `remotes/`, `rr-cache/`
-     (rerere replays its resolutions in later merges) and `shallow` (it strips
-     parents from the commits it names), and any unknown top-level name, so a
-     hooks directory kept elsewhere in the common dir stays bound. For every
-     worktree entry, its `commondir` (accepted while it resolves to this common
-     dir, so an ordinary `git worktree add` passes; a surviving entry without one
-     is bound), its `config.worktree` with its includes followed, and its
-     `rebase-merge/`, `rebase-apply/` and `sequencer/` (todo lists hold commands
-     git executes on `--continue`); the same for the main checkout. This
-     checkout's root refs (`ORIG_HEAD`, `MERGE_HEAD`, `MERGE_AUTOSTASH` and the
-     like) are bound by stored value and exact name: raw files under the files
-     backend, `for-each-ref --include-root-refs` under reftable (git 2.46+, else
-     the run refuses).
-     The main checkout's `config.worktree` includes are followed in every review,
-     and a configured `core.hooksPath` inside the common dir is walked even under
-     released metadata. While the shared config holds any `includeIf`, no
-     `branch.<other>.remote` entry is released. Exemptions for temp and lock names cover
-     plain files only, never a directory of that name. When the main checkout is the reviewed root, its own
-     `FETCH_HEAD`, its per-worktree refs (`refs/bisect/`, `refs/worktree/`,
-     `refs/rewritten/`, walked with their lock files) and its per-worktree lock
-     files. In both layouts this checkout's per-worktree refs are also bound by
-     value, whatever the ref backend.
-   - **Released**, because sibling worktrees change them during ordinary work
-     and the review never reads them after launch (`RELEASED_GIT_PATHS` in
-     `lib/claude_run.py`, pinned by a test, and the executable exclusions are
-     derived from it): `refs`, `packed-refs`, `logs`, `objects`, `reftable`,
-     `info/refs` (and its `info/refs_*` temp file), `FETCH_HEAD` (in a linked review), `worktrees`, `gc.log`,
-     `gc.pid`, `packed-refs.new`, `*.lock` at the common-dir top level (only shared-file locks in
-     the main checkout's review), `branch.<other>.*` config entries (only
-     `remote`, `merge`, `rebase` and `description`, and `remote` only while every value it has names a configured remote,
-     so a redirect to a URL, a path or `.`, or one exposed by removing an
-     override, stays bound), and `<main checkout state>` (its
-     all-caps pseudo-ref files, `index` and `sharedindex.*`, `info/sparse-checkout`) when the
-     reviewed root is a linked worktree. A sibling's `gc` packs even this
-     worktree's own loose branch ref and expires its reflog, which is why the
-     branch is bound by value and reflogs are released everywhere.
-   - **What this no longer detects:** an escaped child writing an unrelated ref
-     (any ref outside `refs/replace/`) or a reflog, or deleting objects. In a
-     shared common dir those writes cannot be told apart from a neighbour's
-     commit, fetch or `gc` prune, so binding them refused every review in a busy
-     repository. It is acceptable because such refs and reflogs are not
-     executable and do not change how git reads objects, and this run's snapshot
-     and reviewed patch are materialized from pinned SHAs before Claude
-     launches, so no ref or object removal can change what this run reviewed.
-     Nor does it detect a moved shared ref pointing at content an escaped child
-     wrote: sibling workers would then merge or push that content, so the
-     integrity of other workers' inputs is a residual risk this layer does not
-     cover. The integrity of the source repository's object store is not part of this
-     claim, and binding `refs/replace/*` does not close object substitution: a
-     planted pack that shadows an existing object, or a rewritten commit-graph
-     that changes parent lists, is not detected, because a sibling's `gc`
-     rewrites both in ordinary work.
-   - **What still refuses in ordinary work (known limits):** these bind on
-     purpose, because the released set is an allowlist of state proven
-     sibling-only, and widening it is a follow-up decision:
-     - a sibling with any rebase in progress. The default backend writes a todo
-       list for every `git rebase` and `pull --rebase`, so under `pull.rebase`
-       or `branch.autoSetupRebase` that includes a routine `git pull`. The same
-       applies to a `git am`, a multi-commit cherry-pick or revert, and, with
-       rerere enabled, a sibling `gc` that prunes `rr-cache`. In a parallel wave
-       that rebases onto main, this is common, not rare;
-     - in a Git LFS repository, a sibling writing the shared `lfs/` store;
-     - a `branch.<other>.*` key other than the four released ones, such as a key
-       an editor writes;
-     - a fingerprint taken inside the brief window of a sibling's
-       `git worktree add` (an entry without its `commondir` yet);
-     - removing a worktree that carries a `config.worktree`, because the
-       fingerprint cannot tell that from deleting the file to drop a setting;
-     - a deepening or unshallowing fetch in a shallow clone.
+   link), so two different file sets cannot hash alike.
 
-     Each one fails closed.
+   **What the source fingerprint claims (#2227, design B).** Both runners call
+   one implementation, `lib/source_fingerprint.py`, verified by digest before
+   import. Its claim is narrow:
+   **this checkout's files, index, HEAD, config and hooks did not change**
+   during the run. It never claims that the
+   repository did not change. The rule is to bind what changes what this
+   checkout's next ordinary git command reads or runs, plus this checkout's own
+   in-progress operation, and to release what matters only to another checkout
+   or to a later operation someone else starts. Each bound item is asked of git
+   (`rev-parse --git-path`, `config --show-scope`) rather than re-derived from
+   the file layout. A refusal names the component that moved, for example
+   `the source checkout changed during the run (hooks)`.
+   - **Bound** (the keys of `BOUND`, each a component in the refusal):
+     - `files` - tracked entries, untracked non-ignored entries and the
+       non-ignored directory set, read with the path-safe walker. An untracked
+       embedded repository's working files are bound too, minus its `.git`. The
+       outer repository's ignore rules decide whether the embedded directory is
+       walked; the embedded repository's own ignore rules are not consulted.
+     - `index` - the index (`ls-files -s`) and status.
+     - `head_state` - HEAD's commit, the symbolic ref git reports, the HEAD file
+       text and that branch's value.
+     - `refs` - this checkout's root refs (`ORIG_HEAD`, `MERGE_HEAD` and the
+       like) by stored value and exact name, and its per-worktree refs
+       (`refs/bisect/`, `refs/worktree/`, `refs/rewritten/`).
+     - `substitution` - `refs/replace/*` by value, `objects/info/alternates` and
+       `http-alternates`, `info/grafts`, `shallow`.
+     - `config` - local and worktree-scope config with includes, as git
+       evaluates it for this checkout (`config --list --show-scope`), minus
+       `branch.<other>.*`; `info/attributes`, `info/exclude` and
+       `info/sparse-checkout`. A git too old for `--show-scope` (before 2.26)
+       refuses rather than guess.
+     - `hooks` - the hooks directory git would run here
+       (`rev-parse --git-path hooks`, so `core.hooksPath` and worktree config
+       count). A hook symlink is bound by its link text, plus its target's bytes
+       when the target is inside the repository.
+     - `gitdir` - this checkout's own git-dir state: `config.worktree`,
+       `rebase-merge/`, `rebase-apply/`, `sequencer/`, its locks and the rest of
+       its admin dir (for the main checkout, its per-worktree top-level names).
+     - `submodules` - each submodule initialized in this checkout: its HEAD,
+       status, config, hooks and object substitution, recursively.
+   - **Released** (the keys of `RELEASED`, each with its reason in the module):
+     - `other refs` - other branches, tags, remotes, notes, stash,
+       `packed-refs`, `reftable` and logs.
+     - `objects` - content-addressed and read before launch; alternates stay
+       bound.
+     - `other worktrees` - every sibling's admin dir, including its
+       `config.worktree`, hooks path, index and rebase state, and the main
+       checkout's state when a linked worktree is reviewed.
+     - `branch.<other>.*` - config that steers another branch only.
+     - `intermediate HEAD hops` - only the final ref and the commit are bound.
+     - `bookkeeping` - another checkout's `FETCH_HEAD`, `rr-cache/`, `lfs/`,
+       `description`, `branches/`, `remotes/`, `gc.log`, `gc.pid`, shared locks,
+       and a submodule's objects, refs, logs and `FETCH_HEAD`.
+     - `unknown common-dir names` - a directory such as `team-hooks/` that git
+       does not read unless configured; once `core.hooksPath` names it, it is
+       this checkout's hooks directory and bound.
+     - `embedded .git` - an untracked embedded repository's own store.
+     - `outside hook targets` - a hook symlink's target outside the repository
+       is bound by link text and never read.
+   - **The named consequence:** a sandbox-escaped write that plants a sibling
+     worktree's hook, rewrites another branch, or edits `rr-cache`, the LFS
+     store or another checkout's state is NOT detected. Those steer another
+     checkout or a later operation, not this checkout's next command. The
+     reviewed snapshot and patch are materialized from pinned SHAs before the
+     model launches, so none of them changes what this run reviewed. The
+     ordinary work that #2211 refused (a sibling's rebase, a sibling worktree's
+     removal, `lfs/` and `rr-cache/` writes, editor `branch.<other>.*` keys,
+     the window of a sibling's `git worktree add`) now passes.
+   - **Reftable:** root refs are read with `for-each-ref --include-root-refs`,
+     which needs git 2.46+; an older git refuses on a reftable repository.
+
+   The fingerprint is compared only within one run; none is stored.
 5. **Stream & process supervision** (`stream`): strict UTF-8 decoding for
    accepted streams (with tolerant decoding preserved for egress observation),
    strict unique-key NDJSON `stream-json` verification (single `init` and

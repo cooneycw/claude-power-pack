@@ -265,6 +265,10 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp_str:
                 print("AGY_RUN_CONTROL: ERROR")
                 raise SystemExit(3)
         (staged / "lib" / "agy_run.py").write_text(lib_text, encoding="utf-8")
+        # The runner verifies the shared fingerprint module by its manifest before
+        # import (#2227); stage both verbatim so the staged runner ships it verified.
+        for shared in ("source_fingerprint.py", "source_fingerprint.MANIFEST.sha256"):
+            shutil.copy2(root / "lib" / shared, staged / "lib" / shared)
         if case.get("disable_adapter"):
             (staged / "lib" / "counter_model").mkdir(parents=True)
             (staged / "lib" / "counter_model" / "__init__.py").write_text(
