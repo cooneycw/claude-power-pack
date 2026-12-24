@@ -82,10 +82,67 @@ _PY_INVOCATION_RE = re.compile(
 _LIB_IMPORT_RE = re.compile(
     r"""(?:\bfrom\s+lib(?:\.[A-Za-z_][A-Za-z0-9_]*)*\s+import\b|\bimport\s+(?:[\w.]+\s*,\s*)*lib(?:\.[A-Za-z_][A-Za-z0-9_]*)*\b)"""
 )
-_HEREDOC_START_RE = re.compile(r"""<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?""")
+_HEREDOC_DELIM_RE = re.compile(
+    r"""^\s*(?:'([A-Za-z_][A-Za-z0-9_]*)'|"([A-Za-z_][A-Za-z0-9_]*)"|([A-Za-z_][A-Za-z0-9_]*))"""
+)
 _EXECV_LIB_RE = re.compile(r"""os\.execv(?:e|p|pe)?\s*\((?P<body>.+)\)""")
+
+
+def _find_unquoted_heredoc_delim(line: str) -> str | None:
+    """Find a shell `<<DELIM` / `<<-'DELIM'` outside single/double quotes (ignoring `<<<`)."""
+    in_single = False
+    in_double = False
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
+        if in_single:
+            if ch == "'":
+                in_single = False
+            i += 1
+            continue
+        if in_double:
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == '"':
+                in_double = False
+            i += 1
+            continue
+        if ch == "\\" and i + 1 < n:
+            i += 2
+            continue
+        if ch == "#":
+            break
+        if ch == "'":
+            in_single = True
+            i += 1
+            continue
+        if ch == '"':
+            in_double = True
+            i += 1
+            continue
+        if ch == "<" and i + 1 < n and line[i + 1] == "<":
+            # Reject here-string `<<<` (and any run of 3+ `<`).
+            if (i > 0 and line[i - 1] == "<") or (i + 2 < n and line[i + 2] == "<"):
+                while i < n and line[i] == "<":
+                    i += 1
+                continue
+            rest_idx = i + 2
+            if rest_idx < n and line[rest_idx] == "-":
+                rest_idx += 1
+            m = _HEREDOC_DELIM_RE.match(line[rest_idx:])
+            if m:
+                return m.group(1) or m.group(2) or m.group(3)
+            i = rest_idx
+            continue
+        i += 1
+    return None
 _PINNED_PYTHONPATH_RE = re.compile(
-    r"""\bPYTHONPATH\s*=\s*["']?(?:\$\{?(?:CPP_DIR|cppl_root|REPO_ROOT|root)\}?)["']?(?:\s|$)"""
+    r"""\bPYTHONPATH\s*=\s*["']?(?:\$\{?(?:CPP_DIR|cppl_root|REPO_ROOT|root)\}?)["']?(?:\s|$|["'])"""
+)
+_UNPINNED_EXPORT_PYTHONPATH_RE = re.compile(
+    r"""^\s*export\s+PYTHONPATH\s*=.*(?:\$\{?PYTHONPATH\b|\$PWD\b)"""
 )
 _CD_CPP_ROOT_RE = re.compile(r"""\bcd\s+(?:--\s+)?["']?\$\{?(?:root|CPP_DIR|REPO_ROOT|cppl_root)\}?["']?\s*&&""")
 
@@ -97,19 +154,67 @@ def _has_flag(arg_text: str, flag: str) -> bool:
     return False
 
 
-def _is_isolated_invocation(prefix: str, args: str, line: str) -> bool:
+def _is_isolated_invocation(
+    prefix: str,
+    args: str,
+    line: str,
+    prev_line: str = "",
+    *,
+    file_exports_unpinned_pythonpath: bool = False,
+) -> bool:
     """Return True if a shell Python invocation isolates imports from consumer CWD."""
     if _has_flag(args, "I"):
         return True
     if _has_flag(args, "P"):
-        # Accept `-P` when paired with a pinned PYTHONPATH (no `:$PYTHONPATH` or `$PWD`)
-        # or inside `scripts/cpp-python.sh` which pins PYTHONPATH via `env`.
-        if _PINNED_PYTHONPATH_RE.search(prefix) or "PYTHONPATH=" not in prefix:
-            if ":$PYTHONPATH" not in line and ":${PYTHONPATH" not in line and "$PWD" not in prefix:
-                return True
+        if _has_flag(args, "E"):
+            return True
+        if file_exports_unpinned_pythonpath:
+            return False
+        has_pinned_pp = bool(
+            _PINNED_PYTHONPATH_RE.search(prefix) or _PINNED_PYTHONPATH_RE.search(prev_line)
+        )
+        if has_pinned_pp and ":$PYTHONPATH" not in line and ":${PYTHONPATH" not in line and "$PWD" not in prefix:
+            return True
     if _CD_CPP_ROOT_RE.search(prefix):
         return True
     return False
+
+
+def _collect_multiline_c_body(logical: list[tuple[int, str]], start_idx: int, tail: str) -> str:
+    """Collect a single- or multi-line `-c '...'` / `-c \"...\"` body starting from `tail`."""
+    s = tail.lstrip()
+    if not s or s[0] not in ("'", '"'):
+        return tail
+    quote = s[0]
+    buf = s[1:]
+    # Check if the quote closes on the same line (ignoring escaped quotes in double-quoted strings).
+    pos = 0
+    while pos < len(buf):
+        ch = buf[pos]
+        if quote == '"' and ch == "\\" and pos + 1 < len(buf):
+            pos += 2
+            continue
+        if ch == quote:
+            return buf[:pos]
+        pos += 1
+    # Unclosed on this line: collect continuation lines until the closing quote.
+    parts = [buf]
+    cur = start_idx + 1
+    while cur < len(logical):
+        _, next_line = logical[cur]
+        pos = 0
+        while pos < len(next_line):
+            ch = next_line[pos]
+            if quote == '"' and ch == "\\" and pos + 1 < len(next_line):
+                pos += 2
+                continue
+            if ch == quote:
+                parts.append(next_line[:pos])
+                return "\n".join(parts)
+            pos += 1
+        parts.append(next_line)
+        cur += 1
+    return "\n".join(parts)
 
 
 def _join_shell_continuations(text: str) -> list[tuple[int, str]]:
@@ -134,27 +239,39 @@ def scan_script_for_unisolated_lib_imports(path: Path, rel_label: str | None = N
     text = path.read_text(encoding="utf-8", errors="replace")
     findings: list[str] = []
     logical = _join_shell_continuations(text)
+    file_exports_unpinned_pythonpath = any(
+        _UNPINNED_EXPORT_PYTHONPATH_RE.search(ln) for _, ln in logical
+    )
 
     idx = 0
     while idx < len(logical):
         line_no, line = logical[idx]
+        prev_line = logical[idx - 1][1] if idx > 0 else ""
         stripped = line.lstrip()
         if not stripped or stripped.startswith("#"):
             idx += 1
             continue
 
-        # Collect any heredoc body attached to this line.
-        heredoc_match = _HEREDOC_START_RE.search(line)
+        # Collect any heredoc body attached to this line. Only match `<<`/`<<-`
+        # outside quotes (ignoring `<<<` here-strings), and if no closing
+        # delimiter line is found, fall back to normal line-by-line scanning.
+        delim = _find_unquoted_heredoc_delim(line)
         heredoc_lines: list[tuple[int, str]] = []
         next_idx = idx + 1
-        if heredoc_match:
-            delim = heredoc_match.group(1)
-            while next_idx < len(logical):
-                h_no, h_line = logical[next_idx]
-                next_idx += 1
+        if delim is not None:
+            candidate_lines: list[tuple[int, str]] = []
+            scan_idx = idx + 1
+            found_delim = False
+            while scan_idx < len(logical):
+                h_no, h_line = logical[scan_idx]
+                scan_idx += 1
                 if h_line.strip() == delim:
+                    found_delim = True
                     break
-                heredoc_lines.append((h_no, h_line))
+                candidate_lines.append((h_no, h_line))
+            if found_delim:
+                heredoc_lines = candidate_lines
+                next_idx = scan_idx
         heredoc_body = "\n".join(h for _, h in heredoc_lines)
 
         # Ignore plain echo/printf diagnostic lines that only mention `python -m lib.*`.
@@ -176,29 +293,55 @@ def scan_script_for_unisolated_lib_imports(path: Path, rel_label: str | None = N
                 if re.match(r"""^\s*["']?lib\.""", tail):
                     imports_lib = True
             elif mode.endswith("c"):
-                if _LIB_IMPORT_RE.search(tail):
+                c_body = _collect_multiline_c_body(logical, idx, tail)
+                if _LIB_IMPORT_RE.search(c_body):
                     imports_lib = True
             elif mode == "-":
                 if _LIB_IMPORT_RE.search(heredoc_body):
                     imports_lib = True
 
-            if imports_lib and not _is_isolated_invocation(prefix, args, line):
+            if imports_lib and not _is_isolated_invocation(
+                prefix,
+                args,
+                line,
+                prev_line,
+                file_exports_unpinned_pythonpath=file_exports_unpinned_pythonpath,
+            ):
                 findings.append(f"{label}:{line_no}: unisolated python {mode} importing lib.*")
 
         # Also check nested second-hop `os.execv*(..., ["-c", code, ...])` inside heredocs
-        # whenever the heredoc itself imports `lib.`.
+        # whenever the heredoc itself imports `lib.`. Require `-I` (or `-E` + `-P`) since
+        # bare `-P` still inherits caller `PYTHONPATH`.
         if heredoc_body and _LIB_IMPORT_RE.search(heredoc_body):
             for h_no, h_line in heredoc_lines:
                 for em in _EXECV_LIB_RE.finditer(h_line):
                     body = em.group("body")
                     has_c_or_m = bool(re.search(r"""['"]-[A-Za-z]*[cm]['"]""", body))
-                    has_i_or_p = bool(re.search(r"""['"]-[A-Za-z]*[IP]['"]""", body))
-                    if has_c_or_m and not has_i_or_p:
+                    has_i = bool(re.search(r"""['"]-[A-Za-z]*I['"]""", body))
+                    has_e_and_p = bool(
+                        re.search(r"""['"]-[A-Za-z]*E['"]""", body)
+                        and re.search(r"""['"]-[A-Za-z]*P['"]""", body)
+                    )
+                    if has_c_or_m and not (has_i or has_e_and_p):
                         findings.append(f"{label}:{h_no}: unisolated second-hop os.execv importing lib.*")
 
         idx = next_idx
 
     return findings
+
+
+def _evaluate_repo_scan(
+    violations_by_script: dict[str, list[str]],
+    exemptions: frozenset[str],
+) -> tuple[dict[str, list[str]], frozenset[str]]:
+    """Split scan violations into unexpected hits and stale exemptions."""
+    unexpected = {
+        rel: hits
+        for rel, hits in violations_by_script.items()
+        if rel not in exemptions
+    }
+    stale = exemptions - set(violations_by_script)
+    return unexpected, stale
 
 
 def _plant_consumer_decoy(consumer: Path) -> tuple[dict[str, Path], dict[str, str]]:
@@ -717,6 +860,39 @@ def test_hop1_fallback_without_venv_and_interpreter_without_minus_p(tmp_path: Pa
     assert "unknown option: -P" not in watch_res.stderr
     assert watch_res.returncode == 2 and "FLOW_PR_WATCH: unknown" in watch_res.stdout
 
+    # Positive no-.venv check with a real YAML provider record (uses sys.executable's
+    # site-packages PyYAML under -I while still blocking consumer decoys and rejecting -P).
+    (consumer / ".claude").mkdir(exist_ok=True)
+    (consumer / ".claude" / "cicd.yml").write_text(
+        "pipeline:\n  providers: [github-actions]\n", encoding="utf-8"
+    )
+    gh = _gha_gh(tmp_path, [_gha_run(19, "success")])
+    pos_env = {**env, "FLOW_CI_GH": str(gh)}
+    pos_res = subprocess.run(
+        [
+            "bash",
+            str(fake_cpp / "scripts" / "flow-ci-status.sh"),
+            TEST_SHA,
+            "--path",
+            ".",
+            "--repo",
+            "owner/consumer",
+            "--event",
+            "pull_request",
+        ],
+        cwd=consumer,
+        env=pos_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    pos_combined = pos_res.stdout + pos_res.stderr
+    _assert_no_decoy_ran(markers, pos_combined)
+    assert "unknown option: -P" not in pos_res.stderr
+    assert pos_res.returncode == 0, pos_combined
+    assert "FLOW_CI_PROVIDER: github-actions" in pos_res.stdout, pos_combined
+    assert "FLOW_CI_STATUS: success" in pos_res.stdout, pos_combined
+
 
 # ---------------------------------------------------------------------------
 # 3. Generated Codex skill mirror execution witness
@@ -786,7 +962,7 @@ def test_codex_skill_mirrors_block_consumer_lib_shadowing(tmp_path: Path) -> Non
 
 
 def test_scripts_scan_catches_planted_unisolated_forms(tmp_path: Path) -> None:
-    """Scanner flags unisolated `-` heredoc, `-c`, `-m lib.*`, and second-hop os.execv."""
+    """Scanner flags unisolated `-` heredoc, `-c`, `-m lib.*`, bare `-P`, and second-hop os.execv."""
     cases = {
         "unsafe-heredoc.sh": (
             "#!/usr/bin/env bash\n"
@@ -798,9 +974,26 @@ def test_scripts_scan_catches_planted_unisolated_forms(tmp_path: Path) -> None:
             "#!/usr/bin/env bash\n"
             "python3 -c 'import lib.security; lib.security.main()'\n"
         ),
+        "unsafe-multiline-minus-c.sh": (
+            "#!/usr/bin/env bash\n"
+            "python3 -c '\n"
+            "import sys\n"
+            "from lib.security import audit\n"
+            "'\n"
+        ),
         "unsafe-minus-m.sh": (
             "#!/usr/bin/env bash\n"
             'PYTHONPATH="$REPO_ROOT:$PYTHONPATH" exec python3 -m lib.cpp_memory "$@"\n'
+        ),
+        "unsafe-bare-minus-p-exported-pp.sh": (
+            "#!/usr/bin/env bash\n"
+            'export PYTHONPATH="${REPO_ROOT}${PYTHONPATH:+:$PYTHONPATH}"\n'
+            'exec python3 -P -m lib.cpp_memory "$@"\n'
+        ),
+        "unsafe-after-herestring-marker.sh": (
+            "#!/usr/bin/env bash\n"
+            'PROMPT="Read <<<LANES $LANES_TEXT LANES>>> carefully"\n'
+            'exec python3 -m lib.evil "$@"\n'
         ),
         "unsafe-second-hop.sh": (
             "#!/usr/bin/env bash\n"
@@ -808,6 +1001,14 @@ def test_scripts_scan_catches_planted_unisolated_forms(tmp_path: Path) -> None:
             "import os\n"
             "code = 'from lib.cicd.flow import status_entry'\n"
             "os.execv(str(runtime), [str(runtime), '-c', code, str(root)])\n"
+            "PY\n"
+        ),
+        "unsafe-second-hop-bare-p.sh": (
+            "#!/usr/bin/env bash\n"
+            "exec python3 -I - <<'PY'\n"
+            "import os\n"
+            "code = 'from lib.cicd.flow import status_entry'\n"
+            "os.execv(str(runtime), [str(runtime), '-P', '-c', code, str(root)])\n"
             "PY\n"
         ),
     }
@@ -846,7 +1047,7 @@ def test_scripts_scan_accepts_minus_i_minus_p_pinned_and_cd_root(tmp_path: Path)
 
 
 def test_scripts_scan_rejects_stale_exemption_for_fixed_script(tmp_path: Path) -> None:
-    """An exemption pointing at an already-isolated script must fail."""
+    """An exemption pointing at an already-isolated script is flagged by _evaluate_repo_scan."""
     fixed = tmp_path / "cpp-memory"
     fixed.write_text(
         "#!/usr/bin/env bash\n"
@@ -854,12 +1055,10 @@ def test_scripts_scan_rejects_stale_exemption_for_fixed_script(tmp_path: Path) -
         encoding="utf-8",
     )
     hits = scan_script_for_unisolated_lib_imports(fixed, "scripts/cpp-memory")
-    assert hits == []
-    # Verify our stale-exemption logic catches it.
-    exemptions = frozenset({"scripts/cpp-memory"})
-    found_scripts = set()
-    stale = exemptions - found_scripts
-    assert stale == {"scripts/cpp-memory"}
+    violations: dict[str, list[str]] = {"scripts/cpp-memory": hits} if hits else {}
+    unexpected, stale = _evaluate_repo_scan(violations, frozenset({"scripts/cpp-memory"}))
+    assert unexpected == {}
+    assert stale == frozenset({"scripts/cpp-memory"})
 
 
 def test_repo_scripts_have_no_unisolated_lib_imports() -> None:
@@ -873,17 +1072,13 @@ def test_repo_scripts_have_no_unisolated_lib_imports() -> None:
         if hits:
             violations_by_script[rel] = hits
 
-    unexpected = {
-        rel: hits
-        for rel, hits in violations_by_script.items()
-        if rel not in KNOWN_OUT_OF_LANE_EXEMPTIONS
-    }
+    unexpected, stale_exemptions = _evaluate_repo_scan(
+        violations_by_script, KNOWN_OUT_OF_LANE_EXEMPTIONS
+    )
     assert unexpected == {}, (
         "Unisolated Python lib.* import(s) found under scripts/:\n"
         + "\n".join(line for hits in unexpected.values() for line in hits)
     )
-
-    stale_exemptions = KNOWN_OUT_OF_LANE_EXEMPTIONS - set(violations_by_script)
     assert stale_exemptions == set(), (
         f"Stale KNOWN_OUT_OF_LANE_EXEMPTIONS entry(ies) are now isolated and must be removed: "
         f"{sorted(stale_exemptions)}"
