@@ -5,10 +5,10 @@ allowed-tools: Bash(python3 ~/.claude/scripts/agy-run.py:*), Read
 
 # Ask Antigravity
 
-Send the user's question to pinned `agy` 1.6.2 via `~/.claude/scripts/agy-run.py`
-(never call `agy` directly) and relay the answer as **Antigravity (model
-unattested)**. `agy` reports no served model; never name one or call the answer
-a receipt.
+Send the user's question to `agy` (measured versions in `lib/agy_run.py`; see
+`agy-run.py status`) via `~/.claude/scripts/agy-run.py` (never call `agy`
+directly) and relay the answer as **Antigravity (model unattested)**. `agy`
+reports no served model; never name one or call the answer a receipt.
 
 The runner builds an allowlisted child env (`PATH`, `HOME`, `LANG`, `TERM`,
 `XDG_*`) plus forced `AGY_CLI_DISABLE_AUTO_UPDATE=true` (override ignored), so
@@ -23,11 +23,12 @@ python3 ~/.claude/scripts/agy-run.py ask --root REPOSITORY --output /tmp/agy-ask
 
 `agy` runs on a private read-only snapshot of COMMITTED files. Deny rules
 configure pre-execution blocks for writes, shell commands, MCP, and URL tools
-(`read_url`, `execute_url`); 1.6.2 L2 verified write/command denials live, while
-URL/MCP rules were not exercised live. Undeniable tools (`search_web`,
-subagents, image generation) are refused only after completion, so network
-isolation and pre-execution egress blocking are not guaranteed. Runs also refuse
-changes, non-read/unknown tool completions, or non-1.6.2 `agy`.
+(`read_url`, `execute_url`); live L2 measurement verified write/command denials
+(see `docs/measurements/agy-run/`), while URL/MCP rules were not exercised live.
+Undeniable tools (`search_web`, subagents, image generation) are refused only
+after completion, so network isolation and pre-execution egress blocking are not
+guaranteed. Runs also refuse changes, non-read/unknown tool completions, or
+unmeasured `agy` versions (`AGY_MEASURED_VERSIONS`).
 
 On exit 0, relay the packet `answer` as "Antigravity (model unattested)". On
 exit 3, report `AGY_RUN: refused (...)` verbatim; a `search_web` refusal means

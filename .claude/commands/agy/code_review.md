@@ -5,16 +5,15 @@ allowed-tools: Bash(python3 ~/.claude/scripts/agy-run.py:*), Bash(gh issue view:
 
 # Review through Antigravity
 
-Have the pinned Antigravity CLI (agy 1.6.2) review the branch's committed diff
-through `agy-run.py`, and relay its findings attributed to **Antigravity (model
+Have a measured Antigravity CLI (`agy`, see `agy-run.py status`) review the
+branch's committed diff through `agy-run.py`, and relay its findings attributed to **Antigravity (model
 unattested)**. This is an ADVISORY second opinion. agy reports no served model,
 so it cannot satisfy the `/flow:auto` counter-model review and produces no
 receipt: the runner refuses `--receipt` by name, and the receipt writer refuses
 agy evidence. Receipt-grade Antigravity review waits for #1929 and #1886.
 
-Commit first; the runner refuses dirty checkouts and reviews only committed
-content. Resolve the base (default `origin/main`) and the linked issue from the
-user's instructions. Gather context for stdin, for example the issue title and
+Commit first; runner refuses dirty checkouts and reviews committed content only. Resolve the base (default `origin/main`) and the linked issue from the
+user's instructions. Gather stdin context, e.g. the issue title and
 body:
 
 ```bash

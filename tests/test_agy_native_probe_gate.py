@@ -292,10 +292,13 @@ def test_verifier_refusal_launches_nothing_and_prints_one_line(tmp_path, capsys)
 def test_failed_step_reports_failed_after_the_final_gate_line(tmp_path, capsys):
     script = load_script()
     pin_run(script)
+    from lib import agy_run
     from lib.host_update.probe_native import ProbeFailed
 
+    label = agy_run.measured_versions_label()
+
     def failing(_binding):
-        raise ProbeFailed("agy --version did not report a measured version (1.6.2)")
+        raise ProbeFailed(f"agy --version did not report a measured version ({label})")
 
     argv = ["run", "--lane", "ambient-session", "--operation", "version", "--run", RUN,
             "--ruling", str(write(tmp_path, record()))]
@@ -303,18 +306,24 @@ def test_failed_step_reports_failed_after_the_final_gate_line(tmp_path, capsys):
     assert code == 1
     assert capsys.readouterr().out.splitlines() == [
         f"AGY_PROBE_GATE: authorized - fixture verifier ({REFERENCE})",
-        "AGY_PROBE: failed - agy --version did not report a measured version (1.6.2)"]
+        f"AGY_PROBE: failed - agy --version did not report a measured version ({label})"]
 
 
 def test_real_native_version_callback_refuses_unpinned_agy_through_gate(tmp_path, monkeypatch, capsys):
     script = load_script()
     pin_run(script)
+    from lib import agy_run
     from lib.host_update import probe_native
+
+    newest = agy_run.AGY_MEASURED_VERSIONS[-1]
+    parts = newest.split("-", 1)[0].split("+", 1)[0].split(".")
+    unmeasured = f"{parts[0]}.{parts[1]}.{int(parts[2]) + 1}"
+    label = agy_run.measured_versions_label()
 
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     fake_agy = fake_bin / "agy"
-    fake_agy.write_text("#!/bin/sh\necho 1.6.3\n", encoding="utf-8")
+    fake_agy.write_text(f"#!/bin/sh\necho {unmeasured}\n", encoding="utf-8")
     fake_agy.chmod(0o755)
     monkeypatch.setenv("PATH", f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}")
     assert shutil.which("agy") == str(fake_agy)
@@ -329,7 +338,7 @@ def test_real_native_version_callback_refuses_unpinned_agy_through_gate(tmp_path
     assert code == 1
     assert capsys.readouterr().out.splitlines() == [
         f"AGY_PROBE_GATE: authorized - fixture verifier ({REFERENCE})",
-        "AGY_PROBE: failed - agy --version did not report a measured version (1.6.2)",
+        f"AGY_PROBE: failed - agy --version did not report a measured version ({label})",
     ]
 
 
