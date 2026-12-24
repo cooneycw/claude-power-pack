@@ -1789,11 +1789,11 @@
         420
       ],
       "candidate": [
-        "3802a55d41a4d1cf49f5118329f0ba1f52d39d904da5e0fca7bfe4964355458e",
+        "5909e1d9fe4cb8a9b806652bf9390faf0f24b79bb09fd0f461d4e983bd10efc9",
         420
       ],
-      "source_commit": "e4e92c5756939731ccbca6b69c2368975539bd10",
-      "reason": "Issue #2213 owner approved narrow amendment (2026-12-24, via orchestrator): normalize codex-skill-sync.py write/install modes independent of umask while preserving restrictive modes on unmanaged skills; checksum rows derive from the same Make build."
+      "source_commit": "d14151c58e3566d26d75378c0c1a3ad19963ccf2",
+      "reason": "Issue #2213 owner approved narrow amendment (2026-12-24, via orchestrator): normalize codex-skill-sync.py write/install modes independent of umask with safe umask/staging/merge hardening; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1822,11 +1822,11 @@
         493
       ],
       "candidate": [
-        "de47a5566f68bb08920e35206bff0ef16838e009f91d88813aa21d85410cfd14",
+        "a8948dd96b54a86d598ed71a53d83f4982bfbbc559a4a90af68f9cc55556ddc3",
         493
       ],
-      "source_commit": "e4e92c5756939731ccbca6b69c2368975539bd10",
-      "reason": "Issue #2213 owner approved narrow amendment (2026-12-24, via orchestrator): normalize codex-skill-sync.py write/install modes independent of umask while preserving restrictive modes on unmanaged skills; checksum rows derive from the same Make build."
+      "source_commit": "d14151c58e3566d26d75378c0c1a3ad19963ccf2",
+      "reason": "Issue #2213 owner approved narrow amendment (2026-12-24, via orchestrator): normalize codex-skill-sync.py write/install modes independent of umask with safe umask/staging/merge hardening; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2539,11 +2539,11 @@
         420
       ],
       "candidate": [
-        "2cc2ecda83f6fa593f6d8a49fd3f62f57012cdfedc3a0f76ba54138d76365847",
+        "6b0142e95b297a1afc25d18b9a83224f49c87569769d19d5a1421123c50148de",
         420
       ],
-      "source_commit": "e4e92c5756939731ccbca6b69c2368975539bd10",
-      "reason": "Issue #2213 owner approved narrow amendment (2026-12-24, via orchestrator): normalize codex-skill-sync.py write/install modes independent of umask while preserving restrictive modes on unmanaged skills; checksum rows derive from the same Make build."
+      "source_commit": "d14151c58e3566d26d75378c0c1a3ad19963ccf2",
+      "reason": "Issue #2213 owner approved narrow amendment (2026-12-24, via orchestrator): normalize codex-skill-sync.py write/install modes independent of umask with safe umask/staging/merge hardening; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2551,11 +2551,11 @@
         493
       ],
       "candidate": [
-        "de47a5566f68bb08920e35206bff0ef16838e009f91d88813aa21d85410cfd14",
+        "a8948dd96b54a86d598ed71a53d83f4982bfbbc559a4a90af68f9cc55556ddc3",
         493
       ],
-      "source_commit": "e4e92c5756939731ccbca6b69c2368975539bd10",
-      "reason": "Issue #2213 owner approved narrow amendment (2026-12-24, via orchestrator): normalize codex-skill-sync.py write/install modes independent of umask while preserving restrictive modes on unmanaged skills; checksum rows derive from the same Make build."
+      "source_commit": "d14151c58e3566d26d75378c0c1a3ad19963ccf2",
+      "reason": "Issue #2213 owner approved narrow amendment (2026-12-24, via orchestrator): normalize codex-skill-sync.py write/install modes independent of umask with safe umask/staging/merge hardening; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/counter-model-codex-projection.json": {
       "baseline": null,
