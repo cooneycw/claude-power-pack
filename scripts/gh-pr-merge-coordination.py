@@ -27,6 +27,9 @@ import uuid
 from pathlib import Path
 
 ALLOWLIST = {"cooneycw/kyle", "cooneycw/skillc", "cooneycw/claude-power-pack"}
+# Keep main-thread child wait bounded so signals delivered to secondary threads
+# (heartbeat/RPC server) still invoke Python's interrupt handler promptly (#2228).
+_CHILD_WAIT_POLL_SECONDS = 0.1
 
 
 class WaitForAuthority(Exception):
@@ -330,7 +333,12 @@ def run(args, command):
             if coordinator.lost.is_set():
                 interrupted(None, None)
             threading.Thread(target=coordinator.heartbeat, daemon=True).start()
-            code = coordinator.child.wait()
+            while True:
+                try:
+                    code = coordinator.child.wait(timeout=_CHILD_WAIT_POLL_SECONDS)
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
             if coordinator.lost.is_set():
                 code = 75
         finally:
