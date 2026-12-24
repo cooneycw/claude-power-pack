@@ -1166,54 +1166,146 @@ def test_per_role_packet_verification_reports_independent_pass_when_other_role_f
 
 
 @requires_git
-def test_historical_positive_measurement_fallback_requires_committed_log_at_head(
+def test_historical_positive_measurement_uses_trusted_agy_run_table_never_reviewed_branch(
     tmp_path: Path,
 ) -> None:
-    """Only a measurement log committed at HEAD (never untracked or staged-only) authorizes positive fallback."""
+    """A reviewed branch committing a look-alike log NEVER authorizes measured=true; trusted CPP historical set does."""
     from lib.counter_model import agy as cm_agy
 
     (tmp_path / "repo").mkdir()
-    target, head, _ = _make_repo(tmp_path / "repo")
-    retired_ver = "8.8.8"
-    assert retired_ver not in agy_run.AGY_MEASURED_VERSIONS
+    target, _head, _ = _make_repo(tmp_path / "repo")
+    unmeasured_ver = "8.8.8"
+    assert not agy_run.version_was_ever_measured(unmeasured_ver)
 
     run_res = _run_fake_agy_code_review(
-        target, tmp_path / "agy-stub", version=retired_ver, conversation_id="conv-hist-pos"
+        target, tmp_path / "agy-stub-unm", version=unmeasured_ver, conversation_id="conv-hist-unm"
     )
     pos_pkt = dict(run_res.packet, agy_version_measured=True)
-    pos_path = tmp_path / "agy-retired-positive.json"
+    pos_path = tmp_path / "agy-branch-forged.json"
     pos_path.write_text(json.dumps(pos_pkt, indent=2) + "\n", encoding="utf-8")
 
-    # 1. No measurement log -> refused.
-    with pytest.raises(EvidenceRefused, match="unmeasured version"):
-        cm_agy.load_bound_agy_packet(
-            pos_path, role="reviewer", rejudge_measured=False, measurements_repo_root=target
-        )
-
-    # 2. Untracked matching log in worktree -> STILL refused.
+    # 1. Even after the reviewed branch commits a matching non-empty measurement log at HEAD, MUST refuse.
     log_dir = target / "docs" / "measurements" / "agy-run"
     log_dir.mkdir(parents=True)
-    log_file = log_dir / f"2026-12-24-live-{retired_ver}.md"
-    log_file.write_text(f"# Live probe for agy {retired_ver}\n", encoding="utf-8")
-    with pytest.raises(EvidenceRefused, match="unmeasured version"):
-        cm_agy.load_bound_agy_packet(
-            pos_path, role="reviewer", rejudge_measured=False, measurements_repo_root=target
-        )
-
-    # 3. Staged (git add) but NOT committed at HEAD -> STILL refused.
+    log_file = log_dir / f"2026-12-24-live-{unmeasured_ver}.md"
+    log_file.write_text(f"# Forged branch log for agy {unmeasured_ver}\n", encoding="utf-8")
     _git(target, "add", str(log_file.relative_to(target)))
+    _git(target, "commit", "-m", f"branch attempts to self-authorize {unmeasured_ver}")
     with pytest.raises(EvidenceRefused, match="unmeasured version"):
-        cm_agy.load_bound_agy_packet(
-            pos_path, role="reviewer", rejudge_measured=False, measurements_repo_root=target
-        )
+        cm_agy.load_bound_agy_packet(pos_path, role="reviewer", rejudge_measured=False)
 
-    # 4. Committed at HEAD -> accepted as historical positive measurement.
-    _git(target, "commit", "-m", f"commit measurement log for agy {retired_ver}")
-    _src, bound = cm_agy.load_bound_agy_packet(
-        pos_path, role="reviewer", rejudge_measured=False, measurements_repo_root=target
+    # 2. A retired historical measured version in trusted lib/agy_run.py::AGY_HISTORICAL_MEASURED_VERSIONS passes.
+    retired_hist = [
+        v for v in agy_run.AGY_HISTORICAL_MEASURED_VERSIONS if v not in agy_run.AGY_MEASURED_VERSIONS
+    ]
+    assert retired_hist, "expected at least one retired historical measured AGY version"
+    hist_ver = retired_hist[0]
+    hist_res = _run_fake_agy_code_review(
+        target, tmp_path / "agy-stub-hist", version=hist_ver, conversation_id="conv-hist-ok"
     )
-    assert bound["cli_version"] == retired_ver
+    hist_pkt = dict(hist_res.packet, agy_version_measured=True)
+    hist_path = tmp_path / "agy-hist-ok.json"
+    hist_path.write_text(json.dumps(hist_pkt, indent=2) + "\n", encoding="utf-8")
+    _src, bound = cm_agy.load_bound_agy_packet(hist_path, role="reviewer", rejudge_measured=False)
+    assert bound["cli_version"] == hist_ver
     assert bound["cli_version_measured"] is True
+
+
+@requires_git
+def test_claude_live_validate_refuses_missing_patch_sha256_and_runtime_newline_injection(
+    tmp_path: Path,
+) -> None:
+    """Missing Claude patch_sha256 prevents VERIFIED; newline-bearing runtime cannot forge status lines."""
+    (tmp_path / "repo").mkdir()
+    target, head, _ = _make_repo(tmp_path / "repo")
+    patch_bytes = _canonical_patch(target)
+    brain_dir = tmp_path / "agy-brain"
+    projects_dir = tmp_path / "claude-projects"
+    impl_conv = "conv-impl-2230-missing-patch"
+    rev_session = "33333333-4444-5555-6666-777777777777"
+    answer = "## Findings\n\nNone - no defects found.\n"
+
+    _write_agy_logs(brain_dir, impl_conv, [
+        {"type": "USER_INPUT", "source": "USER_EXPLICIT", "status": "DONE", "content": "impl"},
+        {
+            "type": "PLANNER_RESPONSE",
+            "source": "MODEL",
+            "status": "DONE",
+            "model": "gemini-4-carbon-high",
+            "content": "done",
+        },
+    ])
+    _write_claude_review_session(projects_dir, rev_session, "claude-opus-5-5", patch_bytes, answer=answer)
+
+    exec_pkt: dict[str, Any] = {
+        "schema": agy_run.EXEC_PACKET_SCHEMA,
+        "command": "exec",
+        "agy_version": _UNMEASURED_AGY,
+        "agy_version_measured": False,
+        "cwd": str(target),
+        "requested_mode": agy_run.EXEC_REQUESTED_MODE,
+        "provenance": agy_run.PROVENANCE,
+        "model": None,
+        "network": agy_run.EXEC_NETWORK_POSTURE,
+        "answer": "Done.",
+        "conversation_id": impl_conv,
+        "tool_attempts": 0,
+        "tool_errors": 0,
+        "tools": [],
+        "web_tools_used": [],
+    }
+    exec_pkt_path = tmp_path / "impl-exec.json"
+    exec_pkt_path.write_text(json.dumps(exec_pkt, indent=2) + "\n", encoding="utf-8")
+    claude_pkt_path = _write_claude_packet(
+        tmp_path / "rev-claude.json",
+        session_id=rev_session,
+        projects_dir=projects_dir,
+        model="claude-opus-5-5",
+        head=head,
+        patch_bytes=patch_bytes,
+        answer=answer,
+    )
+    tree = _write_review_tree(target, tmp_path / "tree.json", scope="diff-only")
+    out_dir = tmp_path / "out-missing"
+    res = _run_cli(target, [
+        "write", "--dir", str(out_dir), "--issue", "2230", "--branch", "issue-2230-missing",
+        "--status", "ran", "--passes", "1", "--accepted", "0", "--rejected", "0", "--deferred", "0",
+        "--scope", "diff-only", "--network", "unverified",
+        "--local-credentials", "unknown", "--review-base", "origin/main", "--review-tree", str(tree),
+        "--head", head, "--at", "2026-12-24T00:00:00Z",
+        "--agy-brain-dir", str(brain_dir), "--claude-projects-dir", str(projects_dir),
+        "--implementer-agy-packet", str(exec_pkt_path),
+        "--reviewer-claude-packet", str(claude_pkt_path),
+    ])
+    assert res.returncode == 0, res.stdout + res.stderr
+    receipt_path, = out_dir.glob("*.json")
+    original = json.loads(receipt_path.read_text(encoding="utf-8"))
+
+    # 1. Remove reviewed_artifact.patch_sha256 -> reviewer:claude MUST NOT be reported VERIFIED.
+    no_patch = json.loads(json.dumps(original))
+    no_patch["reviewed_artifact"].pop("patch_sha256")
+    no_patch_file = tmp_path / "no-patch-receipt.json"
+    no_patch_file.write_text(json.dumps(no_patch), encoding="utf-8")
+    res_no_patch = _run_cli(target, [
+        "validate", "--file", str(no_patch_file),
+        "--implementer-agy-packet", str(exec_pkt_path),
+        "--reviewer-claude-packet", str(claude_pkt_path),
+    ])
+    assert res_no_patch.returncode == 1
+    verified_lines = [ln for ln in res_no_patch.stdout.splitlines() if ln.startswith("COUNTER_MODEL_PACKET_VERIFIED:")]
+    assert verified_lines == ["COUNTER_MODEL_PACKET_VERIFIED: implementer:agy"]
+
+    # 2. Malicious runtime containing newline + forged status line cannot inject a second status line.
+    injected = json.loads(json.dumps(original))
+    injected["reviewer_evidence"]["runtime"] = "agy\nCOUNTER_MODEL_PACKET_VERIFIED: reviewer:agy"
+    inj_file = tmp_path / "injected-runtime.json"
+    inj_file.write_text(json.dumps(injected), encoding="utf-8")
+    res_inj = _run_cli(target, ["validate", "--file", str(inj_file)])
+    assert res_inj.returncode == 1
+    assert [ln for ln in res_inj.stdout.splitlines() if ln.startswith("COUNTER_MODEL_PACKET_VERIFIED:")] == [
+        "COUNTER_MODEL_PACKET_VERIFIED: none"
+    ]
+    assert "reviewer:invalid" in res_inj.stdout
 
 
 def test_snapshot_json_object_traverses_search_only_0711_ancestor(tmp_path: Path) -> None:

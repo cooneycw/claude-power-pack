@@ -352,10 +352,11 @@ directly to the run packet without a schema version bump:
   mismatch (recomputing AGY's `merge_base..target_head` diff from the checkout
   and failing with a named `unverifiable` error if the checkout cannot produce
   it - never silently passing), preserves historical `false` flags across later
-  table growth while still requiring evidence (`AGY_MEASURED_VERSIONS` or a
-  non-empty `docs/measurements/agy-run/*-live-<version>.md` committed at `HEAD`)
-  for any positive `true` claim, and prints per-role
-  `COUNTER_MODEL_PACKET_VERIFIED` / `COUNTER_MODEL_PACKET_UNCHECKED` lines
+  table growth while still requiring trusted CPP evidence
+  (`AGY_MEASURED_VERSIONS` / `AGY_HISTORICAL_MEASURED_VERSIONS` in
+  `lib/agy_run.py`, never files from the reviewed checkout) for any positive
+  `true` claim, and prints per-role `COUNTER_MODEL_PACKET_VERIFIED` /
+  `COUNTER_MODEL_PACKET_UNCHECKED` lines from a closed runtime allowlist
   (retaining exit 1 whenever any role fails).
 - `render --receipt <file>` surfaces `Reviewer CLI: <version> (measured=<true|false>)`
   for AGY and `Reviewer CLI: <version>` for Claude when `cli_version` is recorded.

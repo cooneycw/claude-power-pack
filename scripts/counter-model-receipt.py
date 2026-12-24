@@ -139,6 +139,12 @@ SCHEMA_FLOW_SCOPE = 3
 SCHEMA_IMPLEMENTER_SET = 4
 SCHEMA_ADAPTERS = 5
 _PACKET_EVIDENCE_KEYS = frozenset({"run_packet", "cli_version", "cli_version_measured"})
+_PACKET_STATUS_RUNTIMES = frozenset({"agy", "claude", "codex", "qwen-code", "opencode"})
+
+
+def _single_line_status(text: object) -> str:
+    """Collapse newlines/CRs so untrusted data can never forge a COUNTER_MODEL_* status line."""
+    return " ".join(str(text).replace("\r", " ").replace("\n", " ").splitlines())
 # Current-schema validation and all writes use this ordinary ceiling.
 # Historical schema 1 predates it; its shape acceptance grants no permission.
 PASSES_HARD_CEILING = 3
@@ -1494,7 +1500,7 @@ def _mid_run_read_denials(exec_text: str) -> int:
 
 def _evidence_error(exc: Exception) -> None:
     verdict = "REFUSED" if isinstance(exc, EvidenceRefused) else "UNKNOWN"
-    print(f"COUNTER_MODEL_EVIDENCE: {verdict} - {exc}", file=sys.stderr)
+    print(f"COUNTER_MODEL_EVIDENCE: {verdict} - {_single_line_status(exc)}", file=sys.stderr)
 
 
 def _codex_stream_thread(records: list[dict]) -> tuple[str | None, str | None]:
@@ -6428,7 +6434,6 @@ def _verify_receipt_against_packets_by_role(
                     packet_path,
                     role=role,
                     rejudge_measured=False,
-                    measurements_repo_root=repo_root,
                 )
             else:
                 pkt_source, bound = _load_bound_claude_packet(packet_path, role=role)
@@ -6468,12 +6473,17 @@ def _verify_receipt_against_packets_by_role(
                     f"{bound['conversation_id']!r}"
                 )
             if role == "reviewer":
-                if isinstance(receipt.get("head"), str):
+                head_val = receipt.get("head")
+                if not isinstance(head_val, str) or not re.fullmatch(r"[0-9a-f]{40}", head_val):
+                    bad.append(
+                        f"{source}: {role} AGY packet head unverifiable (receipt missing 40-hex head)"
+                    )
+                else:
                     pkt_head = (bound["packet"].get("source") or {}).get("head")
-                    if pkt_head != receipt["head"]:
+                    if pkt_head != head_val:
                         bad.append(
                             f"{source}: {role} AGY packet source.head {pkt_head!r} "
-                            f"disagrees with receipt head {receipt['head']!r}"
+                            f"disagrees with receipt head {head_val!r}"
                         )
                 artifact = receipt.get("reviewed_artifact")
                 merge_base = artifact.get("merge_base") if isinstance(artifact, dict) else None
@@ -6511,7 +6521,11 @@ def _verify_receipt_against_packets_by_role(
                     f"disagrees with packet {bound['session_id']!r}"
                 )
             reviewer_id = receipt.get("reviewer")
-            if isinstance(reviewer_id, str):
+            if not isinstance(reviewer_id, str) or not reviewer_id.startswith("claude/"):
+                bad.append(
+                    f"{source}: receipt missing valid claude/ reviewer identity for Claude packet check"
+                )
+            else:
                 rec_bare = _bare_model(reviewer_id.removeprefix("claude/"))
                 pkt_bare = _bare_model(str(bound["model"]).removeprefix("claude/"))
                 if rec_bare != pkt_bare:
@@ -6519,20 +6533,31 @@ def _verify_receipt_against_packets_by_role(
                         f"{source}: receipt reviewer {reviewer_id!r} disagrees with "
                         f"Claude packet model {bound['model']!r}"
                     )
-            if isinstance(receipt.get("head"), str):
+            head_val = receipt.get("head")
+            if not isinstance(head_val, str) or not re.fullmatch(r"[0-9a-f]{40}", head_val):
+                bad.append(
+                    f"{source}: {role} Claude packet head unverifiable (receipt missing 40-hex head)"
+                )
+            else:
                 pkt_head = (bound["packet"].get("source") or {}).get("head")
-                if pkt_head != receipt["head"]:
+                if pkt_head != head_val:
                     bad.append(
                         f"{source}: {role} Claude packet source.head {pkt_head!r} "
-                        f"disagrees with receipt head {receipt['head']!r}"
+                        f"disagrees with receipt head {head_val!r}"
                     )
             artifact = receipt.get("reviewed_artifact")
-            if isinstance(artifact, dict) and isinstance(artifact.get("patch_sha256"), str):
+            art_patch = artifact.get("patch_sha256") if isinstance(artifact, dict) else None
+            if not isinstance(art_patch, str) or not re.fullmatch(r"[0-9a-f]{64}", art_patch):
+                bad.append(
+                    f"{source}: {role} Claude packet patch unverifiable "
+                    "(receipt missing 64-hex reviewed_artifact.patch_sha256)"
+                )
+            else:
                 pkt_patch = (bound["packet"].get("source") or {}).get("patch_sha256")
-                if pkt_patch != artifact["patch_sha256"]:
+                if pkt_patch != art_patch:
                     bad.append(
                         f"{source}: {role} Claude packet source.patch_sha256 {pkt_patch!r} "
-                        f"disagrees with receipt reviewed_artifact.patch_sha256 {artifact['patch_sha256']!r}"
+                        f"disagrees with receipt reviewed_artifact.patch_sha256 {art_patch!r}"
                     )
     return by_role
 
@@ -6582,7 +6607,8 @@ def _packet_verification_coverage(
             continue
         if not (_PACKET_EVIDENCE_KEYS & set(ev)):
             continue
-        runtime = str(ev.get("runtime") or "unknown")
+        raw_runtime = ev.get("runtime")
+        runtime = raw_runtime if isinstance(raw_runtime, str) and raw_runtime in _PACKET_STATUS_RUNTIMES else "invalid"
         label = f"{role}:{runtime}"
         if supplied.get((role, runtime), False):
             if not (role_problems or {}).get(role):
@@ -6679,7 +6705,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
         print(f"COUNTER_MODEL_ARCHIVAL_EXAMINED: {archival_count}")
         print(f"COUNTER_MODEL_LIVE_EXAMINED: {len(paths) - archival_count}")
     for p in problems:
-        print(f"COUNTER_MODEL_PROBLEM: {p}")
+        print(f"COUNTER_MODEL_PROBLEM: {_single_line_status(p)}")
     if problems:
         verdict_label = "invalid"
     elif args.required and archival_count > 0:

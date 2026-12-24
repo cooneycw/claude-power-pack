@@ -2,6 +2,6 @@
 # Verified by scripts/flow-helpers-install.sh on bundle install and --check.
 6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11  __init__.py
 0b0a6a00d36b9658371a83d8740a969bf68d7fe6b5ac609ac20f813babb71a65  adapter.py
-76ffbb5fda771fbeed28bd41ffbffe5eb987bad2b7363fb5bf7b7399f2e2862d  agy.py
+a19c1df2d1d97b93a3ad9332c63e1ddec416a21c8a4c9be2ea242c78781b561c  agy.py
 578ee3a4bfb880c9b868b846505faeda6b9598bc61b4e653c5d13ff6013751e6  claude.py
 81b3abb752790516fc4c4c7f9f0bf79c3a6e5db6104dcd8c15d1392c3989e6ab  codex.py
