@@ -1063,4 +1063,61 @@ def test_normalize_propagates_unreadable_directory_walk_error(tmp_path: Path) ->
         blocked.chmod(0o755)
 
 
+def test_interrupted_write_then_rerun_converges_to_canonical_modes(tmp_path: Path) -> None:
+    """An interrupted --write that stops right after shutil.copymode converges on the next --write."""
+    repo = _make_minimal_codex_repo(tmp_path / "repo", init_git=True, working_umask=0o002)
+    out = tmp_path / "out"
+    script_src = repo / "scripts/run.sh"
+    script_src.chmod(0o775)
+
+    # Simulate an interrupted --write that aborted immediately after frozen
+    # shutil.copymode copied 0775 onto the mirrored script before the
+    # end-of-run_write normalization pass could execute.
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("codex_skill_sync_interrupt", repo / "scripts/codex-skill-sync.py")
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    orig_copymode = mod.shutil.copymode
+
+    def abort_after_copymode(src: str | Path, dst: str | Path) -> None:
+        orig_copymode(src, dst)
+        if Path(dst).name == "run.sh":
+            raise KeyboardInterrupt("simulated kill right after shutil.copymode")
+
+    try:
+        mod.shutil.copymode = abort_after_copymode  # type: ignore[assignment]
+        with pytest.raises(KeyboardInterrupt, match="simulated kill"):
+            mod.main(["--write", "--output-root", str(out), "flow"])
+    finally:
+        mod.shutil.copymode = orig_copymode
+
+    mirrored_script = out / "flow-demo/scripts/run.sh"
+    assert mirrored_script.is_file()
+    assert stat.S_IMODE(mirrored_script.lstat().st_mode) == 0o775, (
+        "precondition: simulated crash after copymode must leave 0775"
+    )
+
+    # Re-running --write under umask 0002 repairs the leftover 0775 script and
+    # converges the entire mirror to canonical 0644/0755 modes even though
+    # run.sh's content bytes already match.
+    env = isolated_host_update_env(HOME=str(tmp_path / "home"))
+    res = subprocess.run(
+        [sys.executable, str(repo / "scripts/codex-skill-sync.py"), "--write", "--output-root", str(out), "flow"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert stat.S_IMODE(mirrored_script.lstat().st_mode) == 0o755
+    assert stat.S_IMODE((out / "flow-demo/SKILL.md").lstat().st_mode) == 0o644
+    assert stat.S_IMODE((out / "flow-demo/scripts").lstat().st_mode) == 0o755
+    assert stat.S_IMODE((out / "flow-demo").lstat().st_mode) == 0o755
+
+
+
 

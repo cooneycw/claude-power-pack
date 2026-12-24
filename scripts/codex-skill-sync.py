@@ -2242,7 +2242,6 @@ def _normalize_codex_skill_modes(
     *,
     outputs: dict[str, dict[str, str]] | None = None,
     managed: bool | None = None,
-    single_rel: str | None = None,
     root_only: bool = False,
     private_root: bool = False,
     strip_root_only: bool = True,
@@ -2524,12 +2523,6 @@ def _normalize_codex_skill_modes(
 
     if root is None:
         return None
-    if single_rel is not None:
-        if not root.is_symlink() and root.is_file():
-            current = stat.S_IMODE(root.lstat().st_mode)
-            target = expected_mode(single_rel, current, True, get_git_modes())
-            safe_fchmod(root, is_dir=False, mode=target)
-        return None
     is_cpp = True if outputs is not None else bool(managed)
     if private_root:
         safe_fchmod(root, is_dir=True, mode=0o700)
@@ -2588,7 +2581,6 @@ def run_write(selected: list[str]) -> int:
                 # aborted the whole write part-way through (issue #1185).
                 if rel.startswith("scripts/") and Path(rel).name != MANIFEST_NAME:
                     shutil.copymode(SCRIPTS_ROOT / Path(rel).name, dest)
-                    _normalize_codex_skill_modes(dest, single_rel=rel)
                 written += 1
         if is_managed(skill_dir):
             for actual in skill_files(skill_dir):

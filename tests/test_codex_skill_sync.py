@@ -3485,7 +3485,6 @@ _MODE_NORMALIZE_AMENDMENT_INSERTS = (
         b'    *,\n'
         b'    outputs: dict[str, dict[str, str]] | None = None,\n'
         b'    managed: bool | None = None,\n'
-        b'    single_rel: str | None = None,\n'
         b'    root_only: bool = False,\n'
         b'    private_root: bool = False,\n'
         b'    strip_root_only: bool = True,\n'
@@ -3767,12 +3766,6 @@ _MODE_NORMALIZE_AMENDMENT_INSERTS = (
         b'\n'
         b'    if root is None:\n'
         b'        return None\n'
-        b'    if single_rel is not None:\n'
-        b'        if not root.is_symlink() and root.is_file():\n'
-        b'            current = stat.S_IMODE(root.lstat().st_mode)\n'
-        b'            target = expected_mode(single_rel, current, True, get_git_modes())\n'
-        b'            safe_fchmod(root, is_dir=False, mode=target)\n'
-        b'        return None\n'
         b'    is_cpp = True if outputs is not None else bool(managed)\n'
         b'    if private_root:\n'
         b'        safe_fchmod(root, is_dir=True, mode=0o700)\n'
@@ -3811,11 +3804,6 @@ _MODE_NORMALIZE_AMENDMENT_INSERTS = (
         b'            target = expected_mode(rel, current, is_cpp, git_modes)\n'
         b'            safe_fchmod(p, is_dir=False, mode=target)\n'
         b'    return None\n',
-    ),
-    (
-        b'                if rel.startswith("scripts/") and Path(rel).name != MANIFEST_NAME:\n'
-        b'                    shutil.copymode(SCRIPTS_ROOT / Path(rel).name, dest)\n',
-        b'                    _normalize_codex_skill_modes(dest, single_rel=rel)\n',
     ),
     (
         b'            for sub in sorted(skill_dir.rglob("*"), reverse=True):\n'
