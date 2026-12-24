@@ -1789,11 +1789,11 @@
         420
       ],
       "candidate": [
-        "c8d90d507f21616a6a0a08312f2fdbae6963a73d981e5a2fb17f7c2852f84a99",
+        "82a9c7e8a4473dcfb5f1589bdc96a68d779cfe5dd3abd1e143ebd5c0f5a87ef1",
         420
       ],
-      "source_commit": "8a3d5fdc3e6aa6a7b0aea806d6b71a6452537a68",
-      "reason": "issue #2228: bounded merge-coordinator child wait and flow-finish-gate EXIT signal shield"
+      "source_commit": "ecef21133536177914105e095875a55c1aabfaaf",
+      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1867,11 +1867,11 @@
         493
       ],
       "candidate": [
-        "0f03a0255360752ee47d269f6894057e6eedf3ec85595644459107767c35d3dc",
+        "0fada7c25ddacebbd2fb1c73c6b7a43b1830dcbbc72023c1b9cd297e3f888761",
         493
       ],
-      "source_commit": "8a3d5fdc3e6aa6a7b0aea806d6b71a6452537a68",
-      "reason": "issue #2228: bounded merge-coordinator child wait and flow-finish-gate EXIT signal shield"
+      "source_commit": "ecef21133536177914105e095875a55c1aabfaaf",
+      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
     },
     "flow-auto/scripts/flow-plan-record.py": {
       "baseline": [
@@ -2044,11 +2044,11 @@
         420
       ],
       "candidate": [
-        "a7432a60bf6991cca302730fbd432727244df6e873de11c677c3267ef8773ee9",
+        "685671f22dabd96e5faca5d27dc18ac5f0e631e304f21184864fa78492c1daa8",
         420
       ],
-      "source_commit": "8a3d5fdc3e6aa6a7b0aea806d6b71a6452537a68",
-      "reason": "issue #2228: bounded merge-coordinator child wait and flow-finish-gate EXIT signal shield"
+      "source_commit": "ecef21133536177914105e095875a55c1aabfaaf",
+      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2077,11 +2077,11 @@
         493
       ],
       "candidate": [
-        "0f03a0255360752ee47d269f6894057e6eedf3ec85595644459107767c35d3dc",
+        "0fada7c25ddacebbd2fb1c73c6b7a43b1830dcbbc72023c1b9cd297e3f888761",
         493
       ],
-      "source_commit": "8a3d5fdc3e6aa6a7b0aea806d6b71a6452537a68",
-      "reason": "issue #2228: bounded merge-coordinator child wait and flow-finish-gate EXIT signal shield"
+      "source_commit": "ecef21133536177914105e095875a55c1aabfaaf",
+      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
     },
     "flow-check/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2539,11 +2539,11 @@
         420
       ],
       "candidate": [
-        "ae28ee11e42fc3b1a7b863b68e413088ffa581b176b92186d5c756fd7d47a5ce",
+        "5781093df2fe7115bc8d967f06b5d5059f537cae56aa92b01281dc346c4cd855",
         420
       ],
-      "source_commit": "8a3d5fdc3e6aa6a7b0aea806d6b71a6452537a68",
-      "reason": "issue #2228: bounded merge-coordinator child wait and flow-finish-gate EXIT signal shield"
+      "source_commit": "ecef21133536177914105e095875a55c1aabfaaf",
+      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2584,11 +2584,11 @@
         493
       ],
       "candidate": [
-        "0f03a0255360752ee47d269f6894057e6eedf3ec85595644459107767c35d3dc",
+        "0fada7c25ddacebbd2fb1c73c6b7a43b1830dcbbc72023c1b9cd297e3f888761",
         493
       ],
-      "source_commit": "8a3d5fdc3e6aa6a7b0aea806d6b71a6452537a68",
-      "reason": "issue #2228: bounded merge-coordinator child wait and flow-finish-gate EXIT signal shield"
+      "source_commit": "ecef21133536177914105e095875a55c1aabfaaf",
+      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
     },
     "flow-finish/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2716,11 +2716,11 @@
         420
       ],
       "candidate": [
-        "4c0fba3e005edc840ccc7b6fcc5c77a74dc3c7247f1a4a80930962188a8a955f",
+        "b3c58bf9198b340cd823dccd9b70c60d721773069f0daa55f9a13775f73da90e",
         420
       ],
-      "source_commit": "8a3d5fdc3e6aa6a7b0aea806d6b71a6452537a68",
-      "reason": "issue #2228: bounded merge-coordinator child wait and flow-finish-gate EXIT signal shield"
+      "source_commit": "ecef21133536177914105e095875a55c1aabfaaf",
+      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2749,11 +2749,11 @@
         493
       ],
       "candidate": [
-        "0f03a0255360752ee47d269f6894057e6eedf3ec85595644459107767c35d3dc",
+        "0fada7c25ddacebbd2fb1c73c6b7a43b1830dcbbc72023c1b9cd297e3f888761",
         493
       ],
-      "source_commit": "8a3d5fdc3e6aa6a7b0aea806d6b71a6452537a68",
-      "reason": "issue #2228: bounded merge-coordinator child wait and flow-finish-gate EXIT signal shield"
+      "source_commit": "ecef21133536177914105e095875a55c1aabfaaf",
+      "reason": "issue #2228: bounded merge-coordinator child wait and signal-exit flow-finish-gate cleanup shield"
     },
     "flow-merge/scripts/flow-worktree-claim.sh": {
       "baseline": [
