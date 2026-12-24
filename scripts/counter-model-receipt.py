@@ -2088,7 +2088,11 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
                     raise EvidenceUnknown(
                         f"cannot compute Claude review patch digest for {review_base}..{expected_head}: {exc}"
                     ) from exc
-    trusted_claude_root = Path(getattr(args, "claude_projects_dir", None) or _default_claude_projects_dir())
+    trusted_claude_root = (
+        Path(getattr(args, "claude_projects_dir", None) or _default_claude_projects_dir())
+        if claude_pkt is not None
+        else None
+    )
     preloaded_packet: tuple[dict[str, Any], dict[str, Any]] | None = None
     if agy_pkt is not None and not selected:
         preloaded_packet = _load_bound_agy_packet(
@@ -2099,6 +2103,7 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
         )
         selected = [("agy_conversation_id", preloaded_packet[1]["conversation_id"])]
     elif claude_pkt is not None and not selected:
+        assert trusted_claude_root is not None
         preloaded_packet = _load_bound_claude_packet(
             Path(claude_pkt),
             role=role,
@@ -2171,6 +2176,7 @@ def _adapter(args: argparse.Namespace, role: str) -> tuple[list[str], dict, list
             if preloaded_packet is not None:
                 options["_preloaded_packet"] = preloaded_packet
         if claude_pkt is not None:
+            assert trusted_claude_root is not None
             options["claude_packet"] = claude_pkt
             options["expected_head"] = expected_head
             options["expected_patch_sha256"] = expected_patch_sha
@@ -6590,8 +6596,14 @@ def _packet_verification_coverage(
     implementer_agy_packet: Path | None = None,
     reviewer_claude_packet: Path | None = None,
     role_problems: dict[str, list[str]] | None = None,
+    offline_valid: bool = True,
 ) -> tuple[list[str], list[str]]:
-    """Report (verified, unchecked) packet-bound roles independently per role (#2230)."""
+    """Report (verified, unchecked) packet-bound roles (#2230).
+
+    Structural rule: a role is marked verified ONLY when the whole receipt passed
+    offline validation AND that role's live packet comparison found no problem.
+    When offline validation fails for any reason, no role is ever verified.
+    """
     if not isinstance(receipt, dict):
         return [], []
     verified: list[str] = []
@@ -6610,7 +6622,7 @@ def _packet_verification_coverage(
         raw_runtime = ev.get("runtime")
         runtime = raw_runtime if isinstance(raw_runtime, str) and raw_runtime in _PACKET_STATUS_RUNTIMES else "invalid"
         label = f"{role}:{runtime}"
-        if supplied.get((role, runtime), False):
+        if offline_valid and supplied.get((role, runtime), False):
             if not (role_problems or {}).get(role):
                 verified.append(label)
         else:
@@ -6654,6 +6666,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
     archival_count = 0
     packet_verified: list[str] = []
     packet_unchecked: list[str] = []
+    all_offline_valid = True
     any_packet_flag = any(
         getattr(args, flag, None) is not None
         for flag in ("reviewer_agy_packet", "implementer_agy_packet", "reviewer_claude_packet")
@@ -6664,6 +6677,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
                 raise data
             receipt = load_receipt_json(data)
         except (OSError, ValueError, ReceiptPathUnknown) as exc:
+            all_offline_valid = False
             problems.append(f"{path}: unreadable ({exc})")
             continue
         repo_root = _resolve_receipt_repo_root(path) if args.required else None
@@ -6674,9 +6688,12 @@ def cmd_validate(args: argparse.Namespace) -> int:
         )
         if archival:
             archival_count += 1
-        problems.extend(
-            validate(receipt, str(path), required=args.required, repo_root=repo_root, archival=archival)
+        offline_problems = validate(
+            receipt, str(path), required=args.required, repo_root=repo_root, archival=archival
         )
+        if offline_problems:
+            all_offline_valid = False
+        problems.extend(offline_problems)
         role_problems = _verify_receipt_against_packets_by_role(
             receipt,
             str(path),
@@ -6693,13 +6710,17 @@ def cmd_validate(args: argparse.Namespace) -> int:
             implementer_agy_packet=getattr(args, "implementer_agy_packet", None),
             reviewer_claude_packet=getattr(args, "reviewer_claude_packet", None),
             role_problems=role_problems,
+            offline_valid=not offline_problems,
         )
         packet_verified.extend(ver_roles)
         packet_unchecked.extend(unchk_roles)
 
     print(f"COUNTER_MODEL_EXAMINED: {len(paths)}")
     if any_packet_flag or packet_verified or packet_unchecked:
-        print(f"COUNTER_MODEL_PACKET_VERIFIED: {', '.join(packet_verified) if packet_verified else 'none'}")
+        if packet_verified:
+            print(f"COUNTER_MODEL_PACKET_VERIFIED: {', '.join(packet_verified)}")
+        elif all_offline_valid:
+            print("COUNTER_MODEL_PACKET_VERIFIED: none")
         print(f"COUNTER_MODEL_PACKET_UNCHECKED: {', '.join(packet_unchecked) if packet_unchecked else 'none'}")
     if args.required and archival_count > 0:
         print(f"COUNTER_MODEL_ARCHIVAL_EXAMINED: {archival_count}")

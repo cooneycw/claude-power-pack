@@ -355,9 +355,11 @@ directly to the run packet without a schema version bump:
   table growth while still requiring trusted CPP evidence
   (`AGY_MEASURED_VERSIONS` / `AGY_HISTORICAL_MEASURED_VERSIONS` in
   `lib/agy_run.py`, never files from the reviewed checkout) for any positive
-  `true` claim, and prints per-role `COUNTER_MODEL_PACKET_VERIFIED` /
-  `COUNTER_MODEL_PACKET_UNCHECKED` lines from a closed runtime allowlist
-  (retaining exit 1 whenever any role fails).
+  `true` claim, and prints `COUNTER_MODEL_PACKET_VERIFIED` for a role only when
+  the whole receipt passed offline validation and that role's live packet check
+  succeeded (never printing a `COUNTER_MODEL_PACKET_VERIFIED` line on an
+  offline-invalid receipt, and deriving all runtime labels from a closed
+  allowlist).
 - `render --receipt <file>` surfaces `Reviewer CLI: <version> (measured=<true|false>)`
   for AGY and `Reviewer CLI: <version>` for Claude when `cli_version` is recorded.
 
