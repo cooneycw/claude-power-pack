@@ -1789,11 +1789,11 @@
         420
       ],
       "candidate": [
-        "ff26be0fc564468590976d29a260e395801111c0aea2e170fa8ab6b2bc81a428",
+        "761d6ec76a7ec9c6816600f1096316abf69f56ccc4fe4553b6f67e7488e2271e",
         420
       ],
-      "source_commit": "8723f9f0383d2fd230b87d3e4ebc56c8958ad332",
-      "reason": "issue #2213: umask 0002 mode normalization in scripts/codex-skill-sync.py and lib/host_update/host.py"
+      "source_commit": "be35cf82243bed02659403c50f480401ad0f6e47",
+      "reason": "issue #2228: refresh codex-baseline for Pass 5 after shellcheck SC2317/SC2016 directives, line-262 cleanup, and origin/main merge"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1867,11 +1867,11 @@
         493
       ],
       "candidate": [
-        "f3311a4bd4e54a7e472b56f4f34b295173f746c6ee5da2197433249e05cb8a45",
+        "00e82f5d500600a18dab5620bfbbeaee2054fa0bd5eca75f347e544b75db4707",
         493
       ],
-      "source_commit": "4686d431b4d62cd6370169aad260c9b686db9127",
-      "reason": "Approved #2148 flow-finish-gate.sh Python import-path isolation mirrored into Codex skills after merging origin/main (bd446942); checksum rows derived from the same umask 022 Make build."
+      "source_commit": "be35cf82243bed02659403c50f480401ad0f6e47",
+      "reason": "issue #2228: refresh codex-baseline for Pass 5 after shellcheck SC2317/SC2016 directives, line-262 cleanup, and origin/main merge"
     },
     "flow-auto/scripts/flow-plan-record.py": {
       "baseline": [
@@ -1921,11 +1921,11 @@
     "flow-auto/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
       "candidate": [
-        "c32c4fc3ea74ba763e7711ae382a163cd0e683aa6819c37bd0787b704d183e95",
+        "fb816d906c91c5d446ac10c43b66106cac0a9995c920348305a9b675918a0ee0",
         493
       ],
-      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
-      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
+      "source_commit": "fd23b478fdc4dca27eb5ebe31b10bc04abb65653",
+      "reason": "issue #2228: refresh codex-baseline after removing dead timeout fallback and merging origin/main (836d457e)"
     },
     "flow-auto/scripts/gh-pr-merge.sh": {
       "baseline": [
@@ -2044,11 +2044,11 @@
         420
       ],
       "candidate": [
-        "b04a7b3f2290b999d1791d35c9940d7228ca4b5d9daf1c473ed1191d2856e490",
+        "f2684c2c9988b420b527f10bb8fea62952b48dd9c31a2dcd40d13312d1bdbd20",
         420
       ],
-      "source_commit": "80355f5c76176b36a65bf4cae979ba2db1f5737d",
-      "reason": "Approved #2192/#2206 gate-tmp.sh sizing and python3 -I isolation mirrored into Codex skills after merging origin/main (499b9f8c, #2205 + #2148); checksum rows derived from a fresh umask 022 clone Make build."
+      "source_commit": "be35cf82243bed02659403c50f480401ad0f6e47",
+      "reason": "issue #2228: refresh codex-baseline for Pass 5 after shellcheck SC2317/SC2016 directives, line-262 cleanup, and origin/main merge"
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2077,11 +2077,11 @@
         493
       ],
       "candidate": [
-        "f3311a4bd4e54a7e472b56f4f34b295173f746c6ee5da2197433249e05cb8a45",
+        "00e82f5d500600a18dab5620bfbbeaee2054fa0bd5eca75f347e544b75db4707",
         493
       ],
-      "source_commit": "4686d431b4d62cd6370169aad260c9b686db9127",
-      "reason": "Approved #2148 flow-finish-gate.sh Python import-path isolation mirrored into Codex skills after merging origin/main (bd446942); checksum rows derived from the same umask 022 Make build."
+      "source_commit": "be35cf82243bed02659403c50f480401ad0f6e47",
+      "reason": "issue #2228: refresh codex-baseline for Pass 5 after shellcheck SC2317/SC2016 directives, line-262 cleanup, and origin/main merge"
     },
     "flow-check/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2539,11 +2539,11 @@
         420
       ],
       "candidate": [
-        "6d74e2fbacaf6af0dafd00cd0d10469f2a7a90e2d94848017f300933359839f5",
+        "b3076cc4caf51b6ccca4ffb39acf80f7db28f94eacc3abc312bb5595dc88baa0",
         420
       ],
-      "source_commit": "8723f9f0383d2fd230b87d3e4ebc56c8958ad332",
-      "reason": "issue #2213: umask 0002 mode normalization in scripts/codex-skill-sync.py and lib/host_update/host.py"
+      "source_commit": "be35cf82243bed02659403c50f480401ad0f6e47",
+      "reason": "issue #2228: refresh codex-baseline for Pass 5 after shellcheck SC2317/SC2016 directives, line-262 cleanup, and origin/main merge"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2584,11 +2584,11 @@
         493
       ],
       "candidate": [
-        "f3311a4bd4e54a7e472b56f4f34b295173f746c6ee5da2197433249e05cb8a45",
+        "00e82f5d500600a18dab5620bfbbeaee2054fa0bd5eca75f347e544b75db4707",
         493
       ],
-      "source_commit": "4686d431b4d62cd6370169aad260c9b686db9127",
-      "reason": "Approved #2148 flow-finish-gate.sh Python import-path isolation mirrored into Codex skills after merging origin/main (bd446942); checksum rows derived from the same umask 022 Make build."
+      "source_commit": "be35cf82243bed02659403c50f480401ad0f6e47",
+      "reason": "issue #2228: refresh codex-baseline for Pass 5 after shellcheck SC2317/SC2016 directives, line-262 cleanup, and origin/main merge"
     },
     "flow-finish/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2716,11 +2716,11 @@
         420
       ],
       "candidate": [
-        "2ece3695f673bbc314741e67a46f63e2ffe27cc6e372b3067b764a4f8bba1865",
+        "ebb3cab3fd75720703cf68a7a73778c81592b849bc046edc731ec7c7e147acf4",
         420
       ],
-      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
-      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
+      "source_commit": "be35cf82243bed02659403c50f480401ad0f6e47",
+      "reason": "issue #2228: refresh codex-baseline for Pass 5 after shellcheck SC2317/SC2016 directives, line-262 cleanup, and origin/main merge"
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2749,11 +2749,11 @@
         493
       ],
       "candidate": [
-        "f3311a4bd4e54a7e472b56f4f34b295173f746c6ee5da2197433249e05cb8a45",
+        "00e82f5d500600a18dab5620bfbbeaee2054fa0bd5eca75f347e544b75db4707",
         493
       ],
-      "source_commit": "4686d431b4d62cd6370169aad260c9b686db9127",
-      "reason": "Approved #2148 flow-finish-gate.sh Python import-path isolation mirrored into Codex skills after merging origin/main (bd446942); checksum rows derived from the same umask 022 Make build."
+      "source_commit": "be35cf82243bed02659403c50f480401ad0f6e47",
+      "reason": "issue #2228: refresh codex-baseline for Pass 5 after shellcheck SC2317/SC2016 directives, line-262 cleanup, and origin/main merge"
     },
     "flow-merge/scripts/flow-worktree-claim.sh": {
       "baseline": [
@@ -2779,11 +2779,11 @@
     "flow-merge/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
       "candidate": [
-        "c32c4fc3ea74ba763e7711ae382a163cd0e683aa6819c37bd0787b704d183e95",
+        "fb816d906c91c5d446ac10c43b66106cac0a9995c920348305a9b675918a0ee0",
         493
       ],
-      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
-      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
+      "source_commit": "fd23b478fdc4dca27eb5ebe31b10bc04abb65653",
+      "reason": "issue #2228: refresh codex-baseline after removing dead timeout fallback and merging origin/main (836d457e)"
     },
     "flow-merge/scripts/gh-pr-merge.sh": {
       "baseline": [
