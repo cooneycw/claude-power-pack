@@ -33,23 +33,26 @@ def _environ_snapshot() -> dict[str, str]:
 
 
 def _environ_diff(before: dict[str, str], after: dict[str, str]) -> str:
-    added = {k: after[k] for k in sorted(set(after) - set(before))}
-    removed = {k: before[k] for k in sorted(set(before) - set(after))}
-    changed = {
-        k: (before[k], after[k])
-        for k in sorted(set(before) & set(after))
-        if before[k] != after[k]
-    }
+    added = sorted(set(after) - set(before))
+    removed = sorted(set(before) - set(after))
+    changed = sorted(k for k in set(before) & set(after) if before[k] != after[k])
     return f"added={added!r}, removed={removed!r}, changed={changed!r}"
+
+
+def _live_environ_diff(baseline: _EnvBaseline) -> str | None:
+    after = _environ_snapshot()
+    if after == baseline.snapshot:
+        return None
+    return _environ_diff(baseline.snapshot, after)
 
 
 @pytest.fixture(scope="module", autouse=True)
 def _guard_module_environ_and_no_stray_target_env():
     baseline = _EnvBaseline(_environ_snapshot())
     yield baseline
-    after = _environ_snapshot()
-    if after != baseline.snapshot:
-        pytest.fail(f"module leaked os.environ changes: {_environ_diff(baseline.snapshot, after)}")
+    diff = _live_environ_diff(baseline)
+    if diff is not None:
+        pytest.fail(f"module leaked os.environ changes: {diff}")
     stray = sorted(p.name for p in REPO_ROOT.glob(".target env*"))
     assert not stray, f"stray .target env* path(s) created in checkout root: {stray}"
 
@@ -59,9 +62,9 @@ def _guard_each_test_os_environ(_guard_module_environ_and_no_stray_target_env, m
     baseline = _guard_module_environ_and_no_stray_target_env
     yield
     monkeypatch.undo()
-    after = _environ_snapshot()
-    if after != baseline.snapshot:
-        pytest.fail(f"test leaked os.environ changes: {_environ_diff(baseline.snapshot, after)}")
+    diff = _live_environ_diff(baseline)
+    if diff is not None:
+        pytest.fail(f"test leaked os.environ changes: {diff}")
 
 
 @contextmanager
@@ -154,3 +157,26 @@ def test_all_commands_restore_before_import_and_dispatch(monkeypatch, command):
     with _restore_os_environ():
         runpy.run_module("lib.cicd", run_name="__main__")
     assert observed == [(policy, False, False), (policy, False, False)]
+
+
+def test_environ_diff_reports_key_names_only_without_values():
+    before = {
+        "UNCHANGED_KEY": "SENTINEL_UNCHANGED_SECRET",
+        "REMOVED_KEY": "SENTINEL_REMOVED_SECRET",
+        "CHANGED_KEY": "SENTINEL_OLD_SECRET",
+    }
+    after = {
+        "UNCHANGED_KEY": "SENTINEL_UNCHANGED_SECRET",
+        "CHANGED_KEY": "SENTINEL_NEW_SECRET",
+        "ADDED_KEY": "SENTINEL_ADDED_SECRET",
+    }
+    message = _environ_diff(before, after)
+    assert message == "added=['ADDED_KEY'], removed=['REMOVED_KEY'], changed=['CHANGED_KEY']"
+    for sentinel in (
+        "SENTINEL_UNCHANGED_SECRET",
+        "SENTINEL_REMOVED_SECRET",
+        "SENTINEL_OLD_SECRET",
+        "SENTINEL_NEW_SECRET",
+        "SENTINEL_ADDED_SECRET",
+    ):
+        assert sentinel not in message
