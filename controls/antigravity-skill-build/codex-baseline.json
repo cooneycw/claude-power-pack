@@ -1669,7 +1669,7 @@
         "c2e2da1f35fb688b15773053ff45ee066eabfe2cfe721d32f9826b127991fa2e",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-auto/docs/agents/closing-report-contract.md": {
@@ -1690,10 +1690,10 @@
         420
       ],
       "candidate": [
-        "c290f136ffd49f850a29558fd4a1cc27be27b37753144317aa3b5ee0dc20b069",
+        "076c5b4c48fc8515e86a44db773256d18f46667d52a56417ab53e2b0a6761705",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-auto/docs/agents/issue-contract.md": {
@@ -1714,7 +1714,7 @@
         "dad9d46a307ad60818c89feb7170e4d1ea47ce30b4f2c127d9c1ebc5a28d29a8",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-auto/lib/claude_run.py": {
@@ -1723,7 +1723,7 @@
         "6c80cd90089270da0bbd529c085b6e99527f1ee9e4a4e7b4ba4471fda31f98ca",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-auto/lib/copilot.py": {
@@ -1738,10 +1738,10 @@
     "flow-auto/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "22a8615b738a33d1efe4c55a875261d4da58e8de6674f98ba9e361b1deec3445",
+        "8b39e5a8dd358dd26c8eec5f84ab08303059ccc6101a6898fb81fa4101202fab",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-auto/lib/counter_model/__init__.py": {
@@ -1750,7 +1750,7 @@
         "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-auto/lib/counter_model/adapter.py": {
@@ -1759,16 +1759,16 @@
         "2eb0242a5cd167245c618ec1c17ff76c6401207cd838df4021e718f4f9e54d39",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-auto/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "2558c89cf3cd3ecb1dc06a632c35b5c5d2696029e529ee943a2f8bb31c087416",
+        "ac68de89a7165b8563158c2b2c5dcf1561aca6d7ad6dcb3956e8936687448d2b",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-auto/lib/counter_model/claude.py": {
@@ -1777,7 +1777,7 @@
         "b8a88d7dc49282d9645213a3ff3e91aaabf2e3fe6aed558b7d827cbc9590e7c9",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-auto/lib/counter_model/codex.py": {
@@ -1807,10 +1807,10 @@
         420
       ],
       "candidate": [
-        "f7209028e7f12c88b3f940d6070f2d7dac7e835097a9dff99e8f40ae30cbb4ad",
+        "4d3e5b1e9d4d20c966deb843fbc6999e86d14440f6811561f2a960228747bd89",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-auto/scripts/codex-child-env.sh": {
@@ -1861,10 +1861,10 @@
         493
       ],
       "candidate": [
-        "fb841c95930b3c80fb675ec0d2b252f592317a6c63fc97d35f15f2d1ab30bfeb",
+        "eae67c2a9eeade921fa8fc0c72cc832f8e0d2d0ec4ecf0c546b2bcbab4d3d472",
         493
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
@@ -1966,7 +1966,7 @@
         "43cfe6e0a883e91f9a8757d1e95419d37dbee4f21be8bb58aedb9912d6ab10c3",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-check/SKILL.md": {
@@ -1987,7 +1987,7 @@
         "dad9d46a307ad60818c89feb7170e4d1ea47ce30b4f2c127d9c1ebc5a28d29a8",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-check/lib/claude_run.py": {
@@ -1996,7 +1996,7 @@
         "6c80cd90089270da0bbd529c085b6e99527f1ee9e4a4e7b4ba4471fda31f98ca",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-check/lib/copilot.py": {
@@ -2011,10 +2011,10 @@
     "flow-check/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "22a8615b738a33d1efe4c55a875261d4da58e8de6674f98ba9e361b1deec3445",
+        "8b39e5a8dd358dd26c8eec5f84ab08303059ccc6101a6898fb81fa4101202fab",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-check/lib/counter_model/__init__.py": {
@@ -2023,7 +2023,7 @@
         "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-check/lib/counter_model/adapter.py": {
@@ -2032,16 +2032,16 @@
         "2eb0242a5cd167245c618ec1c17ff76c6401207cd838df4021e718f4f9e54d39",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-check/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "2558c89cf3cd3ecb1dc06a632c35b5c5d2696029e529ee943a2f8bb31c087416",
+        "ac68de89a7165b8563158c2b2c5dcf1561aca6d7ad6dcb3956e8936687448d2b",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-check/lib/counter_model/claude.py": {
@@ -2050,7 +2050,7 @@
         "b8a88d7dc49282d9645213a3ff3e91aaabf2e3fe6aed558b7d827cbc9590e7c9",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-check/lib/counter_model/codex.py": {
@@ -2080,10 +2080,10 @@
         420
       ],
       "candidate": [
-        "1611fe32d69ffd6701f70d93640d63affd20c37485b26ffe20f8a10d64af1caa",
+        "c88f1efa96783b81f1b1df87869a967994aa917a658a9acd7df2a9893877a1dd",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
@@ -2101,10 +2101,10 @@
         493
       ],
       "candidate": [
-        "fb841c95930b3c80fb675ec0d2b252f592317a6c63fc97d35f15f2d1ab30bfeb",
+        "eae67c2a9eeade921fa8fc0c72cc832f8e0d2d0ec4ecf0c546b2bcbab4d3d472",
         493
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-check/scripts/flow-finish-gate.sh": {
@@ -2248,10 +2248,10 @@
     "flow-doctor/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "22a8615b738a33d1efe4c55a875261d4da58e8de6674f98ba9e361b1deec3445",
+        "8b39e5a8dd358dd26c8eec5f84ab08303059ccc6101a6898fb81fa4101202fab",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-doctor/lib/counter_model/__init__.py": {
@@ -2260,7 +2260,7 @@
         "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-doctor/lib/counter_model/adapter.py": {
@@ -2269,16 +2269,16 @@
         "2eb0242a5cd167245c618ec1c17ff76c6401207cd838df4021e718f4f9e54d39",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-doctor/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "2558c89cf3cd3ecb1dc06a632c35b5c5d2696029e529ee943a2f8bb31c087416",
+        "ac68de89a7165b8563158c2b2c5dcf1561aca6d7ad6dcb3956e8936687448d2b",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-doctor/lib/counter_model/claude.py": {
@@ -2287,7 +2287,7 @@
         "b8a88d7dc49282d9645213a3ff3e91aaabf2e3fe6aed558b7d827cbc9590e7c9",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-doctor/lib/counter_model/codex.py": {
@@ -2335,10 +2335,10 @@
         420
       ],
       "candidate": [
-        "5a0be797c54709523940efe0a200a2ca9347aa0336d0fc6e558afd1501f118b3",
+        "02dc0238dcc3abc3db27eb182a278c4ca9152f9264b83746eb6b54b5360d1fd4",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-doctor/scripts/agy-run.py": {
@@ -2371,10 +2371,10 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "fb841c95930b3c80fb675ec0d2b252f592317a6c63fc97d35f15f2d1ab30bfeb",
+        "eae67c2a9eeade921fa8fc0c72cc832f8e0d2d0ec4ecf0c546b2bcbab4d3d472",
         493
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
@@ -2455,7 +2455,7 @@
         "54896dadb3515b9ebe66b8464cb571ce24f318b28298bac2b426dfd764e01086",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-finish/docs/agents/closing-report-contract.md": {
@@ -2476,10 +2476,10 @@
         420
       ],
       "candidate": [
-        "c290f136ffd49f850a29558fd4a1cc27be27b37753144317aa3b5ee0dc20b069",
+        "076c5b4c48fc8515e86a44db773256d18f46667d52a56417ab53e2b0a6761705",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-finish/docs/agents/issue-contract.md": {
@@ -2500,7 +2500,7 @@
         "dad9d46a307ad60818c89feb7170e4d1ea47ce30b4f2c127d9c1ebc5a28d29a8",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-finish/lib/claude_run.py": {
@@ -2509,7 +2509,7 @@
         "6c80cd90089270da0bbd529c085b6e99527f1ee9e4a4e7b4ba4471fda31f98ca",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-finish/lib/copilot.py": {
@@ -2524,10 +2524,10 @@
     "flow-finish/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "22a8615b738a33d1efe4c55a875261d4da58e8de6674f98ba9e361b1deec3445",
+        "8b39e5a8dd358dd26c8eec5f84ab08303059ccc6101a6898fb81fa4101202fab",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-finish/lib/counter_model/__init__.py": {
@@ -2536,7 +2536,7 @@
         "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-finish/lib/counter_model/adapter.py": {
@@ -2545,16 +2545,16 @@
         "2eb0242a5cd167245c618ec1c17ff76c6401207cd838df4021e718f4f9e54d39",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-finish/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "2558c89cf3cd3ecb1dc06a632c35b5c5d2696029e529ee943a2f8bb31c087416",
+        "ac68de89a7165b8563158c2b2c5dcf1561aca6d7ad6dcb3956e8936687448d2b",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-finish/lib/counter_model/claude.py": {
@@ -2563,7 +2563,7 @@
         "b8a88d7dc49282d9645213a3ff3e91aaabf2e3fe6aed558b7d827cbc9590e7c9",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-finish/lib/counter_model/codex.py": {
@@ -2593,10 +2593,10 @@
         420
       ],
       "candidate": [
-        "926b0c8e3d68fd39eaa6f3cf3695615ebe8495c3493c5a17632ad6edd998663d",
+        "e37a7db4e5ff407615eade2001577e447e9fa9ced0d5866cf267d323ecc84c7a",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
@@ -2626,10 +2626,10 @@
         493
       ],
       "candidate": [
-        "fb841c95930b3c80fb675ec0d2b252f592317a6c63fc97d35f15f2d1ab30bfeb",
+        "eae67c2a9eeade921fa8fc0c72cc832f8e0d2d0ec4ecf0c546b2bcbab4d3d472",
         493
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
@@ -2662,7 +2662,7 @@
         "5e401433037841c4e3723f777fb3d3e68ef87472cbf76205356f21f832350db7",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-merge/docs/agents/closing-report-contract.md": {
@@ -2695,7 +2695,7 @@
         "dad9d46a307ad60818c89feb7170e4d1ea47ce30b4f2c127d9c1ebc5a28d29a8",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-merge/lib/claude_run.py": {
@@ -2704,7 +2704,7 @@
         "6c80cd90089270da0bbd529c085b6e99527f1ee9e4a4e7b4ba4471fda31f98ca",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-merge/lib/copilot.py": {
@@ -2719,10 +2719,10 @@
     "flow-merge/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "22a8615b738a33d1efe4c55a875261d4da58e8de6674f98ba9e361b1deec3445",
+        "8b39e5a8dd358dd26c8eec5f84ab08303059ccc6101a6898fb81fa4101202fab",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-merge/lib/counter_model/__init__.py": {
@@ -2731,7 +2731,7 @@
         "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-merge/lib/counter_model/adapter.py": {
@@ -2740,16 +2740,16 @@
         "2eb0242a5cd167245c618ec1c17ff76c6401207cd838df4021e718f4f9e54d39",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-merge/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "2558c89cf3cd3ecb1dc06a632c35b5c5d2696029e529ee943a2f8bb31c087416",
+        "ac68de89a7165b8563158c2b2c5dcf1561aca6d7ad6dcb3956e8936687448d2b",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-merge/lib/counter_model/claude.py": {
@@ -2758,7 +2758,7 @@
         "b8a88d7dc49282d9645213a3ff3e91aaabf2e3fe6aed558b7d827cbc9590e7c9",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-merge/lib/counter_model/codex.py": {
@@ -2788,10 +2788,10 @@
         420
       ],
       "candidate": [
-        "3c4249deba13eac48b8250ff506c51d210a7b82aef7b501f25e16c91ff49e27c",
+        "e6115e4a86af1c475993edc14cc3f78164493dd589a191e883aa6afefde1d36a",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
@@ -2809,10 +2809,10 @@
         493
       ],
       "candidate": [
-        "fb841c95930b3c80fb675ec0d2b252f592317a6c63fc97d35f15f2d1ab30bfeb",
+        "eae67c2a9eeade921fa8fc0c72cc832f8e0d2d0ec4ecf0c546b2bcbab4d3d472",
         493
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
@@ -2989,10 +2989,10 @@
     "flow-repair/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "22a8615b738a33d1efe4c55a875261d4da58e8de6674f98ba9e361b1deec3445",
+        "8b39e5a8dd358dd26c8eec5f84ab08303059ccc6101a6898fb81fa4101202fab",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-repair/lib/counter_model/__init__.py": {
@@ -3001,7 +3001,7 @@
         "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-repair/lib/counter_model/adapter.py": {
@@ -3010,16 +3010,16 @@
         "2eb0242a5cd167245c618ec1c17ff76c6401207cd838df4021e718f4f9e54d39",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-repair/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "2558c89cf3cd3ecb1dc06a632c35b5c5d2696029e529ee943a2f8bb31c087416",
+        "ac68de89a7165b8563158c2b2c5dcf1561aca6d7ad6dcb3956e8936687448d2b",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-repair/lib/counter_model/claude.py": {
@@ -3028,7 +3028,7 @@
         "b8a88d7dc49282d9645213a3ff3e91aaabf2e3fe6aed558b7d827cbc9590e7c9",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-repair/lib/counter_model/codex.py": {
@@ -3076,10 +3076,10 @@
         420
       ],
       "candidate": [
-        "596d631b786e6426846057922c8302ef3657cce1933e3ca7a49bb8a9bf0214b1",
+        "5153e901acb5e75b79355b0dc2af28ba64f8800e064052a922db5de67fb1f46d",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-repair/scripts/agy-run.py": {
@@ -3130,10 +3130,10 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "fb841c95930b3c80fb675ec0d2b252f592317a6c63fc97d35f15f2d1ab30bfeb",
+        "eae67c2a9eeade921fa8fc0c72cc832f8e0d2d0ec4ecf0c546b2bcbab4d3d472",
         493
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
@@ -3340,7 +3340,7 @@
         "a90e477469cd02d49f5bed6eec86527bd6fe8d39e5ecb18cff5ffcba55291f0b",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "monthly-create/SKILL.md": {
@@ -3385,7 +3385,7 @@
         "dad9d46a307ad60818c89feb7170e4d1ea47ce30b4f2c127d9c1ebc5a28d29a8",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "monthly-create/lib/claude_run.py": {
@@ -3394,7 +3394,7 @@
         "6c80cd90089270da0bbd529c085b6e99527f1ee9e4a4e7b4ba4471fda31f98ca",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "monthly-create/lib/copilot.py": {
@@ -3409,10 +3409,10 @@
     "monthly-create/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "22a8615b738a33d1efe4c55a875261d4da58e8de6674f98ba9e361b1deec3445",
+        "8b39e5a8dd358dd26c8eec5f84ab08303059ccc6101a6898fb81fa4101202fab",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "monthly-create/lib/counter_model/__init__.py": {
@@ -3421,7 +3421,7 @@
         "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "monthly-create/lib/counter_model/adapter.py": {
@@ -3430,16 +3430,16 @@
         "2eb0242a5cd167245c618ec1c17ff76c6401207cd838df4021e718f4f9e54d39",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "monthly-create/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "2558c89cf3cd3ecb1dc06a632c35b5c5d2696029e529ee943a2f8bb31c087416",
+        "ac68de89a7165b8563158c2b2c5dcf1561aca6d7ad6dcb3956e8936687448d2b",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "monthly-create/lib/counter_model/claude.py": {
@@ -3448,7 +3448,7 @@
         "b8a88d7dc49282d9645213a3ff3e91aaabf2e3fe6aed558b7d827cbc9590e7c9",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "monthly-create/lib/counter_model/codex.py": {
@@ -3466,10 +3466,10 @@
         420
       ],
       "candidate": [
-        "8a18abfa977ade8bf26a0458759b5384021f9fc970750affcdae83775df6b67e",
+        "85d6cedbc477ea61b9dc127b8a5088b70ee9b0c124ac5c69da419aefd59a17a3",
         420
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
@@ -3484,10 +3484,10 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "fb841c95930b3c80fb675ec0d2b252f592317a6c63fc97d35f15f2d1ab30bfeb",
+        "eae67c2a9eeade921fa8fc0c72cc832f8e0d2d0ec4ecf0c546b2bcbab4d3d472",
         493
       ],
-      "source_commit": "cc4255a2f088c771d88839615499f50d25891b98",
+      "source_commit": "d7a6f8739c3765d5ac58f6826b5de01272ef67ca",
       "reason": "issue #2230: bind AGY/Claude CLI version and measured flag in counter-model-receipt.py, lib/counter_model/, and agy/claude code_review commands"
     },
     "monthly-create/scripts/review-yield-report.py": {
