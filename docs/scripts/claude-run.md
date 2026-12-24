@@ -45,31 +45,47 @@ claude-run.py validate    --input PACKET
      non-ignored content of this worktree; this worktree's own git-dir except
      its reflogs; `refs/replace/*` by value, loose or packed, because a replace
      ref makes git substitute one object for another wherever it reads it; and,
-     from the shared common dir, the files that change how git behaves: `config` (every key, including this worktree's own
-     `branch.<name>.*`), `hooks/`, `info/`, `objects/info/alternates` and
-     `http-alternates`, `description`, `branches/` and `remotes/`; for every
+     from the shared common dir, the files that change how git behaves: the
+     effective `config` (includes followed; a symlinked `config` also by its
+     link target), `hooks/`, `info/`, `objects/info/alternates` and
+     `http-alternates`, `description`, `branches/`, `remotes/`, `rr-cache/`
+     (rerere replays its resolutions in later merges) and `shallow` (it strips
+     parents from the commits it names), and any unknown top-level name, so a
+     hooks directory kept elsewhere in the common dir stays bound. For every
      worktree entry, its `commondir` (accepted while it resolves to this common
-     dir, so an ordinary `git worktree add` passes) and its `config.worktree`, plus
-     the main checkout's `config.worktree`; a symlinked `config`'s link target;
-     and whether a `shallow` file exists, because creating one strips commit
-     parents.
+     dir, so an ordinary `git worktree add` passes; a surviving entry without one
+     is bound) and its `config.worktree`, plus the main checkout's
+     `config.worktree`. When the main checkout is the reviewed root, its own
+     `FETCH_HEAD`, its per-worktree refs (`refs/bisect/`, `refs/worktree/`,
+     `refs/rewritten/`, by value whatever the ref backend) and its per-worktree
+     lock files.
    - **Released**, because sibling worktrees change them during ordinary work
      and the review never reads them after launch (`RELEASED_GIT_PATHS` in
-     `lib/claude_run.py`, pinned by a test): `refs`, `packed-refs`, `logs`,
-     `objects`, `info/refs`, `FETCH_HEAD`, `worktrees`, `rr-cache`, `shallow`,
-     `gc.log`, `gc.pid`, `*.lock` at the common-dir top level,
-     `branch.<other>.*` config entries, and `<main checkout state>` when the
+     `lib/claude_run.py`, pinned by a test, and the executable exclusions are
+     derived from it): `refs`, `packed-refs`, `logs`, `objects`, `reftable`,
+     `info/refs`, `FETCH_HEAD` (in a linked review), `worktrees`, `gc.log`,
+     `gc.pid`, `*.lock` at the common-dir top level (only shared-file locks in
+     the main checkout's review), `branch.<other>.*` config entries (only
+     `remote`, `merge` and `description`), and `<main checkout state>` (its
+     all-caps pseudo-refs, `index`, sequencer and rebase state) when the
      reviewed root is a linked worktree. A sibling's `gc` packs even this
      worktree's own loose branch ref and expires its reflog, which is why the
      branch is bound by value and reflogs are released everywhere.
    - **What this no longer detects:** an escaped child writing an unrelated ref
-     (any ref outside `refs/replace/`) or a reflog. In a shared common dir that
-     write cannot be told apart from a neighbour's commit or fetch, so binding it
-     refused every review in a busy repository. It is acceptable because such
-     refs and reflogs are not executable and do not change how git reads
-     objects, and this run's snapshot and reviewed patch are materialized from
-     pinned SHAs before Claude launches, so no ref can change what this run
-     reviewed.
+     (any ref outside `refs/replace/`) or a reflog, or deleting objects. In a
+     shared common dir those writes cannot be told apart from a neighbour's
+     commit, fetch or `gc` prune, so binding them refused every review in a busy
+     repository. It is acceptable because such refs and reflogs are not
+     executable and do not change how git reads objects, and this run's snapshot
+     and reviewed patch are materialized from pinned SHAs before Claude
+     launches, so no ref or object removal can change what this run reviewed.
+     The integrity of the source repository's object store is not part of this
+     claim.
+   - **What still refuses in ordinary work:** removing a worktree that carries a
+     `config.worktree` (the fingerprint cannot tell that from deleting the file
+     to drop a setting), a deepening or unshallowing fetch in a shallow clone,
+     and a sibling resolving a conflict with rerere enabled. These are rare and
+     fail closed.
 5. **Stream & process supervision** (`stream`): strict UTF-8 decoding for
    accepted streams (with tolerant decoding preserved for egress observation),
    strict unique-key NDJSON `stream-json` verification (single `init` and

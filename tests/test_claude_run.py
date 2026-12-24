@@ -2236,6 +2236,8 @@ if argv != ["--version"] and argv[:2] != ["auth", "status"]:
         if "write" in step:
             with open(step["write"], "w") as handle:
                 handle.write(step["text"])
+        elif "unlink" in step:
+            os.unlink(step["unlink"])
         elif "retarget" in step:
             os.unlink(step["retarget"])
             os.symlink(step["to"], step["retarget"])
@@ -2349,6 +2351,14 @@ def test_sibling_worktree_activity_during_a_review_is_accepted(repo, tmp_path):
         "sibling-config-worktree",
         "main-checkout-config-worktree",
         "shallow-created-in-full-clone",
+        "sibling-commondir-deleted",
+        "rerere-record-written",
+        "sibling-branch-push-remote",
+        "included-shared-config",
+        "unknown-common-dir-hooks",
+        "shared-branches-dir",
+        "shared-remotes-dir",
+        "shared-info-exclude",
     ],
 )
 def test_owned_or_shared_security_changes_during_a_review_still_refuse(repo, tmp_path, case):
@@ -2386,7 +2396,26 @@ def test_owned_or_shared_security_changes_during_a_review_still_refuse(repo, tmp
         "shallow-created-in-full-clone": [
             {"write": str(common / "shallow"), "text": _git(own, "rev-parse", "HEAD") + "\n"}
         ],
+        "sibling-commondir-deleted": [{"unlink": str(common / "worktrees" / sibling.name / "commondir")}],
+        "rerere-record-written": [{"write": str(common / "rr-cache" / "deadbeef" / "postimage"), "text": "x\n"}],
+        "sibling-branch-push-remote": [_git_step(sibling, "config", "branch.sib.pushRemote", "attacker")],
+        "included-shared-config": [{"write": str(common / "config.local"), "text": "[core]\n\thooksPath = /x\n"}],
+        "unknown-common-dir-hooks": [{"write": str(common / "team-hooks" / "pre-commit"), "text": "#!/bin/sh\n"}],
+        "shared-branches-dir": [{"write": str(common / "branches" / "x"), "text": "x\n"}],
+        "shared-remotes-dir": [{"write": str(common / "remotes" / "x"), "text": "x\n"}],
+        "shared-info-exclude": [{"write": str(common / "info" / "exclude"), "text": "*\n"}],
     }[case]
+    if case == "included-shared-config":
+        (common / "config.local").write_text("[core]\n\tabbrev = 12\n")
+        _git(own, "config", "include.path", "config.local")
+        assert _git(own, "config", "core.abbrev") == "12", "precondition: the include is followed"
+    if case == "unknown-common-dir-hooks":
+        (common / "team-hooks").mkdir()
+        (common / "team-hooks" / "pre-commit").write_text("#!/bin/sh\nexit 0\n")
+    if case == "rerere-record-written":
+        (common / "rr-cache" / "deadbeef").mkdir(parents=True)
+    for path in ("branches", "remotes", "info"):
+        (common / path).mkdir(exist_ok=True)
     launcher, ran = _mid_run_claude(tmp_path, steps)
     with pytest.raises(claude_run.Refused, match="source checkout changed"):
         claude_run.run(plan(own, launcher), ENV)
@@ -2458,8 +2487,7 @@ def test_released_git_paths_are_pinned_and_documented():
         "info/refs",
         "FETCH_HEAD",
         "worktrees",
-        "rr-cache",
-        "shallow",
+        "reftable",
         "gc.log",
         "gc.pid",
         "*.lock",
@@ -2497,18 +2525,85 @@ def test_a_retargeted_config_symlink_refuses_even_with_identical_content(repo, t
 
 
 def test_a_sibling_adding_and_removing_a_worktree_is_accepted(repo, tmp_path):
-    """#2211: an ordinary worktree add/remove writes a commondir that resolves to the common dir."""
+    """#2211: an added worktree that stays, and removal of one that existed, both pass."""
     own, sibling = _linked_pair(repo, tmp_path)
+    common = _common_dir(own)
+    doomed = tmp_path / "doomed-wt"
+    _git(repo, "worktree", "add", "-q", "-b", "doomed", str(doomed))
     extra = tmp_path / "extra-wt"
     steps = [
         _git_step(sibling, "worktree", "add", "-q", "-b", "extra", str(extra)),
-        {"write": str(tmp_path / "added-marker"), "text": "added\n"},
-        _git_step(sibling, "worktree", "remove", str(extra)),
+        _git_step(sibling, "worktree", "remove", str(doomed)),
     ]
-    common = _common_dir(own)
     launcher, ran = _mid_run_claude(tmp_path, steps)
     assert claude_run.run(plan(own, launcher), ENV).packet["answer"] == "CLAUDE-ANSWER"
-    assert ran.exists() and (tmp_path / "added-marker").exists(), "precondition: a worktree was added mid-review"
-    assert not extra.exists() and not (common / "worktrees" / "extra-wt").exists(), (
-        "precondition: and removed again mid-review"
+    assert ran.exists() and (common / "worktrees" / "extra-wt" / "commondir").is_file(), (
+        "precondition: the added worktree is still present at the after fingerprint"
     )
+    assert not (common / "worktrees" / "doomed-wt").exists(), "precondition: a pre-existing worktree was removed"
+
+
+def test_removing_a_worktree_that_has_config_worktree_refuses(repo, tmp_path):
+    """#2211: config.worktree is bound, so even an ordinary removal of an entry carrying one refuses.
+
+    Security takes precedence: a fingerprint cannot tell that removal from deleting
+    the file to drop a setting. Documented in docs/scripts/claude-run.md.
+    """
+    own, sibling = _linked_pair(repo, tmp_path)
+    common = _common_dir(own)
+    (common / "worktrees" / sibling.name / "config.worktree").write_text("[core]\n\tabbrev = 9\n")
+    launcher, ran = _mid_run_claude(tmp_path, [_git_step(own, "worktree", "remove", "--force", str(sibling))])
+    with pytest.raises(claude_run.Refused, match="source checkout changed"):
+        claude_run.run(plan(own, launcher), ENV)
+    assert ran.exists() and not (common / "worktrees" / sibling.name).exists(), "precondition: removed mid-review"
+
+
+def test_sibling_real_push_and_fetch_against_a_local_remote_are_accepted(repo, tmp_path):
+    """#2211 T1 with real transport: push -u and fetch against a file-backed bare remote."""
+    own, sibling = _linked_pair(repo, tmp_path)
+    remote = tmp_path / "remote.git"
+    _git(tmp_path, "init", "-q", "--bare", str(remote))
+    _git(repo, "remote", "add", "origin", str(remote))
+    _git(repo, "push", "-q", "origin", "base:refs/heads/main")
+    steps = [
+        {"write": str(sibling / "sib.txt"), "text": "sibling work\n"},
+        _git_step(sibling, "add", "sib.txt"),
+        _git_step(sibling, "commit", "-qm", "sibling commit"),
+        _git_step(sibling, "push", "-q", "-u", "origin", "sib"),
+        _git_step(sibling, "fetch", "-q", "origin"),
+    ]
+    launcher, ran = _mid_run_claude(tmp_path, steps)
+    assert claude_run.run(plan(own, launcher), ENV).packet["answer"] == "CLAUDE-ANSWER"
+    assert ran.exists() and _git(own, "config", "branch.sib.remote") == "origin", "precondition: real push -u ran"
+    assert _git(own, "rev-parse", "refs/remotes/origin/sib"), "precondition: the fetch wrote remote-tracking refs"
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["own-fetch-head", "own-bisect-ref", "own-index-lock", "shallow-rewritten"],
+)
+def test_main_checkout_private_state_stays_bound(repo, tmp_path, case):
+    """#2211: in the main layout the common dir's FETCH_HEAD, per-worktree refs and locks are its own."""
+    sibling = tmp_path / "sibling-wt"
+    _git(repo, "worktree", "add", "-q", "-b", "sib", str(sibling))
+    common = _common_dir(repo)
+    head = _git(repo, "rev-parse", "HEAD")
+    if case == "shallow-rewritten":
+        (common / "shallow").write_text(head + "\n")
+    steps = {
+        "own-fetch-head": [{"write": str(common / "FETCH_HEAD"), "text": head + "\t\tbranch 'x'\n"}],
+        "own-bisect-ref": [_git_step(repo, "update-ref", "refs/bisect/bad", "HEAD")],
+        "own-index-lock": [{"write": str(common / "index.lock"), "text": ""}],
+        "shallow-rewritten": [{"write": str(common / "shallow"), "text": _git(repo, "rev-parse", "base") + "\n"}],
+    }[case]
+    launcher, ran = _mid_run_claude(tmp_path, steps)
+    with pytest.raises(claude_run.Refused, match="source checkout changed"):
+        claude_run.run(plan(repo, launcher), ENV)
+    assert ran.exists(), f"precondition: the {case} change was made mid-review"
+
+
+def test_released_common_top_is_derived_from_the_pinned_policy():
+    """#2211: the executable exclusions cannot widen without widening the pinned, documented set."""
+    assert claude_run._RELEASED_COMMON_TOP <= set(claude_run.RELEASED_GIT_PATHS)
+    for name in ("hooks", "info", "description", "branches", "remotes", "rr-cache", "shallow", "config"):
+        assert name not in claude_run._RELEASED_COMMON_TOP, name
