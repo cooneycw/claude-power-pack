@@ -1,0 +1,250 @@
+#!/usr/bin/env bash
+# cpp-python.sh - the one audited launcher for CPP's own Python modules (issue #2233).
+#
+# Command documents run CPP modules while standing inside a consumer repository.
+# `python -m` puts the working directory first on sys.path, so a consumer
+# `lib/creds.py` or `lib/security.py` would run in place of CPP's. This launcher
+# holds the isolation once, so a document calls one short line instead of
+# repeating the #2148 prefix:
+#
+#   "$CPP_DIR/scripts/cpp-python.sh" -m lib.creds get "$@"
+#
+# Usage:
+#   cpp-python.sh [--system] [--uv-python VERSION] [--uv-env DIR]
+#                 ( -m lib.<module> [args...] | -c CODE [args...] )
+#
+#   -m lib.<module>     run a CPP module (dotted identifiers under `lib` only)
+#   -c CODE             run CODE; it must import from `lib` (a shape check that
+#                       keeps this from being a general runner, not a sandbox)
+#   --system            use the system python3 (3.11+) instead of uv - the form
+#                       /cpp:init needs before uv is known to exist
+#   --uv-python VERSION pass `--python VERSION --no-python-downloads` to uv
+#   --uv-env DIR        CPP's own uv environment directory (set AFTER the scrub)
+#
+# What it guarantees:
+#   - Python runs with -P and PYTHONPATH set to the CPP root only, so neither the
+#     working directory nor the caller's PYTHONPATH can supply a module.
+#   - The CPP root comes from this file's own resolved location, else from the
+#     fixed install list. CPP_DIR, FLOW_GATE_CPP_DIR, PYTHONPATH and the working
+#     directory are never consulted for it.
+#   - uv, python3 and the few tools used here are found by this script and run by
+#     absolute path, skipping PATH entries that are empty, relative, or inside
+#     the working tree. A `uv` or `python` planted in the consumer is not run.
+#   - The #2148 scrub: UV_PROJECT_ENVIRONMENT, VIRTUAL_ENV, UV_PROJECT,
+#     UV_WORKING_DIR, UV_WORKING_DIRECTORY, UV_CONFIG_FILE, PYTHONHOME.
+#   - The caller's PATH and UV_PROJECT_ENVIRONMENT reach lib.cicd through the
+#     CPP_RUNNER_TARGET_* handoffs, so target commands still see the consumer's
+#     environment. The child's own PATH is the caller's, unchanged.
+#
+# What it does NOT claim: HOME, and PATH entries outside the working tree, are
+# the user's own and are trusted. When uv has to CREATE CPP's environment it does
+# its own interpreter discovery, which this script does not control. A caller
+# that controls the whole environment is outside this boundary.
+#
+# Exit status: the child's. 64 = refused, nothing was launched (one line on
+# stderr names the reason).
+
+set -u
+
+refuse() {
+    printf 'cpp-python: refused - %s\n' "$1" >&2
+    exit 64
+}
+
+# --- The working tree whose PATH entries are not trusted ---------------------
+# The nearest ancestor of the physical working directory that holds `.git`, else
+# the working directory itself. `/` and HOME are never treated as a tree: every
+# tool lives under `/`, and a HOME kept in git would otherwise hide ~/.local/bin.
+physical_dir() {
+    (CDPATH='' cd -P -- "$1" 2>/dev/null && pwd -P)
+}
+
+working_tree() {
+    local here probe home
+    here="$(pwd -P 2>/dev/null)" || here=""
+    [ -n "$here" ] || { printf ''; return; }
+    probe="$here"
+    while [ -n "$probe" ] && [ "$probe" != "/" ]; do
+        if [ -e "$probe/.git" ]; then
+            here="$probe"
+            break
+        fi
+        probe="${probe%/*}"
+    done
+    home=""
+    [ -z "${HOME:-}" ] || home="$(physical_dir "$HOME")"
+    if [ "$here" = "/" ] || { [ -n "$home" ] && [ "$here" = "$home" ]; }; then
+        printf ''
+    else
+        printf '%s' "$here"
+    fi
+}
+
+TREE="$(working_tree)"
+
+inside_tree() {
+    [ -n "$TREE" ] || return 1
+    case "$1/" in
+        "$TREE"/*) return 0 ;;
+    esac
+    return 1
+}
+
+# The first executable NAME on PATH that is not in an empty, relative or
+# in-tree entry. Prints its absolute path; non-zero when there is none.
+trusted_tool() {
+    local name="$1" entry real rest="${PATH-}"
+    while [ -n "$rest" ]; do
+        entry="${rest%%:*}"
+        if [ "$rest" = "$entry" ]; then rest=""; else rest="${rest#*:}"; fi
+        case "$entry" in
+            /*) ;;
+            *) continue ;;
+        esac
+        real="$(physical_dir "$entry")" || continue
+        [ -n "$real" ] || continue
+        inside_tree "$real" && continue
+        if [ -f "$real/$name" ] && [ -x "$real/$name" ]; then
+            printf '%s' "$real/$name"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# The shell running this file was found through PATH by the `env` shebang.
+case "${BASH:-}" in
+    /*)
+        _bash_dir="$(physical_dir "${BASH%/*}")" || _bash_dir=""
+        if [ -n "$_bash_dir" ] && inside_tree "$_bash_dir"; then
+            refuse "the bash running this launcher is inside the working tree ($BASH)"
+        fi
+        ;;
+esac
+
+ENV_BIN="$(trusted_tool env)" || refuse "no env outside the working tree on PATH"
+READLINK_BIN="$(trusted_tool readlink)" || refuse "no readlink outside the working tree on PATH"
+
+# --- The CPP root ------------------------------------------------------------
+# A shape check plus one content check: a tree that merely has a lib/cicd package,
+# a pyproject.toml and a CLAUDE.md is not CPP unless the project is named so.
+is_cpp_root() {
+    local dir="$1" line
+    [ -f "$dir/lib/cicd/__init__.py" ] && [ -f "$dir/pyproject.toml" ] && [ -f "$dir/CLAUDE.md" ] || return 1
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            'name = "claude-power-pack"'*) return 0 ;;
+        esac
+    done < "$dir/pyproject.toml"
+    return 1
+}
+
+self_dir() {
+    local path="${BASH_SOURCE[0]}" hops=0 target
+    while [ -L "$path" ]; do
+        hops=$((hops + 1))
+        [ "$hops" -le 40 ] || return 1
+        target="$("$READLINK_BIN" -- "$path")" || return 1
+        case "$target" in
+            /*) path="$target" ;;
+            *) path="${path%/*}/$target" ;;
+        esac
+    done
+    case "$path" in
+        */*) physical_dir "${path%/*}" ;;
+        *) physical_dir . ;;
+    esac
+}
+
+SELF_DIR="$(self_dir)" || refuse "its own path does not resolve within 40 symlink hops (a cycle?)"
+[ -n "$SELF_DIR" ] || refuse "its own directory could not be read"
+
+ROOT=""
+if is_cpp_root "${SELF_DIR%/*}"; then
+    ROOT="${SELF_DIR%/*}"
+else
+    # A copy outside a checkout (a legacy ~/.claude/scripts copy, or the copy a
+    # generated Codex skill bundles): the same fixed list flow-finish-gate.sh uses.
+    for _candidate in "${HOME:-/nonexistent}/Projects/claude-power-pack" /opt/claude-power-pack \
+                      "${HOME:-/nonexistent}/.claude-power-pack"; do
+        _real="$(physical_dir "$_candidate")" || continue
+        if [ -n "$_real" ] && is_cpp_root "$_real"; then
+            ROOT="$_real"
+            break
+        fi
+    done
+fi
+[ -n "$ROOT" ] || refuse "no CPP checkout: not beside this script, nor in ~/Projects/claude-power-pack, /opt/claude-power-pack, ~/.claude-power-pack"
+
+# --- Arguments ---------------------------------------------------------------
+SYSTEM=0
+UV_PYTHON=""
+UV_ENV=""
+MODE=""
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --system)
+            SYSTEM=1
+            shift
+            ;;
+        --uv-python)
+            [ "$#" -ge 2 ] && [ -n "$2" ] || refuse "--uv-python needs a version"
+            UV_PYTHON="$2"
+            shift 2
+            ;;
+        --uv-env)
+            [ "$#" -ge 2 ] && [ -n "$2" ] || refuse "--uv-env needs a directory"
+            UV_ENV="$2"
+            shift 2
+            ;;
+        -m | -c)
+            MODE="$1"
+            shift
+            break
+            ;;
+        *)
+            refuse "'$1' is not a launcher option; expected -m lib.<module> or -c CODE"
+            ;;
+    esac
+done
+[ -n "$MODE" ] || refuse "nothing to launch; expected -m lib.<module> or -c CODE"
+[ "$#" -ge 1 ] || refuse "$MODE needs an argument"
+
+if [ "$MODE" = "-m" ]; then
+    [[ "$1" =~ ^lib(\.[A-Za-z_][A-Za-z0-9_]*)+$ ]] || refuse "'$1' is not a CPP module (lib.<name>)"
+else
+    # `import lib.x`, `import json, lib.x` and `from lib.x import y`.
+    _import_re='(^|[;[:space:]])(import[[:space:]]+([A-Za-z0-9_.]+[[:space:]]*,[[:space:]]*)*lib([.,;[:space:]]|$)|from[[:space:]]+lib[.[:space:]])'
+    [[ "$1" =~ $_import_re ]] || refuse "the -c code does not import from lib; this is not a general Python runner"
+fi
+
+if [ "$SYSTEM" -eq 1 ] && { [ -n "$UV_PYTHON" ] || [ -n "$UV_ENV" ]; }; then
+    refuse "--system does not use uv; --uv-python and --uv-env do not apply"
+fi
+
+# --- Launch ------------------------------------------------------------------
+SCRUB=(-u UV_PROJECT_ENVIRONMENT -u VIRTUAL_ENV -u UV_PROJECT -u UV_WORKING_DIR
+    -u UV_WORKING_DIRECTORY -u UV_CONFIG_FILE -u PYTHONHOME)
+HANDOFF=("CPP_RUNNER_TARGET_PATH=${PATH-}"
+    "CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}"
+    "CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-}"
+    "CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT=${UV_PROJECT_ENVIRONMENT+x}")
+
+if [ "$SYSTEM" -eq 1 ]; then
+    PYTHON_BIN="$(trusted_tool python3)" || refuse "no python3 outside the working tree on PATH"
+    # -I: this probe must not import anything from the working directory either.
+    "$PYTHON_BIN" -I -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null \
+        || refuse "python3 at $PYTHON_BIN is older than 3.11, which has no -P (safe path); CPP needs Python 3.11+"
+    exec "$ENV_BIN" "${SCRUB[@]}" "${HANDOFF[@]}" "PYTHONPATH=$ROOT" \
+        "$PYTHON_BIN" -P -B "$MODE" "$@"
+fi
+
+UV_BIN="$(trusted_tool uv)" || refuse "no uv outside the working tree on PATH"
+UV_ARGS=(run)
+[ -z "$UV_PYTHON" ] || UV_ARGS+=(--python "$UV_PYTHON" --no-python-downloads)
+UV_ARGS+=(--project "$ROOT")
+EXTRA_ENV=()
+[ -z "$UV_ENV" ] || EXTRA_ENV+=("UV_PROJECT_ENVIRONMENT=$UV_ENV")
+
+exec "$ENV_BIN" "${SCRUB[@]}" "${HANDOFF[@]}" "PYTHONPATH=$ROOT" "${EXTRA_ENV[@]+"${EXTRA_ENV[@]}"}" \
+    "$UV_BIN" "${UV_ARGS[@]}" python -P "$MODE" "$@"
