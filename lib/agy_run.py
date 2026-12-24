@@ -1080,9 +1080,9 @@ def _initialized_submodule_gitdirs(common_dir: Path) -> list[tuple[str, Path]]:
 
 
 def _bind_submodule_gitdirs(digest: Any, common_dir: Path, submod_dirs: list[tuple[str, Path]]) -> None:
-    """Bind each initialized submodule's resolved HEAD, symbolic HEAD, effective config, and hooks."""
+    """Bind each initialized submodule's HEAD, replacement refs, effective config, and hooks."""
     for sub_rel, sub_dir in submod_dirs:
-        digest.update(f"SUBMOD:{sub_rel}\0".encode())
+        digest.update(b"SUBMOD:" + os.fsencode(sub_rel) + b"\0")
         # Bind resolved HEAD commit + symbolic HEAD so branch movement cannot hide behind released refs/.
         head_proc = subprocess.run(
             ["git", *GIT_SAFE_CONFIG, "--git-dir", str(sub_dir), "rev-parse", "--verify", "-q", "HEAD"],
@@ -1096,7 +1096,17 @@ def _bind_submodule_gitdirs(digest: Any, common_dir: Path, submod_dirs: list[tup
         )
         if sym_proc.returncode not in (0, 1):
             raise Refused(f"cannot read submodule symbolic HEAD in {sub_rel}")
-        digest.update(b"SUBMOD_HEAD:" + head_proc.stdout + b"\0" + sym_proc.stdout + b"\0")
+        replace_proc = subprocess.run(
+            ["git", *GIT_SAFE_CONFIG, "--git-dir", str(sub_dir), "for-each-ref", "refs/replace/"],
+            capture_output=True, env=_git_env(), check=False,
+        )
+        if replace_proc.returncode != 0:
+            raise Refused(f"cannot read submodule replacement refs in {sub_rel}")
+        digest.update(
+            b"SUBMOD_HEAD:" + head_proc.stdout + b"\0"
+            + sym_proc.stdout + b"\0"
+            + b"SUBMOD_REPLACE:" + replace_proc.stdout + b"\0"
+        )
         # Bind effective submodule config (includes followed) and effective hooks.
         cfg_proc = subprocess.run(
             ["git", *GIT_SAFE_CONFIG, "--git-dir", str(sub_dir), "config", "--list", "--includes", "--null"],

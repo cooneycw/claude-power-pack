@@ -4129,11 +4129,39 @@ def test_agy_sibling_submodule_fetch_does_not_refuse_linked_review(repo, tmp_pat
     assert ran.exists() and (sub_gitdir / "FETCH_HEAD").is_file(), "precondition: submodule fetch wrote FETCH_HEAD"
     assert (sub_info / "refs").is_file(), "precondition: update-server-info created submodule info/refs"
 
+    # Adding a replacement ref (loose or packed) inside the submodule MUST refuse (#2196 Pass 4 HIGH).
+    fetched_sha = _git(repo / "vendor" / "sub", "rev-parse", "origin/main")
+    sub_head_sha = _git(repo / "vendor" / "sub", "rev-parse", "HEAD")
+    assert fetched_sha != sub_head_sha
+    rep_loose_dir = tmp_path / "sub-replace-loose-bad"
+    rep_loose_dir.mkdir()
+    launcher_rep1, ran_rep1 = _mid_run_agy(
+        rep_loose_dir,
+        [_git_step(repo / "vendor" / "sub", "replace", sub_head_sha, fetched_sha)],
+    )
+    with pytest.raises(agy_run.Refused, match="source checkout changed"):
+        agy_run.run(plan(own, launcher_rep1), ENV)
+    assert ran_rep1.exists()
+
+    # Remove the loose replacement ref, then plant and pack it mid-run: MUST still refuse.
+    _git(repo / "vendor" / "sub", "replace", "-d", sub_head_sha)
+    rep_packed_dir = tmp_path / "sub-replace-packed-bad"
+    rep_packed_dir.mkdir()
+    launcher_rep2, ran_rep2 = _mid_run_agy(
+        rep_packed_dir,
+        [
+            _git_step(repo / "vendor" / "sub", "replace", sub_head_sha, fetched_sha),
+            _git_step(repo / "vendor" / "sub", "pack-refs", "--all"),
+        ],
+    )
+    with pytest.raises(agy_run.Refused, match="source checkout changed"):
+        agy_run.run(plan(own, launcher_rep2), ENV)
+    assert ran_rep2.exists()
+    _git(repo / "vendor" / "sub", "replace", "-d", sub_head_sha)
+
     # Moving the submodule's attached HEAD branch (unchanged HEAD/index) MUST refuse (#2196 Pass 3 HIGH).
     branch_dir = tmp_path / "sub-branch-bad"
     branch_dir.mkdir()
-    fetched_sha = _git(repo / "vendor" / "sub", "rev-parse", "origin/main")
-    assert fetched_sha != _git(repo / "vendor" / "sub", "rev-parse", "HEAD")
     launcher_br, ran_br = _mid_run_agy(
         branch_dir,
         [_git_step(repo / "vendor" / "sub", "update-ref", "refs/heads/main", fetched_sha)],
