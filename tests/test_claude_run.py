@@ -2389,6 +2389,11 @@ def test_owned_or_shared_security_changes_during_a_review_still_refuse(repo, tmp
     """#2211 T2: what the review owns, or what changes git's behaviour, stays bound."""
     own, sibling = _linked_pair(repo, tmp_path)
     common = _common_dir(own)
+    # CI's staged git (scripts/ci-stage-git.py) ships no init templates, so a new
+    # repository has no hooks/; the shared-hook case writes INTO it mid-review.
+    # Create it before the review so the case measures the hook write itself.
+    (common / "hooks").mkdir(exist_ok=True)
+    assert (common / "hooks").is_dir()
     steps = {
         "own-tracked-file": [{"write": str(own / "a.txt"), "text": "edited mid-review\n"}],
         "own-branch-moved-by-sibling": [_git_step(sibling, "update-ref", "refs/heads/mine", "base")],
