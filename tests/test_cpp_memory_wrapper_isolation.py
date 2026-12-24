@@ -76,7 +76,8 @@ FORMS = [
 def test_the_stand_in_does_shadow_an_unisolated_launch(tmp_path: Path) -> None:
     """Positive control for the fixture: launched the way the wrapper used to, the stand-in runs."""
     home, consumer, marker = _consumer(tmp_path)
-    env = {**os.environ, "HOME": str(home), "PYTHONPATH": str(ROOT)}
+    env = {key: value for key, value in os.environ.items() if key != "PYTHONSAFEPATH"}
+    env.update(HOME=str(home), PYTHONPATH=str(ROOT), CPP_MEMORIES_BACKEND="local")
     subprocess.run([sys.executable, "-m", "lib.cpp_memory", "ping"], cwd=consumer, env=env, check=True,
                    capture_output=True, timeout=120)
     assert marker.read_text(encoding="utf-8") == "stand-in ping"

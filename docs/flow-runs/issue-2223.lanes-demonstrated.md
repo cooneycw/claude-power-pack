@@ -35,11 +35,12 @@ The plan record itself is unchanged: its helper appends one approved section per
 | CI environment | not applicable | no `CI=true` branching |
 | Reader: `scripts/codex-skill-sync.py` | tested against real output | the scan runs real generation for every family |
 | Reader: `lib/antigravity_commands.py` | tested against real output | real AGY build scanned; no anchor quoted a converted line, so the adapter is unchanged |
-| Reader: `lib/qwen_commands.py` | tested against real output | real Qwen build of security-quick scanned; the adapter is unchanged |
+| Reader: `lib/qwen_commands.py` | tested against real output | real Qwen builds of cpp-init (all five launches, scanned) and security-quick (scanned and its block run); the adapter is unchanged |
 | Reader: `scripts/check-cpp-init-cicd-args.py` | tested against real output | run on the real `cpp/init.md`; `controls/cpp-init-cicd-args` `--strict` PASS |
 | Reader: `tests/test_pythonpath_lib_depth.py` | tested against real output | scans the real command documents |
 | Reader: `tests/test_security_secrets_docs.py` | tested against real output | reads the real documents against `claims.json` |
 | Reader: `scripts/check-claude-md-budget.py` | tested against real output | `make command-docs-budget-check` |
 | Reader: `tests/test_cicd_launch_handoff.py`, `tests/test_cicd_verify_invocation.py`, `tests/test_cpp_init_preflight.py`, `tests/test_cpp_init_host_ci.py`, `tests/test_cpp_init_verdicts.py`, `tests/test_project_init_makefile.py` (readers of the changed launch lines; added after the plan) | tested against real output | each reads or runs the real documents |
 | Reader: `scripts/check-host-surface.py` and `scripts/host-surface-observe.py` (the launcher became reachable from `/cpp:init`; added after the plan) | tested against real output | `make host-surface-check`; the observer classifies the launcher as escaping its sandbox, so it is never run there |
+| Reader: `tests/test_command_launcher_doc_scan.py`, `tests/test_command_import_isolation_consumer.py`, `tests/test_cpp_init_cicd_args.py`, `tests/test_driver_parity.py`, `tests/test_antigravity_codex_parity.py` (readers of the changed command text, checker verdicts and generated hashes; added after the plan) | tested against real output | each reads the real documents, the real checker or the real generated output |
 | Reader: harness allowed-tools matcher | not covered | sixteen commands gained the launcher entry; how the harness matches it is unmeasured. The owner verifies them (named in the PR body) |

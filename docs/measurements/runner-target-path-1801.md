@@ -296,7 +296,7 @@ partial-scan mode explicitly.
 | `.claude/commands/flow/finish.md` | `flow-host` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `.claude/commands/flow/merge.md` | `flow-host` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `.claude/commands/project/init.md` | `checks` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
-| `.claude/commands/project/init.md` | `detect` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
+| `.claude/commands/project/init.md` | `detect` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `.claude/commands/project/init.md` | `provider` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `.claude/commands/project/init.md` | `provider` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `.claude/commands/project/init.md` | `pipeline` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
@@ -375,7 +375,7 @@ partial-scan mode explicitly.
 | `codex/skills/flow-merge/scripts/flow-finish-gate.sh` | `(reference)` | ii | not required | reference to module/import root, no dispatched subcommand |
 | `codex/skills/flow-merge/scripts/flow-finish-gate.sh` | `dispatcher` | i | captured | PATH handoff before target execution/query boundary |
 | `codex/skills/project-init/reference.md` | `checks` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
-| `codex/skills/project-init/reference.md` | `detect` | ii | not required | record/generation or fixed CPP probes; no target-configured step |
+| `codex/skills/project-init/reference.md` | `detect` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `codex/skills/project-init/reference.md` | `provider` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `codex/skills/project-init/reference.md` | `provider` | ii | captured | record/generation or fixed CPP probes; no target-configured step |
 | `codex/skills/project-init/reference.md` | `pipeline` | ii | captured | record/generation or fixed CPP probes; no target-configured step |

@@ -807,6 +807,11 @@ def test_env_bash_scripts_are_hijacked_by_a_planted_bash_and_the_launcher_is_not
     # A multiline string that opens and closes before the name does not hide it.
     'description = """one line"""\nname = "claude-power-pack"',
     'readme = """\nlong\ntext\n"""\nname = "claude-power-pack"',
+    # Three quotes in a comment or inside an ordinary string open nothing (#2223).
+    '# Description supports """ strings\nname = "claude-power-pack"',
+    "# so does ''' here\nname = \"claude-power-pack\"",
+    "description = \"it's '''quoted''' text\"\nname = \"claude-power-pack\"",
+    'keywords = ["a", "b"]  # """ in a trailing comment\nname = "claude-power-pack"',
 ])
 def test_root_recognition_does_not_depend_on_toml_formatting(tmp_path: Path, cpp: Path, line: str) -> None:
     """A reformatted checkout is still the root, even with another checkout installed as the fallback."""
@@ -831,6 +836,8 @@ def test_root_recognition_does_not_depend_on_toml_formatting(tmp_path: Path, cpp
     # An example quoted inside another project's multiline string is text, not a declaration.
     'name = "consumer-app"\n\n[tool.docs]\nexample = """\n[project]\nname = "claude-power-pack"\n"""',
     "name = 'consumer-app'\n\n[tool.docs]\nexample = '''\n[project]\nname = 'claude-power-pack'\n'''",
+    # A comment carrying the delimiter does not cancel the real multiline string after it.
+    'name = "consumer-app"\n\n[tool.docs]\n# uses """ below\nexample = """\n[project]\nname = "claude-power-pack"\n"""',
 ])
 def test_a_near_miss_project_name_is_not_the_root(tmp_path: Path, cpp: Path, line: str) -> None:
     consumer = Consumer(tmp_path, cpp, install_in_home=False)

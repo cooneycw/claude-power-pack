@@ -135,7 +135,10 @@ def through_launcher(tokens: list[str], statement: str = "") -> bool:
     # span in prose BEGINS the command at its backtick: the words before it are the sentence.
     if tokens[cursor].startswith("`"):
         return True
-    return all(re.match(r"^[A-Za-z_]\w*=", token) for token in tokens[:cursor])
+    # Shell control words (`if`, `elif`, `!` ...) open a command; they are not part of it.
+    control = {"if", "elif", "then", "else", "while", "until", "do", "!"}
+    leading = [token for token in tokens[:cursor] if token not in control]
+    return all(re.match(r"^[A-Za-z_]\w*=", token) for token in leading)
 
 
 def direct_uv_python(tokens: list[str], file_token: str | None = None) -> bool:

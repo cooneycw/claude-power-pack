@@ -187,6 +187,10 @@ is_cpp_root() {
     # and quoting are used; a `name` under any other table does not count.
     local header='^[[:space:]]*\[[[:space:]]*([^]]*[^][:space:]])[[:space:]]*\]'
     local key="^[[:space:]]*(name|\"name\"|'name')[[:space:]]*=[[:space:]]*[\"']claude-power-pack[\"']"
+    # A multiline string opens where a VALUE begins: after `=`. Three quotes in a
+    # comment or inside an ordinary string open nothing.
+    local opens="=[[:space:]]*(\"\"\"|''')"
+    local comment='^[[:space:]]*#'
     local multiline="" quote rest
     while IFS= read -r line || [ -n "$line" ]; do
         # Lines inside a TOML multiline string are text, whatever they look like:
@@ -195,13 +199,14 @@ is_cpp_root() {
             case "$line" in *"$multiline"*) multiline="" ;; esac
             continue
         fi
-        for quote in '"""' "'''"; do
+        if [[ "$line" =~ $comment ]]; then
+            continue
+        fi
+        if [[ "$line" =~ $opens ]]; then
+            quote="${BASH_REMATCH[1]}"
             rest="${line#*"$quote"}"
-            if [ "$rest" != "$line" ]; then
-                case "$rest" in *"$quote"*) ;; *) multiline="$quote" ;; esac
-                break
-            fi
-        done
+            case "$rest" in *"$quote"*) ;; *) multiline="$quote" ;; esac
+        fi
         [ -z "$multiline" ] || continue
         if [[ "$line" =~ $header ]]; then
             table="${BASH_REMATCH[1]}"

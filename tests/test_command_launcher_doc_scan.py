@@ -120,11 +120,11 @@ _LAUNCH = re.compile(
     r"(?:^|[;&|(])[ \t]*(?:(?:if|then|else|elif|while|until|do|!)[ \t]+)*"
     r"(?:[A-Za-z_]\w*=(?:\"[^\"\n]*\"|\S*)[ \t]+|[A-Za-z_]\w*=\$\()*"
     r"\"?(?P<path>[^\s\"']*cpp-python\.sh)\"?(?:[ \t]+--(?:system|existing-env|uv-python[ \t]+\S+|uv-env[ \t]+\S+))*"
-    r"[ \t]+-(?:m[ \t]+lib\.[A-Za-z_]|c[ \t]+[^\s;&|)])", re.MULTILINE)
+    r"[ \t]+-(?:m[ \t]+lib\.[A-Za-z_]|c[ \t]+(?!''(?![^\s;&|)])|\"\"(?![^\s;&|)]))[^\s;&|)])", re.MULTILINE)
 #: The launcher named with nothing to launch: `-c` and no code, `-m lib.` and no module.
 _EMPTY_LAUNCH = re.compile(
     r"cpp-python\.sh\"?(?:[ \t]+--(?:system|existing-env|uv-python[ \t]+\S+|uv-env[ \t]+\S+))*"
-    r"[ \t]+-(?:c[ \t]*(?=$|[;&|)])|m[ \t]+lib\.(?![A-Za-z_]))", re.MULTILINE)
+    r"[ \t]+-(?:c[ \t]*(?:''|\"\")?[ \t]*(?=$|[;&|)])|m[ \t]+lib\.(?![A-Za-z_]))", re.MULTILINE)
 
 
 #: The only spellings of the launcher's path a document may use: the installed
@@ -202,7 +202,12 @@ def _quoted_code(text: str, start: int) -> str:
 
 
 #: uv's own module form: `uv run [options] -m lib.x`, with no python word at all.
-_UV_MODULE = re.compile(r"(?<![\w./-])uv[\"']?[ \t]+run\b(?P<middle>[^\n;&|]*?)[ \t]-m[ \t]*[\"']?lib\.")
+#: Only uv's own options may sit between `run` and the module flag: once a command word
+#: appears (`uv run git commit -m ...`), a later `-m` belongs to that command.
+_UV_OPTION = r"[ \t]+--?[A-Za-z][\w-]*(?:=\S+|[ \t]+(?!-)(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s;&|]+))?"
+_UV_MODULE = re.compile(
+    r"(?<![\w./-])uv[\"']?[ \t]+run\b(?P<middle>(?:" + _UV_OPTION + r")*?)"
+    r"[ \t]+(?:-m|--module)[ \t]*[\"']?lib\.")
 _PYTHON_WORD = re.compile(rf"(?<![\w.-]){_INTERPRETER}(?![\w-])")
 #: A quoted flag is still the flag: `python "-m" lib.x`, `python '-c' '...'`.
 _QUOTED_FLAG = re.compile(r"""(?<=[ \t])(["'])(-[A-Za-z]+)\1(?=[ \t])""")
@@ -279,11 +284,21 @@ def prose_instructions(markdown: str) -> list[tuple[int, str]]:
 def launcher_accepts(invocation: str) -> bool:
     """The launcher refuses --system with --existing-env, and --uv-python / --uv-env beside
     either. A document line that spells such a combination is not a working launch."""
-    # Only what follows the launcher's own path: an assignment before it may say anything.
-    invocation = invocation[invocation.index("cpp-python.sh"):]
+    # The caller passes the text from the launcher's own path on: an assignment before it may
+    # say anything, the launcher's name included.
     modes = [mode for mode in ("--system", "--existing-env") if re.search(rf"\s{mode}(?=\s)", invocation)]
     uv_options = re.search(r"\s--uv-(?:python|env)(?=\s)", invocation) is not None
     return len(modes) < 2 and not (modes and uv_options)
+
+
+def _command_position(text: str, word: int) -> bool:
+    """Whether the word at `word` is where a command begins: nothing before it in its own
+    simple command but assignments, control words or an opening `$(`."""
+    start = max(text.rfind(delimiter, 0, word) for delimiter in ("\n", ";", "&", "|", "(")) + 1
+    before = text[start:word]
+    before = re.sub(r"[A-Za-z_]\w*=(?:\"[^\"\n]*\"|'[^'\n]*'|\S*)", "", before)
+    return not [token for token in before.replace("$", " ").split()
+                if token not in {"if", "elif", "then", "else", "while", "until", "do", "!"}]
 
 
 def scan(markdown: str, label: str) -> tuple[int, list[str]]:
@@ -299,7 +314,7 @@ def scan(markdown: str, label: str) -> tuple[int, list[str]]:
                 word -= 1
             if quoted_at(text, word):
                 continue  # displayed text (an echo, a message), not an execution
-            if launch.group("path") in LAUNCHER_PATHS and launcher_accepts(launch.group(0)):
+            if launch.group("path") in LAUNCHER_PATHS and launcher_accepts(text[launch.start("path"):launch.end()]):
                 launches += 1
             elif launch.group("path") in LAUNCHER_PATHS:
                 findings.append(
@@ -309,6 +324,11 @@ def scan(markdown: str, label: str) -> tuple[int, list[str]]:
                 findings.append(
                     f"{label}: block at line {line}: launcher called by an unrecognised path `{launch.group('path')}`")
         for empty in _EMPTY_LAUNCH.finditer(text):
+            word = empty.start()
+            while word > 0 and text[word - 1] not in " \t\n;&|(":
+                word -= 1  # back to where the command word begins, its own opening quote included
+            if quoted_at(text, word) or not _command_position(text, word):
+                continue  # displayed text or an argument, not an execution
             findings.append(
                 f"{label}: block at line {line}: the launcher is named with nothing to launch "
                 f"(`-c` without code, or `-m lib.` without a module): `{empty.group(0).strip()}`")
@@ -324,6 +344,38 @@ def scan(markdown: str, label: str) -> tuple[int, list[str]]:
     for line, span in prose_instructions(markdown):
         findings.append(f"{label}: line {line}: prose tells the reader to launch lib.* directly: `{span}`")
     return launches, findings
+
+
+def prose_launches(markdown: str) -> int:
+    """Launcher invocations written as inline code in prose. The fenced-block count cannot
+    see these, so they have their own inventory: one silently removed is as visible as one
+    turned back into a direct launch."""
+    marker, prose = "", []
+    for line in markdown.splitlines():
+        fence = _FENCE.match(line)
+        if fence and not marker:
+            marker = fence.group(1)
+        elif fence and marker and fence.group(1)[0] == marker[0] and len(fence.group(1)) >= len(marker):
+            marker = ""
+        elif not marker:
+            prose.append(line)
+    text = "\n".join(prose).replace("\\`", "  ")
+    count = 0
+    for match in _CODE_SPAN.finditer(text):
+        span = " ".join(match.group(1).split())
+        launch = _LAUNCH.match(span)
+        if launch and launch.group("path") in LAUNCHER_PATHS and launcher_accepts(span[launch.start("path"):]):
+            count += 1
+    return count
+
+
+#: Launcher invocations in prose code spans, per document (#2223).
+EXPECTED_PROSE_LAUNCHES: dict[str, int] = {
+    ".claude/commands/cicd/infra-pipeline.md": 1,
+    ".claude/commands/cicd/init.md": 4,
+    ".claude/commands/cicd/pipeline.md": 4,
+    ".claude/commands/project/init.md": 4,
+}
 
 
 def scoped_documents() -> list[Path]:
@@ -482,6 +534,11 @@ def test_scoped_documents_launch_only_through_the_launcher() -> None:
         findings.extend(found)
     assert findings == [], "direct lib.* launch in a scoped command document:\n" + "\n".join(findings)
     assert per_document == EXPECTED_LAUNCHES
+    in_prose = {
+        path.relative_to(ROOT).as_posix(): prose_launches(path.read_text(encoding="utf-8"))
+        for path in scoped_documents()
+    }
+    assert {rel: count for rel, count in in_prose.items() if count} == EXPECTED_PROSE_LAUNCHES
 
 
 def test_the_scan_is_red_on_the_documents_as_they_were_on_main() -> None:
@@ -546,6 +603,9 @@ def test_codex_mirrors_keep_the_launcher_line_and_bundle_the_launcher() -> None:
             per_skill[rel] = launches
     assert findings == []
     assert per_skill == {rel: count for rel, count in expected.items() if _codex_mirrors(sync, rel)}
+    # The generator's own configuration decided what was compared above, so the population is
+    # also pinned here: a family or document dropped from the mirror set changes this list.
+    assert sorted(rel for rel in expected if not _codex_mirrors(sync, rel)) == UNMIRRORED_LAUNCHING_DOCUMENTS
 
 
 @pytest.mark.skipif(shutil.which("bash") is None or shutil.which("uv") is None, reason="needs bash and uv")
@@ -679,6 +739,11 @@ def test_quoted_at_follows_the_shell_quoting_stack(text: str, position_of: str, 
 _ALLOWED_TOOLS = re.compile(r"^allowed-tools:(.*)$", re.MULTILINE)
 
 
+def _word_start(text: str, path_start: int) -> int:
+    """Where the command word begins: its own opening quote, if it has one."""
+    return path_start - (text[path_start - 1:path_start] in ('"', "'"))
+
+
 def test_documents_that_launch_and_declare_allowed_tools_permit_the_launcher() -> None:
     """A launcher line starts with the launcher's path, so `Bash(python3:*)` and
     `Bash(PYTHONPATH=*)` no longer match it. A document that restricts its tools
@@ -692,7 +757,10 @@ def test_documents_that_launch_and_declare_allowed_tools_permit_the_launcher() -
             continue
         checked.add(rel)
         tools = allowed_tools_value(declared.group(1))
-        used = {launch.group("path") for _, block in shell_text(text) for launch in _LAUNCH.finditer(block)}
+        used = {
+            launch.group("path") for _, block in shell_text(text) for launch in _LAUNCH.finditer(block)
+            if not quoted_at(block, _word_start(block, launch.start("path")))
+        }
         assert used, f"{rel}: declares allowed-tools and is expected to launch, but no launcher line was found"
         for path in used:
             assert f'Bash("{path}":*)' in allowed_tool_entries(tools), (
@@ -785,3 +853,65 @@ def test_an_escaped_backtick_does_not_pair_with_a_code_span() -> None:
 def test_a_multi_line_code_block_through_the_launcher_is_one_launch() -> None:
     body = "RESULT=$(\"$CPP_DIR/scripts/cpp-python.sh\" --system -c '\nimport json\nprint(1)\n' \"$CPP_DIR\")"
     assert scan(_doc(body), "block.md") == (1, [])
+
+
+@pytest.mark.parametrize("body", [
+    "\"$CPP_DIR/scripts/cpp-python.sh\" -c ''",
+    '"$CPP_DIR/scripts/cpp-python.sh" --system -c ""',
+    "OUT=$(\"$CPP_DIR/scripts/cpp-python.sh\" -c '' ) ; echo done",
+])
+def test_empty_code_is_nothing_to_launch(body: str) -> None:
+    launches, findings = scan(_doc(body), "empty.md")
+    assert launches == 0 and len(findings) == 1 and "nothing to launch" in findings[0], (launches, findings)
+
+
+def test_a_displayed_empty_launch_is_text_not_a_finding() -> None:
+    assert scan(_doc("echo 'cpp-python.sh -m lib.'"), "shown.md") == (0, [])
+
+
+def test_an_assignment_that_names_the_launcher_does_not_make_a_valid_launch_a_refusal() -> None:
+    body = ('NOTE="cpp-python.sh --system here" "$CPP_DIR/scripts/cpp-python.sh" '
+            "--uv-python 3.11 -m lib.cicd detect")
+    assert scan(_doc(body), "note.md") == (1, [])
+
+
+@pytest.mark.parametrize("body, findings", [
+    ('uv run git commit -m "lib.cicd: tidy"', 0),
+    ("uv run pytest -m lib.slow", 0),
+    ('uv run --project "$CPP_DIR" -m lib.cicd detect', 1),
+    ('uv run --project "$CPP_DIR" --module lib.cicd detect', 1),
+    ("uv run --no-project --python 3.11 -m lib.cpp_memory ping", 1),
+])
+def test_uv_module_form_is_uvs_own_flag_not_a_child_commands(body: str, findings: int) -> None:
+    launches, found = scan(_doc(body), "uv.md")
+    assert launches == 0 and len(found) == findings, found
+
+
+def test_prose_launches_are_counted_and_a_removed_one_is_visible() -> None:
+    line = 'Read it with `"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd provider --json`.\n'
+    assert prose_launches(line + line) == 2
+    assert prose_launches(line + "Read it with the provider command.\n") == 1
+    assert prose_launches("```bash\n\"$CPP_DIR/scripts/cpp-python.sh\" -m lib.cicd detect\n```\n") == 0
+    assert prose_launches("Use `\"$CPP_DIR/scripts/cpp-python.sh\" --system --existing-env -m lib.cicd x`.\n") == 0
+
+
+#: Launching documents the Codex generator does not mirror (its FAMILIES and EXCLUDE). Named
+#: here so that a change to that configuration cannot quietly shrink what the mirror test reads.
+UNMIRRORED_LAUNCHING_DOCUMENTS: list[str] = [
+    ".claude/commands/cpp/init.md",
+    ".claude/commands/cpp/status.md",
+]
+
+
+@requires_git
+def test_qwen_cpp_init_package_launches_only_through_the_launcher() -> None:
+    """Qwen packages /cpp:init. Its packaged text is scanned as built (#2223)."""
+    snapshot, commit = _snapshot()
+    text = _package_markdown(qwen_commands.build_commands(snapshot, commit, link_parser()), "cpp-init")
+    launches, findings = scan(text, "qwen/cpp-init")
+    assert findings == [], findings
+    assert launches == QWEN_CPP_INIT_LAUNCHES
+
+
+#: Launcher lines in the packaged Qwen /cpp:init (the source document has 5).
+QWEN_CPP_INIT_LAUNCHES = 5
