@@ -1789,11 +1789,11 @@
         420
       ],
       "candidate": [
-        "1fb87dd7a7a08d5eb6e64e5d6be039eb40e44472652b86753a3aabfa656c7bb7",
+        "90293aa45948b40d6ab33ee4ec20d82787c4c383970e547a3f3dd84b068a7bd5",
         420
       ],
-      "source_commit": "1c1c345d6b5c19abbdbf0d45a48404c378e9c6ae",
-      "reason": "issue #2213: update self-bundled codex-skill-sync.py mirrors on origin/main 30eeba53"
+      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
+      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1822,11 +1822,11 @@
         493
       ],
       "candidate": [
-        "197fb87d9fcaaabc05a86fecdb7a6ce78147f674cba4b53207fcee0f7c1f9fba",
+        "f459e5f68226ee88104cdd9693ca4ce12277a05abc9326d43b22c0da6b5003cd",
         493
       ],
-      "source_commit": "1c1c345d6b5c19abbdbf0d45a48404c378e9c6ae",
-      "reason": "issue #2213: update self-bundled codex-skill-sync.py mirrors on origin/main 30eeba53"
+      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
+      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
     },
     "flow-auto/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -1921,11 +1921,11 @@
     "flow-auto/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
       "candidate": [
-        "e0a527ceee631b331acacfdca860a756f646046e964f5847771b5986fbd36d4f",
+        "c32c4fc3ea74ba763e7711ae382a163cd0e683aa6819c37bd0787b704d183e95",
         493
       ],
-      "source_commit": "b89f9e10d018a3d4126f3232c346c4903af9aa29",
-      "reason": "Issue #2051 changes the merge helper and coordinator bundled by flow-auto and flow-merge. Checksums come from the same Make build."
+      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
+      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
     },
     "flow-auto/scripts/gh-pr-merge.sh": {
       "baseline": [
@@ -2167,38 +2167,38 @@
     "flow-doctor/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "897ff0b51205c26176cae315e82665a62fc8234f00d1cf3d099db42c96d16331",
+        "b2718a7ef744d6207745fd040b169bbbe51ba5b7b443c95bd22d5ad2b0704add",
         420
       ],
-      "source_commit": "87f6b35481ba2233280a1ea23e44ad10d7029a75",
-      "reason": "Issue #2188 pass 1 fix: refresh lib/agy_run.py and lib/agy_run.MANIFEST.sha256 mirrors"
+      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
+      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
     },
     "flow-doctor/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "116865f6b8cc95fbbc55f660b8e9f3b5e3a835b33d113023f94d3f225ad8f990",
+        "dad9d46a307ad60818c89feb7170e4d1ea47ce30b4f2c127d9c1ebc5a28d29a8",
         420
       ],
-      "source_commit": "87f6b35481ba2233280a1ea23e44ad10d7029a75",
-      "reason": "Issue #2188 pass 1 fix: refresh lib/agy_run.py and lib/agy_run.MANIFEST.sha256 mirrors"
+      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
+      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
     },
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "8995c4d79999a827ac8ed1f84f37ad99c92b1bfd4810c533431b1e072289fc0e",
+        "cf55dbff7f778b43fa9d0a43e7639c0778157412626c94c44cd02a91f6cd553d",
         420
       ],
-      "source_commit": "345bc20df2a4a666302c405386f3d0d6f082f0a2",
-      "reason": "#2211 claude-run source fingerprint bound to what the review owns (lib/claude_run.py and its manifest); checksum rows derive from the same Make build."
+      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
+      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
     },
     "flow-doctor/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "15a7f6a06f9fa045e12db886bf04d0b3aa71726eecebfe51273c7a5c231b7dc2",
+        "6c80cd90089270da0bbd529c085b6e99527f1ee9e4a4e7b4ba4471fda31f98ca",
         420
       ],
-      "source_commit": "345bc20df2a4a666302c405386f3d0d6f082f0a2",
-      "reason": "#2211 claude-run source fingerprint bound to what the review owns (lib/claude_run.py and its manifest); checksum rows derive from the same Make build."
+      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
+      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2539,11 +2539,11 @@
         420
       ],
       "candidate": [
-        "6d74e2fbacaf6af0dafd00cd0d10469f2a7a90e2d94848017f300933359839f5",
+        "17abacb346f3f500c5e09adea7eda81f741d25015ce12e7e3ff4ae5aee4b29f8",
         420
       ],
-      "source_commit": "1c1c345d6b5c19abbdbf0d45a48404c378e9c6ae",
-      "reason": "issue #2213: update self-bundled codex-skill-sync.py mirrors on origin/main 30eeba53"
+      "source_commit": "80355f5c76176b36a65bf4cae979ba2db1f5737d",
+      "reason": "Approved #2192/#2206 gate-tmp.sh sizing and python3 -I isolation mirrored into Codex skills after merging origin/main (499b9f8c, #2205 + #2148); checksum rows derived from a fresh umask 022 clone Make build."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2551,11 +2551,11 @@
         493
       ],
       "candidate": [
-        "197fb87d9fcaaabc05a86fecdb7a6ce78147f674cba4b53207fcee0f7c1f9fba",
+        "f459e5f68226ee88104cdd9693ca4ce12277a05abc9326d43b22c0da6b5003cd",
         493
       ],
-      "source_commit": "1c1c345d6b5c19abbdbf0d45a48404c378e9c6ae",
-      "reason": "issue #2213: update self-bundled codex-skill-sync.py mirrors on origin/main 30eeba53"
+      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
+      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
     },
     "flow-finish/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2716,11 +2716,11 @@
         420
       ],
       "candidate": [
-        "f2cdc1edf79cfc8712905a2ac2b4b193d5b89ef208833b7957ce71400b7d9714",
+        "2ece3695f673bbc314741e67a46f63e2ffe27cc6e372b3067b764a4f8bba1865",
         420
       ],
-      "source_commit": "80355f5c76176b36a65bf4cae979ba2db1f5737d",
-      "reason": "Approved #2192/#2206 gate-tmp.sh sizing and python3 -I isolation mirrored into Codex skills after merging origin/main (499b9f8c, #2205 + #2148); checksum rows derived from a fresh umask 022 clone Make build."
+      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
+      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2779,11 +2779,11 @@
     "flow-merge/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
       "candidate": [
-        "e0a527ceee631b331acacfdca860a756f646046e964f5847771b5986fbd36d4f",
+        "c32c4fc3ea74ba763e7711ae382a163cd0e683aa6819c37bd0787b704d183e95",
         493
       ],
-      "source_commit": "b89f9e10d018a3d4126f3232c346c4903af9aa29",
-      "reason": "Issue #2051 changes the merge helper and coordinator bundled by flow-auto and flow-merge. Checksums come from the same Make build."
+      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
+      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
     },
     "flow-merge/scripts/gh-pr-merge.sh": {
       "baseline": [
@@ -2872,38 +2872,38 @@
     "flow-repair/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "897ff0b51205c26176cae315e82665a62fc8234f00d1cf3d099db42c96d16331",
+        "b2718a7ef744d6207745fd040b169bbbe51ba5b7b443c95bd22d5ad2b0704add",
         420
       ],
-      "source_commit": "87f6b35481ba2233280a1ea23e44ad10d7029a75",
-      "reason": "Issue #2188 pass 1 fix: refresh lib/agy_run.py and lib/agy_run.MANIFEST.sha256 mirrors"
+      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
+      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
     },
     "flow-repair/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "116865f6b8cc95fbbc55f660b8e9f3b5e3a835b33d113023f94d3f225ad8f990",
+        "dad9d46a307ad60818c89feb7170e4d1ea47ce30b4f2c127d9c1ebc5a28d29a8",
         420
       ],
-      "source_commit": "87f6b35481ba2233280a1ea23e44ad10d7029a75",
-      "reason": "Issue #2188 pass 1 fix: refresh lib/agy_run.py and lib/agy_run.MANIFEST.sha256 mirrors"
+      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
+      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
     },
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "8995c4d79999a827ac8ed1f84f37ad99c92b1bfd4810c533431b1e072289fc0e",
+        "cf55dbff7f778b43fa9d0a43e7639c0778157412626c94c44cd02a91f6cd553d",
         420
       ],
-      "source_commit": "345bc20df2a4a666302c405386f3d0d6f082f0a2",
-      "reason": "#2211 claude-run source fingerprint bound to what the review owns (lib/claude_run.py and its manifest); checksum rows derive from the same Make build."
+      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
+      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
     },
     "flow-repair/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "15a7f6a06f9fa045e12db886bf04d0b3aa71726eecebfe51273c7a5c231b7dc2",
+        "6c80cd90089270da0bbd529c085b6e99527f1ee9e4a4e7b4ba4471fda31f98ca",
         420
       ],
-      "source_commit": "345bc20df2a4a666302c405386f3d0d6f082f0a2",
-      "reason": "#2211 claude-run source fingerprint bound to what the review owns (lib/claude_run.py and its manifest); checksum rows derive from the same Make build."
+      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
+      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
