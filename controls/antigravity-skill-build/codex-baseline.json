@@ -2167,20 +2167,20 @@
     "flow-doctor/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "226c9c39402f5f3652c0c71e82df82cfc48b8f212e964d44e8068afea20b38d5",
+        "da1d94098dc225bbc1c1e7f9726159630b1abfb16974d4baa05d1a29e977bb49",
         420
       ],
-      "source_commit": "03061508bfdcc77ae0134fc9bb6c3525bf7fd4dc",
-      "reason": "issue #2196: agy_run source fingerprint scoping after merging origin/main (75a689cb)"
+      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
+      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
     },
     "flow-doctor/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "e84d492574b09d16d52d1221174b533526fff82b1965f7c46684dc03dda9fc44",
+        "488927c91f8a301c29b873e4a533838b84693b852c8e17634ce6c3731c36aff0",
         420
       ],
-      "source_commit": "03061508bfdcc77ae0134fc9bb6c3525bf7fd4dc",
-      "reason": "issue #2196: agy_run source fingerprint scoping after merging origin/main (75a689cb)"
+      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
+      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
     },
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
@@ -2872,20 +2872,20 @@
     "flow-repair/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "226c9c39402f5f3652c0c71e82df82cfc48b8f212e964d44e8068afea20b38d5",
+        "da1d94098dc225bbc1c1e7f9726159630b1abfb16974d4baa05d1a29e977bb49",
         420
       ],
-      "source_commit": "03061508bfdcc77ae0134fc9bb6c3525bf7fd4dc",
-      "reason": "issue #2196: agy_run source fingerprint scoping after merging origin/main (75a689cb)"
+      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
+      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
     },
     "flow-repair/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "e84d492574b09d16d52d1221174b533526fff82b1965f7c46684dc03dda9fc44",
+        "488927c91f8a301c29b873e4a533838b84693b852c8e17634ce6c3731c36aff0",
         420
       ],
-      "source_commit": "03061508bfdcc77ae0134fc9bb6c3525bf7fd4dc",
-      "reason": "issue #2196: agy_run source fingerprint scoping after merging origin/main (75a689cb)"
+      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
+      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
     },
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
