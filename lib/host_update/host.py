@@ -53,11 +53,11 @@ class LegacyMigrationRequired(AdapterError):
         remedy = "review the named packages; scoped adoption retains recoverable backups"
         if mode_only_set:
             if mode_only_set == set(stale):
-                mode_note = "permissions/mode-only difference (file bytes match, file modes differ)"
+                mode_note = "permissions/mode-only difference (file bytes match, file or directory permissions differ)"
             else:
                 mode_note = (
                     f"permissions/mode-only difference on {len(mode_only_set)}/{len(stale)} package(s)"
-                    " (file bytes match, file modes differ)"
+                    " (file bytes match, file or directory permissions differ)"
                 )
             remedy = f"{mode_note}; {remedy}"
             if harness == "codex" and allow_reinstall_hint and mode_only_set == set(stale) and not unexpected:
@@ -306,13 +306,17 @@ class CopyAdapter:
                                    "members": {p: {"sha256": m.sha256, "mode": m.mode}
                                                for p, m in package.members.items()}}
             if stale or unexpected:
+                try:
+                    is_default_home = self.home.resolve() == Path.home().resolve()
+                except OSError:
+                    is_default_home = False
                 raise LegacyMigrationRequired(
                     self.harness,
                     stale,
                     unexpected,
                     built,
                     mode_only=mode_only,
-                    allow_reinstall_hint=(not request.adopt_paths and not records),
+                    allow_reinstall_hint=(is_default_home and not request.adopt_paths and not records),
                 )
             own = document["adapters"].setdefault(self.harness, {})
             own.update(additions)

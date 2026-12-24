@@ -61,19 +61,21 @@ def test_same_inputs_two_generators_and_changed_transform(tmp_path, monkeypatch,
     # current candidate pointed directly at ROOT under the parameterized mask.
     git_exec_modes: dict[str, bool] = {}
     if (ROOT / ".git").exists() and shutil.which("git") is not None:
+        from lib.disposable_git import isolated_git_environment
+
         listed = subprocess.run(
             ["git", "-c", "core.fsmonitor=false", "-c", f"safe.directory={ROOT}",
              "-C", str(ROOT), "ls-files", "-s", "-z", "--", "scripts"],
-            capture_output=True, text=True, check=False,
+            env=isolated_git_environment(), capture_output=True, check=False,
         )
         if listed.returncode == 0:
-            for entry in listed.stdout.split("\0"):
-                if not entry or "\t" not in entry:
+            for entry in listed.stdout.split(b"\0"):
+                if not entry or b"\t" not in entry:
                     continue
-                meta, rel = entry.split("\t", 1)
-                parts = meta.split()
-                if len(parts) >= 3 and parts[2] == "0":
-                    git_exec_modes[rel] = parts[0] == "100755"
+                meta_b, rel_b = entry.split(b"\t", 1)
+                parts_b = meta_b.split()
+                if len(parts_b) >= 3 and parts_b[2] == b"0":
+                    git_exec_modes[os.fsdecode(rel_b)] = parts_b[0] == b"100755"
     pinned_scripts = tmp_path / "pinned-scripts"
     shutil.copytree(ROOT / "scripts", pinned_scripts, symlinks=True)
     for item in pinned_scripts.rglob("*"):

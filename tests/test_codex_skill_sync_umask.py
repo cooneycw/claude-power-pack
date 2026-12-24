@@ -722,9 +722,11 @@ def test_write_index_100644_overrides_0777_and_missing_git_falls_back(tmp_path: 
     assert stat.S_IMODE((out_with_git / "flow-demo/scripts/data.py").lstat().st_mode) == 0o644
     assert stat.S_IMODE((out_with_git / "flow-demo/scripts/run.sh").lstat().st_mode) == 0o755
 
-    # Indexed repo with git absent from PATH: falls back to st_mode & 0o111, normalized.
-    (repo / "scripts/data.py").chmod(0o664)
-    (repo / "scripts/run.sh").chmod(0o775)
+    # Indexed repo with git absent from PATH: keep working-tree exec bits
+    # OPPOSITE to git index (data.py=0777 vs index 100644; run.sh=0664 vs index
+    # 100755) so fallback output provably diverges from index lookup.
+    (repo / "scripts/data.py").chmod(0o777)
+    (repo / "scripts/run.sh").chmod(0o664)
     out_no_git = tmp_path / "out-no-git"
     env_no_git = isolated_host_update_env(HOME=str(tmp_path / "home"), PATH="")
     res_no_git = subprocess.run(
@@ -744,8 +746,8 @@ def test_write_index_100644_overrides_0777_and_missing_git_falls_back(tmp_path: 
         timeout=60,
     )
     assert res_no_git.returncode == 0, res_no_git.stdout + res_no_git.stderr
-    assert stat.S_IMODE((out_no_git / "flow-demo/scripts/data.py").lstat().st_mode) == 0o644
-    assert stat.S_IMODE((out_no_git / "flow-demo/scripts/run.sh").lstat().st_mode) == 0o755
+    assert stat.S_IMODE((out_no_git / "flow-demo/scripts/data.py").lstat().st_mode) == 0o755
+    assert stat.S_IMODE((out_no_git / "flow-demo/scripts/run.sh").lstat().st_mode) == 0o644
 
 
 def test_write_works_in_linked_worktree_and_shallow_clone(tmp_path: Path) -> None:
@@ -804,16 +806,22 @@ def test_install_merge_preserves_existing_0700_dir_and_normalizes_symlinked_reso
         timeout=60,
     ).returncode == 0
 
-    # Pre-existing unmanaged 0700 personal skill with a destination-only 0644 file.
+    # Pre-existing unmanaged 0700 personal skill with a destination-only 0644 file
+    # and a destination-only 0770 shared directory (must stay untouched).
     existing = home / ".codex/skills/personal-merge"
     existing.mkdir(parents=True)
     (existing / "SKILL.md").write_text("---\nname: personal-merge\ndescription: existing\n---\nMine.\n")
     dest_only = existing / "dest-only.txt"
     dest_only.write_text("private by parent 0700\n")
     dest_only.chmod(0o644)
+    dest_shared = existing / "team-shared"
+    dest_shared.mkdir()
+    dest_shared.chmod(0o770)
+    dest_shared_before = (stat.S_IMODE(dest_shared.lstat().st_mode), dest_shared.lstat().st_ino)
     existing.chmod(0o700)
 
-    # Source unmanaged 0755 skill containing a symlinked resource directory with a 0664 file.
+    # Source unmanaged 0755 skill containing TWO sibling symlinks to the same
+    # resource directory carrying a 0664 file.
     external_res = tmp_path / "external-res"
     external_res.mkdir()
     res_file = external_res / "guide.txt"
@@ -822,7 +830,8 @@ def test_install_merge_preserves_existing_0700_dir_and_normalizes_symlinked_reso
     src_skill = out / "personal-merge"
     src_skill.mkdir()
     (src_skill / "SKILL.md").write_text("---\nname: personal-merge\ndescription: updated\n---\nMine.\n")
-    (src_skill / "resources").symlink_to(external_res)
+    (src_skill / "resources-a").symlink_to(external_res)
+    (src_skill / "resources-b").symlink_to(external_res)
     src_skill.chmod(0o755)
 
     res = subprocess.run(
@@ -837,9 +846,13 @@ def test_install_merge_preserves_existing_0700_dir_and_normalizes_symlinked_reso
     assert res.returncode == 0, res.stdout + res.stderr
     assert stat.S_IMODE(existing.lstat().st_mode) == 0o700, "merge must not widen existing 0700 dest dir"
     assert (existing / "dest-only.txt").read_text() == "private by parent 0700\n"
-    copied = existing / "resources/guide.txt"
-    assert copied.is_file()
-    assert (stat.S_IMODE(copied.lstat().st_mode) & 0o022) == 0, "symlinked resource file must be normalized"
+    assert (stat.S_IMODE(dest_shared.lstat().st_mode), dest_shared.lstat().st_ino) == dest_shared_before, (
+        "merge must not alter unrelated destination-only 0770 directory"
+    )
+    for alias in ("resources-a", "resources-b"):
+        copied = existing / alias / "guide.txt"
+        assert copied.is_file(), f"missing copied resource {alias}"
+        assert (stat.S_IMODE(copied.lstat().st_mode) & 0o022) == 0, f"{alias}/guide.txt must be normalized"
 
 
 def test_legacy_dir_only_drift_and_adopt_subset_suppresses_reinstall_hint(
@@ -892,6 +905,33 @@ def test_legacy_dir_only_drift_and_adopt_subset_suppresses_reinstall_hint(
     assert len(codex_dir_row["after"]["conflicts"]) == 1
     assert codex_dir_row["after"]["conflicts"][0]["package"] == "flow-auto"
     assert "permission" in codex_dir_row["after"]["conflicts"][0]["reason"].lower()
+    assert "file modes differ" not in codex_dir_row["remedy"].lower(), codex_dir_row["remedy"]
+    assert "directory" in codex_dir_row["remedy"].lower(), codex_dir_row["remedy"]
+
+    # 1b. Explicit --home distinct from ambient HOME must suppress default --install hint.
+    other_home = tmp_path / "other-home"
+    other_home.mkdir()
+    other_home_run = subprocess.run(
+        [
+            sys.executable,
+            str(clone / "scripts/cpp-host-update.py"),
+            "refresh",
+            "--source-root",
+            str(clone),
+            "--home",
+            str(home),
+            "--json",
+        ],
+        cwd=tmp_path,
+        env=isolated_host_update_env(HOME=str(other_home), defer_surfaces=""),
+        capture_output=True,
+        text=True,
+        umask=0o002,
+        timeout=120,
+    )
+    assert other_home_run.returncode == 4, other_home_run.stdout + other_home_run.stderr
+    codex_other = next(r for r in json.loads(other_home_run.stdout)["results"] if r["harness"] == "codex")
+    assert "codex-skill-sync.py --install" not in codex_other["remedy"], codex_other["remedy"]
 
     # 2. Byte-edited package passed to --adopt alongside unrequested mode-only package:
     #    must NOT recommend unrestricted codex-skill-sync.py --install.
@@ -921,5 +961,106 @@ def test_legacy_dir_only_drift_and_adopt_subset_suppresses_reinstall_hint(
     codex_subset = next(r for r in json.loads(subset.stdout)["results"] if r["harness"] == "codex")
     assert "codex-skill-sync.py --install" not in codex_subset["remedy"], codex_subset["remedy"]
     assert "--adopt codex:flow-auto" in codex_subset["remedy"], codex_subset["remedy"]
+
+
+def test_write_queries_git_index_once_and_tolerates_non_utf8_sibling(tmp_path: Path) -> None:
+    """One git ls-files call per --write even with multiple bundled scripts and non-UTF-8 siblings."""
+    repo = _make_minimal_codex_repo(tmp_path / "repo", init_git=True, working_umask=0o002)
+    # Add a second executable script and a non-UTF-8 sibling tracked under scripts/.
+    second = repo / "scripts/second.sh"
+    second.write_text("#!/bin/sh\necho two\n", encoding="utf-8")
+    second.chmod(0o755)
+    bad_path = os.fsencode(repo / "scripts") + b"/bad-\xff-sibling.txt"
+    with open(bad_path, "wb") as fh:
+        fh.write(b"non-utf8 sibling\n")
+    (repo / ".claude/commands/flow/demo.md").write_text(
+        "---\ndescription: Demo umask skill\n---\n"
+        "# Flow Demo\n\n"
+        "Run `scripts/run.sh`, `scripts/second.sh`, and read `scripts/data.py`.\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "add second exec and non-utf8 sibling")
+    (repo / "scripts/run.sh").chmod(0o664)
+    (repo / "scripts/second.sh").chmod(0o664)
+
+    real_git = shutil.which("git")
+    assert real_git is not None
+    log_file = tmp_path / "git-calls.log"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    git_wrapper = bin_dir / "git"
+    git_wrapper.write_text(
+        f"#!/bin/sh\necho \"$*\" >> {str(log_file)!r}\nexec {real_git!r} \"$@\"\n",
+        encoding="utf-8",
+    )
+    git_wrapper.chmod(0o755)
+
+    out = tmp_path / "out"
+    env = isolated_host_update_env(HOME=str(tmp_path / "home"), PATH=f"{bin_dir}:{os.environ.get('PATH', '')}")
+    res = subprocess.run(
+        [sys.executable, str(repo / "scripts/codex-skill-sync.py"), "--write", "--output-root", str(out), "flow"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        umask=0o002,
+        timeout=60,
+    )
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert stat.S_IMODE((out / "flow-demo/scripts/run.sh").lstat().st_mode) == 0o755
+    assert stat.S_IMODE((out / "flow-demo/scripts/second.sh").lstat().st_mode) == 0o755
+    assert stat.S_IMODE((out / "flow-demo/scripts/data.py").lstat().st_mode) == 0o644
+    calls = [line for line in log_file.read_text(encoding="utf-8").splitlines() if "ls-files" in line]
+    assert len(calls) == 1, f"expected 1 git ls-files call per --write, got {len(calls)}: {calls}"
+
+
+def test_write_repair_never_chmods_through_symlinked_intermediate_dir(tmp_path: Path) -> None:
+    """Mode repair must never follow a symlinked intermediate directory to chmod external files."""
+    repo = _make_minimal_codex_repo(tmp_path / "repo", init_git=True, working_umask=0o002)
+    out = tmp_path / "out"
+    env = isolated_host_update_env(HOME=str(tmp_path / "home"))
+    cmd = [sys.executable, str(repo / "scripts/codex-skill-sync.py"), "--write", "--output-root", str(out), "flow"]
+    assert subprocess.run(cmd, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60).returncode == 0
+
+    # Replace out/flow-demo/scripts with a symlink to an external directory
+    # containing byte-identical files at 0o664.
+    outside = tmp_path / "outside-scripts"
+    shutil.move(str(out / "flow-demo/scripts"), str(outside))
+    (outside / "run.sh").chmod(0o664)
+    before_bytes = (outside / "run.sh").read_bytes()
+    (out / "flow-demo/scripts").symlink_to(outside)
+
+    second = subprocess.run(cmd, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60)
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert (outside / "run.sh").read_bytes() == before_bytes
+    assert stat.S_IMODE((outside / "run.sh").lstat().st_mode) == 0o664, (
+        "mode repair must not chmod through a symlinked intermediate directory"
+    )
+    assert "symlink" in second.stderr.lower(), second.stderr
+
+
+def test_normalize_propagates_unreadable_directory_walk_error(tmp_path: Path) -> None:
+    """Normalization must fail loudly instead of silently skipping an unreadable subtree."""
+    if os.geteuid() == 0:
+        pytest.skip("uid 0 bypasses 0000 directory permissions")
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("codex_skill_sync_walk_err", ROOT / "scripts/codex-skill-sync.py")
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    tree = tmp_path / "skill"
+    blocked = tree / "blocked"
+    blocked.mkdir(parents=True)
+    (blocked / "secret.txt").write_text("x\n", encoding="utf-8")
+    blocked.chmod(0o000)
+    try:
+        with pytest.raises(PermissionError):
+            mod._normalize_codex_skill_modes(tree, managed=True)
+    finally:
+        blocked.chmod(0o755)
+
 
 

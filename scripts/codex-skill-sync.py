@@ -2242,7 +2242,6 @@ def _normalize_codex_skill_modes(
     *,
     outputs: dict[str, dict[str, str]] | None = None,
     managed: bool | None = None,
-    src_filter: Path | None = None,
     single_rel: str | None = None,
     root_only: bool = False,
     private_root: bool = False,
@@ -2256,7 +2255,7 @@ def _normalize_codex_skill_modes(
     Owner approved narrow amendment (2026-12-24): 0o644 regular files, 0o755
     executables and directories (preserving restrictive modes on unmanaged user
     skills), deriving executability from the git index (100755) when available
-    and falling back to st_mode & 0o111.
+    and falling back to st_mode & 0o111. Never follows symlinks (lstat + O_NOFOLLOW).
     """
     import stat
     import subprocess
@@ -2268,13 +2267,111 @@ def _normalize_codex_skill_modes(
         "GIT_SUPER_PREFIX", "GIT_PREFIX",
     )
 
-    def ensure_dir(path: Path, *, strip_only: bool = False, mode: int = dir_mode) -> None:
-        if path.is_symlink() or not path.is_dir():
-            return
-        current = stat.S_IMODE(path.lstat().st_mode)
-        target = (current & ~0o022) if strip_only else mode
-        if current != target:
-            os.chmod(path, target)
+    def raise_walk_error(exc: OSError) -> None:
+        raise exc
+
+    def safe_fchmod(path: Path, *, is_dir: bool, strip_only: bool = False, mode: int = dir_mode) -> None:
+        flags = os.O_RDONLY | os.O_NOFOLLOW | (os.O_DIRECTORY if is_dir else os.O_NONBLOCK)
+        try:
+            fd = os.open(path, flags)
+        except OSError as exc:
+            if exc.errno in (errno.ELOOP, errno.ENOTDIR, errno.ENOENT):
+                if exc.errno == errno.ELOOP or path.is_symlink():
+                    print(f"codex-skill-sync: WARNING skipped symlinked path: {path}", file=sys.stderr)
+                return
+            raise
+        try:
+            st = os.fstat(fd)
+            if is_dir and not stat.S_ISDIR(st.st_mode):
+                return
+            if not is_dir and not stat.S_ISREG(st.st_mode):
+                return
+            current = stat.S_IMODE(st.st_mode)
+            target = (current & ~0o022) if strip_only else mode
+            if current != target:
+                os.fchmod(fd, target)
+        finally:
+            os.close(fd)
+
+    def safe_chmod_rel(
+        base: Path,
+        rel_parts: tuple[str, ...],
+        *,
+        is_dir: bool,
+        target: int | None = None,
+        rel_for_mode: str | None = None,
+        git_modes: dict[str, bool] | None = None,
+    ) -> None:
+        dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        try:
+            dir_fd = os.open(base, dir_flags)
+        except OSError as exc:
+            is_link = exc.errno == errno.ELOOP or base.is_symlink()
+            if exc.errno in (errno.ELOOP, errno.ENOTDIR) and is_link:
+                print(
+                    f"codex-skill-sync: WARNING skipped symlinked root: {base}",
+                    file=sys.stderr,
+                )
+                return
+            raise
+        try:
+            rel_label = "/".join(rel_parts)
+            parents = rel_parts if is_dir else rel_parts[:-1]
+            for part in parents:
+                try:
+                    nxt = os.open(part, dir_flags, dir_fd=dir_fd)
+                except OSError as exc:
+                    if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                        try:
+                            is_link = stat.S_ISLNK(os.lstat(part, dir_fd=dir_fd).st_mode)
+                        except OSError:
+                            is_link = exc.errno == errno.ELOOP
+                        if is_link:
+                            print(
+                                "codex-skill-sync: WARNING skipped symlinked"
+                                f" path under {base}: {rel_label}",
+                                file=sys.stderr,
+                            )
+                        return
+                    if exc.errno == errno.ENOENT:
+                        return
+                    raise
+                os.close(dir_fd)
+                dir_fd = nxt
+            if is_dir:
+                st = os.fstat(dir_fd)
+                wanted = dir_mode if target is None else target
+                if stat.S_ISDIR(st.st_mode) and stat.S_IMODE(st.st_mode) != wanted:
+                    os.fchmod(dir_fd, wanted)
+                return
+            leaf_flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+            try:
+                leaf_fd = os.open(rel_parts[-1], leaf_flags, dir_fd=dir_fd)
+            except OSError as exc:
+                if exc.errno == errno.ELOOP:
+                    print(
+                        f"codex-skill-sync: WARNING skipped symlinked path under {base}: {rel_label}",
+                        file=sys.stderr,
+                    )
+                    return
+                if exc.errno == errno.ENOENT:
+                    return
+                raise
+            try:
+                st = os.fstat(leaf_fd)
+                if not stat.S_ISREG(st.st_mode):
+                    return
+                current = stat.S_IMODE(st.st_mode)
+                if rel_for_mode is not None:
+                    wanted = expected_mode(rel_for_mode, current, True, git_modes or {})
+                else:
+                    wanted = file_mode if target is None else target
+                if current != wanted:
+                    os.fchmod(leaf_fd, wanted)
+            finally:
+                os.close(leaf_fd)
+        finally:
+            os.close(dir_fd)
 
     def missing_ancestors(path: Path) -> list[Path]:
         missing: list[Path] = []
@@ -2285,68 +2382,6 @@ def _normalize_codex_skill_modes(
                 break
             cur = cur.parent
         return missing
-
-    @contextlib.contextmanager
-    def safe_umask() -> Iterator[None]:
-        old = os.umask(0o022)
-        os.umask(old | 0o022)
-        try:
-            yield
-        finally:
-            os.umask(old)
-
-    if wrap_write is not None:
-        @functools.wraps(wrap_write)
-        def _wrapped_write(selected: list[str]) -> int:
-            missing = missing_ancestors(OUTPUT_ROOT)
-            with safe_umask():
-                try:
-                    return wrap_write(selected)
-                finally:
-                    for anc in missing:
-                        ensure_dir(anc, strip_only=True)
-        return _wrapped_write
-
-    if wrap_install is not None:
-        @functools.wraps(wrap_install)
-        def _wrapped_install() -> int:
-            dest_root = install_dest_root()
-            missing = missing_ancestors(dest_root)
-            with safe_umask():
-                try:
-                    return wrap_install()
-                finally:
-                    for anc in missing:
-                        ensure_dir(anc, strip_only=True)
-        return _wrapped_install
-
-    if wrap_install_one is not None:
-        @functools.wraps(wrap_install_one)
-        def _wrapped_install_one(src: Path, dest: Path, staging: Path, can_rename: bool) -> str | None:
-            saved_dirs: dict[Path, int] = {}
-            if (
-                dest.exists()
-                and not (dest.is_dir() and is_managed(dest))
-                and not dest.is_symlink()
-                and dest.is_dir()
-            ):
-                saved_dirs[dest] = stat.S_IMODE(dest.lstat().st_mode)
-                for dirpath, dirnames, _ in os.walk(dest):
-                    base = Path(dirpath)
-                    for name in dirnames:
-                        sub = base / name
-                        if not sub.is_symlink() and sub.is_dir():
-                            saved_dirs[sub] = stat.S_IMODE(sub.lstat().st_mode)
-            try:
-                return wrap_install_one(src, dest, staging, can_rename)
-            finally:
-                for sub, old_mode in saved_dirs.items():
-                    if not sub.is_symlink() and sub.is_dir():
-                        cur = stat.S_IMODE(sub.lstat().st_mode)
-                        wanted = cur & (old_mode & ~0o022)
-                        if cur != wanted:
-                            os.chmod(sub, wanted)
-        return _wrapped_install_one
 
     def git_script_exec_modes() -> dict[str, bool]:
         try:
@@ -2364,34 +2399,47 @@ def _normalize_codex_skill_modes(
                     "-c", f"safe.directory={REPO_ROOT}",
                     "-C", str(REPO_ROOT), "ls-files", "-s", "-z", "--", "scripts",
                 ],
-                env=env, capture_output=True, text=True, timeout=15, check=False,
+                env=env, capture_output=True, timeout=15, check=False,
             )
         except (OSError, subprocess.SubprocessError):
             return {}
         if result.returncode != 0:
             return {}
         modes: dict[str, bool] = {}
-        for entry in result.stdout.split("\0"):
-            if not entry or "\t" not in entry:
+        for entry in result.stdout.split(b"\0"):
+            if not entry or b"\t" not in entry:
                 continue
-            meta, path = entry.split("\t", 1)
-            parts = meta.split()
-            if len(parts) < 3 or parts[2] != "0":
+            meta_b, path_b = entry.split(b"\t", 1)
+            parts_b = meta_b.split()
+            if len(parts_b) < 3 or parts_b[2] != b"0":
                 continue
-            modes[path] = parts[0] == "100755"
+            modes[os.fsdecode(path_b)] = parts_b[0] == b"100755"
         return modes
 
-    git_modes_cache: list[dict[str, bool]] = []
+    @contextlib.contextmanager
+    def operation_scope() -> Iterator[None]:
+        old = os.umask(0o022)
+        os.umask(old | 0o022)
+        stack = getattr(_normalize_codex_skill_modes, "_git_mode_stack", None)
+        if stack is None:
+            stack = []
+            _normalize_codex_skill_modes._git_mode_stack = stack  # type: ignore[attr-defined]
+        stack.append(git_script_exec_modes())
+        try:
+            yield
+        finally:
+            stack.pop()
+            os.umask(old)
 
     def get_git_modes() -> dict[str, bool]:
-        if not git_modes_cache:
-            git_modes_cache.append(git_script_exec_modes())
-        return git_modes_cache[0]
+        stack = getattr(_normalize_codex_skill_modes, "_git_mode_stack", None)
+        if stack:
+            return stack[-1]
+        return git_script_exec_modes()
 
-    def expected_mode(rel: str, current: int, is_cpp: bool) -> int:
+    def expected_mode(rel: str, current: int, is_cpp: bool, git_modes: dict[str, bool]) -> int:
         is_script = rel.startswith("scripts/") and Path(rel).name != MANIFEST_NAME
         if is_cpp and is_script:
-            git_modes = get_git_modes()
             if rel in git_modes:
                 return exec_mode if git_modes[rel] else file_mode
             src_script = SCRIPTS_ROOT / Path(rel).name
@@ -2405,83 +2453,120 @@ def _normalize_codex_skill_modes(
             return file_mode
         return current & ~0o022
 
+    if wrap_write is not None:
+        @functools.wraps(wrap_write)
+        def _wrapped_write(selected: list[str]) -> int:
+            missing = missing_ancestors(OUTPUT_ROOT)
+            with operation_scope():
+                try:
+                    return wrap_write(selected)
+                finally:
+                    for anc in missing:
+                        safe_fchmod(anc, is_dir=True, strip_only=True)
+        return _wrapped_write
+
+    if wrap_install is not None:
+        @functools.wraps(wrap_install)
+        def _wrapped_install() -> int:
+            dest_root = install_dest_root()
+            missing = missing_ancestors(dest_root)
+            with operation_scope():
+                try:
+                    return wrap_install()
+                finally:
+                    for anc in missing:
+                        safe_fchmod(anc, is_dir=True, strip_only=True)
+        return _wrapped_install
+
+    if wrap_install_one is not None:
+        @functools.wraps(wrap_install_one)
+        def _wrapped_install_one(src: Path, dest: Path, staging: Path, can_rename: bool) -> str | None:
+            is_merge = dest.exists() and not (dest.is_dir() and is_managed(dest))
+            if not is_merge and can_rename:
+                return wrap_install_one(src, dest, staging, can_rename)
+            src_managed = is_managed(src)
+            with contextlib.ExitStack() as ex:
+                if staging.is_dir():
+                    pre_parent = staging
+                else:
+                    pre_parent = Path(ex.enter_context(tempfile.TemporaryDirectory(prefix="cpp-pre-")))
+                pre = pre_parent / f"pre-{src.name}"
+                if pre.exists():
+                    shutil.rmtree(pre)
+                try:
+                    shutil.copytree(src, pre, ignore=_PUBLISH_IGNORE)
+                    _normalize_codex_skill_modes(pre, managed=src_managed, strip_root_only=False)
+                    if is_merge and not dest.is_symlink() and dest.is_dir():
+                        dir_modes_to_apply: list[tuple[Path, int]] = []
+                        for dirpath, dirnames, _ in os.walk(pre, onerror=raise_walk_error):
+                            rel_dir = Path(dirpath).relative_to(pre)
+                            existing_dir = dest if rel_dir == Path(".") else dest / rel_dir
+                            if existing_dir.is_symlink() or not existing_dir.is_dir():
+                                dirnames[:] = []
+                                continue
+                            pre_dir = Path(dirpath)
+                            cur_pre = stat.S_IMODE(pre_dir.lstat().st_mode)
+                            cur_dst = stat.S_IMODE(existing_dir.lstat().st_mode)
+                            dir_modes_to_apply.append((pre_dir, cur_pre & cur_dst))
+                            dirnames[:] = [
+                                d for d in dirnames
+                                if not (existing_dir / d).is_symlink() and (existing_dir / d).is_dir()
+                            ]
+                        for pre_dir, target_mode in reversed(dir_modes_to_apply):
+                            safe_fchmod(pre_dir, is_dir=True, mode=target_mode)
+                    return wrap_install_one(pre, dest, staging, can_rename)
+                finally:
+                    if pre.exists():
+                        for dirpath, _, _ in os.walk(pre):
+                            safe_fchmod(Path(dirpath), is_dir=True, mode=0o700)
+                        shutil.rmtree(pre, ignore_errors=True)
+        return _wrapped_install_one
+
     if root is None:
         return None
     if single_rel is not None:
         if not root.is_symlink() and root.is_file():
             current = stat.S_IMODE(root.lstat().st_mode)
-            target = expected_mode(single_rel, current, True)
-            if current != target:
-                os.chmod(root, target)
+            target = expected_mode(single_rel, current, True, get_git_modes())
+            safe_fchmod(root, is_dir=False, mode=target)
         return None
     is_cpp = True if outputs is not None else bool(managed)
     if private_root:
-        ensure_dir(root, mode=0o700)
+        safe_fchmod(root, is_dir=True, mode=0o700)
     else:
-        ensure_dir(root, strip_only=strip_root_only or (not root_only and not is_cpp))
+        safe_fchmod(root, is_dir=True, strip_only=strip_root_only or (not root_only and not is_cpp))
     if root_only:
         if not private_root and root.name == "skills" and root.parent.name == ".codex":
-            ensure_dir(root.parent, strip_only=True)
+            safe_fchmod(root.parent, is_dir=True, strip_only=True)
         return None
+    git_modes = get_git_modes()
     if outputs is not None:
         for skill, files in outputs.items():
-            skill_dir = root / skill
-            ensure_dir(skill_dir)
+            safe_chmod_rel(root, (skill,), is_dir=True, target=dir_mode)
             for rel in files:
-                dest = skill_dir / rel
-                cur_dir = dest.parent
-                while True:
-                    ensure_dir(cur_dir)
-                    if cur_dir == skill_dir or cur_dir.parent == cur_dir:
-                        break
-                    cur_dir = cur_dir.parent
-                if not dest.is_symlink() and dest.is_file():
-                    current = stat.S_IMODE(dest.lstat().st_mode)
-                    target = expected_mode(rel, current, True)
-                    if current != target:
-                        os.chmod(dest, target)
+                rel_parts = (skill, *Path(rel).parts)
+                for depth in range(2, len(rel_parts)):
+                    safe_chmod_rel(root, rel_parts[:depth], is_dir=True, target=dir_mode)
+                safe_chmod_rel(
+                    root, rel_parts, is_dir=False, rel_for_mode=rel, git_modes=git_modes
+                )
         return None
-    if src_filter is not None:
-        seen_dirs: set[tuple[int, int]] = set()
-        for dirpath, dirnames, filenames in os.walk(src_filter, followlinks=True):
-            try:
-                st = os.stat(dirpath)
-            except OSError:
-                dirnames[:] = []
-                continue
-            key = (st.st_dev, st.st_ino)
-            if key in seen_dirs:
-                dirnames[:] = []
-                continue
-            seen_dirs.add(key)
-            dirnames[:] = [d for d in dirnames if d not in _GENERATED_BYTECODE]
-            rel_dir = Path(dirpath).relative_to(src_filter)
-            target_dir = root if rel_dir == Path(".") else root / rel_dir
-            if rel_dir != Path("."):
-                ensure_dir(target_dir, strip_only=not is_cpp)
-            for name in filenames:
-                p = target_dir / name
-                if p.is_symlink() or not p.is_file():
-                    continue
-                rel = p.relative_to(root).as_posix()
-                current = stat.S_IMODE(p.lstat().st_mode)
-                target = expected_mode(rel, current, is_cpp)
-                if current != target:
-                    os.chmod(p, target)
-        return None
-    for dirpath, dirnames, filenames in os.walk(root):
+    for dirpath, dirnames, filenames in os.walk(root, onerror=raise_walk_error):
         base = Path(dirpath)
         for name in dirnames:
-            ensure_dir(base / name, strip_only=not is_cpp)
+            safe_fchmod(base / name, is_dir=True, strip_only=not is_cpp)
         for name in filenames:
             p = base / name
             if p.is_symlink():
+                print(f"codex-skill-sync: WARNING skipped symlinked file: {p}", file=sys.stderr)
+                continue
+            st_mode = p.lstat().st_mode
+            if not stat.S_ISREG(st_mode):
                 continue
             rel = p.relative_to(root).as_posix()
-            current = stat.S_IMODE(p.lstat().st_mode)
-            target = expected_mode(rel, current, is_cpp)
-            if current != target:
-                os.chmod(p, target)
+            current = stat.S_IMODE(st_mode)
+            target = expected_mode(rel, current, is_cpp, git_modes)
+            safe_fchmod(p, is_dir=False, mode=target)
     return None
 
 
@@ -3040,7 +3125,6 @@ def _install_one(src: Path, dest: Path, staging: Path, can_rename: bool) -> str 
         # Not ours (no marker): the pre-#1235 merge, deliberately unchanged in
         # WHAT it does - but it overwrites files in place, so it is reported.
         shutil.copytree(src, dest, dirs_exist_ok=True, ignore=_PUBLISH_IGNORE)
-        _normalize_codex_skill_modes(dest, managed=is_managed(src), src_filter=src)
         return _WHY_MERGE
     if not can_rename:
         _replace_in_place(src, dest)
