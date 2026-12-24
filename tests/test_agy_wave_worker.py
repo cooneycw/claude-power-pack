@@ -1504,6 +1504,20 @@ def test_agy_cross_process_and_orphan_callers_never_get_send_message_hint(
     assert kv_os["FLOW_MAILBOX_NOTIFY_THREAD"] == "agy:conv-worker-cross-1111"
     assert "send_message" not in (out_snd + err_snd), (out_snd, err_snd)
 
+    # Populated-mailbox list on the measured cross-process worker must still omit send_message.
+    for label, runner, env in (("diff-pid-agy-populated", agy_a, orch_env), ("claude-populated", None, claude_env)):
+        lst_pop = runner.run(REG, "list", "--wave", wave, env=env) if runner else _run(
+            REG, "list", "--wave", wave, env=env
+        )
+        assert lst_pop.returncode == 0, (label, lst_pop.stderr)
+        worker_cross_lines = [line for line in lst_pop.stdout.splitlines() if "worker-cross" in line]
+        assert worker_cross_lines, (label, lst_pop.stdout)
+        assert any(
+            "agy:conv-worker-cross-1111" in line and "wake=PASSIVE(agy, no watch armed)" in line
+            for line in worker_cross_lines
+        ), (label, worker_cross_lines)
+        assert "send_message" not in (lst_pop.stdout + lst_pop.stderr), (label, lst_pop.stdout, lst_pop.stderr)
+
 
 @requires_wave_tools
 @requires_proc
@@ -1598,8 +1612,12 @@ def test_agy_spoofed_and_tampered_host_entries_never_get_send_message_hint(
         assert lst_fc.returncode == 0, (label, lst_fc.stderr)
         for target in ("worker-cross", "worker-spoof", *expected_targets):
             assert target in lst_fc.stdout, (label, target, lst_fc.stdout)
-        assert "agy:conv-worker-cross-1111" in lst_fc.stdout, (label, lst_fc.stdout)
-        assert "wake=PASSIVE(agy, no watch armed)" in lst_fc.stdout, (label, lst_fc.stdout)
+        worker_cross_lines = [line for line in lst_fc.stdout.splitlines() if "worker-cross" in line]
+        assert worker_cross_lines, (label, lst_fc.stdout)
+        assert any(
+            "agy:conv-worker-cross-1111" in line and "wake=PASSIVE(agy, no watch armed)" in line
+            for line in worker_cross_lines
+        ), (label, worker_cross_lines)
         assert "send_message" not in (lst_fc.stdout + lst_fc.stderr), (label, lst_fc.stdout, lst_fc.stderr)
 
 

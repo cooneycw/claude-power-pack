@@ -253,35 +253,35 @@ def review_stage(name: str) -> str:
 
 THREAD = "thread-for-codex-review-run-test"
 
-CODEX_STUB = """#!/bin/sh
+CODEX_STUB = f"""#!/bin/sh
 # Stub codex (#1847). `sandbox` runs its command; `exec` prints one JSON event,
 # records its argv, writes STUB_FINDINGS where --output-last-message points and
 # exits STUB_EXEC_RC.
 printf '%s\\n' "$1" >> "$STUB_CALLS"
-if [ "$1" = "${STUB_STALL_PROBE:-}" ]; then
+if [ "$1" = "${{STUB_STALL_PROBE:-}}" ]; then
     if [ -r "$CODEX_HOME/auth.json" ] || [ -n "$(find "$HOME" -name auth.json -print -quit)" ]; then
-        echo credential-present >> "${0%/*}/../probe-auth-seen"
+        echo credential-present >> "${{0%/*}}/../probe-auth-seen"
     fi
-    [ "${STUB_IGNORE_TERM:-0}" = 1 ] && trap '' TERM
-    printf '%s\\n' "$HOME" > "${0%/*}/../stalled-probe-home"
-    sleep 180 &
-    printf '%s\\n' "$!" > "${0%/*}/../stalled-probe-ready.tmp"
-    mv "${0%/*}/../stalled-probe-ready.tmp" "${0%/*}/../stalled-probe-ready"
+    [ "${{STUB_IGNORE_TERM:-0}}" = 1 ] && trap '' TERM
+    printf '%s\\n' "$HOME" > "${{0%/*}}/../stalled-probe-home"
+    sleep {_STUB_BLOCK_SLEEP_SECONDS} &
+    printf '%s\\n' "$!" > "${{0%/*}}/../stalled-probe-ready.tmp"
+    mv "${{0%/*}}/../stalled-probe-ready.tmp" "${{0%/*}}/../stalled-probe-ready"
     wait
 fi
 if [ "$1" = --version ]; then echo "codex-cli 0.0.0-stub"; exit 0; fi
-record_environment() {
-    [ "${KYLE_MCP_TOKEN+x}" = x ] && echo kyle-token-present
-    [ "${OPENAI_API_KEY+x}" = x ] && echo provider-credential-present
-    [ "${GH_TOKEN+x}" = x ] && echo gh-token-present
-    [ "${SSH_AUTH_SOCK+x}" = x ] && echo ssh-agent-present
-    [ -r "${SSL_CERT_FILE:-}" ] && echo certificate-readable
+record_environment() {{
+    [ "${{KYLE_MCP_TOKEN+x}}" = x ] && echo kyle-token-present
+    [ "${{OPENAI_API_KEY+x}}" = x ] && echo provider-credential-present
+    [ "${{GH_TOKEN+x}}" = x ] && echo gh-token-present
+    [ "${{SSH_AUTH_SOCK+x}}" = x ] && echo ssh-agent-present
+    [ -r "${{SSL_CERT_FILE:-}}" ] && echo certificate-readable
     [ -r "$CODEX_HOME/auth.json" ] && echo dedicated-login-readable
     [ "$HOME/.codex" != "$CODEX_HOME" ] && [ ! -e "$HOME/.codex" ] && echo real-home-hidden
-    printf 'mode=%s\\n' "${CODEX_REVIEW_SANDBOX-<unset>}"
-}
+    printf 'mode=%s\\n' "${{CODEX_REVIEW_SANDBOX-<unset>}}"
+}}
 if [ "$1" = sandbox ]; then
-    { echo sandbox-probe; record_environment; } >> "${0%/*}/../review-sandbox-env.txt"
+    {{ echo sandbox-probe; record_environment; }} >> "${{0%/*}}/../review-sandbox-env.txt"
     [ "$2" = --help ] && exit 0
     while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done
     [ "$1" = -- ] && shift
@@ -289,32 +289,32 @@ if [ "$1" = sandbox ]; then
     exit $?
 fi
 if [ "$1" = exec ]; then
-    record_environment > "${0%/*}/../review-env.txt"
-    if [ "${STUB_OBSERVE_PRIVATE_HOME:-0}" = 1 ]; then
-        python3 -I "${0%/*}/observe-private-home.py" || exit 99
+    record_environment > "${{0%/*}}/../review-env.txt"
+    if [ "${{STUB_OBSERVE_PRIVATE_HOME:-0}}" = 1 ]; then
+        python3 -I "${{0%/*}}/observe-private-home.py" || exit 99
     fi
-    if [ "${STUB_CHECK_SCOPED_GIT:-0}" = 1 ]; then
+    if [ "${{STUB_CHECK_SCOPED_GIT:-0}}" = 1 ]; then
         for setting in credential.https://fixture.invalid.helper remote.origin.proxy remote.origin.proxyauthmethod; do
             value=$(git config --get "$setting") || value=missing
-            [ -z "$value" ] || printf '%s\\n' "$setting" >> "${0%/*}/../review-git-unreset.txt"
+            [ -z "$value" ] || printf '%s\\n' "$setting" >> "${{0%/*}}/../review-git-unreset.txt"
         done
     fi
     out=""; prev=""
     for a in "$@"; do [ "$prev" = --output-last-message ] && out="$a"; prev="$a"; done
     printf '%s\\n' "$@" > "$STUB_ARGS"
     cat > /dev/null
-    printf '{"type":"thread.started","thread_id":"%s"}\\n' "$STUB_THREAD"
-    if [ "${STUB_BLOCK:-0}" = 1 ]; then
+    printf '{{"type":"thread.started","thread_id":"%s"}}\\n' "$STUB_THREAD"
+    if [ "${{STUB_BLOCK:-0}}" = 1 ]; then
         printf '%s\\n' 'fixture-before-signal'
-        mv "${0%/*}/../child-home-observed.json" "${0%/*}/../child-home-ready"
-        exec sleep 180
+        mv "${{0%/*}}/../child-home-observed.json" "${{0%/*}}/../child-home-ready"
+        exec sleep {_STUB_BLOCK_SLEEP_SECONDS}
     fi
-    if [ "${STUB_SKIP_COMMAND_EVIDENCE:-0}" != 1 ]; then
-        printf '%s\\n' '{"type":"item.completed","item":{"type":"command_execution",\
-"command":"git rev-parse HEAD","status":"completed","exit_code":0,"aggregated_output":"fixture"}}'
+    if [ "${{STUB_SKIP_COMMAND_EVIDENCE:-0}}" != 1 ]; then
+        printf '%s\\n' '{{"type":"item.completed","item":{{"type":"command_execution",\
+"command":"git rev-parse HEAD","status":"completed","exit_code":0,"aggregated_output":"fixture"}}}}'
     fi
     printf '%b' "$STUB_FINDINGS" > "$out"
-    exit "${STUB_EXEC_RC:-0}"
+    exit "${{STUB_EXEC_RC:-0}}"
 fi
 exit 1
 """
@@ -1852,6 +1852,7 @@ def test_invalid_review_mode_is_refused_before_any_codex_process(tmp_path: Path)
 
 def test_wait_for_child_ready_distinguishes_early_exit_from_stall(tmp_path: Path) -> None:
     assert _CHILD_READY_TIMEOUT_SECONDS < _STUB_BLOCK_SLEEP_SECONDS
+    assert CODEX_STUB.count(f"sleep {_STUB_BLOCK_SLEEP_SECONDS}") == 2
     early = subprocess.Popen(
         [sys.executable, "-c", "import sys; sys.stderr.write('boom-before-ready\\n'); raise SystemExit(7)"],
         stdout=subprocess.PIPE,

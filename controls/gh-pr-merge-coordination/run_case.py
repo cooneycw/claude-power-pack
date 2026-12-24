@@ -28,34 +28,50 @@ _AF_UNIX_USABLE_BYTES = 103 if sys.platform == "darwin" else 107
 _MAX_SOCKET_TMPDIR_BYTES = _AF_UNIX_USABLE_BYTES - _SOCKET_SUFFIX_BYTES
 _SHORT_TMP_CANDIDATES = ("/tmp", "/var/tmp")
 _SYS_TGKILL = {"x86_64": 234, "aarch64": 131}
-_INTERRUPT_WAIT_TIMEOUT_SECONDS = 4.0
+_INTERRUPT_WAIT_TIMEOUT_SECONDS = 8.0
+_INTERRUPT_DISCOVERY_TIMEOUT_SECONDS = 2.0
 _INTERRUPT_PROMPT_BOUND_SECONDS = 2.0
 
 
-def _signal_coordinator(pid: int, signum: signal.Signals) -> None:
-    """Deliver *signum* to a secondary thread on Linux (forcing waitpid starvation checks)."""
+def _tgkill_interface():
+    """Return ``(libc, tgkill_fn, sys_nr)`` when Linux secondary-thread delivery works, else None."""
+    if not Path("/proc/self/task").is_dir():
+        return None
+    libc = ctypes.CDLL(None, use_errno=True)
+    tgkill_fn = getattr(libc, "tgkill", None)
+    sys_nr = _SYS_TGKILL.get(platform.machine())
+    if tgkill_fn is None and sys_nr is None:
+        return None
+    return libc, tgkill_fn, sys_nr
+
+
+def _signal_secondary_thread(pid: int, signum: signal.Signals) -> tuple[bool, str]:
+    """Deliver *signum* strictly to a secondary thread of *pid* via Linux tgkill (no os.kill fallback)."""
+    iface = _tgkill_interface()
+    if iface is None:
+        return False, "secondary-thread tgkill unavailable on this platform"
+    libc, tgkill_fn, sys_nr = iface
     task_dir = Path(f"/proc/{pid}/task")
-    libc = ctypes.CDLL(None, use_errno=True) if task_dir.is_dir() else None
-    tgkill_fn = getattr(libc, "tgkill", None) if libc is not None else None
-    sys_nr = _SYS_TGKILL.get(platform.machine()) if libc is not None else None
-    if task_dir.is_dir() and libc is not None and (tgkill_fn is not None or sys_nr is not None):
-        deadline = time.monotonic() + 5.0
-        while time.monotonic() < deadline:
-            tids = [int(e.name) for e in task_dir.iterdir() if e.name.isdigit() and int(e.name) != pid]
-            if tids:
-                if tgkill_fn is not None:
-                    rc = tgkill_fn(ctypes.c_int(pid), ctypes.c_int(tids[0]), ctypes.c_int(int(signum)))
-                else:
-                    rc = libc.syscall(
-                        ctypes.c_long(sys_nr), ctypes.c_int(pid), ctypes.c_int(tids[0]), ctypes.c_int(int(signum))
-                    )
-                if rc == 0:
-                    return
-            time.sleep(0.01)
-    os.kill(pid, signum)
+    deadline = time.monotonic() + _INTERRUPT_DISCOVERY_TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
+        if not task_dir.is_dir():
+            return False, f"coordinator {pid} exited before secondary-thread delivery"
+        tids = [int(e.name) for e in task_dir.iterdir() if e.name.isdigit() and int(e.name) != pid]
+        if tids:
+            if tgkill_fn is not None:
+                rc = tgkill_fn(ctypes.c_int(pid), ctypes.c_int(tids[0]), ctypes.c_int(int(signum)))
+            else:
+                rc = libc.syscall(
+                    ctypes.c_long(sys_nr), ctypes.c_int(pid), ctypes.c_int(tids[0]), ctypes.c_int(int(signum))
+                )
+            if rc == 0:
+                return True, ""
+            return False, f"tgkill({pid}, {tids[0]}, {signum.name}) failed errno={ctypes.get_errno()}"
+        time.sleep(0.01)
+    return False, f"no secondary thread discovered for {pid} within {_INTERRUPT_DISCOVERY_TIMEOUT_SECONDS:g}s"
 
 
-def _wrap_gh_for_interrupt_case(stubs: dict, work: Path) -> tuple[Path, Path, Path]:
+def _wrap_gh_for_interrupt_case(stubs: dict, work: Path) -> tuple[Path, Path, Path, Path]:
     """Block fake `gh pr merge` only when a coordinator acquired a lease (leaving blind anchors to merge)."""
     binary = Path(stubs["GH_PR_MERGE_GH"])
     original = binary.with_name("gh-original")
@@ -63,13 +79,16 @@ def _wrap_gh_for_interrupt_case(stubs: dict, work: Path) -> tuple[Path, Path, Pa
     pid_file = Path(str(stubs["_call_log"]) + ".coordinator.pid")
     active = Path(str(stubs["_call_log"]) + ".active")
     timed_out = Path(str(stubs["_call_log"]) + ".timed_out")
+    stopped_at = Path(str(stubs["_call_log"]) + ".stopped_at")
     wait_script = binary.with_name("gh-wait.py")
     wait_script.write_text(
         "import os, pathlib, signal, subprocess, sys, time\n"
         f"original = {str(original)!r}\n"
+        f"call_log = pathlib.Path({str(stubs['_call_log'])!r})\n"
         f"pid_file = pathlib.Path({str(pid_file)!r})\n"
         f"active = pathlib.Path({str(active)!r})\n"
         f"timed_out = pathlib.Path({str(timed_out)!r})\n"
+        f"stopped_at = pathlib.Path({str(stopped_at)!r})\n"
         f"timeout = {_INTERRUPT_WAIT_TIMEOUT_SECONDS!r}\n"
         "argv = sys.argv[1:]\n"
         "if len(argv) >= 2 and argv[0] == 'pr' and argv[1] == 'merge' and pid_file.exists():\n"
@@ -78,6 +97,8 @@ def _wrap_gh_for_interrupt_case(stubs: dict, work: Path) -> tuple[Path, Path, Pa
         "    signal.signal(signal.SIGTERM, _on_signal)\n"
         "    signal.signal(signal.SIGINT, _on_signal)\n"
         "    try:\n"
+        "        with call_log.open('a', encoding='utf-8') as stream:\n"
+        "            stream.write('event merge-wait-entered\\n')\n"
         "        tmp = active.with_name(active.name + '.tmp')\n"
         "        tmp.write_text('', encoding='utf-8')\n"
         "        tmp.replace(active)\n"
@@ -87,6 +108,9 @@ def _wrap_gh_for_interrupt_case(stubs: dict, work: Path) -> tuple[Path, Path, Pa
         "        timed_out.write_text('', encoding='utf-8')\n"
         "        raise SystemExit(1)\n"
         "    finally:\n"
+        "        stopped_at.write_text(f'{time.monotonic():.6f}', encoding='utf-8')\n"
+        "        with call_log.open('a', encoding='utf-8') as stream:\n"
+        "            stream.write('event merge-wait-exited\\n')\n"
         "        active.unlink(missing_ok=True)\n"
         "os.execv(original, [original, *argv])\n",
         encoding="utf-8",
@@ -96,7 +120,7 @@ def _wrap_gh_for_interrupt_case(stubs: dict, work: Path) -> tuple[Path, Path, Pa
         encoding="utf-8",
     )
     binary.chmod(0o755)
-    return pid_file, active, timed_out
+    return pid_file, active, timed_out, stopped_at
 
 
 def _fits_af_unix(path: str) -> bool:
@@ -289,8 +313,11 @@ def main(argv=None):
             assert result.returncode == 75, "negative authority condition was not planted"
         merge.SCRIPT = scripts / "gh-pr-merge.sh"
         if condition == "interrupt-during-merge":
+            if _tgkill_interface() is None:
+                print("MERGE_COORDINATION_CONTROL: unavailable (secondary-thread tgkill unavailable)")
+                return 3
             extra["CPP_KYLE_MERGE_RENEW_SECONDS"] = "0.01"
-            pid_file, active, timed_out = _wrap_gh_for_interrupt_case(stubs, work)
+            pid_file, active, timed_out, stopped_at = _wrap_gh_for_interrupt_case(stubs, work)
             cwd = merge._linked_worktree(work)
             record = cwd / ".claude/cicd.yml"
             if not record.exists():
@@ -352,7 +379,10 @@ def main(argv=None):
                 text=True,
                 start_new_session=True,
             )
-            kill_elapsed: float | None = None
+            kill_started: float | None = None
+            signalled = False
+            signal_err = ""
+            stalled_before_ready = False
             try:
                 ready_deadline = time.monotonic() + 30.0
                 while not active.exists() and proc.poll() is None and time.monotonic() < ready_deadline:
@@ -360,11 +390,21 @@ def main(argv=None):
                 if active.exists() and pid_file.exists():
                     coordinator_pid = int(pid_file.read_text(encoding="utf-8").strip())
                     kill_started = time.monotonic()
-                    _signal_coordinator(coordinator_pid, signal.SIGINT)
-                    proc.communicate(timeout=30)
-                    kill_elapsed = time.monotonic() - kill_started
+                    signalled, signal_err = _signal_secondary_thread(coordinator_pid, signal.SIGINT)
+                    if signalled:
+                        proc.communicate(timeout=30)
+                    else:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                        proc.communicate(timeout=10)
+                elif proc.poll() is None:
+                    stalled_before_ready = True
+                    os.killpg(proc.pid, signal.SIGKILL)
+                    proc.communicate(timeout=10)
                 else:
-                    proc.communicate(timeout=30)
+                    proc.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGKILL)
+                proc.communicate(timeout=10)
             finally:
                 if proc.poll() is None:
                     try:
@@ -372,26 +412,55 @@ def main(argv=None):
                     except ProcessLookupError:
                         pass
                     proc.communicate(timeout=10)
+            if signalled is False and kill_started is not None:
+                print(f"MERGE_COORDINATION_CONTROL: unavailable ({signal_err})")
+                return 3
+            if stalled_before_ready:
+                print("MERGE_COORDINATION_CONTROL: unavailable (child never became ready within 30s)")
+                return 3
             calls = merge._calls(stubs)
             merged = any(line.startswith("gh pr merge") for line in calls)
-            released = any(line.startswith('lock ["release",') for line in calls)
-            if (
-                kill_elapsed is not None
-                and kill_elapsed < _INTERRUPT_PROMPT_BOUND_SECONDS
-                and not timed_out.exists()
-                and proc.returncode == 75
-                and not merged
-                and released
-            ):
-                print("MERGE_COORDINATION_CONTROL: refused before merge")
-                return 1
             if proc.returncode == 0 and merged:
                 print("MERGE_COORDINATION_CONTROL: merged")
                 return 0
-            if kill_elapsed is not None and (timed_out.exists() or kill_elapsed >= _INTERRUPT_PROMPT_BOUND_SECONDS):
+            entered_idx = next((i for i, line in enumerate(calls) if line == "event merge-wait-entered"), None)
+            exited_idx = next((i for i, line in enumerate(calls) if line == "event merge-wait-exited"), None)
+            release_idx = next((i for i, line in enumerate(calls) if line.startswith('lock ["release",')), None)
+            record_merge = any(line.startswith('lock ["record-merge",') for line in calls)
+            child_stop_elapsed: float | None = None
+            if kill_started is not None and stopped_at.exists():
+                child_stop_elapsed = float(stopped_at.read_text(encoding="utf-8").strip()) - kill_started
+            ordered_release = (
+                entered_idx is not None
+                and exited_idx is not None
+                and release_idx is not None
+                and entered_idx < exited_idx < release_idx
+            )
+            if (
+                signalled
+                and child_stop_elapsed is not None
+                and child_stop_elapsed < _INTERRUPT_PROMPT_BOUND_SECONDS
+                and not timed_out.exists()
+                and proc.returncode == 75
+                and not merged
+                and not record_merge
+                and ordered_release
+            ):
+                print("MERGE_COORDINATION_CONTROL: refused before merge")
+                return 1
+            if signalled and (
+                timed_out.exists()
+                or (child_stop_elapsed is not None and child_stop_elapsed >= _INTERRUPT_PROMPT_BOUND_SECONDS)
+            ):
+                print(
+                    f"interrupt_starved timed_out={timed_out.exists()} child_stop_elapsed={child_stop_elapsed}",
+                    file=sys.stderr,
+                )
                 print("MERGE_COORDINATION_CONTROL: interrupt starved (lease held past bound)")
                 return 0
-            print("MERGE_COORDINATION_CONTROL: unavailable (unrecognized interrupt outcome)")
+            print(
+                f"MERGE_COORDINATION_CONTROL: unavailable (unrecognized interrupt outcome rc={proc.returncode})",
+            )
             return 3
         result = merge._run(merge._linked_worktree(work), stubs, "42", "issue-2021", extra_env=extra)
         calls = merge._calls(stubs)

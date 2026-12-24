@@ -309,18 +309,12 @@ def _function_sites(func: FunctionDef, allow_lines: set[int]) -> list[int]:
         return []
 
     raw_set: set[int] = set()
-    nested_lines: set[int] = set()
     stack: list[ast.AST] = list(ast.iter_child_nodes(func))
     while stack:
         node = stack.pop()
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             # A replacement inside a nested helper is attributed to that helper
-            # when it is visited in its own right; record its line numbers only
-            # for nested defs without descending into its body for outer sites.
-            for sub in ast.walk(node):
-                lineno = getattr(sub, "lineno", None)
-                if lineno is not None:
-                    nested_lines.add(lineno)
+            # when _survey_module visits it; stop directly without walking its body.
             continue
 
         if isinstance(node, ast.Assign):
@@ -341,9 +335,6 @@ def _function_sites(func: FunctionDef, allow_lines: set[int]) -> list[int]:
                     raw_set.add(key.lineno)
 
         stack.extend(ast.iter_child_nodes(node))
-
-    if nested_lines:
-        raw_set -= nested_lines
 
     if not raw_set:
         return []

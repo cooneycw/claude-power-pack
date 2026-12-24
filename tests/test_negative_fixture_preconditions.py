@@ -24,7 +24,9 @@ analysis, so its own test drives it in-process over sources written to
 
 from __future__ import annotations
 
+import ast
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -1178,9 +1180,22 @@ def test_linear_single_pass_matches_legacy_quadratic_walk_on_corpus(tmp_path: Pa
         p.write_text(text, encoding="utf-8")
         paths.append(p)
 
-    # Include every real control case tree as well.
-    control_cases = sorted((ROOT / "controls" / "check-negative-fixture-preconditions" / "cases").rglob("test_*.py"))
-    assert control_cases, "precondition: negative control cases exist"
+    # Include every registered control case from control.json as well.
+    control_root = ROOT / "controls" / "check-negative-fixture-preconditions"
+    control_spec = json.loads((control_root / "control.json").read_text(encoding="utf-8"))
+    registered_cases = control_spec["cases"]
+    assert registered_cases, "precondition: registered negative control cases exist"
+    control_cases: list[Path] = []
+    for entry in registered_cases:
+        case_target = control_root / entry["input"]
+        case_files = [case_target] if case_target.is_file() else sorted(case_target.rglob("*.py"))
+        if entry["name"] == "bad-empty":
+            assert case_files == []
+            assert checker.survey_paths([]) == _legacy_survey_paths([])
+        else:
+            assert case_files, f"registered control case {entry['name']} has no Python fixtures"
+            assert checker.survey_paths(case_files) == _legacy_survey_paths(case_files), entry["name"]
+            control_cases.extend(case_files)
     all_paths = paths + control_cases
 
     expected = _legacy_survey_paths(all_paths)
@@ -1189,3 +1204,38 @@ def test_linear_single_pass_matches_legacy_quadratic_walk_on_corpus(tmp_path: Pa
     assert observed.sites > 0 and observed.unasserted_sites > 0
     assert (tmp_path / "test_broken.py") in observed.unparseable
     assert (tmp_path / "test_multi_site_and_allows.py") not in observed.unparseable
+
+
+def test_function_sites_does_not_retraverse_deeply_nested_helpers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Linear DFS stops directly at nested defs rather than re-walking their subtrees (#2228)."""
+    source = (
+        "def test_outer():\n"
+        "    a = {'PATH': '/outer'}\n"
+        "    def level1():\n"
+        "        def level2():\n"
+        "            def level3():\n"
+        "                return {'PATH': '/deep'}\n"
+        "            return level3\n"
+        "        return level2\n"
+        "    return a, level1\n"
+    )
+    tree = ast.parse(source)
+    outer = next(n for n in tree.body if isinstance(n, ast.FunctionDef))
+    deep_consts = [n for n in ast.walk(outer) if isinstance(n, ast.Constant) and n.value == "/deep"]
+    assert len(deep_consts) == 1
+    visited_deep = 0
+    orig_iter = ast.iter_child_nodes
+
+    def counting_iter(node: ast.AST):
+        nonlocal visited_deep
+        for child in orig_iter(node):
+            if isinstance(child, ast.Constant) and child.value == "/deep":
+                visited_deep += 1
+            yield child
+
+    monkeypatch.setattr(ast, "iter_child_nodes", counting_iter)
+    sites = checker._function_sites(outer, set())
+    assert sites == [2]
+    assert visited_deep == 0, "outer _function_sites must not walk inside nested function bodies"
