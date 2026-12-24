@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -82,6 +83,13 @@ def stream(answer: str, tools=()) -> str:
     return "".join(json.dumps(event) + "\n" for event in events)
 
 
+def _bump_patch(version: str, delta: int) -> str:
+    core = version.split("-", 1)[0].split("+", 1)[0]
+    parts = core.split(".")
+    assert len(parts) >= 3 and all(p.isdigit() for p in parts[:3]), f"non-semver version: {version!r}"
+    return f"{parts[0]}.{parts[1]}.{int(parts[2]) + delta}"
+
+
 @pytest.fixture
 def fake(tmp_path, monkeypatch):
     bindir = tmp_path / "bin"
@@ -91,7 +99,8 @@ def fake(tmp_path, monkeypatch):
     agy = bindir / "agy"
     agy.write_text(FAKE.format(python=sys.executable))
     agy.chmod(0o755)
-    (state / "version").write_text("1.6.2\n")
+    newest = pn.agy_run.AGY_MEASURED_VERSIONS[-1]
+    (state / "version").write_text(f"{newest}\n")
     (state / "help").write_text(HELP)
     (state / "help_exit").write_text("0")
     (state / "stream").write_text(stream(EXPECTED_LINE))
@@ -106,7 +115,7 @@ def fake(tmp_path, monkeypatch):
     # FAKE_AGY_STATE is outside agy_run's child-env allowlist; pass it through for the fixture only.
     real_env = pn._env
     monkeypatch.setattr(pn, "_env", lambda: {**real_env(), "FAKE_AGY_STATE": str(state)})
-    assert pn.agy_run.AGY_MEASURED_VERSIONS == ("1.6.2",)
+    assert len(pn.agy_run.AGY_MEASURED_VERSIONS) >= 1
 
     class Fake:
         def __init__(self):
@@ -119,25 +128,33 @@ def fake(tmp_path, monkeypatch):
 
 
 def test_version_runs_exactly_agy_version(fake):
-    assert pn.version(BINDING) == {"version": "1.6.2"}
+    newest = pn.agy_run.AGY_MEASURED_VERSIONS[-1]
+    assert pn.version(BINDING) == {"version": newest}
     assert fake.argv() == [["--version"]]
 
 
 def test_unpinned_version_fails_and_runs_nothing_else(fake):
-    (fake.state / "version").write_text("1.6.3\n")
+    next_ver = _bump_patch(pn.agy_run.AGY_MEASURED_VERSIONS[-1], 1)
+    expected_label = re.escape(pn.agy_run.measured_versions_label())
+    (fake.state / "version").write_text(f"{next_ver}\n")
     for step in (pn.version, pn.help_text, pn.skill_run):
-        with pytest.raises(pn.ProbeFailed, match=r"did not report a measured version \(1\.6\.2\)"):
+        with pytest.raises(pn.ProbeFailed, match=rf"did not report a measured version \({expected_label}\)"):
             step(BINDING)
     assert fake.argv() == [["--version"], ["--version"], ["--version"]]
 
 
 def test_multi_member_measured_set_accepts_each_member(fake, monkeypatch):
-    monkeypatch.setattr(pn.agy_run, "AGY_MEASURED_VERSIONS", ("1.6.2", "1.6.3"))
-    for ver in ("1.6.2", "1.6.3"):
+    newest = pn.agy_run.AGY_MEASURED_VERSIONS[-1]
+    next_ver = _bump_patch(newest, 1)
+    next2_ver = _bump_patch(newest, 2)
+    multi = (newest, next_ver)
+    monkeypatch.setattr(pn.agy_run, "AGY_MEASURED_VERSIONS", multi)
+    for ver in multi:
         (fake.state / "version").write_text(f"{ver}\n")
         assert pn.version(BINDING) == {"version": ver}
-    (fake.state / "version").write_text("1.6.4\n")
-    with pytest.raises(pn.ProbeFailed, match=r"did not report a measured version \(1\.6\.2, 1\.6\.3\)"):
+    (fake.state / "version").write_text(f"{next2_ver}\n")
+    expected_label = re.escape(f"{newest}, {next_ver}")
+    with pytest.raises(pn.ProbeFailed, match=rf"did not report a measured version \({expected_label}\)"):
         pn.version(BINDING)
 
 
