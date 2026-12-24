@@ -1,0 +1,412 @@
+"""Shared vectors for lib/source_fingerprint.py (#2227, design B).
+
+Each case states one item recorded on #2227 and checks it from the reviewed
+checkout's point of view: activity that design B RELEASES leaves the
+fingerprint unchanged, and a change to a BOUND item changes the named
+component. Every case asserts the state it builds before fingerprinting.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from lib import source_fingerprint as sf  # noqa: E402
+
+pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git absent in the CI validate image")
+
+
+def _git_version() -> tuple[int, int]:
+    out = subprocess.run(["git", "--version"], capture_output=True, text=True, check=True).stdout
+    match = re.search(r"(\d+)\.(\d+)", out)
+    assert match
+    return int(match.group(1)), int(match.group(2))
+
+
+requires_reftable = pytest.mark.skipif(
+    _git_version() < (2, 46), reason="reftable root refs need git 2.46+ (for-each-ref --include-root-refs)"
+)
+
+
+def _git(repo: Path, *args: str) -> str:
+    from lib.disposable_git import isolated_git_environment
+
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, text=True, capture_output=True,
+        env=isolated_git_environment(),
+    ).stdout.strip()
+
+
+def _repo(path: Path, files: dict[str, bytes] | None = None, **init: str) -> Path:
+    from lib.disposable_git import init_disposable_repository
+
+    init_disposable_repository(path, initial_branch="main", **init)
+    # The disposable helper points core.hooksPath at /dev/null; these cases need git's default.
+    _git(path, "config", "--unset", "core.hooksPath")
+    _git(path, "config", "user.email", "t@example.invalid")
+    _git(path, "config", "user.name", "t")
+    for rel, data in (files or {"a.txt": b"a\n"}).items():
+        (path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (path / rel).write_bytes(data)
+    _git(path, "add", "-A")
+    _git(path, "commit", "-qm", "base")
+    return path
+
+
+@pytest.fixture(params=["main", "linked"])
+def layout(request, tmp_path: Path) -> tuple[Path, Path]:
+    """(reviewed checkout, sibling checkout) sharing one repository, both ways round."""
+    main = _repo(tmp_path / "main")
+    linked = tmp_path / "linked"
+    _git(main, "worktree", "add", "-q", "-b", "side", str(linked))
+    assert (linked / ".git").is_file()  # precondition: a real linked worktree
+    return (main, linked) if request.param == "main" else (linked, main)
+
+
+def _changed(root: Path, mutate) -> list[str]:
+    before = sf.source_fingerprint(root)
+    mutate()
+    return sf.changed_components(before, sf.source_fingerprint(root))
+
+
+# --- released by design: sibling activity passes --------------------------
+
+
+def test_sibling_commit_on_its_own_branch_is_released(layout) -> None:
+    root, sibling = layout
+
+    def act() -> None:
+        (sibling / "s.txt").write_text("s\n")
+        _git(sibling, "add", "s.txt")
+        _git(sibling, "commit", "-qm", "sibling work")
+
+    assert _changed(root, act) == []
+
+
+def test_sibling_fetch_bookkeeping_is_released(layout) -> None:
+    root, sibling = layout
+
+    def act() -> None:
+        _git(sibling, "update-ref", "refs/remotes/origin/side", "HEAD")
+        fetch_head = Path(_git(sibling, "rev-parse", "--path-format=absolute", "--git-path", "FETCH_HEAD"))
+        fetch_head.write_text(_git(sibling, "rev-parse", "HEAD") + "\t\tbranch 'side' of origin\n")
+        assert fetch_head.is_file()
+
+    assert _changed(root, act) == []
+
+
+def test_sibling_mid_rebase_is_released(layout) -> None:
+    """Bound false refusal in #2211: a sibling mid-rebase refused every review."""
+    root, sibling = layout
+
+    def act() -> None:
+        state = Path(_git(sibling, "rev-parse", "--path-format=absolute", "--git-path", "rebase-merge"))
+        state.mkdir()
+        (state / "git-rebase-todo").write_text("pick 0000000 sibling\n")
+        assert (state / "git-rebase-todo").is_file()
+
+    assert _changed(root, act) == []
+
+
+def test_sibling_worktree_hooks_path_is_released(layout) -> None:
+    """#2227 I2: a sibling's config --worktree core.hooksPath steers the sibling only."""
+    root, sibling = layout
+    _git(sibling, "config", "extensions.worktreeConfig", "true")
+
+    def act() -> None:
+        _git(sibling, "config", "--worktree", "core.hooksPath", "sibling-hooks")
+        assert _git(sibling, "config", "--worktree", "core.hooksPath") == "sibling-hooks"
+
+    assert _changed(root, act) == []
+
+
+def test_other_branch_remote_override_is_released(layout) -> None:
+    """#2227 I3: branch.<other>.* steers another branch, not this checkout."""
+    root, _sibling = layout
+    other = "elsewhere"
+    _git(root, "branch", other)
+
+    def act() -> None:
+        _git(root, "config", f"branch.{other}.remote", "/somewhere/else")
+        _git(root, "config", f"branch.{other}.vscode-merge-base", "origin/main")  # editor key
+
+    assert _changed(root, act) == []
+
+
+def test_first_creation_of_objects_info_is_released(layout) -> None:
+    """#2227 I5: objects/info appearing (gc, repack) no longer refuses."""
+    root, sibling = layout
+    info = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-path", "objects/info"))
+    shutil.rmtree(info, ignore_errors=True)
+    assert not info.exists()  # precondition
+
+    def act() -> None:
+        info.mkdir()
+        (info / "packs").write_text("P pack-0.pack\n")
+
+    assert _changed(root, act) == []
+
+
+def test_lfs_store_and_rr_cache_are_released(layout) -> None:
+    root, _sibling = layout
+    common = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+
+    def act() -> None:
+        (common / "lfs" / "objects").mkdir(parents=True)
+        (common / "lfs" / "objects" / "blob").write_bytes(b"lfs")
+        (common / "rr-cache" / "abc").mkdir(parents=True)
+        (common / "rr-cache" / "abc" / "preimage").write_text("x\n")
+
+    assert _changed(root, act) == []
+
+
+def test_intermediate_head_hop_is_released(tmp_path: Path) -> None:
+    """#2227 I4: only the final ref and commit are bound; the reviewed bytes are the same."""
+    root = _repo(tmp_path / "r")
+    # HEAD -> hop1 -> hop2 -> main; repoint hop1 to hop3 -> main.
+    _git(root, "symbolic-ref", "refs/heads/hop2", "refs/heads/main")
+    _git(root, "symbolic-ref", "refs/heads/hop3", "refs/heads/main")
+    _git(root, "symbolic-ref", "refs/heads/hop1", "refs/heads/hop2")
+    _git(root, "symbolic-ref", "HEAD", "refs/heads/hop1")
+    assert _git(root, "symbolic-ref", "HEAD") == "refs/heads/main"  # precondition: git resolves the chain
+
+    def act() -> None:
+        _git(root, "symbolic-ref", "refs/heads/hop1", "refs/heads/hop3")
+        assert _git(root, "symbolic-ref", "HEAD") == "refs/heads/main"
+
+    assert _changed(root, act) == []
+    # Moving the FINAL branch is bound.
+    _git(root, "branch", "twin")
+    # hop2 is no longer on HEAD's chain, so repointing it changes nothing reviewed.
+    assert _changed(root, lambda: _git(root, "symbolic-ref", "refs/heads/hop2", "refs/heads/twin")) == []
+    assert "HEAD" in _changed(root, lambda: _git(root, "symbolic-ref", "refs/heads/hop1", "refs/heads/twin"))
+
+
+def test_untracked_embedded_repository_files_are_released(tmp_path: Path) -> None:
+    """#2196 pass 4 HIGH 2: git's own boundary. Untracked files are never reviewed, and
+    git status reports an embedded repository as one entry; only that entry is bound."""
+    root = _repo(tmp_path / "r")
+    embedded = _repo(root / "embedded", {"inner.txt": b"one\n"})
+    assert (embedded / ".git").is_dir()  # precondition
+    before = sf.source_fingerprint(root)
+    (embedded / "inner.txt").write_text("two\n")
+    assert sf.changed_components(before, sf.source_fingerprint(root)) == []
+    shutil.rmtree(embedded)
+    assert "files" in sf.changed_components(before, sf.source_fingerprint(root))
+
+
+# --- bound: a change refuses and is named ----------------------------------
+
+
+def test_own_branch_move_is_bound(layout) -> None:
+    root, _sibling = layout
+
+    def act() -> None:
+        _git(root, "commit", "-q", "--allow-empty", "-m", "moved")
+
+    assert "HEAD" in _changed(root, act)
+
+
+def test_local_hooks_path_and_hook_writes_are_bound(layout) -> None:
+    root, _sibling = layout
+
+    def set_path() -> None:
+        _git(root, "config", "core.hooksPath", ".myhooks")
+
+    changed = _changed(root, set_path)
+    assert "config" in changed and "hooks" in changed
+    _git(root, "config", "--unset", "core.hooksPath")
+
+    hooks = sf._git_path(root, "hooks")
+    hooks.mkdir(parents=True, exist_ok=True)
+    assert not hooks.is_relative_to(root) or ".git" in hooks.parts  # precondition: outside the files
+
+    def plant() -> None:
+        (hooks / "post-checkout").write_text("#!/bin/sh\nexit 0\n")
+        os.chmod(hooks / "post-checkout", 0o755)
+
+    assert _changed(root, plant) == ["hooks"]
+
+
+def test_hooks_dir_created_on_a_repository_without_templates_is_bound(tmp_path: Path) -> None:
+    """#2227 comment 1 (the #2226 CI 4506 root cause): CI's staged git creates no hooks/."""
+    root = _repo(tmp_path / "r")
+    hooks = sf._git_path(root, "hooks")
+    shutil.rmtree(hooks, ignore_errors=True)
+    assert not hooks.exists()  # precondition: no init templates
+
+    def act() -> None:
+        hooks.mkdir()
+        (hooks / "pre-commit").write_text("#!/bin/sh\n")
+        os.chmod(hooks / "pre-commit", 0o755)
+
+    assert _changed(root, act) == ["hooks"]
+
+
+def test_own_worktree_hooks_path_is_bound(layout) -> None:
+    """#2196 pass 4: per-worktree core.hooksPath under extensions.worktreeConfig."""
+    root, _sibling = layout
+    _git(root, "config", "extensions.worktreeConfig", "true")
+
+    def act() -> None:
+        _git(root, "config", "--worktree", "core.hooksPath", "wt-hooks")
+
+    assert "config" in _changed(root, act)
+
+
+def test_hook_symlink_target_inside_is_read_outside_is_not(tmp_path: Path) -> None:
+    root = _repo(tmp_path / "r", {"tools/hook.sh": b"#!/bin/sh\necho one\n"})
+    outside = tmp_path / "outside-hook.sh"
+    outside.write_text("#!/bin/sh\necho outside one\n")
+    hooks = sf._git_path(root, "hooks")
+    hooks.mkdir(exist_ok=True)
+    (hooks / "pre-commit").symlink_to(root / "tools" / "hook.sh")
+    (hooks / "pre-push").symlink_to(outside)
+    assert (hooks / "pre-push").resolve() == outside.resolve()  # precondition
+
+    assert _changed(root, lambda: outside.write_text("#!/bin/sh\necho outside two\n")) == []
+    # An inside target is read: its edit shows as files and index (a tracked file)
+    # AND as hooks (the hook git would run changed).
+    assert _changed(root, lambda: (root / "tools" / "hook.sh").write_text("#!/bin/sh\necho two\n")) == [
+        "files", "index", "hooks",
+    ]
+
+
+def test_replace_ref_and_alternates_are_bound(layout) -> None:
+    root, _sibling = layout
+    head = _git(root, "rev-parse", "HEAD")
+    tree = _git(root, "rev-parse", "HEAD^{tree}")
+    other = _git(root, "commit-tree", tree, "-m", "substitute")
+
+    assert _changed(root, lambda: _git(root, "replace", head, other)) == ["object substitution"]
+
+    alternates = sf._git_path(root, "objects/info/alternates")
+    alternates.parent.mkdir(parents=True, exist_ok=True)
+    assert _changed(root, lambda: alternates.write_text("/elsewhere/objects\n")) == ["object substitution"]
+
+
+def test_own_root_ref_and_rebase_state_are_bound(layout) -> None:
+    """Ruled BOUND (rev 99 b): own operation state, though it steers an explicit later command."""
+    root, _sibling = layout
+    orig = sf._git_path(root, "ORIG_HEAD")
+    planted = "0" * 40 + "\n"
+    assert not orig.exists() or orig.read_text() != planted  # precondition: a real change
+    assert _changed(root, lambda: orig.write_text(planted)) == ["root refs"]
+
+    state = sf._git_path(root, "rebase-merge")
+
+    def act() -> None:
+        state.mkdir()
+        (state / "git-rebase-todo").write_text("exec echo planted\n")
+
+    assert _changed(root, act) == ["git-dir state"]
+
+
+def test_info_exclude_is_bound(layout) -> None:
+    root, _sibling = layout
+    exclude = sf._git_path(root, "info/exclude")
+    exclude.parent.mkdir(parents=True, exist_ok=True)
+    assert "config" in _changed(root, lambda: exclude.write_text("*.secret\n"))
+
+
+@requires_reftable
+def test_reftable_root_refs_outside_a_fixed_list_are_bound(tmp_path: Path) -> None:
+    """#2227 I1: every root ref git lists, not the fixed list #2211 used."""
+    root = _repo(tmp_path / "r", ref_format="reftable")
+    assert _git(root, "rev-parse", "--show-ref-format") == "reftable"  # precondition
+    head = _git(root, "rev-parse", "HEAD")
+    assert _changed(root, lambda: _git(root, "update-ref", "BISECT_EXPECTED_REV", head)) == ["root refs"]
+
+
+# --- submodules -------------------------------------------------------------
+
+
+@pytest.fixture
+def with_submodule(tmp_path: Path) -> tuple[Path, Path]:
+    upstream = _repo(tmp_path / "upstream", {"lib.txt": b"lib\n"})
+    root = _repo(tmp_path / "super")
+    _git(root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(upstream), "sub")
+    _git(root, "commit", "-qm", "add sub")
+    sub = root / "sub"
+    assert (sub / ".git").is_file()  # precondition: an initialized, absorbed submodule
+    _git(sub, "config", "user.email", "t@example.invalid")
+    _git(sub, "config", "user.name", "t")
+    return root, sub
+
+
+def test_submodule_fetch_bookkeeping_is_released(with_submodule) -> None:
+    """#2196 pass 2 HIGH: submodule fetch state was hashed recursively."""
+    root, sub = with_submodule
+
+    def act() -> None:
+        _git(sub, "update-ref", "refs/remotes/origin/new", "HEAD")
+        Path(_git(sub, "rev-parse", "--path-format=absolute", "--git-path", "FETCH_HEAD")).write_text("x\n")
+
+    assert _changed(root, act) == []
+
+
+def test_submodule_head_move_and_replace_ref_are_bound(with_submodule) -> None:
+    """#2196 pass 3 HIGH 3 and pass 4 HIGH 1."""
+    root, sub = with_submodule
+    assert "submodules" in _changed(root, lambda: _git(sub, "commit", "-q", "--allow-empty", "-m", "moved"))
+    head = _git(sub, "rev-parse", "HEAD")
+    other = _git(sub, "commit-tree", _git(sub, "rev-parse", "HEAD^{tree}"), "-m", "s")
+    assert _changed(root, lambda: _git(sub, "replace", head, other)) == ["submodules"]
+
+
+def test_submodule_relative_hooks_path_resolves_like_git(with_submodule) -> None:
+    """#2196 pass 4 MEDIUM: a relative hooksPath resolves from the submodule's working tree."""
+    root, sub = with_submodule
+    _git(sub, "config", "core.hooksPath", ".subhooks")
+    (sub / ".subhooks").mkdir()
+    assert sf._git_path(sub, "hooks") == sub / ".subhooks"  # precondition: git's own answer
+
+    def act() -> None:
+        (sub / ".subhooks" / "post-checkout").write_text("#!/bin/sh\n")
+
+    assert "submodules" in _changed(root, act)
+
+
+# --- diagnostics and old git ------------------------------------------------
+
+
+def test_changed_components_names_each_part(tmp_path: Path) -> None:
+    root = _repo(tmp_path / "r")
+    before = sf.source_fingerprint(root)
+    (root / "a.txt").write_text("changed\n")
+    _git(root, "config", "core.hooksPath", "x")
+    assert sf.changed_components(before, sf.source_fingerprint(root)) == ["files", "index", "config", "hooks"]
+
+
+def test_git_without_show_scope_fails_closed(tmp_path: Path, monkeypatch) -> None:
+    root = _repo(tmp_path / "r")
+    real = sf._run_git
+
+    def old_git(repo: Path, args: tuple[str, ...], ok: tuple[int, ...] = (0,)):
+        if "--show-scope" in args:
+            return subprocess.CompletedProcess(args, 129, b"", b"error: unknown option `show-scope'")
+        return real(repo, args, ok)
+
+    monkeypatch.setattr(sf, "_run_git", old_git)
+    with pytest.raises(sf.FingerprintRefused, match="2.26"):
+        sf.source_fingerprint(root)
+
+
+def test_non_utf8_paths_are_fingerprinted(tmp_path: Path) -> None:
+    """#2196 pass 4 MEDIUM: labels use os.fsencode-safe spellings."""
+    root = _repo(tmp_path / "r")
+    name = os.fsdecode(b"caf\xe9.txt")
+    try:
+        (root / name).write_bytes(b"x")
+    except (OSError, UnicodeEncodeError):
+        pytest.skip("filesystem rejects non-UTF-8 names")
+    assert sf.source_fingerprint(root)["files"]
