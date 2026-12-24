@@ -3460,19 +3460,19 @@
     "secrets-delete/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "a71611ec42c5d2f0b68905e3d334af40cfea46ff7c3687cb9ebdb977e5664acf",
+        "9f38f55abfbf58453dcad8bc0342d42ae3e3ae339ed35b5bf4feb81828622415",
         420
       ],
-      "source_commit": "57401098f03048e8b8f4b5092161f9de362f2d69",
+      "source_commit": "f9937f445f8427c7169cb99cbe2c106e0f92440c",
       "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-delete/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "74c57c97d63e22c3d6c9a6ad957c120fba14ef00941f52d9b9035de650bb6f2d",
+        "485bd1e7ebb4c5e56181d229907152643576c217a790ea35db03011f719bd2b0",
         493
       ],
-      "source_commit": "57401098f03048e8b8f4b5092161f9de362f2d69",
+      "source_commit": "f9937f445f8427c7169cb99cbe2c106e0f92440c",
       "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-get/PROVENANCE.md": {
@@ -3499,19 +3499,19 @@
     "secrets-get/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "a71611ec42c5d2f0b68905e3d334af40cfea46ff7c3687cb9ebdb977e5664acf",
+        "9f38f55abfbf58453dcad8bc0342d42ae3e3ae339ed35b5bf4feb81828622415",
         420
       ],
-      "source_commit": "57401098f03048e8b8f4b5092161f9de362f2d69",
+      "source_commit": "f9937f445f8427c7169cb99cbe2c106e0f92440c",
       "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-get/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "74c57c97d63e22c3d6c9a6ad957c120fba14ef00941f52d9b9035de650bb6f2d",
+        "485bd1e7ebb4c5e56181d229907152643576c217a790ea35db03011f719bd2b0",
         493
       ],
-      "source_commit": "57401098f03048e8b8f4b5092161f9de362f2d69",
+      "source_commit": "f9937f445f8427c7169cb99cbe2c106e0f92440c",
       "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-help/PROVENANCE.md": {
@@ -3538,19 +3538,19 @@
     "secrets-help/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "a71611ec42c5d2f0b68905e3d334af40cfea46ff7c3687cb9ebdb977e5664acf",
+        "9f38f55abfbf58453dcad8bc0342d42ae3e3ae339ed35b5bf4feb81828622415",
         420
       ],
-      "source_commit": "57401098f03048e8b8f4b5092161f9de362f2d69",
+      "source_commit": "f9937f445f8427c7169cb99cbe2c106e0f92440c",
       "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-help/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "74c57c97d63e22c3d6c9a6ad957c120fba14ef00941f52d9b9035de650bb6f2d",
+        "485bd1e7ebb4c5e56181d229907152643576c217a790ea35db03011f719bd2b0",
         493
       ],
-      "source_commit": "57401098f03048e8b8f4b5092161f9de362f2d69",
+      "source_commit": "f9937f445f8427c7169cb99cbe2c106e0f92440c",
       "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-list/PROVENANCE.md": {
@@ -3577,19 +3577,19 @@
     "secrets-list/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "a71611ec42c5d2f0b68905e3d334af40cfea46ff7c3687cb9ebdb977e5664acf",
+        "9f38f55abfbf58453dcad8bc0342d42ae3e3ae339ed35b5bf4feb81828622415",
         420
       ],
-      "source_commit": "57401098f03048e8b8f4b5092161f9de362f2d69",
+      "source_commit": "f9937f445f8427c7169cb99cbe2c106e0f92440c",
       "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-list/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "74c57c97d63e22c3d6c9a6ad957c120fba14ef00941f52d9b9035de650bb6f2d",
+        "485bd1e7ebb4c5e56181d229907152643576c217a790ea35db03011f719bd2b0",
         493
       ],
-      "source_commit": "57401098f03048e8b8f4b5092161f9de362f2d69",
+      "source_commit": "f9937f445f8427c7169cb99cbe2c106e0f92440c",
       "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-rotate/PROVENANCE.md": {
@@ -3616,19 +3616,19 @@
     "secrets-rotate/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "a71611ec42c5d2f0b68905e3d334af40cfea46ff7c3687cb9ebdb977e5664acf",
+        "9f38f55abfbf58453dcad8bc0342d42ae3e3ae339ed35b5bf4feb81828622415",
         420
       ],
-      "source_commit": "57401098f03048e8b8f4b5092161f9de362f2d69",
+      "source_commit": "f9937f445f8427c7169cb99cbe2c106e0f92440c",
       "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-rotate/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "74c57c97d63e22c3d6c9a6ad957c120fba14ef00941f52d9b9035de650bb6f2d",
+        "485bd1e7ebb4c5e56181d229907152643576c217a790ea35db03011f719bd2b0",
         493
       ],
-      "source_commit": "57401098f03048e8b8f4b5092161f9de362f2d69",
+      "source_commit": "f9937f445f8427c7169cb99cbe2c106e0f92440c",
       "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-run/PROVENANCE.md": {
@@ -3655,19 +3655,19 @@
     "secrets-run/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "a71611ec42c5d2f0b68905e3d334af40cfea46ff7c3687cb9ebdb977e5664acf",
+        "9f38f55abfbf58453dcad8bc0342d42ae3e3ae339ed35b5bf4feb81828622415",
         420
       ],
-      "source_commit": "57401098f03048e8b8f4b5092161f9de362f2d69",
+      "source_commit": "f9937f445f8427c7169cb99cbe2c106e0f92440c",
       "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-run/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "74c57c97d63e22c3d6c9a6ad957c120fba14ef00941f52d9b9035de650bb6f2d",
+        "485bd1e7ebb4c5e56181d229907152643576c217a790ea35db03011f719bd2b0",
         493
       ],
-      "source_commit": "57401098f03048e8b8f4b5092161f9de362f2d69",
+      "source_commit": "f9937f445f8427c7169cb99cbe2c106e0f92440c",
       "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-set/PROVENANCE.md": {
@@ -3694,19 +3694,19 @@
     "secrets-set/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "a71611ec42c5d2f0b68905e3d334af40cfea46ff7c3687cb9ebdb977e5664acf",
+        "9f38f55abfbf58453dcad8bc0342d42ae3e3ae339ed35b5bf4feb81828622415",
         420
       ],
-      "source_commit": "57401098f03048e8b8f4b5092161f9de362f2d69",
+      "source_commit": "f9937f445f8427c7169cb99cbe2c106e0f92440c",
       "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-set/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "74c57c97d63e22c3d6c9a6ad957c120fba14ef00941f52d9b9035de650bb6f2d",
+        "485bd1e7ebb4c5e56181d229907152643576c217a790ea35db03011f719bd2b0",
         493
       ],
-      "source_commit": "57401098f03048e8b8f4b5092161f9de362f2d69",
+      "source_commit": "f9937f445f8427c7169cb99cbe2c106e0f92440c",
       "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-ui/PROVENANCE.md": {
@@ -3733,19 +3733,19 @@
     "secrets-ui/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "a71611ec42c5d2f0b68905e3d334af40cfea46ff7c3687cb9ebdb977e5664acf",
+        "9f38f55abfbf58453dcad8bc0342d42ae3e3ae339ed35b5bf4feb81828622415",
         420
       ],
-      "source_commit": "57401098f03048e8b8f4b5092161f9de362f2d69",
+      "source_commit": "f9937f445f8427c7169cb99cbe2c106e0f92440c",
       "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-ui/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "74c57c97d63e22c3d6c9a6ad957c120fba14ef00941f52d9b9035de650bb6f2d",
+        "485bd1e7ebb4c5e56181d229907152643576c217a790ea35db03011f719bd2b0",
         493
       ],
-      "source_commit": "57401098f03048e8b8f4b5092161f9de362f2d69",
+      "source_commit": "f9937f445f8427c7169cb99cbe2c106e0f92440c",
       "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-validate/PROVENANCE.md": {
@@ -3772,19 +3772,19 @@
     "secrets-validate/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "a71611ec42c5d2f0b68905e3d334af40cfea46ff7c3687cb9ebdb977e5664acf",
+        "9f38f55abfbf58453dcad8bc0342d42ae3e3ae339ed35b5bf4feb81828622415",
         420
       ],
-      "source_commit": "57401098f03048e8b8f4b5092161f9de362f2d69",
+      "source_commit": "f9937f445f8427c7169cb99cbe2c106e0f92440c",
       "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-validate/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "74c57c97d63e22c3d6c9a6ad957c120fba14ef00941f52d9b9035de650bb6f2d",
+        "485bd1e7ebb4c5e56181d229907152643576c217a790ea35db03011f719bd2b0",
         493
       ],
-      "source_commit": "57401098f03048e8b8f4b5092161f9de362f2d69",
+      "source_commit": "f9937f445f8427c7169cb99cbe2c106e0f92440c",
       "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "security-quick/PROVENANCE.md": {
@@ -3811,19 +3811,19 @@
     "security-quick/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "a71611ec42c5d2f0b68905e3d334af40cfea46ff7c3687cb9ebdb977e5664acf",
+        "9f38f55abfbf58453dcad8bc0342d42ae3e3ae339ed35b5bf4feb81828622415",
         420
       ],
-      "source_commit": "57401098f03048e8b8f4b5092161f9de362f2d69",
+      "source_commit": "f9937f445f8427c7169cb99cbe2c106e0f92440c",
       "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "security-quick/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "74c57c97d63e22c3d6c9a6ad957c120fba14ef00941f52d9b9035de650bb6f2d",
+        "485bd1e7ebb4c5e56181d229907152643576c217a790ea35db03011f719bd2b0",
         493
       ],
-      "source_commit": "57401098f03048e8b8f4b5092161f9de362f2d69",
+      "source_commit": "f9937f445f8427c7169cb99cbe2c106e0f92440c",
       "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     }
   }
