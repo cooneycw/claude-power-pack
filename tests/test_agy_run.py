@@ -4029,7 +4029,8 @@ def test_agy_untracked_binary_framing_prevents_boundary_collision(repo):
     f1.write_bytes(b"alpha")
     f2.write_bytes(b"beta")
     mode = f1.lstat().st_mode
-    boundary = f"\0UNTRACKED:u2.bin\0{mode}\0F".encode()
+    label_b = b"UNTRACKED:u2.bin"
+    boundary = f"\0{len(label_b)}:".encode() + label_b + f"\0{mode}\0F".encode()
 
     # Craft contents whose naive NUL-only concatenation is identical across both states:
     # state A: f1 = b"A", f2 = b"B" + boundary + b"C"
@@ -4085,6 +4086,7 @@ def test_agy_tracked_non_exec_mode_change_changes_fingerprint_with_identical_sta
     assert stat.S_IMODE(target.lstat().st_mode) == 0o600
     assert _git(repo, "status", "--porcelain=v1") == status_before, "precondition: porcelain status unchanged"
     fp_after = agy_run.source_fingerprint(repo)
+    assert fp_after["tracked"] != fp_before["tracked"]
     assert fp_after != fp_before
 
 
@@ -4110,15 +4112,35 @@ def test_agy_sibling_submodule_fetch_does_not_refuse_linked_review(repo, tmp_pat
     sub_gitdir = _common_dir(own) / "modules" / "vendor" / "sub"
     assert (sub_gitdir / "HEAD").is_file(), "precondition: submodule gitdir exists under common .git/modules/"
 
-    # Mid-review submodule fetch in the main checkout must NOT refuse the linked review.
+    # Mid-review submodule fetch + first info/refs creation must NOT refuse the linked review.
+    sub_info = sub_gitdir / "info"
+    if sub_info.exists():
+        shutil.rmtree(sub_info)
     ok_dir = tmp_path / "sub-fetch-ok"
     ok_dir.mkdir()
     launcher, ran = _mid_run_agy(
         ok_dir,
-        [_git_step(repo / "vendor" / "sub", "-c", "protocol.file.allow=always", "fetch", "-q", "origin")],
+        [
+            _git_step(repo / "vendor" / "sub", "-c", "protocol.file.allow=always", "fetch", "-q", "origin"),
+            _git_step(repo / "vendor" / "sub", "update-server-info"),
+        ],
     )
     assert agy_run.run(plan(own, launcher), ENV).packet["answer"] == "AGY-ANSWER"
     assert ran.exists() and (sub_gitdir / "FETCH_HEAD").is_file(), "precondition: submodule fetch wrote FETCH_HEAD"
+    assert (sub_info / "refs").is_file(), "precondition: update-server-info created submodule info/refs"
+
+    # Moving the submodule's attached HEAD branch (unchanged HEAD/index) MUST refuse (#2196 Pass 3 HIGH).
+    branch_dir = tmp_path / "sub-branch-bad"
+    branch_dir.mkdir()
+    fetched_sha = _git(repo / "vendor" / "sub", "rev-parse", "origin/main")
+    assert fetched_sha != _git(repo / "vendor" / "sub", "rev-parse", "HEAD")
+    launcher_br, ran_br = _mid_run_agy(
+        branch_dir,
+        [_git_step(repo / "vendor" / "sub", "update-ref", "refs/heads/main", fetched_sha)],
+    )
+    with pytest.raises(agy_run.Refused, match="source checkout changed"):
+        agy_run.run(plan(own, launcher_br), ENV)
+    assert ran_br.exists()
 
     # Editing a steering hook inside the submodule gitdir MUST still refuse!
     bad_dir = tmp_path / "sub-hook-bad"
@@ -4131,6 +4153,93 @@ def test_agy_sibling_submodule_fetch_does_not_refuse_linked_review(repo, tmp_pat
     with pytest.raises(agy_run.Refused, match="source checkout changed"):
         agy_run.run(plan(own, launcher2), ENV)
     assert ran2.exists()
+
+
+def test_agy_tracked_dir_replaced_with_file_accepts_unchanged_and_refuses_edit(repo, tmp_path):
+    """#2196 Codex Pass 3 HIGH: tracked subpkg/file.txt when subpkg/ becomes a regular file stays observable."""
+    (repo / "subpkg").mkdir()
+    (repo / "subpkg" / "file.txt").write_text("tracked\n")
+    _git(repo, "add", "subpkg/file.txt")
+    _git(repo, "commit", "-qm", "add subpkg/file.txt")
+
+    shutil.rmtree(repo / "subpkg")
+    (repo / "subpkg").write_text("replacement file v1\n")
+
+    ok_dir = tmp_path / "dir-to-file-ok"
+    ok_dir.mkdir()
+    launcher_ok, _ran_ok = _mid_run_agy(ok_dir, [])
+    assert agy_run.run(plan(repo, launcher_ok), ENV).packet["answer"] == "AGY-ANSWER"
+
+    bad_dir = tmp_path / "dir-to-file-bad"
+    bad_dir.mkdir()
+    launcher_bad, ran_bad = _mid_run_agy(bad_dir, [{"write": str(repo / "subpkg"), "text": "replacement file v2\n"}])
+    with pytest.raises(agy_run.Refused, match="source checkout changed"):
+        agy_run.run(plan(repo, launcher_bad), ENV)
+    assert ran_bad.exists()
+
+
+def test_agy_tracked_dir_replaced_with_external_symlink_never_reads_outside_checkout(repo, tmp_path):
+    """#2196 Codex Pass 3 HIGH (security): symlinked ancestor dir cannot escape checkout boundary."""
+    (repo / "subpkg").mkdir()
+    (repo / "subpkg" / "file.txt").write_text("tracked\n")
+    _git(repo, "add", "subpkg/file.txt")
+    _git(repo, "commit", "-qm", "add subpkg/file.txt")
+
+    ext_dir = tmp_path / "external-target"
+    ext_dir.mkdir()
+    ext_file = ext_dir / "file.txt"
+    ext_file.write_text("outside v1\n")
+
+    shutil.rmtree(repo / "subpkg")
+    (repo / "subpkg").symlink_to(ext_dir)
+
+    # Outside bytes behind a symlinked ancestor must never enter the digest.
+    fp_ext1 = agy_run.source_fingerprint(repo)
+    ext_file.write_text("outside v2\n")
+    fp_ext2 = agy_run.source_fingerprint(repo)
+    assert fp_ext2 == fp_ext1, "outside bytes behind symlinked ancestor must never reach the digest"
+
+    # Editing a file inside the external symlink target mid-review must NOT invalidate the review.
+    ok_dir = tmp_path / "sym-ancestor-ok"
+    ok_dir.mkdir()
+    launcher_ok, ran_ok = _mid_run_agy(ok_dir, [{"write": str(ext_file), "text": "outside v3\n"}])
+    assert agy_run.run(plan(repo, launcher_ok), ENV).packet["answer"] == "AGY-ANSWER"
+    assert ran_ok.exists()
+
+    # Retargeting the symlink itself MUST still refuse.
+    ext_dir2 = tmp_path / "external-target-2"
+    ext_dir2.mkdir()
+    bad_dir = tmp_path / "sym-ancestor-bad"
+    bad_dir.mkdir()
+    launcher_bad, ran_bad = _mid_run_agy(
+        bad_dir,
+        [{"retarget": str(repo / "subpkg"), "to": str(ext_dir2)}],
+    )
+    with pytest.raises(agy_run.Refused, match="source checkout changed"):
+        agy_run.run(plan(repo, launcher_bad), ENV)
+    assert ran_bad.exists()
+
+
+def test_agy_individual_hook_symlink_into_released_worktree_stays_bound(repo, tmp_path):
+    """#2196 Codex Pass 3 MEDIUM: symlinked individual hook file under .git/hooks/ stays bound."""
+    own, sibling = _linked_pair(repo, tmp_path)
+    common = _common_dir(own)
+    sib_gitdir = Path(_git(sibling, "rev-parse", "--absolute-git-dir"))
+    target_hook = sib_gitdir / "custom-hook.sh"
+    target_hook.write_text("#!/bin/sh\nexit 0\n")
+    (common / "hooks").mkdir(exist_ok=True)
+    hook_link = common / "hooks" / "pre-commit"
+    if hook_link.exists() or hook_link.is_symlink():
+        hook_link.unlink()
+    hook_link.symlink_to(target_hook)
+
+    launcher, ran = _mid_run_agy(
+        tmp_path,
+        [{"write": str(target_hook), "text": "#!/bin/sh\necho pwned\n"}],
+    )
+    with pytest.raises(agy_run.Refused, match="source checkout changed"):
+        agy_run.run(plan(own, launcher), ENV)
+    assert ran.exists()
 
 
 def test_agy_default_hooks_symlink_into_released_worktree_stays_bound(repo, tmp_path):

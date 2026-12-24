@@ -652,13 +652,33 @@ _ROOT_REFS = (
 _PER_WORKTREE_REF_PREFIXES = ("refs/bisect/", "refs/worktree/", "refs/rewritten/")
 
 
+def _hash_fd_reg(digest: Any, fd: int) -> None:
+    """Stream an open regular-file descriptor with exact length framing; refuse on size change."""
+    fst = os.fstat(fd)
+    if not stat.S_ISREG(fst.st_mode):
+        raise Refused("source checkout file changed type during observation")
+    digest.update(f"F{fst.st_size}:".encode())
+    total = 0
+    while True:
+        chunk = os.read(fd, 65536)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > fst.st_size:
+            raise Refused("source checkout file grew during observation")
+        digest.update(chunk)
+    if total != fst.st_size:
+        raise Refused("source checkout file shrank during observation")
+    digest.update(b"\0")
+
+
 def _hash_path_entry(digest: Any, label: str, path: Path) -> None:
     """Fingerprint a path's type, mode, and length-prefixed bytes/link target; fail closed on OSError."""
     label_b = label.encode("utf-8", errors="surrogateescape")
     digest.update(f"{len(label_b)}:".encode() + label_b + b"\0")
     try:
         st = path.lstat()
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):
         digest.update(b"MISSING\0")
         return
     except OSError:
@@ -676,22 +696,7 @@ def _hash_path_entry(digest: Any, label: str, path: Path) -> None:
         except OSError:
             raise Refused("source checkout contains unreadable file") from None
         try:
-            fst = os.fstat(fd)
-            if not stat.S_ISREG(fst.st_mode):
-                raise Refused("source checkout file changed type during observation")
-            digest.update(f"F{fst.st_size}:".encode())
-            total = 0
-            while True:
-                chunk = os.read(fd, 65536)
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > fst.st_size:
-                    raise Refused("source checkout file grew during observation")
-                digest.update(chunk)
-            if total != fst.st_size:
-                raise Refused("source checkout file shrank during observation")
-            digest.update(b"\0")
+            _hash_fd_reg(digest, fd)
         except OSError:
             raise Refused("source checkout contains unreadable file") from None
         finally:
@@ -700,6 +705,67 @@ def _hash_path_entry(digest: Any, label: str, path: Path) -> None:
         digest.update(b"D\0")
     else:
         digest.update(b"O\0")
+
+
+def _hash_checkout_rel_path(digest: Any, label: str, root: Path, rel: str) -> None:
+    """Walk ``rel`` from ``root`` component-by-component with O_NOFOLLOW|O_DIRECTORY.
+
+    Never follows a symlinked ancestor directory outside the checkout, and treats
+    valid directory-to-file replacements (ENOTDIR) or symlinked ancestors (ELOOP)
+    as MISSING while their replacement entry is fingerprinted at its own path (#2196).
+    """
+    label_b = label.encode("utf-8", errors="surrogateescape")
+    digest.update(f"{len(label_b)}:".encode() + label_b + b"\0")
+    parts = [part for part in rel.split("/") if part and part != "."]
+    if not parts or any(part == ".." for part in parts):
+        raise Refused("source checkout path escaped repository root")
+    try:
+        cur_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    except OSError:
+        raise Refused("source checkout root is unreadable") from None
+    try:
+        for component in parts[:-1]:
+            try:
+                next_fd = os.open(component, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=cur_fd)
+            except OSError as exc:
+                if exc.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
+                    digest.update(b"MISSING\0")
+                    return
+                raise Refused("source checkout contains unreadable directory or metadata") from None
+            os.close(cur_fd)
+            cur_fd = next_fd
+        leaf = parts[-1]
+        try:
+            st = os.lstat(leaf, dir_fd=cur_fd)
+        except OSError as exc:
+            if exc.errno in (errno.ENOENT, errno.ENOTDIR):
+                digest.update(b"MISSING\0")
+                return
+            raise Refused("source checkout contains unreadable file or metadata") from None
+        digest.update(f"{st.st_mode}\0".encode())
+        if stat.S_ISLNK(st.st_mode):
+            try:
+                target_b = os.fsencode(os.readlink(leaf, dir_fd=cur_fd))
+                digest.update(f"L{len(target_b)}:".encode() + target_b + b"\0")
+            except OSError:
+                raise Refused("source checkout contains unreadable symlink") from None
+        elif stat.S_ISREG(st.st_mode):
+            try:
+                fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=cur_fd)
+            except OSError:
+                raise Refused("source checkout contains unreadable file") from None
+            try:
+                _hash_fd_reg(digest, fd)
+            except OSError:
+                raise Refused("source checkout contains unreadable file") from None
+            finally:
+                os.close(fd)
+        elif stat.S_ISDIR(st.st_mode):
+            digest.update(b"D\0")
+        else:
+            digest.update(b"O\0")
+    finally:
+        os.close(cur_fd)
 
 
 def _walk_fail_closed(_err: OSError) -> None:
@@ -928,8 +994,30 @@ def _root_refs_digest(root: Path) -> str:
     return digest.hexdigest()
 
 
-def _bind_configured_hooks(digest: Any, root: Path, common_dir: Path) -> None:
-    """Hash the effective hooks directory when it sits inside the common dir's released metadata."""
+def _bind_hook_symlink_targets(digest: Any, label: str, hooks_dir: Path, common_dir: Path) -> None:
+    """Bind resolved targets of individual symlinked hooks when they reside inside common_dir."""
+    if not hooks_dir.is_dir():
+        return
+    try:
+        entries = sorted(os.scandir(hooks_dir), key=lambda e: e.name)
+    except OSError:
+        raise Refused("source checkout contains unreadable hooks directory") from None
+    for entry in entries:
+        try:
+            if not entry.is_symlink():
+                continue
+            resolved = Path(entry.path).resolve()
+        except OSError:
+            raise Refused("cannot resolve hook symlink target") from None
+        if resolved == common_dir or common_dir in resolved.parents:
+            if resolved.is_dir():
+                _hash_git_tree(digest, f"{label}:DIR:{entry.name}", resolved, lambda _rel: False)
+            else:
+                _hash_path_entry(digest, f"{label}:FILE:{entry.name}", resolved)
+
+
+def _bind_configured_hooks(digest: Any, root: Path, common_dir: Path, *, label: str = "CONFIGURED_HOOKS") -> None:
+    """Hash the effective hooks directory and symlinked hook targets inside common_dir."""
     proc = subprocess.run(
         ["git", *GIT_SAFE_CONFIG, "-C", str(root), "config", "--path", "--get", "core.hooksPath"],
         capture_output=True, env=_git_env(), check=False,
@@ -942,7 +1030,10 @@ def _bind_configured_hooks(digest: Any, root: Path, common_dir: Path) -> None:
             except OSError:
                 raise Refused("cannot resolve the source checkout's default hooks symlink") from None
             if resolved_default == common_dir or common_dir in resolved_default.parents:
-                _hash_git_tree(digest, "DEFAULT_HOOKS_TARGET", resolved_default, lambda _rel: False)
+                _hash_git_tree(digest, f"{label}:DEFAULT_TARGET", resolved_default, lambda _rel: False)
+                _bind_hook_symlink_targets(digest, f"{label}:DEFAULT_LINKS", resolved_default, common_dir)
+        elif default_hooks.is_dir():
+            _bind_hook_symlink_targets(digest, f"{label}:DEFAULT_LINKS", default_hooks, common_dir)
         return
     if proc.returncode != 0:
         raise Refused("cannot read the source checkout's hooks configuration")
@@ -954,7 +1045,95 @@ def _bind_configured_hooks(digest: Any, root: Path, common_dir: Path) -> None:
     except OSError:
         raise Refused("cannot resolve the source checkout's hooks directory") from None
     if resolved == common_dir or common_dir in resolved.parents:
-        _hash_git_tree(digest, "CONFIGURED_HOOKS", resolved, lambda _rel: False)
+        _hash_git_tree(digest, label, resolved, lambda _rel: False)
+    _bind_hook_symlink_targets(digest, f"{label}:LINKS", resolved, common_dir)
+
+
+def _initialized_submodule_gitdirs(common_dir: Path) -> list[tuple[str, Path]]:
+    """Return sorted ``(rel_posix, path)`` pairs for initialized gitdirs under ``common_dir/modules``."""
+    modules_dir = common_dir / "modules"
+    try:
+        st = modules_dir.lstat()
+    except FileNotFoundError:
+        return []
+    except OSError:
+        raise Refused("source checkout contains unreadable git metadata") from None
+    if not stat.S_ISDIR(st.st_mode):
+        return []
+    found: list[tuple[str, Path]] = []
+    for dirpath, dirnames, _filenames in os.walk(modules_dir, followlinks=False, onerror=_walk_fail_closed):
+        dirnames.sort()
+        cur = Path(dirpath)
+        rel = os.path.relpath(dirpath, common_dir).replace(os.sep, "/")
+        if cur != modules_dir:
+            head_file = cur / "HEAD"
+            try:
+                if stat.S_ISREG(head_file.lstat().st_mode):
+                    found.append((rel, cur))
+                    # Only descend into nested submodules (modules/), never into objects/refs/logs.
+                    dirnames[:] = [d for d in dirnames if d == "modules"]
+                    continue
+            except OSError:
+                pass
+    found.sort()
+    return found
+
+
+def _bind_submodule_gitdirs(digest: Any, common_dir: Path, submod_dirs: list[tuple[str, Path]]) -> None:
+    """Bind each initialized submodule's resolved HEAD, symbolic HEAD, effective config, and hooks."""
+    for sub_rel, sub_dir in submod_dirs:
+        digest.update(f"SUBMOD:{sub_rel}\0".encode())
+        # Bind resolved HEAD commit + symbolic HEAD so branch movement cannot hide behind released refs/.
+        head_proc = subprocess.run(
+            ["git", *GIT_SAFE_CONFIG, "--git-dir", str(sub_dir), "rev-parse", "--verify", "-q", "HEAD"],
+            capture_output=True, env=_git_env(), check=False,
+        )
+        if head_proc.returncode not in (0, 1):
+            raise Refused(f"cannot read submodule HEAD in {sub_rel}")
+        sym_proc = subprocess.run(
+            ["git", *GIT_SAFE_CONFIG, "--git-dir", str(sub_dir), "symbolic-ref", "-q", "HEAD"],
+            capture_output=True, env=_git_env(), check=False,
+        )
+        if sym_proc.returncode not in (0, 1):
+            raise Refused(f"cannot read submodule symbolic HEAD in {sub_rel}")
+        digest.update(b"SUBMOD_HEAD:" + head_proc.stdout + b"\0" + sym_proc.stdout + b"\0")
+        # Bind effective submodule config (includes followed) and effective hooks.
+        cfg_proc = subprocess.run(
+            ["git", *GIT_SAFE_CONFIG, "--git-dir", str(sub_dir), "config", "--list", "--includes", "--null"],
+            capture_output=True, env=_git_env(), check=False,
+        )
+        if cfg_proc.returncode != 0:
+            raise Refused(f"cannot read submodule config in {sub_rel}")
+        digest.update(b"SUBMOD_CFG:" + cfg_proc.stdout + b"\0")
+        hooks_proc = subprocess.run(
+            ["git", *GIT_SAFE_CONFIG, "--git-dir", str(sub_dir), "config", "--path", "--get", "core.hooksPath"],
+            capture_output=True, env=_git_env(), check=False,
+        )
+        if hooks_proc.returncode == 0:
+            hooks = Path(os.fsdecode(hooks_proc.stdout.removesuffix(b"\n")))
+            if not hooks.is_absolute():
+                hooks = sub_dir / hooks
+            try:
+                resolved = hooks.resolve()
+            except OSError:
+                raise Refused(f"cannot resolve submodule hooks directory in {sub_rel}") from None
+            if resolved == common_dir or common_dir in resolved.parents:
+                _hash_git_tree(digest, f"SUBMOD_HOOKS:{sub_rel}", resolved, lambda _rel: False)
+            _bind_hook_symlink_targets(digest, f"SUBMOD_HOOK_LINKS:{sub_rel}", resolved, common_dir)
+        elif hooks_proc.returncode == 1:
+            sub_hooks = sub_dir / "hooks"
+            if sub_hooks.is_symlink():
+                try:
+                    resolved = sub_hooks.resolve()
+                except OSError:
+                    raise Refused(f"cannot resolve submodule default hooks symlink in {sub_rel}") from None
+                if resolved == common_dir or common_dir in resolved.parents:
+                    _hash_git_tree(digest, f"SUBMOD_HOOKS:{sub_rel}", resolved, lambda _rel: False)
+                _bind_hook_symlink_targets(digest, f"SUBMOD_HOOK_LINKS:{sub_rel}", resolved, common_dir)
+            elif sub_hooks.is_dir():
+                _bind_hook_symlink_targets(digest, f"SUBMOD_HOOK_LINKS:{sub_rel}", sub_hooks, common_dir)
+        else:
+            raise Refused(f"cannot read submodule hooks configuration in {sub_rel}")
 
 
 def _is_released_submodule_bookkeeping(common_dir: Path, rel: str) -> bool:
@@ -1037,10 +1216,13 @@ def _fingerprint_git_metadata(root: Path, git_dir: Path, common_dir: Path, own_b
             return True
         return False
 
+    submod_dirs = _initialized_submodule_gitdirs(common_dir)
+    unstamped_dirs = frozenset({"info"} | {f"{sub_rel}/info" for sub_rel, _ in submod_dirs})
     digest.update(f"COMMON:{common_dir}\0".encode())
-    _hash_git_tree(digest, "COMMON", common_dir, released_common, unstamped=frozenset({"info"}))
+    _hash_git_tree(digest, "COMMON", common_dir, released_common, unstamped=unstamped_dirs)
     digest.update(_filtered_config_digest(root, common_dir / "config", own_branch).encode())
     _bind_worktree_steering(digest, common_dir)
+    _bind_submodule_gitdirs(digest, common_dir, submod_dirs)
     _hash_config_includes(digest, "OWN_CONFIG_WT", git_dir / "config.worktree")
     _hash_config_includes(digest, "MAIN_CONFIG_WT", common_dir / "config.worktree")
     _bind_configured_hooks(digest, root, common_dir)
@@ -1270,18 +1452,18 @@ def source_fingerprint(root: Path) -> dict[str, Any]:
         if not rel_b:
             continue
         rel = os.fsdecode(rel_b)
-        _hash_path_entry(tracked_digest, f"TRACKED:{rel}", root / rel)
+        _hash_checkout_rel_path(tracked_digest, f"TRACKED:{rel}", root, rel)
 
     untracked_digest = hashlib.sha256()
     for rel_b in _git_bytes(root, "ls-files", "--others", "--exclude-standard", "-z").split(b"\0"):
         if not rel_b:
             continue
         rel = os.fsdecode(rel_b)
-        _hash_path_entry(untracked_digest, f"UNTRACKED:{rel}", root / rel)
+        _hash_checkout_rel_path(untracked_digest, f"UNTRACKED:{rel}", root, rel)
 
     dir_digest = hashlib.sha256()
     for rel_dir in _non_ignored_worktree_dirs(root):
-        _hash_path_entry(dir_digest, f"DIR:{rel_dir}", root / rel_dir)
+        _hash_checkout_rel_path(dir_digest, f"DIR:{rel_dir}", root, rel_dir)
 
     git_dir, common_dir = _git_dirs(root)
     own_branch = head_ref[len("refs/heads/"):] if head_ref.startswith("refs/heads/") else None
