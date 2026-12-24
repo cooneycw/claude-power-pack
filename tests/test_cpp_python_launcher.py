@@ -293,6 +293,8 @@ def test_home_kept_in_git_does_not_hide_the_users_own_tools(tmp_path: Path, cpp:
     env = consumer.env()
     system_dirs = [d for d in env["PATH"].split(":") if d and shutil.which("uv", path=d) is None]
     env["PATH"] = ":".join([str(local_bin), *system_dirs])
+    assert shutil.which("uv", path=env["PATH"]) == str(local_bin / "uv"), (
+        "precondition: the only uv on this PATH is the one under the git-tracked HOME")
     result = consumer.run(
         launcher_of(cpp), "-c", "import lib.creds; print('home-ok')", cwd=consumer.home, env=env)
     assert result.returncode == 0 and "home-ok" in result.stdout, result.stdout + result.stderr

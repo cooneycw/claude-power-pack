@@ -1,0 +1,97 @@
+# `cpp-python` - script reference
+
+Per-script history, indexed from [the scripts inventory](../scripts.md).
+
+## `cpp-python` (#2233)
+
+`scripts/cpp-python.sh` is the one launcher command documents use to start
+CPP's own Python modules. A command runs from inside a consumer repository, and
+`python -m` puts the working directory first on the import path, so a consumer
+`lib/creds.py` or `lib/security.py` would run in place of CPP's: the first can
+read which secret was asked for, the second can print a scan PASS that never
+ran. Issue #2148 fixed that for `flow-finish-gate.sh` and `lib/cicd` with an
+inline prefix. Repeating the prefix in every command document put the documents
+over their word budgets, and the owner chose one launcher over raising them.
+
+```bash
+"$CPP_DIR/scripts/cpp-python.sh" -m lib.creds get "$@"
+"$CPP_DIR/scripts/cpp-python.sh" -c 'from lib.cicd.detector import detect_framework; ...'
+"$CPP_DIR/scripts/cpp-python.sh" --system -c 'import sys; from lib.x import y; ...'
+"$CPP_DIR/scripts/cpp-python.sh" --uv-python 3.11 --uv-env "$RUNTIME/venv" -m lib.cicd host-ci
+```
+
+Documents call it by checkout path. It is deliberately not installed into
+`~/.claude/scripts/`: one resolution route is easier to reason about than two.
+
+### What it runs
+
+`env`, with `UV_PROJECT_ENVIRONMENT`, `VIRTUAL_ENV`, `UV_PROJECT`,
+`UV_WORKING_DIR`, `UV_WORKING_DIRECTORY`, `UV_CONFIG_FILE` and `PYTHONHOME`
+unset, `PYTHONPATH` set to the CPP root alone, then
+`uv run --project <root> python -P -m ...` (or `-c ...`). With `--system` it
+runs `python3 -P -B` instead, which is the form `/cpp:init` needs before uv is
+known to exist. `--uv-python V` adds `--python V --no-python-downloads`;
+`--uv-env DIR` sets `UV_PROJECT_ENVIRONMENT` for CPP's own environment after the
+scrub. The launcher `exec`s, so its exit status is the module's.
+
+The caller's `PATH` and `UV_PROJECT_ENVIRONMENT` are handed to `lib.cicd` as
+`CPP_RUNNER_TARGET_PATH`, `CPP_RUNNER_TARGET_PATH_PRESENT`,
+`CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT` and
+`CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT`, always. `lib/cicd/__main__.py`
+is their only reader; `lib.creds` and `lib.security` do not read them. The
+child's own `PATH` is the caller's, unchanged, so `lib.creds run -- <command>`
+still finds the consumer's tools.
+
+### How it finds the CPP root
+
+From its own location first: it resolves its path through every symbolic link
+(at most 40 hops) and takes the parent of `scripts/`. That directory is the root
+only if it holds `lib/cicd/__init__.py`, `pyproject.toml` and `CLAUDE.md`, and
+`pyproject.toml` names the project `claude-power-pack`. The name check is what
+stops a tree that merely has those three files from being adopted.
+
+When its own location is not a root - a copy outside a checkout, or the copy
+the Codex generator bundles into a skill - it tries
+`~/Projects/claude-power-pack`, `/opt/claude-power-pack` and
+`~/.claude-power-pack`, the list `flow-finish-gate.sh` uses, with the same test.
+
+`CPP_DIR`, `FLOW_GATE_CPP_DIR`, `PYTHONPATH` and the working directory are never
+read to find the root.
+
+### What a consumer cannot do, and what is not claimed
+
+It finds `uv`, `python3`, `env` and `readlink` itself and runs them by absolute
+path, skipping `PATH` entries that are empty, relative, or inside the working
+tree. The working tree is the nearest ancestor of the physical working
+directory that holds `.git`, else the working directory. `/` and `HOME` are
+never treated as the tree: every tool lives under `/`, and a `HOME` kept in git
+would otherwise hide `~/.local/bin`. It also refuses to continue when the bash
+running it was itself found inside the working tree.
+
+Not claimed: `HOME`, and `PATH` entries outside the working tree, are the user's
+own and are trusted. When uv has to create CPP's environment it does its own
+interpreter discovery, which the launcher does not control. A caller that
+controls the whole environment is outside this boundary.
+
+### Refusals
+
+Exit 64, one line on standard error beginning `cpp-python: refused -`, and
+nothing is launched: no `-m` or `-c`; a module that is not `lib.<name>`; `-c`
+code with no `import lib` or `from lib` statement (a shape check that keeps this
+from being a general Python runner - it is not a sandbox); any other leading
+option; `--system` with a `python3` older than 3.11, which has no `-P`; no
+trusted `uv`, `python3`, `env` or `readlink`; no CPP checkout found.
+
+### Generated copies
+
+A Codex skill mirror keeps the document's launcher line as written, so it calls
+the installed checkout's launcher, and the generator bundles a copy of the
+script on its own (`scripts/codex-skill-sync.py` is unchanged). The bundled copy
+reaches the installed checkout through the fixed list. AGY and Qwen packages
+keep the line verbatim as well.
+
+Tests: `tests/test_cpp_python_launcher.py` (every form, refusal, root layout
+and hijack case), `tests/test_command_launcher_doc_scan.py` (documents and
+generated copies launch only through it) and
+`tests/test_command_import_isolation_consumer.py` (the documents' own blocks,
+run from a consumer that carries decoy modules).

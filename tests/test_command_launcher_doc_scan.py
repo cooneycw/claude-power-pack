@@ -1,0 +1,345 @@
+"""Command documents launch CPP modules only through `scripts/cpp-python.sh` (issue #2233).
+
+A fenced shell block in a scoped document must not start Python on a `lib.*`
+module itself - neither `python -m lib.<x>` nor `python -c` code importing
+`lib` - because that line would put the consumer's working directory on
+`sys.path`. It calls the launcher instead.
+
+SCOPE is a named constant: #2233 converts the secrets family and
+`security/quick.md`; #2208 (flow) and #2223 (everything else) widen it. Inside
+the scope there are no exemptions.
+
+What the scan reads and what it does not: fenced `bash`/`sh`/`shell`/unlabelled
+blocks, after joining backslash continuations and dropping comment lines. It is
+a text scan, so a launch quoted inside an `echo` is reported too (deliberately:
+zero exemptions), and prose outside a fence is not read. A launch assembled at
+run time from variables is outside what any static scan can see.
+
+The same scan runs over the generated copies: the Codex mirror from the real
+generator, and the AGY and Qwen packages from their real builders.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import re
+import shutil
+import subprocess
+import sys
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from lib import antigravity_commands as agy_commands
+from lib import qwen_commands
+from lib.antigravity_skills import Snapshot, link_parser
+from lib.disposable_git import isolated_git_environment
+from lib.host_update.models import ExpectedMember, Revision
+from tests.test_command_import_isolation_consumer import (
+    FORGED_PASS,
+    build_consumer,
+    child_env,
+    run_block,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+LAUNCHER = "scripts/cpp-python.sh"
+
+requires_git = pytest.mark.skipif(shutil.which("git") is None, reason="needs git to read the source snapshot")
+
+#: Documents (or whole directories of them) that must launch through the
+#: launcher. #2208 and #2223 widen this; nothing inside it is exempt.
+SCOPE: tuple[str, ...] = (
+    ".claude/commands/secrets",
+    ".claude/commands/security/quick.md",
+)
+
+#: Launcher invocations per scoped document. An exact inventory, so a document
+#: that silently loses its launch is as visible as one that gains an unsafe one.
+EXPECTED_LAUNCHES: dict[str, int] = {
+    ".claude/commands/secrets/delete.md": 2,
+    ".claude/commands/secrets/get.md": 1,
+    ".claude/commands/secrets/help.md": 1,
+    ".claude/commands/secrets/list.md": 2,
+    ".claude/commands/secrets/rotate.md": 2,
+    ".claude/commands/secrets/run.md": 2,
+    ".claude/commands/secrets/set.md": 2,
+    ".claude/commands/secrets/ui.md": 2,
+    ".claude/commands/secrets/validate.md": 1,
+    ".claude/commands/security/quick.md": 1,
+}
+
+_FENCE = re.compile(r"^\s*(`{3,}|~{3,})\s*([A-Za-z0-9_-]*)")
+_SHELL_LANGS = frozenset({"", "bash", "sh", "shell"})
+_INTERPRETER = r"(?:python[0-9.]*|\$\{?[A-Za-z_]*PYTHON[A-Za-z_]*\}?)"
+_FLAGS = r"(?:\s+-[A-Za-z]+)*?"
+#: `python -m lib.x`, `python -P -m lib.x`, `python -Bm lib.x`, `python -mlib.x`.
+_DIRECT_MODULE = re.compile(rf"(?<![\w.-]){_INTERPRETER}\"?{_FLAGS}\s+-[A-Za-z]*m\s*lib\.")
+#: `python -c`, `python -B -c`, `python -Bc`, then the code that follows.
+_DIRECT_CODE = re.compile(rf"(?<![\w.-]){_INTERPRETER}\"?{_FLAGS}\s+-[A-Za-z]*c(?=[\s'\"])")
+_LIB_IMPORT = re.compile(r"(?:^|[;\s])(?:import\s+(?:[\w.]+\s*,\s*)*lib(?:[.,;\s]|$)|from\s+lib[.\s])", re.MULTILINE)
+_LAUNCH = re.compile(r"cpp-python\.sh\"?(?:\s+--(?:system|uv-python\s+\S+|uv-env\s+\S+))*\s+-(?:m\s+lib\.|c\b)")
+
+
+def shell_text(markdown: str) -> list[tuple[int, str]]:
+    """(first line number, text) for each fenced shell block: continuations joined, comments dropped."""
+    blocks: list[tuple[int, str]] = []
+    marker = ""
+    wanted = False
+    start = 0
+    lines: list[str] = []
+    for number, line in enumerate(markdown.splitlines(), 1):
+        fence = _FENCE.match(line)
+        if fence and not marker:
+            marker, wanted, start, lines = fence.group(1), fence.group(2).lower() in _SHELL_LANGS, number + 1, []
+            continue
+        if fence and marker and fence.group(1)[0] == marker[0] and len(fence.group(1)) >= len(marker):
+            if wanted:
+                blocks.append((start, "\n".join(lines)))
+            marker = ""
+            continue
+        if marker and wanted and not line.lstrip().startswith("#"):
+            lines.append(line)
+    if marker and wanted:
+        blocks.append((start, "\n".join(lines)))
+    return [(number, re.sub(r"\\\n\s*", " ", text)) for number, text in blocks]
+
+
+def _quoted_code(text: str, start: int) -> str:
+    """The code argument that follows a `-c` at `start`: a quoted string, else the rest of the line."""
+    rest = text[start:].lstrip()
+    if rest[:1] in "'\"":
+        quote = rest[0]
+        end = 1
+        while end < len(rest) and not (rest[end] == quote and rest[end - 1] != "\\"):
+            end += 1
+        return rest[1:end]
+    return rest.split("\n", 1)[0]
+
+
+def scan(markdown: str, label: str) -> tuple[int, list[str]]:
+    """(launcher invocations, findings) for one document."""
+    launches = 0
+    findings: list[str] = []
+    for line, text in shell_text(markdown):
+        launches += len(_LAUNCH.findall(text))
+        for match in _DIRECT_MODULE.finditer(text):
+            findings.append(f"{label}: block at line {line}: direct module launch `{match.group(0).strip()}...`")
+        for match in _DIRECT_CODE.finditer(text):
+            if _LIB_IMPORT.search(_quoted_code(text, match.end())):
+                findings.append(f"{label}: block at line {line}: direct `-c` code importing lib")
+    return launches, findings
+
+
+def scoped_documents() -> list[Path]:
+    documents: list[Path] = []
+    for entry in SCOPE:
+        path = ROOT / entry
+        assert path.exists(), f"scope entry missing: {entry}"
+        documents.extend(sorted(path.rglob("*.md")) if path.is_dir() else [path])
+    return documents
+
+
+# --- Controls for the scan itself ---------------------------------------------
+
+
+def _doc(body: str) -> str:
+    return f"intro\n\n```bash\n{body}\n```\n"
+
+
+@pytest.mark.parametrize("body", [
+    'PYTHONPATH="$CPP_DIR" uv run --project "$CPP_DIR" python -m lib.creds get "$@"',
+    "python3 -m lib.security quick",
+    'env -u VIRTUAL_ENV PYTHONPATH="$CPP_DIR" uv run python -P -m lib.cicd detect',
+    'uv run --project "$CPP_DIR" \\\n    python \\\n    -m lib.cicd check',
+    'OUT=$(PYTHONPATH="$CPP_DIR" python3.11 -B -m lib.cicd detect --json)',
+    "python -Bm lib.cicd detect",
+    "python -mlib.cicd detect",
+    '"$CPP_DIR/.venv/bin/python" -P -m lib.cicd doctor-ci',
+    '"$PYTHON" -m lib.cicd detect',
+    "true && python -m lib.creds list",
+    "python3 -B -c 'import sys; from lib.qwen_global_rules import check'",
+    'uv run python -c "\nfrom lib.cicd.detector import detect_framework\nprint(1)\n"',
+    "python -Bc 'import json, lib.creds'",
+])
+def test_scan_reports_every_direct_launch_shape(body: str) -> None:
+    launches, findings = scan(_doc(body), "bad.md")
+    assert launches == 0
+    assert len(findings) == 1, findings
+
+
+@pytest.mark.parametrize("body, launches", [
+    ('"${HOME}/Projects/claude-power-pack/scripts/cpp-python.sh" -m lib.creds get "$@"', 1),
+    ('"$CPP_DIR/scripts/cpp-python.sh" --uv-python 3.11 --uv-env "$RUNTIME/venv" -m lib.cicd host-ci', 1),
+    ('"$CPP_DIR/scripts/cpp-python.sh" --system -c \'import sys; from lib.x import y\'', 1),
+    ('OUT=$("$CPP_DIR/scripts/cpp-python.sh" \\\n   -m lib.cicd detect --json)', 1),
+    ("# python -m lib.creds get is what this used to say", 0),
+    ("python3 -c 'import json, sys; print(json.load(sys.stdin))'", 0),
+    ('git commit -m "lib.cicd: tidy"', 0),
+    ("python3 scripts/check.py -m lib.cicd", 0),
+])
+def test_scan_accepts_launcher_lines_and_unrelated_commands(body: str, launches: int) -> None:
+    assert scan(_doc(body), "good.md") == (launches, [])
+
+
+def test_scan_ignores_prose_and_non_shell_fences_and_says_so() -> None:
+    """Named blind spots: the scan reads fenced shell text only."""
+    doc = (
+        "Run `python -m lib.creds get` by hand.\n\n```python\nimport lib.creds\n```\n\n"
+        "```text\npython -m lib.creds\n```\n"
+    )
+    assert scan(doc, "prose.md") == (0, [])
+
+
+def test_scan_counts_a_launch_and_a_direct_launch_in_one_block() -> None:
+    body = '"$CPP_DIR/scripts/cpp-python.sh" -m lib.creds list\npython -m lib.creds list'
+    launches, findings = scan(_doc(body), "mixed.md")
+    assert launches == 1 and len(findings) == 1
+
+
+# --- The real documents ---------------------------------------------------------
+
+
+def test_scoped_documents_launch_only_through_the_launcher() -> None:
+    per_document: dict[str, int] = {}
+    findings: list[str] = []
+    for path in scoped_documents():
+        rel = path.relative_to(ROOT).as_posix()
+        launches, found = scan(path.read_text(encoding="utf-8"), rel)
+        if launches:
+            per_document[rel] = launches
+        findings.extend(found)
+    assert findings == [], "direct lib.* launch in a scoped command document:\n" + "\n".join(findings)
+    assert per_document == EXPECTED_LAUNCHES
+
+
+def test_the_scan_is_red_on_the_documents_as_they_were_on_main() -> None:
+    """The unconverted line, as main 7d91b89b had it, is exactly what the scan rejects."""
+    before = (
+        'PYTHONPATH="${HOME}/Projects/claude-power-pack" uv run --project '
+        '"${HOME}/Projects/claude-power-pack" python ' + '-m lib.creds get "$@"'
+    )
+    launches, findings = scan(_doc(before), ".claude/commands/secrets/get.md")
+    assert launches == 0 and len(findings) == 1
+
+
+# --- Generated copies -----------------------------------------------------------
+
+
+def _codex_sync() -> Any:
+    name = "cpp_test_codex_skill_sync_2233"
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts/codex-skill-sync.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_codex_mirrors_keep_the_launcher_line_and_bundle_the_launcher() -> None:
+    sync = _codex_sync()
+    names = sync.generated_names(sync.FAMILIES)
+    per_skill: dict[str, int] = {}
+    findings: list[str] = []
+    for path in scoped_documents():
+        family = path.relative_to(ROOT / ".claude" / "commands").parts[0]
+        files = sync.generate_skill(path, family, names)
+        skill = f"{family}-{path.stem}"
+        bundled = files.get(LAUNCHER)
+        assert bundled is not None, f"{skill} does not bundle {LAUNCHER}"
+        content = bundled if isinstance(bundled, bytes) else str(bundled).encode("utf-8")
+        assert content == (ROOT / LAUNCHER).read_bytes(), f"{skill}: bundled launcher differs from the source"
+        launches = 0
+        for member, text in sorted(files.items()):
+            if member in {"SKILL.md", "reference.md"} and isinstance(text, str):
+                count, found = scan(text, f"codex/skills/{skill}/{member}")
+                launches += count
+                findings.extend(found)
+        per_skill[path.relative_to(ROOT).as_posix()] = launches
+    assert findings == []
+    assert per_skill == EXPECTED_LAUNCHES
+
+
+class _Overlay:
+    """The HEAD snapshot with named paths replaced by given bytes.
+
+    The scoped documents and the launcher are overlaid from the working tree,
+    so these tests judge what is on disk rather than the last commit."""
+
+    def __init__(self, base: Snapshot, overrides: Mapping[str, bytes]) -> None:
+        self.revision = base.revision
+        self._base = base
+        self._overrides = dict(overrides)
+        self.files = dict(base.files)
+        for path in self._overrides:
+            mode = 0o100755 if path.endswith(".sh") else 0o100644
+            self.files[path] = (mode, "overlay")
+
+    def read(self, path: str) -> ExpectedMember:
+        if path in self._overrides:
+            return ExpectedMember(self._overrides[path], self.files[path][0] & 0o777)
+        return self._base.read(path)
+
+
+def _snapshot(extra: Mapping[str, bytes] | None = None) -> tuple[_Overlay, str]:
+    commit = subprocess.check_output(
+        ["git", "-C", str(ROOT), "rev-parse", "HEAD"], env=isolated_git_environment(), text=True).strip()
+    overrides = {path.relative_to(ROOT).as_posix(): path.read_bytes() for path in scoped_documents()}
+    overrides[LAUNCHER] = (ROOT / LAUNCHER).read_bytes()
+    overrides.update(extra or {})
+    return _Overlay(Snapshot(Revision(commit, ROOT)), overrides), commit
+
+
+def _package_markdown(packages: list[Any], name: str) -> str:
+    package = next((pkg for pkg in packages if pkg.name == name), None)
+    assert package is not None, f"package {name} was not built"
+    return "\n".join(
+        member.content.decode("utf-8") for rel, member in sorted(package.members.items()) if rel.endswith(".md"))
+
+
+@requires_git
+@pytest.mark.skipif(shutil.which("bash") is None or shutil.which("uv") is None, reason="needs bash and uv")
+def test_qwen_security_quick_reaches_the_launcher(tmp_path: Path, owned_cpp_checkout: Path) -> None:
+    """A really packaged Qwen skill: scanned, then its own Run Command block executed."""
+    snapshot, commit = _snapshot()
+    text = _package_markdown(qwen_commands.build_commands(snapshot, commit, link_parser()), "security-quick")
+    assert scan(text, "qwen/security-quick") == (1, [])
+
+    home, consumer, sentinel = build_consumer(tmp_path, owned_cpp_checkout)
+    result = run_block(run_command_block_text(text), consumer, child_env(home, None))
+    output = result.stdout + result.stderr
+    assert not sentinel.exists(), output
+    assert FORGED_PASS not in output
+    assert "Security Scan Results" in result.stdout, output
+
+
+def run_command_block_text(markdown: str) -> str:
+    section = markdown.split("\n## Run Command\n", 1)
+    assert len(section) == 2, "no '## Run Command' section in the generated skill"
+    blocks = re.findall(r"```bash\n(.*?)```", section[1].split("\n## ", 1)[0], re.DOTALL)
+    assert len(blocks) == 1
+    return blocks[0]
+
+
+@requires_git
+def test_agy_package_carries_a_launcher_line_verbatim() -> None:
+    """AGY packages none of the documents converted here, so this feeds its REAL
+    builder one packaged document (`flow/check.md`) with its `lib.security` line
+    rewritten to the launcher - a stand-in INPUT, real builder, real output. The
+    first really converted AGY documents arrive with #2208 and #2223."""
+    source = ".claude/commands/flow/check.md"
+    original = (ROOT / source).read_text(encoding="utf-8")
+    direct = [line for line in original.splitlines() if re.search(r"python\S* (?:-P )?-m lib\.security gate", line)]
+    assert len(direct) == 1, "precondition: flow/check.md holds exactly one direct lib.security launch"
+    launcher_line = direct[0][: len(direct[0]) - len(direct[0].lstrip())] + (
+        '"$CPP_DIR/scripts/cpp-python.sh" -m lib.security gate flow_finish')
+    snapshot, commit = _snapshot({source: original.replace(direct[0], launcher_line).encode("utf-8")})
+
+    text = _package_markdown(agy_commands.build_commands(snapshot, commit, link_parser()), "flow-check")
+    assert launcher_line.strip() in text, "the AGY skill does not carry the launcher line verbatim"
+    launches, findings = scan(text, "agy/flow-check")
+    assert launches == 1 and findings == [], findings
