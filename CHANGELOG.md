@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- CPP finish gates now reserve 40 GiB and 6,000,000 inodes by default.
+  Consumer defaults and explicit overrides are unchanged. Cleanup warns
+  when measured usage exceeds either reservation (#2192).
+
 ### Changed
 
 - **Antigravity runner trusts an explicit set of live-measured versions** (#2188).

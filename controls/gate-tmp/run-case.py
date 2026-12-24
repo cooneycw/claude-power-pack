@@ -24,11 +24,12 @@ HUGE = str(10 ** 11)
 FORMAT = "cpp-gate-tmp/1"
 
 
-def plant(parent: Path, name: str, budget: str = "1") -> Path:
+def plant(parent: Path, name: str, budget: str = "1", inodes: str = "1") -> Path:
     root = parent / name
     root.mkdir()
     root.chmod(0o700)
-    (root / ".cpp-gate").write_text(f"{FORMAT} uid={os.geteuid()} pid=1 start=1 budget_gib={budget} inodes=1\n")
+    (root / ".cpp-gate").write_text(
+        f"{FORMAT} uid={os.geteuid()} pid=1 start=1 budget_gib={budget} inodes={inodes}\n")
     tree = root / "pytest-of-control" / "pytest-0"
     (tree / "ro").mkdir(parents=True)
     (tree / "blob").write_bytes(b"x" * 4096)
@@ -79,11 +80,46 @@ def unlock_all(path: Path) -> None:
 holder = None
 with tempfile.TemporaryDirectory(prefix="gate-tmp-control-") as tmp:
     parent = Path(tmp) / "parent"
-    parent.mkdir()
+    parent.mkdir(mode=0o700)
     try:
         if case["verb"] == "floor":
+            mixed = case.get("neighbour") == "live-cpp"
+            if mixed:
+                # 50 GiB admits two legacy budgets but falls short of 20 + 40.
+                # Stage the capacity fixture in the test copy. The isolated interpreter
+                # ignores PYTHONPATH. The shell-only blind anchor has no embedded program.
+                program = Path(gate).read_text()
+                start = "_GATE_TMP_PY='"
+                capacity = ("\nimport os, types\nos.statvfs = lambda path: types.SimpleNamespace("
+                            "f_bavail=50, f_frsize=1073741824, f_favail=10000000)\n")
+                fixture = Path(tmp) / "gate-tmp.sh"
+                fixture.write_text(program.replace(start, start + capacity, 1))
+                gate = str(fixture)
+                (Path(tmp) / "pyproject.toml").write_text('[project]\nname = "claude-power-pack"\n')
+                if "gate_tmp_begin()" in program:
+                    # Let the real CPP gate choose and publish its reservation.
+                    # Its shell exits, then hold() reacquires that same marker.
+                    env = dict(os.environ, TMPDIR=str(parent))
+                    for key in ("CPP_GATE_TMP_BUDGET_GIB", "CPP_GATE_TMP_INODE_BUDGET"):
+                        env.pop(key, None)
+                    started = subprocess.run(["bash", "-c", 'source "$1" && gate_tmp_begin', "bash", gate],
+                                             cwd=tmp, env=env, capture_output=True, text=True, timeout=60)
+                    roots = list(parent.glob("cg???"))
+                    if started.returncode or len(roots) != 1:
+                        verdict("ERROR", "CPP peer setup failed\n" + started.stdout + started.stderr)
+                        sys.exit(EXIT[outcome])
+                    neighbour = roots[0]
+                else:
+                    # The constructed shell-only anchor implements just the direct verbs.
+                    neighbour = plant(parent, "cgCpp")
             mine = plant(parent, "cgMin")
-            if case.get("neighbour") == "live-huge":
+            if mixed:
+                first = run("floor", str(mine), case["budget"], case["inodes"])
+                if first.returncode != 0 or "GATE_TMP_FLOOR: ok" not in first.stdout:
+                    verdict("ERROR", "baseline admission failed\n" + first.stdout)
+                    sys.exit(EXIT[outcome])
+                holder = hold(neighbour)
+            elif case.get("neighbour") == "live-huge":
                 neighbour = plant(parent, "cgNbr", budget=HUGE)
                 first = run("floor", str(mine), "1", "1")
                 if first.returncode != 0:
@@ -104,7 +140,11 @@ with tempfile.TemporaryDirectory(prefix="gate-tmp-control-") as tmp:
             if got.returncode == 0 and "GATE_TMP_FLOOR: ok" in got.stdout:
                 verdict("GOOD", got.stdout)
             elif got.returncode == 1 and "GATE_TMP_FLOOR: refused (" in got.stdout:
-                verdict("BAD", got.stdout)
+                if mixed and ("50.0 GiB / 10000000 inodes free" not in got.stdout
+                              or "need 60.0 GiB / 7000000 inodes" not in got.stdout):
+                    verdict("ERROR", got.stdout)
+                else:
+                    verdict("BAD", got.stdout)
             else:
                 verdict("ERROR", got.stdout + got.stderr)
         elif case["verb"] == "sweep":
