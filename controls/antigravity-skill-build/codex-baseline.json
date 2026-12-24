@@ -1666,11 +1666,11 @@
         420
       ],
       "candidate": [
-        "292402e685e0ecd1f1f9e39f5fc766aab63fd34e32b2ac020152afc11337fe90",
+        "81f119edfb6c62e64c88926668d772f028fb3dcc42d5f9e24e9d45335b9ac05b",
         420
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-auto/docs/agents/closing-report-contract.md": {
       "baseline": [
@@ -1690,11 +1690,11 @@
         420
       ],
       "candidate": [
-        "31f61dd80d469f8d765f985bce1e83319c64db88b6799ace8c6b48516437be86",
+        "7e33d86fc10649300e9bf7e95e9345de3ade489ac77a909b811b58fe70d65296",
         420
       ],
-      "source_commit": "f4fb557a23f737f4b087b04a89ef326cff4695b7",
-      "reason": "#2197/#2198 counter-model verifier: shared receipt-identity check on both scopes, partial-scope patch recomputation and partial-pair materialization; checksum rows derive from the same Make build."
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-auto/docs/agents/issue-contract.md": {
       "baseline": [
@@ -1708,6 +1708,24 @@
       "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
+    "flow-auto/lib/agy_run.py": {
+      "baseline": null,
+      "candidate": [
+        "957cccbe51b6be67627f2b37eabc009bb62fb0a2c4b7fed680eb9162ddb983bc",
+        420
+      ],
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+    },
+    "flow-auto/lib/claude_run.py": {
+      "baseline": null,
+      "candidate": [
+        "09dc70a610c744e90eb4674556b21d4a5c4d96b5a32a798ee1a3d4decc8230ce",
+        420
+      ],
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+    },
     "flow-auto/lib/copilot.py": {
       "baseline": null,
       "candidate": [
@@ -1720,47 +1738,47 @@
     "flow-auto/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        "f15ef6a7f730f654fe412570267902f11263bcd1fc9f58e2bdefeec51609a6bd",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-auto/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-auto/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        "0b0a6a00d36b9658371a83d8740a969bf68d7fe6b5ac609ac20f813babb71a65",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-auto/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        "a19c1df2d1d97b93a3ad9332c63e1ddec416a21c8a4c9be2ea242c78781b561c",
         420
       ],
-      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
-      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-auto/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        "578ee3a4bfb880c9b868b846505faeda6b9598bc61b4e653c5d13ff6013751e6",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-auto/lib/counter_model/codex.py": {
       "baseline": null,
@@ -1770,6 +1788,15 @@
       ],
       "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
       "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "flow-auto/lib/source_fingerprint.py": {
+      "baseline": null,
+      "candidate": [
+        "5209bf02f7f042318a826e7db6d48b0e3be5d1459e924acd5e04606ca4a3d17d",
+        420
+      ],
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-auto/reference.md": {
       "baseline": [
@@ -1789,11 +1816,11 @@
         420
       ],
       "candidate": [
-        "ff26be0fc564468590976d29a260e395801111c0aea2e170fa8ab6b2bc81a428",
+        "fe54985ff4c565a84cec5964bb1f61e36ab9a5dc50672071a893267553445bea",
         420
       ],
-      "source_commit": "8723f9f0383d2fd230b87d3e4ebc56c8958ad332",
-      "reason": "issue #2213: umask 0002 mode normalization in scripts/codex-skill-sync.py and lib/host_update/host.py"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1843,11 +1870,11 @@
         493
       ],
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -1867,11 +1894,11 @@
         493
       ],
       "candidate": [
-        "f3311a4bd4e54a7e472b56f4f34b295173f746c6ee5da2197433249e05cb8a45",
+        "00e82f5d500600a18dab5620bfbbeaee2054fa0bd5eca75f347e544b75db4707",
         493
       ],
-      "source_commit": "4686d431b4d62cd6370169aad260c9b686db9127",
-      "reason": "Approved #2148 flow-finish-gate.sh Python import-path isolation mirrored into Codex skills after merging origin/main (bd446942); checksum rows derived from the same umask 022 Make build."
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-auto/scripts/flow-plan-record.py": {
       "baseline": [
@@ -1921,11 +1948,11 @@
     "flow-auto/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
       "candidate": [
-        "c32c4fc3ea74ba763e7711ae382a163cd0e683aa6819c37bd0787b704d183e95",
+        "fb816d906c91c5d446ac10c43b66106cac0a9995c920348305a9b675918a0ee0",
         493
       ],
-      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
-      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-auto/scripts/gh-pr-merge.sh": {
       "baseline": [
@@ -1945,11 +1972,11 @@
         420
       ],
       "candidate": [
-        "095f0ef3bed64324b0c114b61c23c8f40b9f99c82b42d8968da4107133bc6a21",
+        "3f75dc46800234adb742d39bee3bf8788c2c5836de551e4c07146b975d4c50b9",
         420
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-check/SKILL.md": {
       "baseline": [
@@ -1963,6 +1990,24 @@
       "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
       "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
     },
+    "flow-check/lib/agy_run.py": {
+      "baseline": null,
+      "candidate": [
+        "957cccbe51b6be67627f2b37eabc009bb62fb0a2c4b7fed680eb9162ddb983bc",
+        420
+      ],
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+    },
+    "flow-check/lib/claude_run.py": {
+      "baseline": null,
+      "candidate": [
+        "09dc70a610c744e90eb4674556b21d4a5c4d96b5a32a798ee1a3d4decc8230ce",
+        420
+      ],
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+    },
     "flow-check/lib/copilot.py": {
       "baseline": null,
       "candidate": [
@@ -1975,47 +2020,47 @@
     "flow-check/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        "f15ef6a7f730f654fe412570267902f11263bcd1fc9f58e2bdefeec51609a6bd",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-check/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-check/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        "0b0a6a00d36b9658371a83d8740a969bf68d7fe6b5ac609ac20f813babb71a65",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-check/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        "a19c1df2d1d97b93a3ad9332c63e1ddec416a21c8a4c9be2ea242c78781b561c",
         420
       ],
-      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
-      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-check/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        "578ee3a4bfb880c9b868b846505faeda6b9598bc61b4e653c5d13ff6013751e6",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-check/lib/counter_model/codex.py": {
       "baseline": null,
@@ -2025,6 +2070,15 @@
       ],
       "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
       "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "flow-check/lib/source_fingerprint.py": {
+      "baseline": null,
+      "candidate": [
+        "5209bf02f7f042318a826e7db6d48b0e3be5d1459e924acd5e04606ca4a3d17d",
+        420
+      ],
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-check/reference.md": {
       "baseline": [
@@ -2044,11 +2098,11 @@
         420
       ],
       "candidate": [
-        "b04a7b3f2290b999d1791d35c9940d7228ca4b5d9daf1c473ed1191d2856e490",
+        "053d77d65e2795173ed2751fba45afda5c701c2261d0e4001dba8945ce9663b4",
         420
       ],
-      "source_commit": "80355f5c76176b36a65bf4cae979ba2db1f5737d",
-      "reason": "Approved #2192/#2206 gate-tmp.sh sizing and python3 -I isolation mirrored into Codex skills after merging origin/main (499b9f8c, #2205 + #2148); checksum rows derived from a fresh umask 022 clone Make build."
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2065,11 +2119,11 @@
         493
       ],
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2077,11 +2131,11 @@
         493
       ],
       "candidate": [
-        "f3311a4bd4e54a7e472b56f4f34b295173f746c6ee5da2197433249e05cb8a45",
+        "00e82f5d500600a18dab5620bfbbeaee2054fa0bd5eca75f347e544b75db4707",
         493
       ],
-      "source_commit": "4686d431b4d62cd6370169aad260c9b686db9127",
-      "reason": "Approved #2148 flow-finish-gate.sh Python import-path isolation mirrored into Codex skills after merging origin/main (bd446942); checksum rows derived from the same umask 022 Make build."
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-check/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2167,19 +2221,19 @@
     "flow-doctor/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "15789c99e278618091f4dfa908ef0d1a65e931754dc8e90caff9deaf7df7433b",
+        "7f4b2450bb393812efddd31b401a0d3599b885b704175375f4968987cbe6f496",
         420
       ],
-      "source_commit": "aa464414b82f51071956d5537a2c7e2265ed3a5d",
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
       "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-doctor/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "cfdf214e1875f9ce07b0d5ca98ee6684b47f9183b4ffc9e3b6f72c7aaa2c0b47",
+        "957cccbe51b6be67627f2b37eabc009bb62fb0a2c4b7fed680eb9162ddb983bc",
         420
       ],
-      "source_commit": "aa464414b82f51071956d5537a2c7e2265ed3a5d",
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
       "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
@@ -2212,47 +2266,47 @@
     "flow-doctor/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        "f15ef6a7f730f654fe412570267902f11263bcd1fc9f58e2bdefeec51609a6bd",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-doctor/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-doctor/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        "0b0a6a00d36b9658371a83d8740a969bf68d7fe6b5ac609ac20f813babb71a65",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-doctor/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        "a19c1df2d1d97b93a3ad9332c63e1ddec416a21c8a4c9be2ea242c78781b561c",
         420
       ],
-      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
-      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-doctor/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        "578ee3a4bfb880c9b868b846505faeda6b9598bc61b4e653c5d13ff6013751e6",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-doctor/lib/counter_model/codex.py": {
       "baseline": null,
@@ -2317,10 +2371,10 @@
         420
       ],
       "candidate": [
-        "4153d0b97739eff54b3abe37b90a04efbf7d55b150ddc4b8b2dfbd64865532d6",
+        "18a3e03569750b8f456d3fbd6c41224c88d96ed3e494b7df1d17daa8914cfbcb",
         420
       ],
-      "source_commit": "39e6035c4c84a7ae49d6629b40662bcee6633120",
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
       "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-doctor/scripts/agy-run.py": {
@@ -2353,11 +2407,11 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2434,11 +2488,11 @@
         420
       ],
       "candidate": [
-        "2b2a11b9c65b999a482ce1f502f5baf3efbccc96adddc35eb76ba57bc71bba6f",
+        "e4759733614e14e8bb90932bfc572b7db7b2c0d2782904b7f99f6eedc8d84ce7",
         420
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-finish/docs/agents/closing-report-contract.md": {
       "baseline": [
@@ -2458,11 +2512,11 @@
         420
       ],
       "candidate": [
-        "31f61dd80d469f8d765f985bce1e83319c64db88b6799ace8c6b48516437be86",
+        "7e33d86fc10649300e9bf7e95e9345de3ade489ac77a909b811b58fe70d65296",
         420
       ],
-      "source_commit": "f4fb557a23f737f4b087b04a89ef326cff4695b7",
-      "reason": "#2197/#2198 counter-model verifier: shared receipt-identity check on both scopes, partial-scope patch recomputation and partial-pair materialization; checksum rows derive from the same Make build."
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-finish/docs/agents/issue-contract.md": {
       "baseline": [
@@ -2476,6 +2530,24 @@
       "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
+    "flow-finish/lib/agy_run.py": {
+      "baseline": null,
+      "candidate": [
+        "957cccbe51b6be67627f2b37eabc009bb62fb0a2c4b7fed680eb9162ddb983bc",
+        420
+      ],
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+    },
+    "flow-finish/lib/claude_run.py": {
+      "baseline": null,
+      "candidate": [
+        "09dc70a610c744e90eb4674556b21d4a5c4d96b5a32a798ee1a3d4decc8230ce",
+        420
+      ],
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+    },
     "flow-finish/lib/copilot.py": {
       "baseline": null,
       "candidate": [
@@ -2488,47 +2560,47 @@
     "flow-finish/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        "f15ef6a7f730f654fe412570267902f11263bcd1fc9f58e2bdefeec51609a6bd",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-finish/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-finish/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        "0b0a6a00d36b9658371a83d8740a969bf68d7fe6b5ac609ac20f813babb71a65",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-finish/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        "a19c1df2d1d97b93a3ad9332c63e1ddec416a21c8a4c9be2ea242c78781b561c",
         420
       ],
-      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
-      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-finish/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        "578ee3a4bfb880c9b868b846505faeda6b9598bc61b4e653c5d13ff6013751e6",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-finish/lib/counter_model/codex.py": {
       "baseline": null,
@@ -2538,6 +2610,15 @@
       ],
       "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
       "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "flow-finish/lib/source_fingerprint.py": {
+      "baseline": null,
+      "candidate": [
+        "5209bf02f7f042318a826e7db6d48b0e3be5d1459e924acd5e04606ca4a3d17d",
+        420
+      ],
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-finish/reference.md": {
       "baseline": [
@@ -2557,11 +2638,11 @@
         420
       ],
       "candidate": [
-        "6d74e2fbacaf6af0dafd00cd0d10469f2a7a90e2d94848017f300933359839f5",
+        "423447dc4a3384d2d1e9c6848a4a6ca24fa0d5a1b34336853394f190bb08c087",
         420
       ],
-      "source_commit": "8723f9f0383d2fd230b87d3e4ebc56c8958ad332",
-      "reason": "issue #2213: umask 0002 mode normalization in scripts/codex-skill-sync.py and lib/host_update/host.py"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2590,11 +2671,11 @@
         493
       ],
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2602,11 +2683,11 @@
         493
       ],
       "candidate": [
-        "f3311a4bd4e54a7e472b56f4f34b295173f746c6ee5da2197433249e05cb8a45",
+        "00e82f5d500600a18dab5620bfbbeaee2054fa0bd5eca75f347e544b75db4707",
         493
       ],
-      "source_commit": "4686d431b4d62cd6370169aad260c9b686db9127",
-      "reason": "Approved #2148 flow-finish-gate.sh Python import-path isolation mirrored into Codex skills after merging origin/main (bd446942); checksum rows derived from the same umask 022 Make build."
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-finish/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2623,11 +2704,11 @@
         420
       ],
       "candidate": [
-        "5d02b8a81878ceb1e65acdfe0ebadad23c0463289d60727d0b547a2b7ec398c1",
+        "9e28c285144b0d1bdc1a77d4159f7a1b1f6d4d643ffd24aceb7dfd2f40ab394f",
         420
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-merge/docs/agents/closing-report-contract.md": {
       "baseline": [
@@ -2653,6 +2734,24 @@
       "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
+    "flow-merge/lib/agy_run.py": {
+      "baseline": null,
+      "candidate": [
+        "957cccbe51b6be67627f2b37eabc009bb62fb0a2c4b7fed680eb9162ddb983bc",
+        420
+      ],
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+    },
+    "flow-merge/lib/claude_run.py": {
+      "baseline": null,
+      "candidate": [
+        "09dc70a610c744e90eb4674556b21d4a5c4d96b5a32a798ee1a3d4decc8230ce",
+        420
+      ],
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+    },
     "flow-merge/lib/copilot.py": {
       "baseline": null,
       "candidate": [
@@ -2665,47 +2764,47 @@
     "flow-merge/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        "f15ef6a7f730f654fe412570267902f11263bcd1fc9f58e2bdefeec51609a6bd",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-merge/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-merge/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        "0b0a6a00d36b9658371a83d8740a969bf68d7fe6b5ac609ac20f813babb71a65",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-merge/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        "a19c1df2d1d97b93a3ad9332c63e1ddec416a21c8a4c9be2ea242c78781b561c",
         420
       ],
-      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
-      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-merge/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        "578ee3a4bfb880c9b868b846505faeda6b9598bc61b4e653c5d13ff6013751e6",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-merge/lib/counter_model/codex.py": {
       "baseline": null,
@@ -2715,6 +2814,15 @@
       ],
       "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
       "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+    },
+    "flow-merge/lib/source_fingerprint.py": {
+      "baseline": null,
+      "candidate": [
+        "5209bf02f7f042318a826e7db6d48b0e3be5d1459e924acd5e04606ca4a3d17d",
+        420
+      ],
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-merge/reference.md": {
       "baseline": [
@@ -2734,11 +2842,11 @@
         420
       ],
       "candidate": [
-        "2ece3695f673bbc314741e67a46f63e2ffe27cc6e372b3067b764a4f8bba1865",
+        "55f266e6a63d92ef67d4e4bd84e4f73554f7eddaac401df4cf3eb85380b4c2d2",
         420
       ],
-      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
-      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2755,11 +2863,11 @@
         493
       ],
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2767,11 +2875,11 @@
         493
       ],
       "candidate": [
-        "f3311a4bd4e54a7e472b56f4f34b295173f746c6ee5da2197433249e05cb8a45",
+        "00e82f5d500600a18dab5620bfbbeaee2054fa0bd5eca75f347e544b75db4707",
         493
       ],
-      "source_commit": "4686d431b4d62cd6370169aad260c9b686db9127",
-      "reason": "Approved #2148 flow-finish-gate.sh Python import-path isolation mirrored into Codex skills after merging origin/main (bd446942); checksum rows derived from the same umask 022 Make build."
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-merge/scripts/flow-worktree-claim.sh": {
       "baseline": [
@@ -2797,11 +2905,11 @@
     "flow-merge/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
       "candidate": [
-        "c32c4fc3ea74ba763e7711ae382a163cd0e683aa6819c37bd0787b704d183e95",
+        "fb816d906c91c5d446ac10c43b66106cac0a9995c920348305a9b675918a0ee0",
         493
       ],
-      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
-      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-merge/scripts/gh-pr-merge.sh": {
       "baseline": [
@@ -2890,19 +2998,19 @@
     "flow-repair/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "15789c99e278618091f4dfa908ef0d1a65e931754dc8e90caff9deaf7df7433b",
+        "7f4b2450bb393812efddd31b401a0d3599b885b704175375f4968987cbe6f496",
         420
       ],
-      "source_commit": "aa464414b82f51071956d5537a2c7e2265ed3a5d",
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
       "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-repair/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "cfdf214e1875f9ce07b0d5ca98ee6684b47f9183b4ffc9e3b6f72c7aaa2c0b47",
+        "957cccbe51b6be67627f2b37eabc009bb62fb0a2c4b7fed680eb9162ddb983bc",
         420
       ],
-      "source_commit": "aa464414b82f51071956d5537a2c7e2265ed3a5d",
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
       "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
@@ -2935,47 +3043,47 @@
     "flow-repair/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        "f15ef6a7f730f654fe412570267902f11263bcd1fc9f58e2bdefeec51609a6bd",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-repair/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-repair/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        "0b0a6a00d36b9658371a83d8740a969bf68d7fe6b5ac609ac20f813babb71a65",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-repair/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        "a19c1df2d1d97b93a3ad9332c63e1ddec416a21c8a4c9be2ea242c78781b561c",
         420
       ],
-      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
-      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-repair/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        "578ee3a4bfb880c9b868b846505faeda6b9598bc61b4e653c5d13ff6013751e6",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-repair/lib/counter_model/codex.py": {
       "baseline": null,
@@ -3040,10 +3148,10 @@
         420
       ],
       "candidate": [
-        "64ec5abcd0214d734f151120e7359094212c07436f334b20da2ee933099426e3",
+        "fabed869536cfc3537c6cacbaaa738058178f0d2a27304b66cc8d8c6a066aafb",
         420
       ],
-      "source_commit": "39e6035c4c84a7ae49d6629b40662bcee6633120",
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
       "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-repair/scripts/agy-run.py": {
@@ -3094,11 +3202,11 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -3301,11 +3409,11 @@
         420
       ],
       "candidate": [
-        "6c7e4f389b32fb032c500681e40b87f10537086dc1c5c81b6fc393f07c471dd4",
+        "0a9e1b7be98ebaa44794b5c9b96a93040b0f16eba0f83d23660f466db1361915",
         420
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "monthly-create/SKILL.md": {
       "baseline": [
@@ -3343,6 +3451,24 @@
       "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
+    "monthly-create/lib/agy_run.py": {
+      "baseline": null,
+      "candidate": [
+        "957cccbe51b6be67627f2b37eabc009bb62fb0a2c4b7fed680eb9162ddb983bc",
+        420
+      ],
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+    },
+    "monthly-create/lib/claude_run.py": {
+      "baseline": null,
+      "candidate": [
+        "09dc70a610c744e90eb4674556b21d4a5c4d96b5a32a798ee1a3d4decc8230ce",
+        420
+      ],
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+    },
     "monthly-create/lib/copilot.py": {
       "baseline": null,
       "candidate": [
@@ -3355,47 +3481,47 @@
     "monthly-create/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        "f15ef6a7f730f654fe412570267902f11263bcd1fc9f58e2bdefeec51609a6bd",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "monthly-create/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "monthly-create/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        "0b0a6a00d36b9658371a83d8740a969bf68d7fe6b5ac609ac20f813babb71a65",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "monthly-create/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        "a19c1df2d1d97b93a3ad9332c63e1ddec416a21c8a4c9be2ea242c78781b561c",
         420
       ],
-      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
-      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "monthly-create/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        "578ee3a4bfb880c9b868b846505faeda6b9598bc61b4e653c5d13ff6013751e6",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "monthly-create/lib/counter_model/codex.py": {
       "baseline": null,
@@ -3406,17 +3532,26 @@
       "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
       "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
+    "monthly-create/lib/source_fingerprint.py": {
+      "baseline": null,
+      "candidate": [
+        "5209bf02f7f042318a826e7db6d48b0e3be5d1459e924acd5e04606ca4a3d17d",
+        420
+      ],
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
+    },
     "monthly-create/scripts/SHA256SUMS": {
       "baseline": [
         "e132557d0e8aec70f6c1cc84d804e5f9c805ea63ceedbfa46992df3adee3bb26",
         420
       ],
       "candidate": [
-        "a60bb9ee39b97b0bbd9a6d2d93de431c71a0382bcded18458095b2944a206114",
+        "072ecadf27985b825613fae05ffc42f7073d7bb581a14ef5af7b089716d450ef",
         420
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -3430,11 +3565,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "ff26b4a6dccbb116f6492cbaf37767f16e2a9119",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, with the part-1 path-safety fixes, and the recomputed manifests"
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [
