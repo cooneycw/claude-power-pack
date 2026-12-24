@@ -459,6 +459,37 @@ def test_sibling_split_index_is_released(layout) -> None:
     assert changed == [], changed
 
 
+def test_a_hook_planted_in_a_siblings_submodule_git_dir_is_released(layout) -> None:
+    """#2196 pass 5 HIGH 1, answered with the design: a sibling's submodules (under
+    worktrees/<sibling>/modules/, or the main checkout's modules/) steer that
+    sibling only, so they are "other worktrees" state."""
+    root, sibling = layout
+    assert "other worktrees" in sf.RELEASED
+    hooks = Path(_git(sibling, "rev-parse", "--absolute-git-dir")) / "modules" / "sub" / "hooks"
+
+    def act() -> None:
+        hooks.mkdir(parents=True)
+        (hooks / "post-checkout").write_text("#!/bin/sh\nexit 0\n")
+
+    assert _changed(root, act) == []
+
+
+def test_a_hook_symlink_loop_is_fingerprinted_not_raised(tmp_path: Path) -> None:
+    """#2196 pass 5 MEDIUM: Path.resolve() raises RuntimeError on a loop under Python 3.11."""
+    root = _repo(tmp_path / "repo")
+    hooks = sf._git_path(root, "hooks")
+    hooks.mkdir(exist_ok=True)
+    (hooks / "pre-commit").symlink_to("pre-commit")
+    try:
+        (hooks / "pre-commit").resolve(strict=True)
+    except (OSError, RuntimeError):
+        pass
+    else:  # pragma: no cover - precondition
+        pytest.fail("precondition: the hook link loops")
+    first = sf.source_fingerprint(root)
+    assert sf.source_fingerprint(root) == first
+
+
 # --- diagnostics and old git ------------------------------------------------
 
 
