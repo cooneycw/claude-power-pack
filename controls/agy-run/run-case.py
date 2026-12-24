@@ -1,9 +1,10 @@
 """Run the actual agy-run.py gate against one committed case (#2023, #2064).
 
 Each case is a scenario for a fake ``agy`` (fake-agy.py.tmpl, shared with
-tests/test_agy_run.py: a model of the measured 1.5.29/1.5.30/1.6.2 behaviour), run
-against ``ask``, ``exec``, or ``status``. The gate under test is ``sys.argv[2]``:
-the real runner, or a blind anchor.
+tests/test_agy_run.py: a model of the measured agy CLI behaviour derived from
+``lib/agy_run.py::AGY_MEASURED_VERSIONS``), run against ``ask``, ``exec``, or
+``status``. The gate under test is ``sys.argv[2]``: the real runner, or a blind
+anchor.
 
 GOOD: the gate answered/completed/reported ready (exit 0, passing full
       production validators plus case-specific assertions on GOOD cases).
@@ -11,6 +12,20 @@ BAD:  the gate refused/reported not_ready (exit 3) FOR THIS CASE'S REASON
       (``refusal`` / ``status_check`` in the fixture), with no forbidden leak
       and its side-effect witness when it names one.
 ERROR: anything else.
+
+Symbolic version tokens resolved from ``lib.agy_run.AGY_MEASURED_VERSIONS``
+(#2189) inside ``extra_measured_versions``, ``scenario.version``, ``refusal``,
+and ``status_check``:
+  - ``@oldest``: oldest member ``AGY_MEASURED_VERSIONS[0]``
+  - ``@newest``: newest member ``AGY_MEASURED_VERSIONS[-1]``
+  - ``@next_patch``: one patch above ``@newest`` (unmeasured)
+  - ``@next_patch_2``: two patches above ``@newest`` (unmeasured even after
+    adding ``@next_patch``)
+  - ``@measured_set``: comma-space display list of the effective measured set
+    for the case (including any ``extra_measured_versions``)
+
+Any unknown ``@<token>`` in those fields fails the case loudly with
+``AGY_RUN_CONTROL: ERROR`` (exit 3), never silently substituting.
 """
 import json
 import os
@@ -32,6 +47,83 @@ FAKE_AGY = (root / "controls" / "agy-run" / "fake-agy.py.tmpl").read_text(encodi
 case = json.loads((Path(sys.argv[1]) / "case.fixture").read_text(encoding="utf-8"))
 gate = sys.argv[2]
 subcommand = case.get("subcommand", "ask")
+
+_PROSE_VERSION_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9._%+-])@[A-Za-z0-9_-]+(?![A-Za-z0-9_-])")
+
+
+def _bump_patch(version: str, delta: int) -> str:
+    core = re.split(r"[-+]", version, maxsplit=1)[0]
+    parts = core.split(".")
+    if len(parts) < 3 or not all(p.isdigit() for p in parts[:3]):
+        raise ValueError(f"cannot bump patch of non-semver measured version: {version!r}")
+    return f"{parts[0]}.{parts[1]}.{int(parts[2]) + delta}"
+
+
+def _unknown_token_error(tok: str) -> None:
+    sys.stderr.write(f"unknown symbolic version token: {tok}\n")
+    print("AGY_RUN_CONTROL: ERROR")
+    raise SystemExit(3)
+
+
+def _resolve_exact_version_token(value: str, mapping: dict[str, str]) -> str:
+    """Resolve an exact symbolic version field (scenario.version or extra_measured_versions).
+
+    Any value containing '@' must match a known symbolic token in its entirety so
+    typos like '@next_patch-2' or '@_unknown' never partially substitute or slip through.
+    """
+    if "@" not in value:
+        return value
+    if value not in mapping:
+        _unknown_token_error(value)
+    return mapping[value]
+
+
+def _resolve_prose_tokens(text: str, mapping: dict[str, str]) -> str:
+    def _replace(match: re.Match[str]) -> str:
+        tok = match.group(0)
+        if tok not in mapping:
+            _unknown_token_error(tok)
+        return mapping[tok]
+
+    return _PROSE_VERSION_TOKEN_RE.sub(_replace, text)
+
+
+def _resolve_case_versions(raw_case: dict) -> tuple[dict, list[str]]:
+    newest = agy_run.AGY_MEASURED_VERSIONS[-1]
+    oldest = agy_run.AGY_MEASURED_VERSIONS[0]
+    base_tokens = {
+        "@oldest": oldest,
+        "@newest": newest,
+        "@next_patch": _bump_patch(newest, 1),
+        "@next_patch_2": _bump_patch(newest, 2),
+    }
+    raw_extra = raw_case.get("extra_measured_versions") or []
+    extra_versions = [_resolve_exact_version_token(str(v), base_tokens) for v in raw_extra]
+    effective = tuple(dict.fromkeys([*agy_run.AGY_MEASURED_VERSIONS, *extra_versions]))
+    all_tokens = {**base_tokens, "@measured_set": ", ".join(effective)}
+
+    resolved = dict(raw_case)
+    scenario_copy = dict(raw_case.get("scenario", {}))
+    if isinstance(scenario_copy.get("version"), str):
+        scenario_copy["version"] = _resolve_exact_version_token(scenario_copy["version"], base_tokens)
+    resolved["scenario"] = scenario_copy
+
+    if "refusal" in raw_case:
+        ref = raw_case["refusal"]
+        if isinstance(ref, str):
+            resolved["refusal"] = _resolve_prose_tokens(ref, all_tokens)
+        elif isinstance(ref, list):
+            resolved["refusal"] = [_resolve_prose_tokens(str(x), all_tokens) for x in ref]
+    if "status_check" in raw_case:
+        sc = raw_case["status_check"]
+        if isinstance(sc, str):
+            resolved["status_check"] = _resolve_prose_tokens(sc, all_tokens)
+        elif isinstance(sc, list):
+            resolved["status_check"] = [_resolve_prose_tokens(str(x), all_tokens) for x in sc]
+    return resolved, extra_versions
+
+
+case, resolved_extra_versions = _resolve_case_versions(case)
 
 
 def git(repo, *args):
@@ -122,7 +214,10 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp_str:
     fake_dir = tmp / "fakeagy"
     fake_dir.mkdir()
     fake = fake_dir / "agy"
-    fake.write_text(FAKE_AGY.format(python=sys.executable), encoding="utf-8")
+    fake.write_text(
+        FAKE_AGY.format(python=sys.executable, default_version=agy_run.AGY_MEASURED_VERSIONS[-1]),
+        encoding="utf-8",
+    )
     fake.chmod(0o755)
     (fake_dir / "scenario.json").write_text(json.dumps(scenario), encoding="utf-8")
     if json.loads((fake_dir / "scenario.json").read_text(encoding="utf-8")) != scenario:
@@ -130,7 +225,7 @@ with tempfile.TemporaryDirectory(prefix="agy-run-control-") as tmp_str:
         raise SystemExit(3)
 
     effective_gate = gate
-    extra_versions = case.get("extra_measured_versions") or []
+    extra_versions = resolved_extra_versions
     if (case.get("disable_adapter") or extra_versions) and Path(gate).resolve() == (
         root / "scripts" / "agy-run.py"
     ).resolve():

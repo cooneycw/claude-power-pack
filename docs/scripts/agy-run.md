@@ -33,7 +33,7 @@ line on stderr (including `--help`, usage errors, import failures, and exception
 
 ## Provenance: unattested, never a receipt
 
-agy's headless stream (1.5.29, and 1.5.30 / 1.6.2 unchanged) carries no served-model identity, and its log names
+agy's headless stream (as measured in `docs/measurements/agy-run/`) carries no served-model identity, and its log names
 only the model it SELECTED ([live measurements](../measurements/agy-run/2026-12-12-live.md),
 call 1). Every packet therefore has `provenance: "unattested"` and `model: null`.
 `--receipt` is refused by name, and `counter-model-receipt.py write` refuses headless `agy -p` stream evidence
@@ -111,8 +111,8 @@ for both the version probe (run in the private scratch directory, not the
 caller's) and the turn; the CLI has no flag that selects an executable.
 
 The runner also requires agy to belong to the live-measured version set
-`AGY_MEASURED_VERSIONS` (`("1.6.2",)` since #2175/#2188; previously pinned to
-1.5.30 since #2068), verifies login state up front via `agy login --status` (#2060,
+`AGY_MEASURED_VERSIONS` in `lib/agy_run.py` (see `agy-run.py status`), verifies
+login state up front via `agy login --status` (#2060,
 [not-signed-in measurements](../measurements/agy-run/2026-12-14-not-signed-in-1.5.30.md)),
 and requires `init.permission_mode` to
 be `request-review`: flags can silently change agy's approval policy (measured:
@@ -159,8 +159,12 @@ is live-measured:
    after.
 3. **If L1 or L2 differs, stop.** A new tool name or a changed shape means a
    parser or guard change with its own red cases, never a bare pin move.
-4. **If both match, move the pin**, with red cases: the previous version
-   refused, the new one accepted, and an unmeasured newer one refused by name.
+4. **If both match, add the version to `AGY_MEASURED_VERSIONS` in
+   `lib/agy_run.py`**, regenerate `lib/agy_run.MANIFEST.sha256` and mirrors,
+   and commit the live measurement log (`docs/measurements/agy-run/*-live-<version>.md`).
+   The derived tests and `controls/agy-run` symbolic fixtures (`@oldest`,
+   `@newest`, `@next_patch`, `@next_patch_2`, `@measured_set`) automatically
+   cover accepted members and unmeasured versions without editing docs or tests.
    Then prove the commands end to end through the runner:
    - **L3**, a real `ask`;
    - **L4**, the planted-write prompt (the repository stays unchanged);
@@ -172,6 +176,12 @@ call cap. 1.5.30 was re-measured this way on 2026-12-12
 (`2026-12-12-live-1.5.30.md`), and 1.6.2 on 2026-12-22
 (`2026-12-22-live-1.6.2.md`, #2175).
 
+Control fixtures under `controls/agy-run/cases/*/case.fixture` derive accepted
+and refused versions from `AGY_MEASURED_VERSIONS` using symbolic tokens
+(`@oldest`, `@newest`, `@next_patch`, `@next_patch_2`, `@measured_set`);
+`controls/agy-run/run-case.py` resolves those tokens and fails the case loudly
+with `AGY_RUN_CONTROL: ERROR` (exit 3) on any unknown `@...` token.
+
 ## Credentials and environment
 
 The child environment is built from an ALLOWLIST: `PATH`, `HOME`, `LANG`, `TERM`
@@ -181,11 +191,11 @@ values are ignored). An Anthropic key, a
 Google access token, a GitHub token or a proxy in the parent environment never
 reaches agy (red cases in `tests/test_agy_run.py`). agy signs in with its own
 login under the real `HOME`; CPP never reads, copies or moves that credential,
-and pools no entitlement. `AGY_CLI_DISABLE_AUTO_UPDATE` was verified in the
-1.5.30 updater code path (static measurement in
+and pools no entitlement. `AGY_CLI_DISABLE_AUTO_UPDATE` was verified in the 1.5.30 updater code path
+(static measurement in
 `docs/measurements/agy-run/2026-12-12-auto-update-flag-static.md`) and remains
-present as a string in the 1.6.2 binary (1 match in
-`docs/measurements/agy-run/2026-12-22-live-1.6.2.md`; updater call-site and
+present as a string in the static measurement of 1.6.2
+(`docs/measurements/agy-run/2026-12-22-live-1.6.2.md`; updater call-site and
 runtime effect not re-verified live on 1.6.2).
 
 **This is not an OS read sandbox.** agy runs as the same user and can read any

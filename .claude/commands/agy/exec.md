@@ -5,8 +5,8 @@ allowed-tools: Bash(python3 ~/.claude/scripts/agy-run.py:*), Bash(AGY_RUNNER=*:*
 
 # Antigravity Exec: One-Shot Execution
 
-Run the pinned Antigravity CLI (`agy 1.6.2`) one-shot in the current directory
-through `agy-run.py exec`, with allowlisted environment scrubbing, pre-flight
+Run a measured Antigravity CLI (`agy`, see `agy-run.py status`) one-shot in the
+current directory through `agy-run.py exec`, with allowlisted environment scrubbing, pre-flight
 version and login checks, bounded stdin prompt transport, process-group cleanup,
 and structured stream monitoring.
 
@@ -72,4 +72,4 @@ echo "agy-run exec exited $AGY_EXIT; packet=$PACKET; stream=$STREAM"
   headless `agy -p` streams (no served model identity).
 - Process-group cleanup (`SIGTERM` then `SIGKILL`) reaps surviving child
   processes on timeout, interrupt, or leader exit.
-- See `docs/scripts/agy-run.md` for full runner details.
+- See `docs/scripts/agy-run.md`.
