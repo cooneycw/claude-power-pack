@@ -2189,8 +2189,8 @@ def test_invalid_git_boundaries_do_not_prune_and_unreadable_metadata_fails_close
     reason="root reads mode-000 paths, so the unreadable state cannot be built",
 )
 def test_unreadable_git_boundary_metadata_fails_closed(repo, tmp_path):
-    """P5-F2 (#2061): unreadable .git/HEAD, unreadable pointer target dir, and unreadable pointer
-    target HEAD must fail closed with Refused (never silently return False)."""
+    """P5-F2 (#2061): an unreadable nested .git/HEAD inside the checkout fails closed; an
+    unreadable pointer target outside it means "not nested" (#2227 rev 109)."""
     dummy_head_dir = repo / "dummy_head_only"
     (dummy_head_dir / ".git").mkdir(parents=True)
     bad_head = dummy_head_dir / ".git" / "HEAD"
@@ -2202,6 +2202,12 @@ def test_unreadable_git_boundary_metadata_fails_closed(repo, tmp_path):
     finally:
         bad_head.chmod(0o644)
 
+    # A .git FILE may name any directory, so its target's state never refuses
+    # the review (Codex #2227 pass 3 HIGH 2, ruled in rev 109): an unreadable
+    # target is "not a nested repository" and the directory is fingerprinted as
+    # ordinary content, which binds more, not less.
+    from lib import source_fingerprint as sf
+
     target_parent = tmp_path / "unreadable-target-parent"
     target_dir = target_parent / "gitdir"
     target_dir.mkdir(parents=True)
@@ -2209,19 +2215,20 @@ def test_unreadable_git_boundary_metadata_fails_closed(repo, tmp_path):
     ptr_dir = repo / "ptr_to_unreadable"
     ptr_dir.mkdir()
     (ptr_dir / ".git").write_text(f"gitdir: {target_dir}\n")
-    target_parent.chmod(0o000)
-    try:
-        with pytest.raises(claude_run.Refused, match="unreadable"):
+    for locked in (target_parent, target_dir / "HEAD"):
+        locked.chmod(0o000)
+        try:
+            with pytest.raises(PermissionError):
+                (target_dir / "HEAD").read_bytes()  # precondition: the target is unreadable
             claude_run.source_fingerprint(repo)
-    finally:
-        target_parent.chmod(0o755)
-
-    (target_dir / "HEAD").chmod(0o000)
-    try:
-        with pytest.raises(claude_run.Refused, match="unreadable"):
-            claude_run.source_fingerprint(repo)
-    finally:
-        (target_dir / "HEAD").chmod(0o644)
+            root_fd = sf._open_dir(repo)
+            assert root_fd is not None
+            try:
+                assert sf._is_nested_git_repo(repo, root_fd, "ptr_to_unreadable") is False
+            finally:
+                os.close(root_fd)
+        finally:
+            locked.chmod(0o755 if locked.is_dir() else 0o644)
 
 
 # Every key a live or plausible frame could carry, plus the allowed text keys themselves:

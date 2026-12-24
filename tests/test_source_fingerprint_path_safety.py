@@ -226,6 +226,7 @@ def test_untracked_fifo_is_recorded_without_blocking(tmp_path: Path) -> None:
     # is pinned on a tracked path, below).
     status = _git(root, "status", "--porcelain=v1", "--untracked-files=all")
     assert "pipe" not in status
+    assert "pipe" not in _git(root, "ls-files", "--others", "--exclude-standard", "-z").split("\0")
 
 
 # --- the helpers themselves -------------------------------------------------
@@ -419,21 +420,6 @@ def test_sibling_worktree_removal_is_released(tmp_path: Path) -> None:
 # --- Codex #2227 part 1 pass 1 (ported) --------------------------------------
 
 
-@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs os.mkfifo")
-def test_tracked_path_replaced_by_a_fifo_is_bound_by_type_and_mode(tmp_path: Path) -> None:
-    root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n", "b.txt": b"b\n"})
-    before = sf.source_fingerprint(root)
-    (root / "b.txt").unlink()
-    os.mkfifo(root / "b.txt")
-    os.chmod(root / "b.txt", 0o644)  # explicit: mkfifo's mode is masked by the umask
-    assert (root / "b.txt").is_fifo()  # precondition: a tracked path, now a FIFO with no writer
-    as_fifo = sf.source_fingerprint(root)
-    assert as_fifo["files"] != before["files"]
-    os.chmod(root / "b.txt", 0o600)
-    assert stat.S_IMODE(os.lstat(root / "b.txt").st_mode) == 0o600  # precondition: the mode moved
-    assert sf.source_fingerprint(root)["files"] != as_fifo["files"], "a FIFO's mode is not bound"
-
-
 def _fingerprint_in_child(root: Path, timeout_seconds: int) -> subprocess.CompletedProcess[str]:
     probe = textwrap.dedent(
         """
@@ -443,11 +429,12 @@ def _fingerprint_in_child(root: Path, timeout_seconds: int) -> subprocess.Comple
         from lib import source_fingerprint as sf
         sf.GIT_TIMEOUT_SECONDS = int(sys.argv[3])
         try:
-            sf.source_fingerprint(Path(sys.argv[2]))
+            fp = sf.source_fingerprint(Path(sys.argv[2]))
         except sf.Refused as exc:
             print("REFUSED", exc)
         else:
             print("FINGERPRINTED")
+            print("FILES", fp["files"])
         """
     )
     try:
@@ -457,6 +444,31 @@ def _fingerprint_in_child(root: Path, timeout_seconds: int) -> subprocess.Comple
         )
     except subprocess.TimeoutExpired:
         pytest.fail(f"source_fingerprint blocked for {DEADLINE}s")
+
+
+def _files_in_child(root: Path) -> str:
+    """The files digest, computed in a child the test abandons if it blocks."""
+    proc = _fingerprint_in_child(root, timeout_seconds=sf.GIT_TIMEOUT_SECONDS)
+    assert proc.returncode == 0, proc.stderr
+    lines = proc.stdout.splitlines()
+    assert lines[:1] == ["FINGERPRINTED"], proc.stdout
+    return lines[1].removeprefix("FILES ")
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs os.mkfifo")
+def test_tracked_path_replaced_by_a_fifo_is_bound_by_type_and_mode(tmp_path: Path) -> None:
+    """Codex #2227 pass 3: run in a child, so a regression to a blocking open fails, not hangs."""
+    root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n", "b.txt": b"b\n"})
+    before = _files_in_child(root)
+    (root / "b.txt").unlink()
+    os.mkfifo(root / "b.txt")
+    os.chmod(root / "b.txt", 0o644)  # explicit: mkfifo's mode is masked by the umask
+    assert (root / "b.txt").is_fifo()  # precondition: a tracked path, now a FIFO with no writer
+    as_fifo = _files_in_child(root)
+    assert as_fifo != before
+    os.chmod(root / "b.txt", 0o600)
+    assert stat.S_IMODE(os.lstat(root / "b.txt").st_mode) == 0o600  # precondition: the mode moved
+    assert _files_in_child(root) != as_fifo, "a FIFO's mode is not bound"
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs os.mkfifo")
@@ -625,6 +637,7 @@ def test_a_directory_replaced_by_a_file_is_read_once(tmp_path: Path, monkeypatch
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory read permission")
+@pytest.mark.skipif(not hasattr(os, "O_PATH"), reason="search-only traversal needs O_PATH (Linux only)")
 def test_a_searchable_unreadable_parent_does_not_block_the_fingerprint(tmp_path: Path) -> None:
     """MEDIUM: fingerprinting the root opened root.parent, which needs read permission."""
     parent = tmp_path / "parent"
@@ -699,3 +712,121 @@ def test_a_wide_checkout_fingerprints_under_a_low_descriptor_limit(tmp_path: Pat
     )
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout.strip() == "FINGERPRINTED 600", proc.stdout
+
+
+# --- Codex #2227 part 1 pass 3 (ruled into the single PR, rev 109) ----------
+
+
+def test_nested_repository_checks_never_ask_git_to_resolve_a_path(tmp_path: Path, monkeypatch) -> None:
+    """HIGH 1: git resolving the .git pathname a second time could be steered by a swap."""
+    root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
+    _new_repo(root / "vendor" / "nested", {"n.txt": b"n\n"})
+    external = _new_repo(tmp_path / "external", {"e.txt": b"e\n"})
+    (root / "vendor" / "pointer").mkdir()
+    (root / "vendor" / "pointer" / ".git").write_text(f"gitdir: {external / '.git'}\n")
+    calls: list[list[str]] = []
+    real = sf.subprocess.run
+
+    def recording(argv, *args, **kwargs):
+        calls.append([str(a) for a in argv])
+        return real(argv, *args, **kwargs)
+
+    monkeypatch.setattr(sf.subprocess, "run", recording)
+    root_fd = sf._open_dir(root)
+    assert root_fd is not None
+    try:
+        assert sf._is_nested_git_repo(root, root_fd, "vendor/nested") is True
+        assert sf._is_nested_git_repo(root, root_fd, "vendor/pointer") is True
+        assert sf._is_nested_git_repo(root, root_fd, "vendor") is False
+    finally:
+        os.close(root_fd)
+    assert calls == [], calls
+
+
+def test_a_nested_check_follows_a_commondir_beneath_its_descriptor(tmp_path: Path) -> None:
+    """HIGH 1: a linked worktree's admin dir has no objects/ or refs/ of its own."""
+    root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
+    _git(root, "worktree", "add", "-q", "-b", "inner", str(root / "inner"))
+    assert (root / ".git" / "worktrees" / "inner" / "commondir").is_file()  # precondition
+    assert not (root / ".git" / "worktrees" / "inner" / "objects").exists()  # precondition
+    root_fd = sf._open_dir(root)
+    assert root_fd is not None
+    try:
+        assert sf._is_nested_git_repo(root, root_fd, "inner") is True
+    finally:
+        os.close(root_fd)
+
+
+@pytest.mark.parametrize("readable", [True, False])
+def test_an_unrelated_external_pointer_target_is_not_nested_and_never_refuses(
+    tmp_path: Path, readable: bool
+) -> None:
+    """HIGH 2: a .git file may name any directory; a regular HEAD alone is not a repository."""
+    root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "HEAD").write_text("ref: refs/heads/main\n")
+    assert not (outside / "objects").exists() and not (outside / "refs").exists()  # precondition
+    (root / "pointer").mkdir()
+    (root / "pointer" / "kept.txt").write_text("k\n")
+    (root / "pointer" / ".git").write_text(f"gitdir: {outside}\n")
+    if not readable:
+        if os.geteuid() == 0:
+            pytest.skip("root reads mode-000 files")
+        (outside / "HEAD").chmod(0o000)
+    try:
+        sf.source_fingerprint(root)
+        root_fd = sf._open_dir(root)
+        assert root_fd is not None
+        try:
+            assert sf._is_nested_git_repo(root, root_fd, "pointer") is False
+        finally:
+            os.close(root_fd)
+        assert "pointer" in sf._non_ignored_worktree_dirs(root)  # walked and bound as ordinary content
+    finally:
+        (outside / "HEAD").chmod(0o644)
+
+
+@pytest.mark.parametrize("subdir,name", [("info", "exclude"), ("hooks", "pre-commit")])
+def test_a_git_dir_subdirectory_replaced_by_a_link_is_never_read_through(
+    tmp_path: Path, subdir: str, name: str
+) -> None:
+    """HIGH 3: git-dir reads walk from the held git-dir descriptor without following links."""
+    root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
+    if subdir == "hooks":
+        _git(root, "config", "--unset", "core.hooksPath")  # the disposable repo points hooks at /dev/null
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / name).write_text("first\n")
+    git_dir = root / ".git"
+    shutil.rmtree(git_dir / subdir, ignore_errors=True)
+    (git_dir / subdir).symlink_to(outside, target_is_directory=True)
+    assert (git_dir / subdir / name).read_text() == "first\n"  # precondition: the path reads through
+    before = sf.source_fingerprint(root)
+    (outside / name).write_text("second, outside the repository\n")
+    after = sf.source_fingerprint(root)
+    assert after == before, sf.changed_components(before, after)
+    other = tmp_path / "other"
+    other.mkdir()
+    (git_dir / subdir).unlink()
+    (git_dir / subdir).symlink_to(other, target_is_directory=True)
+    assert sf.source_fingerprint(root) != before  # the link itself is bound by its text
+
+
+def test_every_git_dir_read_is_anchored_while_fingerprinting(tmp_path: Path, monkeypatch) -> None:
+    """HIGH 3: no git-dir file or directory is opened by its full pathname."""
+    root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
+    (root / ".git" / "info").mkdir(exist_ok=True)
+    (root / ".git" / "info" / "exclude").write_text("*.tmp\n")
+    by_path: list[str] = []
+    real_open = sf.os.open
+
+    def recording(path, flags, mode=0o777, *, dir_fd=None):
+        if dir_fd is None and isinstance(path, (str, Path)) and str(path) not in ("/",):
+            by_path.append(str(path))
+        return real_open(path, flags, mode, dir_fd=dir_fd)
+
+    monkeypatch.setattr(sf.os, "open", recording)
+    sf.source_fingerprint(root)
+    # Only the trusted directories themselves are opened by name, once each.
+    assert set(by_path) <= {str(root), str(root / ".git")}, sorted(set(by_path))

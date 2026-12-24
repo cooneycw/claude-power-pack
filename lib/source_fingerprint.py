@@ -390,19 +390,6 @@ def _hash_entry_beneath(
         os.close(fd)
 
 
-def _open_lookup_dir(path: Path) -> int | None:
-    """Like ``_open_dir`` for a directory only stat'ed or opened beneath, never listed."""
-    try:
-        return os.open(path, (_PATH_FLAGS & ~os.O_NOFOLLOW) if hasattr(os, "O_PATH") else
-                       os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_CLOEXEC", 0))
-    except FileNotFoundError:
-        return None
-    except OSError as exc:
-        if exc.errno == errno.ENOTDIR:
-            return None
-        raise Refused("source checkout contains unreadable directory or git metadata") from None
-
-
 def _open_dir(path: Path) -> int | None:
     """Open a directory the run trusts by location (a git dir, the checkout root)."""
     try:
@@ -414,28 +401,122 @@ def _open_dir(path: Path) -> int | None:
             return None
         raise Refused("source checkout contains unreadable directory or git metadata") from None
 
+#: The directories this run trusts by location (the checkout root, its git dir
+#: and its common dir), each held open for one fingerprint. Every git-dir read
+#: walks from the nearest one, one component at a time without following links,
+#: so a git-dir subdirectory replaced by a symlink cannot redirect a read
+#: (Codex #2227 pass 3). Keys are the path as git named it and its realpath.
+_ANCHORS: list[tuple[str, int]] = []
+
+
+class _Anchored:
+    """Hold the trusted directories open for the duration of one fingerprint."""
+
+    def __init__(self, *dirs: Path) -> None:
+        self._dirs = dirs
+        self._fds: list[int] = []
+
+    def __enter__(self) -> _Anchored:
+        try:
+            for directory in self._dirs:
+                fd = _open_dir(directory)
+                if fd is None:
+                    raise Refused("the source checkout's git dir disappeared while it was fingerprinted")
+                self._fds.append(fd)
+                for key in {os.path.normpath(str(directory)), os.path.realpath(directory)}:
+                    _ANCHORS.append((key, fd))
+        except BaseException:
+            self.__exit__()
+            raise
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        _ANCHORS[:] = [(key, fd) for key, fd in _ANCHORS if fd not in self._fds]
+        for fd in self._fds:
+            os.close(fd)
+        self._fds = []
+
+
+def _anchor_for(path: Path) -> tuple[int, str] | None:
+    """The held descriptor nearest above ``path`` and the path below it ("" for the anchor itself)."""
+    norm = os.path.normpath(str(path))
+    best: tuple[str, int] | None = None
+    for key, fd in _ANCHORS:
+        top = key.rstrip("/") or "/"
+        if norm == top or norm.startswith(top.rstrip("/") + "/"):
+            if best is None or len(top) > len(best[0]):
+                best = (top, fd)
+    if best is None:
+        return None
+    top, fd = best
+    return fd, "" if norm == top else norm[len(top.rstrip("/")) + 1:]
+
+
+def _anchored(path: Path) -> tuple[int, str]:
+    found = _anchor_for(path)
+    if found is None:
+        raise Refused("git metadata outside the source repository was about to be read")
+    return found
+
+
+def _anchored_entries(path: Path, skip: Any = None) -> list[tuple[str, str]]:
+    """Every entry below an anchored directory as ``(rel, kind)``: D directory, L link, F anything else.
+
+    Each directory is opened beneath its anchor without following links, listed
+    and closed at once; a link is never followed or classified by its target.
+    ``skip(rel)`` prunes an entry (and a directory's whole subtree).
+    """
+    anchor_fd, top_rel = _anchored(path)
+    found: list[tuple[str, str]] = []
+    pending = [""]
+    while pending:
+        cur = pending.pop()
+        full = "/".join(part for part in (top_rel, cur) if part)
+        dir_fd = os.dup(anchor_fd) if not full else _open_listing_beneath(anchor_fd, full)
+        if dir_fd is None:
+            continue
+        try:
+            try:
+                entries = sorted(os.scandir(dir_fd), key=lambda e: e.name)
+            except OSError:
+                raise Refused("source checkout contains unreadable git metadata") from None
+            dirs: list[str] = []
+            rows: list[tuple[str, str]] = []
+            for entry in entries:
+                rel = f"{cur}/{entry.name}" if cur else entry.name
+                if skip is not None and skip(rel):
+                    continue
+                try:
+                    if entry.is_symlink():
+                        kind = "L"
+                    elif entry.is_dir(follow_symlinks=False):
+                        kind = "D"
+                        dirs.append(rel)
+                    else:
+                        kind = "F"
+                except OSError:
+                    raise Refused("source checkout contains unreadable git metadata") from None
+                rows.append((rel, kind))
+            found.extend(sorted(rows, key=lambda row: (row[1] != "D", row[0])))
+            pending.extend(reversed(dirs))
+        finally:
+            os.close(dir_fd)
+    return found
+
 
 def _hash_path_entry(digest: Any, label: str, path: Path) -> None:
-    """Fingerprint a path's type, mode, and full bytes/link target; fail closed on OSError.
+    """Fingerprint a git-dir path's type, mode and full bytes or link text; fail closed on OSError.
 
-    The final component is never followed and never blocks (#2227); its parent
-    is a location this run already trusts (found by a non-following walk, or
-    named by git).
+    Walked from the nearest held anchor without following any component, and
+    never blocking (#2227); the anchor itself is described through its fd.
     """
-    _frame(digest, b"ENTRY", label.encode("utf-8", errors="surrogateescape"))
-    fd = _open_lookup_dir(path.parent)
-    if fd is None:
-        _frame(digest, b"MISSING", b"")
+    anchor_fd, rel = _anchored(path)
+    if not rel:
+        _frame(digest, b"ENTRY", label.encode("utf-8", errors="surrogateescape"))
+        _frame(digest, b"MODE", str(os.fstat(anchor_fd).st_mode).encode())
+        _frame(digest, b"DIR", b"")
         return
-    try:
-        _hash_entry_at(digest, fd, os.fsencode(path.name))
-    finally:
-        os.close(fd)
-
-
-
-def _walk_fail_closed(_err: OSError) -> None:
-    raise Refused("source checkout contains unreadable directory or git metadata")
+    _hash_entry_beneath(digest, label, anchor_fd, rel)
 
 
 
@@ -463,13 +544,18 @@ def _read_git_entry(path: Path, what: str) -> tuple[str, bytes]:
     is a valid ref name under ``refs/``, the symbolic ref git itself may write under
     core.preferSymlinkRefs; git would follow any other link to its target, so
     one refuses rather than be bound by text while its target moves. A FIFO,
-    socket or device refuses instead of hanging.
+    socket or device refuses instead of hanging. The path is walked from its
+    held anchor without following any component (Codex #2227 pass 3).
     """
-    fd = _open_lookup_dir(path.parent)
+    anchor_fd, rel = _anchored(path)
+    if not rel:
+        raise Refused(f"the source checkout's {what} is not a regular file")
+    fd, outcome, name, _depth = _open_parent_beneath_at(anchor_fd, _rel_components(rel))
     if fd is None:
         return "absent", b""
-    name = os.fsencode(path.name)
     try:
+        if outcome != "ok":
+            raise Refused(f"the source checkout's {what} is reached through a symlink or a non-directory")
         value = _read_regular_at(fd, name)
     except _NotRegularFile:
         try:
@@ -532,10 +618,14 @@ def _open_gitdir_target(dir_fd: int, target: Path) -> int | None:
     Relative targets start at the nested directory's fd and absolute ones at
     ``/``; ``..`` is the real parent. Any symlink, non-directory or absent
     component gives None (Codex #2227 pass 2: a target through a checkout
-    symlink must not be read).
+    symlink must not be read), and so does an unreadable one (pass 3: a
+    pointer may name any directory, so its state must never refuse the review).
     """
     if target.is_absolute():
-        fd = os.open("/", _PATH_FLAGS)
+        try:
+            fd = os.open("/", _PATH_FLAGS)
+        except OSError:
+            return None
         parts = target.parts[1:]
     else:
         fd = os.dup(dir_fd)
@@ -543,22 +633,72 @@ def _open_gitdir_target(dir_fd: int, target: Path) -> int | None:
     for part in parts:
         try:
             nxt = os.open(os.fsencode(part), _PATH_FLAGS, dir_fd=fd)
-        except OSError as exc:
+        except OSError:
             os.close(fd)
-            if isinstance(exc, FileNotFoundError) or exc.errno in (errno.ELOOP, errno.ENOTDIR, errno.ENAMETOOLONG):
-                return None
-            raise Refused("source checkout contains unreadable git metadata") from None
+            return None  # absent, a link, not a directory or unreadable: not a repository
         os.close(fd)
         fd = nxt
     return fd
 
 
-def _probe_head_at(git_fd: int) -> bool:
-    """True when ``HEAD`` in the open git dir is a readable regular file; never follows or blocks."""
+def _probe_head_at(git_fd: int, strict: bool = False) -> bool:
+    """True when the open directory is a git dir as git's own check sees it; never follows, blocks or refuses.
+
+    Mirrors git's ``is_git_directory``: ``HEAD`` is a regular file holding a
+    symbolic ref under ``refs/`` or an object name, and ``objects/`` and
+    ``refs/`` are directories in the common dir (``commondir`` honoured, walked
+    without following links). Everything is read beneath the held descriptor,
+    so no pathname is resolved a second time (Codex #2227 pass 3). For a
+    pointer's target, which may name any directory, any error means "not a
+    repository": the directory is then fingerprinted as ordinary content, which
+    binds more, never less, and never refuses (rev 109). With ``strict`` (a
+    ``.git`` directory inside the checkout) unreadable metadata refuses (#2061).
+    """
     try:
-        return _read_regular_at(git_fd, b"HEAD", prefix=1) is not None
+        head = _read_regular_at(git_fd, b"HEAD", prefix=512)
     except _NotRegularFile:
         return False
+    except (OSError, Refused):
+        if strict:
+            raise Refused("source checkout contains unreadable git metadata") from None
+        return False
+    if head is None:
+        return False
+    text = head.strip()
+    if text.startswith(b"ref: "):
+        if not text[5:].startswith(b"refs/"):
+            return False
+    elif not (len(text) in (40, 64) and all(c in b"0123456789abcdef" for c in text)):
+        return False
+    common_fd = git_fd
+    try:
+        try:
+            commondir = _read_regular_at(git_fd, b"commondir", prefix=4097)
+        except (_NotRegularFile, OSError, Refused):
+            return False
+        if commondir is not None:
+            target = commondir.rstrip(b"\n")
+            if not target or len(commondir) > 4096 or b"\0" in target or b"\n" in target:
+                return False
+            opened = _open_gitdir_target(git_fd, Path(os.fsdecode(target)))
+            if opened is None:
+                return False
+            common_fd = opened
+        for name in (b"objects", b"refs"):
+            try:
+                st = os.stat(name, dir_fd=common_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                return False
+            except OSError:
+                if strict:
+                    raise Refused("source checkout contains unreadable git metadata") from None
+                return False
+            if not stat.S_ISDIR(st.st_mode):
+                return False
+        return True
+    finally:
+        if common_fd != git_fd:
+            os.close(common_fd)
 
 
 def _is_nested_git_repo(root: Path, root_fd: int, rel: str) -> bool:
@@ -570,7 +710,10 @@ def _is_nested_git_repo(root: Path, root_fd: int, rel: str) -> bool:
     FILE's ``gitdir:`` target is walked the same way, from the nested directory
     (relative) or from ``/`` (absolute): a path through any symlink means "not
     a nested repository", so the directory is fingerprinted as ordinary
-    content (bound, never skipped). Git then confirms a probed repository.
+    content (bound, never skipped). The repository check itself reads only
+    beneath the held descriptors; git is never asked to resolve the pathname
+    again (Codex #2227 pass 3: a component swapped between the probe and git's
+    own resolution would steer it).
     """
     parent, outcome, name = _open_parent_beneath(root_fd, _rel_components(rel))
     if parent is None:
@@ -588,7 +731,6 @@ def _is_nested_git_repo(root: Path, root_fd: int, rel: str) -> bool:
             raise Refused("source checkout contains unreadable directory") from None
     finally:
         os.close(parent)
-    directory = root / rel
     try:
         try:
             st = os.stat(b".git", dir_fd=dir_fd, follow_symlinks=False)
@@ -612,7 +754,7 @@ def _is_nested_git_repo(root: Path, root_fd: int, rel: str) -> bool:
                     return False
                 raise Refused("source checkout contains unreadable git metadata") from None
             try:
-                if not _probe_head_at(git_fd):
+                if not _probe_head_at(git_fd, strict=True):
                     return False
             finally:
                 os.close(git_fd)
@@ -650,19 +792,7 @@ def _is_nested_git_repo(root: Path, root_fd: int, rel: str) -> bool:
     finally:
         os.close(dir_fd)
 
-    # Authoritatively verify via Git itself (rejects dummy HEAD-only dirs,
-    # invalid HEAD contents, and non-repo targets).
-    proc = _git_proc(
-        ["git", *GIT_SAFE_CONFIG, "rev-parse", "--resolve-git-dir", os.path.abspath(str(directory / ".git"))],
-        capture_output=True,
-        check=False,
-        env=_git_env(),
-    )
-    if proc.returncode != 0:
-        if b"permission denied" in proc.stderr.lower():
-            raise Refused("source checkout contains unreadable git metadata")
-        return False
-    return bool(proc.stdout.strip())
+    return True
 
 
 def _non_ignored_worktree_dirs(root: Path) -> list[str]:
@@ -765,43 +895,52 @@ def _git_dirs(root: Path) -> tuple[Path, Path]:
     return git_dir, common
 
 
-def _hash_tree(digest: Any, label: str, top: Path, skip: Any = None) -> None:
-    """Hash ``top`` and every entry beneath it, never following a link or blocking."""
+def _hash_tree(digest: Any, label: str, top: Path, skip: Any = None) -> list[tuple[str, str]]:
+    """Hash ``top`` and every entry beneath it, walked from its anchor; never follows a link or blocks."""
     _hash_path_entry(digest, f"{label}:.", top)
-    try:
-        if not stat.S_ISDIR(os.lstat(top).st_mode):
-            return
-    except FileNotFoundError:
-        return
-    except OSError:
-        raise Refused("source checkout contains unreadable git metadata") from None
-    for dirpath, dirnames, filenames in os.walk(top, followlinks=False, onerror=_walk_fail_closed):
-        rel_dir = os.path.relpath(dirpath, top).replace(os.sep, "/")
-        prefix = "" if rel_dir == "." else f"{rel_dir}/"
-        dirnames.sort()
-        kept = []
-        for name in dirnames:
-            if skip is not None and skip(prefix + name):
-                continue
-            kept.append(name)
-            _hash_path_entry(digest, f"{label}:D:{prefix}{name}", Path(dirpath) / name)
-        dirnames[:] = kept
-        for name in sorted(filenames):
-            if skip is None or not skip(prefix + name):
-                _hash_path_entry(digest, f"{label}:F:{prefix}{name}", Path(dirpath) / name)
+    anchor_fd, top_rel = _anchored(top)
+    entries = _anchored_entries(top, skip)
+    for rel, kind in entries:
+        _hash_entry_beneath(digest, f"{label}:{kind}:{rel}", anchor_fd, "/".join(p for p in (top_rel, rel) if p))
+    return entries
 
 
 def _entry_shape(path: Path) -> bytes:
-    """An entry's kind and mode, and a symlink's text; never a regular file's bytes."""
+    """An entry's kind and mode, and a symlink's text; never a regular file's bytes.
+
+    Inside the repository it is read beneath the held anchor without following
+    any component. A path outside (a configured hooksPath elsewhere) is released
+    content: only its own lstat and link text are taken, never its bytes.
+    """
+    found = _anchor_for(path)
     try:
-        st = os.lstat(path)
+        if found is None:
+            st = os.lstat(path)
+            link = os.fsencode(os.readlink(path)) if stat.S_ISLNK(st.st_mode) else b""
+        else:
+            anchor_fd, rel = found
+            if not rel:
+                st = os.fstat(anchor_fd)
+                link = b""
+            else:
+                parts = _rel_components(rel)
+                fd, outcome, name, depth = _open_parent_beneath_at(anchor_fd, parts)
+                if fd is None:
+                    return b"absent"
+                try:
+                    if outcome != "ok":
+                        return outcome.encode() + b":" + b"/".join(parts[: depth + 1])
+                    st = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                    link = os.fsencode(os.readlink(name, dir_fd=fd)) if stat.S_ISLNK(st.st_mode) else b""
+                finally:
+                    os.close(fd)
     except FileNotFoundError:
         return b"absent"
     except OSError:
         raise Refused("source checkout contains unreadable git metadata") from None
     shape = f"{stat.S_IFMT(st.st_mode):o}:{stat.S_IMODE(st.st_mode):o}".encode()
     if stat.S_ISLNK(st.st_mode):
-        shape += b":" + os.fsencode(os.readlink(path))
+        shape += b":" + link
     return shape
 
 
@@ -846,15 +985,22 @@ def _hash_inside_link_target(digest: Any, label: bytes, link: Path, inside: tupl
         return
     if not any(target.is_relative_to(top) for top in inside):
         return
-    fd = _open_dir(target.parent)
+    found = _anchor_for(target)
+    if found is None or not found[1]:
+        _frame(digest, label, b"<not a regular file>")
+        return
+    fd, outcome, name, _depth = _open_parent_beneath_at(found[0], _rel_components(found[1]))
     if fd is None:
         _frame(digest, label, b"absent")
         return
     try:
-        try:
-            data = _read_regular_at(fd, os.fsencode(target.name), limit=16 << 20)
-        except _NotRegularFile:
-            data = b"<not a regular file>"
+        if outcome != "ok":
+            data: bytes | None = b"<reached through a link>"  # resolved a moment ago: changed under us
+        else:
+            try:
+                data = _read_regular_at(fd, name, limit=16 << 20)
+            except _NotRegularFile:
+                data = b"<not a regular file>"
     finally:
         os.close(fd)
     _frame(digest, label, b"absent" if data is None else b"file\0" + data)
@@ -881,14 +1027,9 @@ def _hash_hooks(digest: Any, root: Path, inside: tuple[Path, ...]) -> None:
     if not resolved.is_dir() or not any(resolved.is_relative_to(top) for top in inside):
         return
     _frame(digest, b"HOOKS_DIR_RESOLVED", os.fsencode(str(resolved)))
-    _hash_tree(digest, "HOOKS", resolved)
-    for dirpath, _dirnames, filenames in os.walk(resolved, followlinks=False, onerror=_walk_fail_closed):
-        for name in sorted(filenames):
-            link = Path(dirpath) / name
-            if link.is_symlink():
-                _hash_inside_link_target(
-                    digest, os.fsencode("HOOK_TARGET:" + os.path.relpath(link, resolved)), link, inside
-                )
+    for rel, kind in _hash_tree(digest, "HOOKS", resolved):
+        if kind == "L":
+            _hash_inside_link_target(digest, os.fsencode("HOOK_TARGET:" + rel), resolved / rel, inside)
 
 
 def _root_ref_values(root: Path, git_dir: Path) -> list[tuple[bytes, bytes]]:
@@ -909,14 +1050,10 @@ def _root_ref_values(root: Path, git_dir: Path) -> list[tuple[bytes, bytes]]:
             if b"/" not in ref:
                 values.append((ref, oid))
         return sorted(values)
-    try:
-        names = sorted(os.listdir(git_dir))
-    except OSError:
-        raise Refused("source checkout contains unreadable git metadata") from None
     return [
-        (name.encode(), _read_git_file(git_dir / name, f"root ref {name}"))
-        for name in names
-        if _ROOT_REF_RE.match(name) and not os.path.isdir(git_dir / name)
+        (rel.encode(), _read_git_file(git_dir / rel, f"root ref {rel}"))
+        for rel, kind in _anchored_entries(git_dir, skip=lambda rel: "/" in rel)
+        if _ROOT_REF_RE.match(rel) and kind != "D"
     ]
 
 
@@ -950,7 +1087,7 @@ def _substitution(digest: Any, root: Path, inside: tuple[Path, ...]) -> None:
     for name in ("objects/info/alternates", "objects/info/http-alternates", "info/grafts", "shallow"):
         path = _git_path(root, name)
         _hash_path_entry(digest, f"SUBST:{name}", path)
-        if path.is_symlink():
+        if _entry_shape(path).startswith(b"120000:"):
             _hash_inside_link_target(digest, os.fsencode(f"SUBST_TARGET:{name}"), path, inside)
 
 
@@ -973,11 +1110,7 @@ def _own_gitdir(digest: Any, git_dir: Path, common: Path) -> None:
     if git_dir != common:
         _hash_tree(digest, "GITDIR", git_dir, skip=lambda rel: released(rel) or _ROOT_REF_RE.match(rel) is not None)
         return
-    try:
-        names = sorted(os.listdir(common))
-    except OSError:
-        raise Refused("source checkout contains unreadable git metadata") from None
-    for name in names:
+    for name, _kind in _anchored_entries(common, skip=lambda rel: "/" in rel):
         if shared(name) or _ROOT_REF_RE.match(name):
             continue
         _hash_tree(digest, f"OWN:{name}", common / name, skip=released)
@@ -1004,14 +1137,19 @@ def _submodule_digest(root: Path, inside: tuple[Path, ...], depth: int) -> bytes
         raise Refused("submodules nest deeper than the fingerprint follows")
     for rel in _initialized_submodules(root):
         sub = root / rel
-        sub_git_dir, _sub_common = _git_dirs(sub)
-        head, head_ref, own_branch, _ = _head_state(sub, sub_git_dir)
+        sub_git_dir, sub_common = _git_dirs(sub)
         _frame(digest, b"SUBMODULE", os.fsencode(rel))
-        _frame(digest, b"SUB_HEAD", os.fsencode(f"{head} {head_ref}"))
-        _frame(digest, b"SUB_STATUS", _git_bytes(sub, "status", "--porcelain=v1", "-z", "--untracked-files=all"))
-        _steering(digest, sub, own_branch, inside + (sub_git_dir,))
-        _substitution(digest, sub, inside + (sub_git_dir,))
-        _frame(digest, b"SUB_NESTED", _submodule_digest(sub, inside, depth + 1))
+        _frame(digest, b"SUB_GIT_DIRS", os.fsencode(f"{sub_git_dir}\0{sub_common}"))
+        # The submodule's git dirs are where git itself runs this submodule's
+        # hooks and config from, so they are trusted by location like the
+        # checkout's own, and read beneath their own held descriptors.
+        with _Anchored(sub_git_dir, sub_common):
+            head, head_ref, own_branch, _ = _head_state(sub, sub_git_dir)
+            _frame(digest, b"SUB_HEAD", os.fsencode(f"{head} {head_ref}"))
+            _frame(digest, b"SUB_STATUS", _git_bytes(sub, "status", "--porcelain=v1", "-z", "--untracked-files=all"))
+            _steering(digest, sub, own_branch, inside + (sub_git_dir,))
+            _substitution(digest, sub, inside + (sub_git_dir,))
+            _frame(digest, b"SUB_NESTED", _submodule_digest(sub, inside, depth + 1))
     return digest.digest()
 
 
@@ -1073,73 +1211,74 @@ def _embedded_entries(root_fd: int, rel: str) -> list[str]:
 def source_fingerprint(root: Path) -> dict[str, Any]:
     """Fingerprint what this review owns (design B); see the module docstring."""
     git_dir, common = _git_dirs(root)
-    head, head_ref, own_branch, head_digest = _head_state(root, git_dir)
-    status = _git_bytes(root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
-    inside = (root, common, git_dir)
+    with _Anchored(root, git_dir, common):
+        head, head_ref, own_branch, head_digest = _head_state(root, git_dir)
+        status = _git_bytes(root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+        inside = (root, common, git_dir)
 
-    files = hashlib.sha256()
-    root_fd = _open_dir(root)
-    if root_fd is None:
-        raise Refused("the source checkout disappeared while it was fingerprinted")
-    seen: set[bytes] = set()
-    try:
-        # The root's own metadata through its fd: opening root.parent would need
-        # read permission there, where search permission is enough (Codex #2227 pass 2).
-        _frame(files, b"ENTRY", b"DIR:.")
-        _frame(files, b"MODE", str(os.fstat(root_fd).st_mode).encode())
-        _frame(files, b"DIR", b"")
-        _hash_entry_beneath(files, "GIT_ENTRY:.git", root_fd, ".git")
-        for rel_b in _git_bytes(root, "ls-files", "-z").split(b"\0"):
-            if rel_b:
-                _hash_entry_beneath(files, f"TRACKED:{os.fsdecode(rel_b)}", root_fd, rel_b, seen)
-        for rel_b in _git_bytes(root, "ls-files", "--others", "--exclude-standard", "-z").split(b"\0"):
-            if rel_b:
-                _hash_entry_beneath(files, f"UNTRACKED:{os.fsdecode(rel_b)}", root_fd, rel_b, seen)
-                if rel_b.endswith(b"/"):
-                    _hash_embedded_working_tree(files, root, root_fd, os.fsdecode(rel_b.rstrip(b"/")), seen)
-        for rel_dir in _non_ignored_worktree_dirs(root):
-            _hash_entry_beneath(files, f"DIR:{rel_dir}", root_fd, rel_dir, seen)
-    finally:
-        os.close(root_fd)
+        files = hashlib.sha256()
+        root_fd = _open_dir(root)
+        if root_fd is None:
+            raise Refused("the source checkout disappeared while it was fingerprinted")
+        seen: set[bytes] = set()
+        try:
+            # The root's own metadata through its fd: opening root.parent would need
+            # read permission there, where search permission is enough (Codex #2227 pass 2).
+            _frame(files, b"ENTRY", b"DIR:.")
+            _frame(files, b"MODE", str(os.fstat(root_fd).st_mode).encode())
+            _frame(files, b"DIR", b"")
+            _hash_entry_beneath(files, "GIT_ENTRY:.git", root_fd, ".git")
+            for rel_b in _git_bytes(root, "ls-files", "-z").split(b"\0"):
+                if rel_b:
+                    _hash_entry_beneath(files, f"TRACKED:{os.fsdecode(rel_b)}", root_fd, rel_b, seen)
+            for rel_b in _git_bytes(root, "ls-files", "--others", "--exclude-standard", "-z").split(b"\0"):
+                if rel_b:
+                    _hash_entry_beneath(files, f"UNTRACKED:{os.fsdecode(rel_b)}", root_fd, rel_b, seen)
+                    if rel_b.endswith(b"/"):
+                        _hash_embedded_working_tree(files, root, root_fd, os.fsdecode(rel_b.rstrip(b"/")), seen)
+            for rel_dir in _non_ignored_worktree_dirs(root):
+                _hash_entry_beneath(files, f"DIR:{rel_dir}", root_fd, rel_dir, seen)
+        finally:
+            os.close(root_fd)
 
-    refs = hashlib.sha256()
-    for ref_name, ref_value in _root_ref_values(root, git_dir):
-        _frame(refs, ref_name, ref_value)
-    # Per-worktree refs (bisect, rewrite state): by value whatever the backend,
-    # and as files (a lock included) where git keeps them for this checkout.
-    _frame(refs, b"PER_WORKTREE_REFS", _git_bytes(
-        root, "for-each-ref", "--format=%(objectname) %(refname)", *(f"{d}/" for d in _PER_WORKTREE_REF_DIRS)))
-    for ref_dir in _PER_WORKTREE_REF_DIRS:
-        _hash_tree(refs, f"REFS:{ref_dir}", _git_path(root, ref_dir))
-    substitution = hashlib.sha256()
-    _substitution(substitution, root, inside)
-    config = hashlib.sha256()
-    _frame(config, b"CONFIG", _scoped_config(root, own_branch))
-    # The files' kind, mode and link text (never their bytes, whose released keys
-    # are filtered above), so a retarget to identical text (a planted pointer) shows.
-    for config_name in ("config", "config.worktree"):
-        _frame(config, os.fsencode(f"CONFIG_FILE:{config_name}"), _entry_shape(_git_path(root, config_name)))
-    for info_name in ("info/attributes", "info/exclude", "info/sparse-checkout"):
-        _hash_path_entry(config, f"INFO:{info_name}", _git_path(root, info_name))
-    hooks = hashlib.sha256()
-    _hash_hooks(hooks, root, inside)
-    gitdir = hashlib.sha256()
-    _own_gitdir(gitdir, git_dir, common)
+        refs = hashlib.sha256()
+        for ref_name, ref_value in _root_ref_values(root, git_dir):
+            _frame(refs, ref_name, ref_value)
+        # Per-worktree refs (bisect, rewrite state): by value whatever the backend,
+        # and as files (a lock included) where git keeps them for this checkout.
+        _frame(refs, b"PER_WORKTREE_REFS", _git_bytes(
+            root, "for-each-ref", "--format=%(objectname) %(refname)", *(f"{d}/" for d in _PER_WORKTREE_REF_DIRS)))
+        for ref_dir in _PER_WORKTREE_REF_DIRS:
+            _hash_tree(refs, f"REFS:{ref_dir}", _git_path(root, ref_dir))
+        substitution = hashlib.sha256()
+        _substitution(substitution, root, inside)
+        config = hashlib.sha256()
+        _frame(config, b"CONFIG", _scoped_config(root, own_branch))
+        # The files' kind, mode and link text (never their bytes, whose released keys
+        # are filtered above), so a retarget to identical text (a planted pointer) shows.
+        for config_name in ("config", "config.worktree"):
+            _frame(config, os.fsencode(f"CONFIG_FILE:{config_name}"), _entry_shape(_git_path(root, config_name)))
+        for info_name in ("info/attributes", "info/exclude", "info/sparse-checkout"):
+            _hash_path_entry(config, f"INFO:{info_name}", _git_path(root, info_name))
+        hooks = hashlib.sha256()
+        _hash_hooks(hooks, root, inside)
+        gitdir = hashlib.sha256()
+        _own_gitdir(gitdir, git_dir, common)
 
-    return {
-        "head": head,
-        "head_ref": head_ref,
-        "dirty": bool(status),
-        "files": files.hexdigest(),
-        "index": hashlib.sha256(_git_bytes(root, "ls-files", "-s", "-z") + b"\0" + status).hexdigest(),
-        "head_state": head_digest.hex(),
-        "refs": refs.hexdigest(),
-        "substitution": substitution.hexdigest(),
-        "config": config.hexdigest(),
-        "hooks": hooks.hexdigest(),
-        "gitdir": gitdir.hexdigest(),
-        "submodules": _submodule_digest(root, inside, 1).hex(),
-    }
+        return {
+            "head": head,
+            "head_ref": head_ref,
+            "dirty": bool(status),
+            "files": files.hexdigest(),
+            "index": hashlib.sha256(_git_bytes(root, "ls-files", "-s", "-z") + b"\0" + status).hexdigest(),
+            "head_state": head_digest.hex(),
+            "refs": refs.hexdigest(),
+            "substitution": substitution.hexdigest(),
+            "config": config.hexdigest(),
+            "hooks": hooks.hexdigest(),
+            "gitdir": gitdir.hexdigest(),
+            "submodules": _submodule_digest(root, inside, 1).hex(),
+        }
 
 
 def changed_components(before: dict[str, Any], after: dict[str, Any]) -> list[str]:

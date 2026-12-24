@@ -44,21 +44,35 @@ claude-run.py validate    --input PACKET
    kind and by its full path prefix (so `a/a/file` tells the outer `a` from
    the inner one), hashed once as the link or file it is, and never traversed,
    and no byte outside the checkout is read. The root's own metadata comes from
-   its open descriptor, so search permission on its parent is enough. The
+   its open descriptor, so search permission on its parent is enough (on
+   Linux; search-only traversal needs `O_PATH`, and elsewhere a traversed
+   directory must also be readable). The
    directory walk lists directories through descriptors and never looks up a
    symlink's target: a symlink is bound by its link text as the tracked or
    untracked entry git lists, so its target vanishing, changing type or sitting
    on a stalled mount does not move or block the fingerprint. The
    nested-repository probe opens its directory beneath the root the same way,
    and walks a `.git` file's `gitdir:` target one component at a time without
-   following links (search permission suffices). A target through any symlink
-   means the directory is not treated as a nested repository: its directories
-   are walked and bound, and its files are bound as git lists them. The walks
+   following links. The repository check reads only beneath those held
+   descriptors, as git's own check does (a valid `HEAD`, and `objects/` and
+   `refs/` in the common dir that `commondir` names); git is never asked to
+   resolve the pathname again, so a component swapped in between cannot steer
+   it. A target through any symlink, one that cannot be read, or one that is
+   not a repository means the directory is not treated as a nested
+   repository, never a refusal: its directories are walked and bound, and its
+   files are bound as git lists them. Every git-dir read (root refs, `HEAD`,
+   config and info files, hooks, the per-worktree state) walks the same way
+   from a held descriptor of the git dir, the common dir or a submodule's git
+   dir, so a git-dir subdirectory replaced by a symlink is bound by its link
+   text and never read through. The walks
    open each directory beneath the root and close it at once, so a wide
-   checkout needs only a few descriptors. Every checkout entry is classified with lstat
-   before anything opens it, and a file is read only after it is proven a
-   regular file (and still the same one once open), so a FIFO, socket or
-   device is recorded by type and mode and never opened. A root ref (`HEAD`,
+   checkout needs only a few descriptors. Every entry git lists (tracked or
+   untracked) and every directory the walk enumerates is classified with
+   lstat before anything opens it, and a file is read only after it is proven
+   a regular file (and still the same one once open), so a FIFO, socket or
+   device among them is recorded by type and mode and never opened. An
+   untracked special file is outside that population: git does not list it,
+   so it is not bound. A root ref (`HEAD`,
    `ORIG_HEAD` and friends) is read whole, with no size cap (`FETCH_HEAD`
    holds a line per fetched ref), and a file's bytes are streamed into a
    frame whose length fstat gave. A root ref that is a symlink to a valid ref
