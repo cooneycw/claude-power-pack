@@ -65,6 +65,11 @@ from tests.conftest import uv_child_env
 
 ROOT = Path(__file__).resolve().parents[1]
 
+requires_git = pytest.mark.skipif(
+    shutil.which("git") is None,
+    reason="git absent in the CI validate image",
+)
+
 #: Scope constants for the doc-scan pin (#2208 covers `.claude/commands/flow`;
 #: #2223 widens these constants to all of `.claude/commands` and `.claude/skills`).
 COMMAND_DOC_SCAN_DIRS: tuple[Path, ...] = (Path(".claude/commands/flow"),)
@@ -897,6 +902,7 @@ def test_codex_generated_flow_skills_isolate_lib_invocations() -> None:
     assert all_violations == [], "unsafe `lib.*` invocation(s) in Codex skills:\n" + "\n".join(all_violations)
 
 
+@requires_git
 def test_agy_generated_flow_skills_isolate_lib_invocations() -> None:
     snapshot, revision = _working_tree_snapshot()
     parser = link_parser()
@@ -922,6 +928,7 @@ def test_agy_generated_flow_skills_isolate_lib_invocations() -> None:
     assert all_violations == [], "unsafe `lib.*` invocation(s) in AGY skills:\n" + "\n".join(all_violations)
 
 
+@requires_git
 def test_qwen_generated_flow_skills_isolate_lib_invocations() -> None:
     snapshot, revision = _working_tree_snapshot()
     parser = link_parser()
@@ -950,6 +957,7 @@ def test_qwen_generated_flow_skills_isolate_lib_invocations() -> None:
 # --- 3. AGY replacement anchor verification ----------------------------------
 
 
+@requires_git
 def test_agy_flow_finish_and_auto_anchors_emit_isolated_launchers() -> None:
     """Every updated replacement in `_FLOW_FINISH_AGY_REPLACEMENTS` and
     `_FLOW_AUTO_AGY_REPLACEMENTS` renders the isolated launcher on the live tree."""
@@ -1017,6 +1025,7 @@ def test_agy_flow_finish_and_auto_anchors_emit_isolated_launchers() -> None:
         ),
     ],
 )
+@requires_git
 def test_agy_single_anchor_drift_raises_adapter_error(
     source_path: str, isolated_line: str, drifted_line: str
 ) -> None:
@@ -1029,6 +1038,7 @@ def test_agy_single_anchor_drift_raises_adapter_error(
         agy_commands.build_commands(snapshot, revision, link_parser())
 
 
+@requires_git
 def test_agy_duplicate_anchor_raises_adapter_error() -> None:
     """Duplicating an updated anchor makes the match ambiguous and fails loudly."""
     source_path = ".claude/commands/flow/finish.md"
@@ -1223,6 +1233,7 @@ def _shadow_env(
 
 @pytest.mark.skipif(shutil.which("bash") is None or shutil.which("uv") is None, reason="needs bash and uv")
 @pytest.mark.parametrize("caller_pypath_mode", ["unset", "consumer"])
+@requires_git
 def test_finish_fallback_blocks_consumer_lib_security_shadowing(
     tmp_path: Path, owned_cpp_checkout: Path, caller_pypath_mode: str
 ) -> None:
@@ -1252,6 +1263,7 @@ def test_finish_fallback_blocks_consumer_lib_security_shadowing(
 
 @pytest.mark.skipif(shutil.which("bash") is None or shutil.which("uv") is None, reason="needs bash and uv")
 @pytest.mark.parametrize("caller_pypath_mode", ["unset", "consumer"])
+@requires_git
 def test_deploy_fallback_blocks_consumer_lib_security_shadowing(
     tmp_path: Path, owned_cpp_checkout: Path, caller_pypath_mode: str
 ) -> None:
@@ -1281,6 +1293,7 @@ def test_deploy_fallback_blocks_consumer_lib_security_shadowing(
 
 @pytest.mark.skipif(shutil.which("bash") is None or shutil.which("uv") is None, reason="needs bash and uv")
 @pytest.mark.parametrize("surface", ["source", "agy"])
+@requires_git
 def test_check_fallback_blocks_consumer_lib_security_shadowing(
     tmp_path: Path, owned_cpp_checkout: Path, surface: str
 ) -> None:
@@ -1318,6 +1331,7 @@ def test_check_fallback_blocks_consumer_lib_security_shadowing(
 
 @pytest.mark.skipif(shutil.which("bash") is None or shutil.which("uv") is None, reason="needs bash and uv")
 @pytest.mark.parametrize("caller_pypath_mode", ["unset", "consumer"])
+@requires_git
 def test_finish_step1c_blocks_consumer_lib_cicd_shadowing(
     tmp_path: Path, owned_cpp_checkout: Path, caller_pypath_mode: str
 ) -> None:
@@ -1352,6 +1366,7 @@ def test_finish_step1c_blocks_consumer_lib_cicd_shadowing(
 
 
 @pytest.mark.skipif(shutil.which("bash") is None or shutil.which("uv") is None, reason="needs bash and uv")
+@requires_git
 def test_adopted_clean_consumer_passes_fallbacks_despite_decoy_lib_modules(
     tmp_path: Path, owned_cpp_checkout: Path
 ) -> None:
@@ -1432,6 +1447,7 @@ def test_adopted_clean_consumer_passes_fallbacks_despite_decoy_lib_modules(
 
 
 @pytest.mark.skipif(shutil.which("bash") is None or shutil.which("uv") is None, reason="needs bash and uv")
+@requires_git
 def test_finish_fallback_scrubs_ambient_uv_project_environment(
     tmp_path: Path, owned_cpp_checkout: Path
 ) -> None:
@@ -1460,6 +1476,7 @@ def test_finish_fallback_scrubs_ambient_uv_project_environment(
     shutil.which("bash") is None or shutil.which("uv") is None or shutil.which("make") is None,
     reason="needs bash, uv, and make",
 )
+@requires_git
 def test_deploy_runner_preserves_consumer_uv_project_environment_and_path(
     tmp_path: Path, owned_cpp_checkout: Path
 ) -> None:
