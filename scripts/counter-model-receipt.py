@@ -1511,7 +1511,16 @@ FACTS_READER_SHA256S = frozenset({
 # codex-cli versions with a committed upstream core/ORM capture corpus. This is
 # EVIDENCE, never a gate, and is never supplied by the reviewed checkout or packet.
 FACTS_MEASURED_CLI_VERSIONS: frozenset[str] = frozenset({"0.167.1"})
-_FACTS_CLI_VERSION_RE = re.compile(r"\A[0-9]{1,8}(?:\.[0-9]{1,8}){1,3}(?:[-+][A-Za-z0-9.-]{1,32})?\Z")
+# Historical pre-#2235 writers only accepted 0.167.1, so the 6-key
+# implementer_evidence compatibility shape is restricted to that version alone
+# even if FACTS_MEASURED_CLI_VERSIONS grows later.
+_FACTS_LEGACY_6KEY_CLI_VERSIONS: frozenset[str] = frozenset({"0.167.1"})
+_FACTS_CLI_VERSION_MAX_LEN = 64
+_FACTS_CLI_VERSION_RE = re.compile(
+    r"\A[0-9]{1,8}(?:\.[0-9]{1,8}){1,3}"
+    r"(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
+    r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\Z"
+)
 FACTS_MAX_BYTES = 256 * 1024
 FACTS_FETCH_TIMEOUT = 15.0
 # #2028: Kyle core/codex_model_choices.json at main commit 9f9c32879f0523b70f12a8f0c4a644639bbd83a7.
@@ -1531,7 +1540,11 @@ FACTS_RECORDS = {
 
 def is_facts_cli_version(value: object) -> bool:
     """Return True iff value is a bounded ASCII codex-cli version token."""
-    return isinstance(value, str) and bool(_FACTS_CLI_VERSION_RE.fullmatch(value))
+    return (
+        isinstance(value, str)
+        and len(value) <= _FACTS_CLI_VERSION_MAX_LEN
+        and bool(_FACTS_CLI_VERSION_RE.fullmatch(value))
+    )
 
 
 def facts_cli_version_is_measured(version: object) -> bool:
@@ -1833,8 +1846,8 @@ def _validate_facts_evidence(evidence: dict, head: object, identities: list) -> 
     _facts_require(evidence["kind"] == "rollout_facts" and evidence["runtime"] == "codex")
     models = rollout_facts_models(evidence["observation"], head)
     _facts_require(models == identities and evidence["models"] == identities)
+    obs_cli_version = evidence["observation"]["envelope"]["observation"]["facts"]["cli_version"]
     if "cli_version" in evidence:
-        obs_cli_version = evidence["observation"]["envelope"]["observation"]["facts"]["cli_version"]
         _facts_require(
             isinstance(evidence["cli_version"], str) and evidence["cli_version"] == obs_cli_version,
             "facts cli_version disagrees with retained observation",
@@ -1846,6 +1859,11 @@ def _validate_facts_evidence(evidence: dict, head: object, identities: list) -> 
                 facts_cli_version_is_measured(obs_cli_version),
                 "facts cli_version_measured cannot be true for an unmeasured CLI version",
             )
+    else:
+        _facts_require(
+            obs_cli_version in _FACTS_LEGACY_6KEY_CLI_VERSIONS,
+            "facts implementer_evidence requires cli_version and cli_version_measured",
+        )
     sources = evidence["sources"]
     _facts_require(isinstance(sources, list) and len(sources) == 1)
     source = _facts_closed(sources[0], ("path", "sha256", "bytes", "format"))

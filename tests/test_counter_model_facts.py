@@ -375,13 +375,20 @@ def test_transition_pin_and_receiver_admit_exactly_the_reviewed_seals():
     assert set(pin['accepted_reader_sha256s']) == load().FACTS_READER_SHA256S == expected
 
 
-def test_unmeasured_cli_version_9_9_9_is_accepted_and_flagged_unmeasured():
+@pytest.mark.parametrize("unmeasured_version", [
+    "9.9.9",
+    "0.179.0",
+    "0.179.0-rc.1",
+    "0.179.0+build.7",
+    "0.179.0-rc.1+build.7",
+])
+def test_unmeasured_cli_version_9_9_9_is_accepted_and_flagged_unmeasured(unmeasured_version):
     value = packet()
-    value["envelope"]["observation"]["facts"]["cli_version"] = "9.9.9"
+    value["envelope"]["observation"]["facts"]["cli_version"] = unmeasured_version
     seal(value)
     module = load()
     assert module.rollout_facts_models(value, "a" * 40) == ["codex/gpt-6-astra", "codex/gpt-6.1-sol"]
-    assert module.facts_cli_version_is_measured("9.9.9") is False
+    assert module.facts_cli_version_is_measured(unmeasured_version) is False
     assert module.facts_cli_version_is_measured("0.167.1") is True
 
 
@@ -417,6 +424,11 @@ def test_unmeasured_cli_version_still_refuses_reader_shape_and_projection_defect
     "0.179.0 extra",
     "v0.179.0",
     "1",
+    "0.179.0-rc..1",
+    "0.179.0-",
+    "0.179.0+",
+    "0.179.0+build..7",
+    "0.179.0-" + "a" * 64,
     "9" * 50 + ".0",
     167,
     None,
@@ -487,6 +499,14 @@ def test_facts_evidence_validation_enforces_non_forgeable_measured_flag_and_back
     only_flag["implementer_evidence"]["cli_version_measured"] = True
     assert module.validate(only_flag)
 
+    # Deleting BOTH version keys from a non-0.167.1 receipt cannot bypass
+    # measurement evidence by falling back to the legacy 6-key compatibility path.
+    stripped = copy.deepcopy(unmeasured)
+    del stripped["implementer_evidence"]["cli_version"]
+    del stripped["implementer_evidence"]["cli_version_measured"]
+    stripped_problems = module.validate(stripped)
+    assert stripped_problems and any("requires cli_version and cli_version_measured" in p for p in stripped_problems)
+
 
 @requires_git
 def test_render_required_notes_unmeasured_codex_cli_version(tmp_path, monkeypatch):
@@ -513,9 +533,17 @@ def test_render_required_notes_unmeasured_codex_cli_version(tmp_path, monkeypatc
 
 
 def test_committed_receipt_corpus_still_validates_with_validate_dir():
+    """Verify every committed pre-#2235 receipt under docs/measurements/counter-model
+    still validates; historical 6-key rollout_facts compatibility is pinned explicitly
+    by the legacy fixture tests above (the committed corpus may hold 0 rollout_facts
+    records)."""
+    receipts_dir = ROOT / "docs/measurements/counter-model"
+    committed_files = sorted(receipts_dir.glob("*.json"))
+    assert len(committed_files) > 0
     result = subprocess.run(
-        [sys.executable, str(SCRIPT), "validate", "--dir", str(ROOT / "docs/measurements/counter-model")],
+        [sys.executable, str(SCRIPT), "validate", "--dir", str(receipts_dir)],
         text=True, capture_output=True,
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "COUNTER_MODEL_RECEIPTS: ok" in result.stdout
+    assert f"COUNTER_MODEL_EXAMINED: {len(committed_files)}" in result.stdout
