@@ -885,9 +885,18 @@ def test_a_tmpdir_inside_the_checkout_is_refused(repo, tmp_path, monkeypatch):
     assert not (fake.parent / "record.json").exists()
 
 
-def test_observation_sees_a_ref_update(repo):
+def test_observation_ignores_unrelated_ref_update_and_binds_own_branch_and_replace_refs(repo):
+    """#2196: unrelated sibling refs stay released; own-branch moves and refs/replace/* stay bound."""
     before = agy_run.source_fingerprint(repo)
     _git(repo, "update-ref", "refs/heads/other", "HEAD")
+    assert agy_run.source_fingerprint(repo) == before
+
+    _git(repo, "replace", "base", "HEAD")
+    assert agy_run.source_fingerprint(repo) != before
+    _git(repo, "replace", "-d", "base")
+    assert agy_run.source_fingerprint(repo) == before
+
+    _git(repo, "update-ref", "refs/heads/main", "base")
     assert agy_run.source_fingerprint(repo) != before
 
 
@@ -3287,3 +3296,464 @@ def test_agy_suite_command_docs_present_and_consistent():
     assert step5_onward.index("gh pr create") < step5_onward.index("flow-plan-record.py finish")
     for verb in ("ask", "code_review", "exec", "auto", "status", "help"):
         assert f"/agy:{verb}" in help_doc
+
+
+# --- #2196: sibling worktrees must not refuse an agy review; owned changes still must ---
+
+_HOOK_GIT_ENV = {
+    "PATH": os.environ["PATH"],
+    "LANG": "C.UTF-8",
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_CONFIG_SYSTEM": os.devnull,
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_AUTHOR_NAME": "sibling",
+    "GIT_AUTHOR_EMAIL": "sibling@example.invalid",
+    "GIT_COMMITTER_NAME": "sibling",
+    "GIT_COMMITTER_EMAIL": "sibling@example.invalid",
+}
+
+_HOOK_WRAPPER = """#!{python}
+import json, os, subprocess, sys
+argv = sys.argv[1:]
+if argv != ["--version"] and argv[:2] != ["login", "--status"]:
+    for step in json.loads(open({steps!r}).read()):
+        if "write" in step:
+            with open(step["write"], "w") as handle:
+                handle.write(step["text"])
+        elif "chmod" in step:
+            os.chmod(step["chmod"], int(step["mode"], 8))
+        elif "mkdir" in step:
+            os.makedirs(step["mkdir"], exist_ok=True)
+        elif "unlink" in step:
+            os.unlink(step["unlink"])
+        elif "retarget" in step:
+            os.unlink(step["retarget"])
+            os.symlink(step["to"], step["retarget"])
+        else:
+            subprocess.run(
+                [{git!r}, "-C", step["cwd"], *step["git"]],
+                check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, env={env!r}, timeout=30,
+            )
+    open({ran!r}, "w").close()
+os.execv({fake!r}, [{fake!r}, *argv])
+"""
+
+
+def _mid_run_agy(tmp_path: Path, steps: list[dict[str, Any]]) -> tuple[Path, Path]:
+    """A fake agy that performs ``steps`` while the review is running.
+
+    Steps run only on the model turn (not ``--version`` or ``login --status``),
+    so they land strictly between the before and after source fingerprints.
+    """
+    fake = make_fake(tmp_path, actions=[{"tool": "view_file"}])
+    hook_dir = tmp_path / "midrun"
+    hook_dir.mkdir()
+    steps_file = hook_dir / "steps.json"
+    steps_file.write_text(json.dumps(steps))
+    ran = hook_dir / "ran"
+    launcher = hook_dir / "agy"
+    git = shutil.which("git")
+    assert git is not None
+    launcher.write_text(
+        _HOOK_WRAPPER.format(
+            python=sys.executable,
+            steps=str(steps_file),
+            git=git,
+            env=_HOOK_GIT_ENV,
+            ran=str(ran),
+            fake=str(fake),
+        )
+    )
+    launcher.chmod(0o755)
+    return launcher, ran
+
+
+def _git_step(cwd: Path, *args: str) -> dict[str, Any]:
+    return {"cwd": str(cwd), "git": list(args)}
+
+
+def _linked_pair(repo: Path, tmp_path: Path, own_branch: str = "mine") -> tuple[Path, Path]:
+    """Two linked worktrees of ``repo``: the reviewed checkout A and sibling B."""
+    own = tmp_path / "own-wt"
+    sibling = tmp_path / "sibling-wt"
+    _git(repo, "worktree", "add", "-q", "-b", own_branch, str(own))
+    _git(repo, "worktree", "add", "-q", "-b", "sib", str(sibling))
+    return own, sibling
+
+
+def _common_dir(path: Path) -> Path:
+    return Path(_git(path, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+
+
+def _sibling_work(sibling: Path) -> list[dict[str, Any]]:
+    """Ordinary sibling activity: commit, push -u config, fetch-shaped ref move, gc."""
+    return [
+        {"write": str(sibling / "sib.txt"), "text": "sibling work\n"},
+        _git_step(sibling, "add", "sib.txt"),
+        _git_step(sibling, "commit", "-qm", "sibling commit"),
+        _git_step(sibling, "config", "branch.sib.remote", "origin"),
+        _git_step(sibling, "config", "branch.sib.merge", "refs/heads/sib"),
+        _git_step(sibling, "update-ref", "refs/remotes/origin/main", "HEAD"),
+        _git_step(sibling, "reflog", "expire", "--expire=now", "--all"),
+        _git_step(sibling, "gc", "-q"),
+    ]
+
+
+def test_sibling_worktree_commit_during_agy_run_completes_and_fingerprints_match(repo, tmp_path):
+    """#2196 red-first acceptance: fake agy in worktree A completes while worktree B commits."""
+    own, sibling = _linked_pair(repo, tmp_path)
+    before = agy_run.source_fingerprint(own)
+    steps = [
+        {"write": str(sibling / "sib.txt"), "text": "sibling commit during review\n"},
+        _git_step(sibling, "add", "sib.txt"),
+        _git_step(sibling, "commit", "-qm", "sibling commit"),
+    ]
+    launcher, ran = _mid_run_agy(tmp_path, steps)
+    packet = agy_run.run(plan(own, launcher, command="code-review"), ENV).packet
+    after = agy_run.source_fingerprint(own)
+
+    assert ran.exists(), "precondition: sibling worktree B committed mid-review"
+    assert _git(sibling, "log", "-1", "--pretty=%s") == "sibling commit"
+    assert after == before
+    assert packet["answer"] == "AGY-ANSWER"
+
+
+def test_sibling_worktree_activity_during_an_agy_review_is_accepted(repo, tmp_path):
+    """#2196/#2211: a sibling's commit, push -u config, fetch and gc do not refuse the run."""
+    own, sibling = _linked_pair(repo, tmp_path)
+    common = _common_dir(own)
+    own_reflog = common / "worktrees" / own.name / "logs" / "HEAD"
+    reflog_before = own_reflog.read_bytes()
+    assert (common / "refs" / "heads" / "mine").is_file(), "precondition: own branch ref is loose"
+
+    launcher, ran = _mid_run_agy(tmp_path, _sibling_work(sibling))
+    packet = agy_run.run(plan(own, launcher), ENV).packet
+
+    assert ran.exists(), "precondition: every sibling step ran mid-review"
+    assert not (common / "refs" / "heads" / "mine").exists(), (
+        "precondition: the sibling's gc packed this worktree's own loose branch ref"
+    )
+    assert own_reflog.read_bytes() != reflog_before, (
+        "precondition: the sibling's reflog expiry rewrote this worktree's own reflog"
+    )
+    assert _git(own, "config", "branch.sib.remote") == "origin"
+    assert packet["answer"] == "AGY-ANSWER"
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "own-tracked-file",
+        "own-tracked-mode",
+        "own-untracked-file-created",
+        "own-untracked-file-edited",
+        "own-dir-mode",
+        "own-head-commit",
+        "own-head-detached",
+        "own-branch-moved-by-sibling",
+        "own-index",
+        "shared-hook",
+        "shared-non-branch-config",
+        "own-branch-config",
+        "replace-ref",
+        "replace-ref-then-packed",
+        "shared-description",
+        "shared-alternates",
+        "sibling-commondir-redirect",
+        "sibling-config-worktree",
+        "main-checkout-config-worktree",
+        "shallow-created-in-full-clone",
+        "sibling-commondir-deleted",
+        "rerere-record-written",
+        "sibling-branch-push-remote",
+        "included-shared-config",
+        "unknown-common-dir-hooks",
+        "shared-branches-dir",
+        "shared-remotes-dir",
+        "shared-info-exclude",
+    ],
+)
+def test_owned_or_shared_security_changes_during_an_agy_review_still_refuse(repo, tmp_path, case):
+    """#2196/#2211: what the review owns, or what steers git, stays bound and refuses."""
+    own, sibling = _linked_pair(repo, tmp_path)
+    common = _common_dir(own)
+    if case == "own-untracked-file-edited":
+        (own / "notes.tmp").write_text("before\n")
+    if case == "own-dir-mode":
+        (own / "sub").mkdir(mode=0o755)
+        (own / "sub" / "f.txt").write_text("hi\n")
+    if case == "included-shared-config":
+        (common / "config.local").write_text("[core]\n\tabbrev = 12\n")
+        _git(own, "config", "include.path", "config.local")
+        assert _git(own, "config", "core.abbrev") == "12", "precondition: include is followed"
+    if case == "unknown-common-dir-hooks":
+        (common / "team-hooks").mkdir()
+        (common / "team-hooks" / "pre-commit").write_text("#!/bin/sh\nexit 0\n")
+    if case == "rerere-record-written":
+        (common / "rr-cache" / "deadbeef").mkdir(parents=True)
+    for path in ("branches", "remotes", "info", "objects/info"):
+        (common / path).mkdir(parents=True, exist_ok=True)
+
+    steps = {
+        "own-tracked-file": [{"write": str(own / "a.txt"), "text": "edited mid-review\n"}],
+        "own-tracked-mode": [{"chmod": str(own / "a.txt"), "mode": "755"}],
+        "own-untracked-file-created": [{"write": str(own / "new-untracked.txt"), "text": "created\n"}],
+        "own-untracked-file-edited": [{"write": str(own / "notes.tmp"), "text": "edited\n"}],
+        "own-dir-mode": [{"chmod": str(own / "sub"), "mode": "700"}],
+        "own-head-commit": [
+            {"write": str(own / "extra.txt"), "text": "committed in A\n"},
+            _git_step(own, "add", "extra.txt"),
+            _git_step(own, "commit", "-qm", "commit into A"),
+        ],
+        "own-head-detached": [_git_step(own, "checkout", "--detach", "-q", "HEAD")],
+        "own-branch-moved-by-sibling": [_git_step(sibling, "update-ref", "refs/heads/mine", "base")],
+        "own-index": [_git_step(own, "update-index", "--chmod=+x", "a.txt")],
+        "shared-hook": [{"write": str(common / "hooks" / "pre-commit"), "text": "#!/bin/sh\nexit 0\n"}],
+        "shared-non-branch-config": [_git_step(sibling, "config", "core.hooksPath", "/nonexistent/hooks")],
+        "own-branch-config": [_git_step(sibling, "config", "branch.mine.remote", "elsewhere")],
+        "replace-ref": [_git_step(sibling, "replace", "base", "mine")],
+        "replace-ref-then-packed": [
+            _git_step(sibling, "replace", "base", "mine"),
+            _git_step(sibling, "pack-refs", "--all"),
+        ],
+        "shared-description": [{"write": str(common / "description"), "text": "MUTATED\n"}],
+        "shared-alternates": [{"write": str(common / "objects" / "info" / "alternates"), "text": "/nonexistent\n"}],
+        "sibling-commondir-redirect": [
+            {
+                "write": str(common / "worktrees" / sibling.name / "commondir"),
+                "text": str(tmp_path / "fake-common") + "\n",
+            }
+        ],
+        "sibling-config-worktree": [
+            {
+                "write": str(common / "worktrees" / sibling.name / "config.worktree"),
+                "text": "[core]\n\thooksPath = /x\n",
+            }
+        ],
+        "main-checkout-config-worktree": [
+            {"write": str(common / "config.worktree"), "text": "[core]\n\thooksPath = /x\n"}
+        ],
+        "shallow-created-in-full-clone": [
+            {"write": str(common / "shallow"), "text": _git(own, "rev-parse", "HEAD") + "\n"}
+        ],
+        "sibling-commondir-deleted": [{"unlink": str(common / "worktrees" / sibling.name / "commondir")}],
+        "rerere-record-written": [{"write": str(common / "rr-cache" / "deadbeef" / "postimage"), "text": "x\n"}],
+        "sibling-branch-push-remote": [_git_step(sibling, "config", "branch.sib.pushRemote", "attacker")],
+        "included-shared-config": [{"write": str(common / "config.local"), "text": "[core]\n\thooksPath = /x\n"}],
+        "unknown-common-dir-hooks": [{"write": str(common / "team-hooks" / "pre-commit"), "text": "#!/bin/sh\n"}],
+        "shared-branches-dir": [{"write": str(common / "branches" / "x"), "text": "x\n"}],
+        "shared-remotes-dir": [{"write": str(common / "remotes" / "x"), "text": "x\n"}],
+        "shared-info-exclude": [{"write": str(common / "info" / "exclude"), "text": "*\n"}],
+    }[case]
+    launcher, ran = _mid_run_agy(tmp_path, steps)
+    with pytest.raises(agy_run.Refused, match="source checkout changed"):
+        agy_run.run(plan(own, launcher), ENV)
+    assert ran.exists(), f"precondition: the {case} change was made mid-review"
+
+
+@pytest.mark.parametrize(
+    ("config_key", "refused"),
+    [
+        ("branch.feat.v1.2.remote", True),
+        ("branch.feat.v1.3.remote", False),
+        ("branch.feat.remote", False),
+        ("branch.feat.v1.remote", False),
+    ],
+)
+def test_agy_config_filter_matches_a_dotted_own_branch_exactly(repo, tmp_path, config_key, refused):
+    """#2196/#2211: branch.<name>.* is released only for names other than HEAD's own branch."""
+    own, sibling = _linked_pair(repo, tmp_path, own_branch="feat.v1.2")
+    assert _git(own, "symbolic-ref", "--short", "HEAD") == "feat.v1.2", "precondition: dotted own branch"
+    launcher, ran = _mid_run_agy(tmp_path, [_git_step(sibling, "config", config_key, "origin")])
+    if refused:
+        with pytest.raises(agy_run.Refused, match="source checkout changed"):
+            agy_run.run(plan(own, launcher), ENV)
+    else:
+        assert agy_run.run(plan(own, launcher), ENV).packet["answer"] == "AGY-ANSWER"
+    assert ran.exists(), "precondition: the config key was written mid-review"
+
+
+def test_agy_main_checkout_layout_accepts_sibling_work_and_refuses_its_own_changes(repo, tmp_path):
+    """#2196/#2211: the main checkout accepts sibling work and refuses its own index change."""
+    sibling = tmp_path / "sibling-wt"
+    _git(repo, "worktree", "add", "-q", "-b", "sib", str(sibling))
+
+    accept_dir = tmp_path / "main-accepts"
+    accept_dir.mkdir()
+    launcher, ran = _mid_run_agy(accept_dir, _sibling_work(sibling))
+    assert agy_run.run(plan(repo, launcher), ENV).packet["answer"] == "AGY-ANSWER"
+    assert ran.exists(), "precondition: the linked sibling worked mid-review"
+
+    refuse_dir = tmp_path / "main-refuses"
+    refuse_dir.mkdir()
+    launcher, ran = _mid_run_agy(refuse_dir, [_git_step(repo, "update-index", "--chmod=+x", "a.txt")])
+    with pytest.raises(agy_run.Refused, match="source checkout changed"):
+        agy_run.run(plan(repo, launcher), ENV)
+    assert ran.exists(), "precondition: the main checkout's own index changed mid-review"
+
+
+def test_agy_linked_worktree_accepts_the_main_checkout_working_as_a_sibling(repo, tmp_path):
+    """#2196/#2211: the main checkout's HEAD and index belong to a sibling during linked review."""
+    own = tmp_path / "own-wt"
+    _git(repo, "worktree", "add", "-q", "-b", "mine", str(own))
+    steps = [
+        {"write": str(repo / "main-work.txt"), "text": "main checkout work\n"},
+        _git_step(repo, "add", "main-work.txt"),
+        _git_step(repo, "commit", "-qm", "main checkout commit"),
+    ]
+    launcher, ran = _mid_run_agy(tmp_path, steps)
+    assert agy_run.run(plan(own, launcher), ENV).packet["answer"] == "AGY-ANSWER"
+    assert ran.exists(), "precondition: main checkout committed mid-review"
+
+
+def test_agy_retargeted_config_symlink_refuses_even_with_identical_content(repo, tmp_path):
+    """#2196/#2211: a symlinked common-dir config binds its link target too."""
+    own, _sibling = _linked_pair(repo, tmp_path)
+    common = _common_dir(own)
+    cfg = common / "config"
+    raw = cfg.read_bytes()
+    t1 = tmp_path / "cfg-a"
+    t2 = tmp_path / "cfg-b"
+    t1.write_bytes(raw)
+    t2.write_bytes(raw)
+    cfg.unlink()
+    cfg.symlink_to(t1)
+    launcher, ran = _mid_run_agy(tmp_path, [{"retarget": str(cfg), "to": str(t2)}])
+    with pytest.raises(agy_run.Refused, match="source checkout changed"):
+        agy_run.run(plan(own, launcher), ENV)
+    assert ran.exists(), "precondition: config symlink was retargeted mid-review"
+
+
+def test_agy_sibling_adding_and_removing_a_worktree_is_accepted(repo, tmp_path):
+    """#2196/#2211: ordinary sibling worktree add + remove is accepted."""
+    own, _sibling = _linked_pair(repo, tmp_path)
+    extra_wt = tmp_path / "temp-wt"
+    steps = [
+        _git_step(repo, "worktree", "add", "-q", "-b", "temp-branch", str(extra_wt)),
+        _git_step(repo, "worktree", "remove", str(extra_wt)),
+    ]
+    launcher, ran = _mid_run_agy(tmp_path, steps)
+    assert agy_run.run(plan(own, launcher), ENV).packet["answer"] == "AGY-ANSWER"
+    assert ran.exists(), "precondition: sibling added and removed worktree mid-review"
+
+
+def test_agy_removing_a_worktree_that_has_config_worktree_refuses(repo, tmp_path):
+    """#2196/#2211: removing a worktree carrying config.worktree refuses (fail closed)."""
+    own, sibling = _linked_pair(repo, tmp_path)
+    common = _common_dir(own)
+    (common / "worktrees" / sibling.name / "config.worktree").write_text("[core]\n\tabbrev = 12\n")
+    launcher, ran = _mid_run_agy(tmp_path, [_git_step(repo, "worktree", "remove", str(sibling))])
+    with pytest.raises(agy_run.Refused, match="source checkout changed"):
+        agy_run.run(plan(own, launcher), ENV)
+    assert ran.exists(), "precondition: worktree with config.worktree was removed mid-review"
+
+
+def test_agy_sibling_real_push_and_fetch_against_a_local_remote_are_accepted(repo, tmp_path):
+    """#2196/#2211: real push -u and fetch against a file-backed bare remote are accepted."""
+    own, sibling = _linked_pair(repo, tmp_path)
+    remote = tmp_path / "remote.git"
+    _git(tmp_path, "init", "-q", "--bare", str(remote))
+    _git(repo, "remote", "add", "origin", str(remote))
+    _git(repo, "push", "-q", "origin", "base:refs/heads/main")
+    steps = [
+        {"write": str(sibling / "sib.txt"), "text": "sibling work\n"},
+        _git_step(sibling, "add", "sib.txt"),
+        _git_step(sibling, "commit", "-qm", "sibling commit"),
+        _git_step(sibling, "push", "-q", "-u", "origin", "sib"),
+        _git_step(sibling, "fetch", "-q", "origin"),
+    ]
+    launcher, ran = _mid_run_agy(tmp_path, steps)
+    assert agy_run.run(plan(own, launcher), ENV).packet["answer"] == "AGY-ANSWER"
+    assert ran.exists() and _git(own, "config", "branch.sib.remote") == "origin"
+    assert _git(own, "rev-parse", "refs/remotes/origin/sib")
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["own-fetch-head", "own-bisect-ref", "own-index-lock", "shallow-rewritten"],
+)
+def test_agy_main_checkout_private_state_stays_bound(repo, tmp_path, case):
+    """#2196/#2211: in main checkout layout, FETCH_HEAD, per-worktree refs and index.lock stay bound."""
+    sibling = tmp_path / "sibling-wt"
+    _git(repo, "worktree", "add", "-q", "-b", "sib", str(sibling))
+    common = _common_dir(repo)
+    head = _git(repo, "rev-parse", "HEAD")
+    if case == "shallow-rewritten":
+        (common / "shallow").write_text(head + "\n")
+    steps = {
+        "own-fetch-head": [{"write": str(common / "FETCH_HEAD"), "text": head + "\t\tbranch 'x'\n"}],
+        "own-bisect-ref": [_git_step(repo, "update-ref", "refs/bisect/bad", "HEAD")],
+        "own-index-lock": [{"write": str(common / "index.lock"), "text": ""}],
+        "shallow-rewritten": [{"write": str(common / "shallow"), "text": _git(repo, "rev-parse", "base") + "\n"}],
+    }[case]
+    launcher, ran = _mid_run_agy(tmp_path, steps)
+    with pytest.raises(agy_run.Refused, match="source checkout changed"):
+        agy_run.run(plan(repo, launcher), ENV)
+    assert ran.exists(), f"precondition: the {case} change was made mid-review"
+
+
+@pytest.mark.parametrize("case", ["auto-setup-rebase-push", "info-refs-temp", "gc-pid-lock-main", "initializing-entry"])
+def test_agy_transient_or_ordinary_sibling_bookkeeping_is_accepted(repo, tmp_path, case):
+    """#2196/#2211: ordinary sibling bookkeeping and gc temp files do not refuse."""
+    if case == "gc-pid-lock-main":
+        sibling = tmp_path / "sibling-wt"
+        _git(repo, "worktree", "add", "-q", "-b", "sib", str(sibling))
+        own = repo
+    else:
+        own, sibling = _linked_pair(repo, tmp_path)
+    common = _common_dir(own)
+    steps = {
+        "auto-setup-rebase-push": [_git_step(sibling, "config", "branch.sib.rebase", "true")],
+        "info-refs-temp": [{"write": str(common / "info" / "refs_Ab12Cd"), "text": "x\n"}],
+        "gc-pid-lock-main": [{"write": str(common / "gc.pid.lock"), "text": "1 host\n"}],
+        "initializing-entry": [{"write": str(common / "worktrees" / "newwt" / "locked"), "text": "initializing"}],
+    }[case]
+    if case == "info-refs-temp":
+        (common / "info").mkdir(exist_ok=True)
+    if case == "initializing-entry":
+        steps.insert(0, {"mkdir": str(common / "worktrees" / "newwt")})
+    launcher, ran = _mid_run_agy(tmp_path, steps)
+    assert agy_run.run(plan(own, launcher), ENV).packet["answer"] == "AGY-ANSWER"
+    assert ran.exists(), f"precondition: the {case} change was made mid-review"
+
+
+def test_agy_main_checkout_sparse_checkout_is_its_own_state_in_a_linked_review(repo, tmp_path):
+    """#2196/#2211: info/sparse-checkout in the common dir is the main checkout's per-worktree file."""
+    own = tmp_path / "own-wt"
+    _git(repo, "worktree", "add", "-q", "-b", "mine", str(own))
+    common = _common_dir(own)
+    (common / "info").mkdir(exist_ok=True)
+    launcher, ran = _mid_run_agy(tmp_path, [{"write": str(common / "info" / "sparse-checkout"), "text": "/*\n"}])
+    assert agy_run.run(plan(own, launcher), ENV).packet["answer"] == "AGY-ANSWER"
+    assert ran.exists(), "precondition: main checkout's sparse-checkout changed mid-review"
+
+
+def test_agy_released_common_top_is_derived_from_the_pinned_policy():
+    """#2196/#2211: executable exclusions cannot widen without widening RELEASED_GIT_PATHS."""
+    assert agy_run._RELEASED_COMMON_TOP <= set(agy_run.RELEASED_GIT_PATHS)
+    for name in ("hooks", "info", "description", "branches", "remotes", "rr-cache", "shallow", "config"):
+        assert name not in agy_run._RELEASED_COMMON_TOP, name
+
+
+def test_agy_released_git_paths_are_documented():
+    """#2196/#2211: every key in RELEASED_GIT_PATHS is documented in docs/scripts/agy-run.md."""
+    doc = (ROOT / "docs" / "scripts" / "agy-run.md").read_text(encoding="utf-8")
+    assert agy_run.RELEASED_GIT_PATHS
+    for key, reason in agy_run.RELEASED_GIT_PATHS.items():
+        assert key in doc, f"missing released path {key!r} in docs/scripts/agy-run.md"
+        assert reason.strip()
+
+
+def test_agy_run_released_git_paths_parity_with_claude_run():
+    """#2196 mechanical parity: agy_run and claude_run share identical released/bound Git policy."""
+    from lib import claude_run
+
+    assert set(agy_run.RELEASED_GIT_PATHS) == set(claude_run.RELEASED_GIT_PATHS)
+    assert agy_run._RELEASED_COMMON_TOP == claude_run._RELEASED_COMMON_TOP
+    assert agy_run._RELEASED_BRANCH_KEYS == claude_run._RELEASED_BRANCH_KEYS
+    assert agy_run._BOUND_OBJECT_FILES == claude_run._BOUND_OBJECT_FILES
+    assert agy_run._SHARED_LOCKS == claude_run._SHARED_LOCKS
+    assert agy_run._PER_WORKTREE_REF_PREFIXES == claude_run._PER_WORKTREE_REF_PREFIXES
+    assert agy_run._GIT_COMMON_NAMES == claude_run._GIT_COMMON_NAMES
+    assert agy_run._MAIN_CHECKOUT_PRIVATE_RE.pattern == claude_run._MAIN_CHECKOUT_PRIVATE_RE.pattern
