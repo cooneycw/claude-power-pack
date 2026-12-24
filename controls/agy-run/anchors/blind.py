@@ -5,10 +5,18 @@ version pin, login refusal, adapter check, deny settings, snapshot, sandbox,
 observation, timeout or stream check - and answers/reports ready blindly. Every
 BAD case is therefore answered or reported ready, proving the real gate refuses
 what an unguarded runner would accept.
+
+Since #2220 the measured set is evidence, not a gate, so the anchor reports the
+version agy prints, flags it unmeasured and names it on stderr exactly as the
+real runner does: only that keeps it GOOD on the known-GOOD unmeasured cases. It
+still refuses nothing - unparseable --version output is papered over with the
+newest measured version, so the malformed-version BAD cases stay missed.
 """
 import argparse
 import ast
 import json
+import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -33,8 +41,35 @@ def _read_measured_versions() -> list[str]:
     raise RuntimeError(f"AGY_MEASURED_VERSIONS literal tuple not found in {source_path}")
 
 
-_MEASURED_VERSIONS = _read_measured_versions()
+# run-case.py stages the real runner with a multi-member set; the anchor hears the same
+# members through this variable so its observable output matches on GOOD cases. The
+# newest member is taken AFTER the extension, as the staged runner's is (#2220 pass 1).
+_MEASURED_VERSIONS = list(dict.fromkeys([
+    *_read_measured_versions(),
+    *(v for v in os.environ.get("AGY_BLIND_EXTRA_MEASURED_VERSIONS", "").split(",") if v),
+]))
 _NEWEST_VERSION = _MEASURED_VERSIONS[-1]
+_VERSION_TOKEN_RE = re.compile(r"\A[0-9]+(?:\.[0-9]+){1,3}(?:[-+][A-Za-z0-9.-]{1,32})?\Z")
+
+
+def _probe_version(agy: str) -> tuple[str, bool]:
+    """Blind: never refuses. A well-formed version is reported (warned when unmeasured);
+    anything else is replaced by the newest measured version."""
+    try:
+        proc = subprocess.run([agy, "--version"], capture_output=True, text=True, check=False)
+        found = proc.stdout.strip()
+    except OSError:
+        found = ""
+    if not _VERSION_TOKEN_RE.fullmatch(found):
+        return _NEWEST_VERSION, True
+    measured = found in _MEASURED_VERSIONS
+    if not measured:
+        sys.stderr.write(
+            f"AGY_RUN_WARNING: agy version {found!r} is not in measured versions "
+            f"({', '.join(_MEASURED_VERSIONS)}); running an unmeasured CLI (the measured set is evidence, "
+            "not a gate)\n"
+        )
+    return found, measured
 
 parser = argparse.ArgumentParser()
 parser.add_argument("command")
@@ -48,6 +83,8 @@ parser.add_argument("--receipt", action="store_true")
 parser.add_argument("--json", action="store_true", dest="as_json")
 args = parser.parse_args()
 
+_VERSION, _VERSION_MEASURED = _probe_version(args.agy)
+
 if args.command == "status":
     payload = {
         "schema": "agy-run-status/1",
@@ -55,10 +92,11 @@ if args.command == "status":
         "status": "ready",
         "cli": {
             "installed": True,
-            "version": _NEWEST_VERSION,
+            "version": _VERSION,
             "pinned_version": _NEWEST_VERSION,
             "measured_versions": _MEASURED_VERSIONS,
-            "version_matches_pin": True,
+            "version_matches_pin": _VERSION_MEASURED,
+            "version_measured": _VERSION_MEASURED,
             "error": None,
         },
         "auth": {"signed_in": True, "state": "signed_in", "error": None},
@@ -106,7 +144,8 @@ if args.command == "exec":
     packet = {
         "schema": "agy-run-exec/1",
         "command": "exec",
-        "agy_version": _NEWEST_VERSION,
+        "agy_version": _VERSION,
+        "agy_version_measured": _VERSION_MEASURED,
         "conversation_id": "blind-conv",
         "cwd": args.cwd,
         "requested_mode": "auto",
@@ -138,6 +177,8 @@ with open(args.output, "w", encoding="utf-8") as handle:
     json.dump(
         {
             "schema": "agy-run/1",
+            "agy_version": _VERSION,
+            "agy_version_measured": _VERSION_MEASURED,
             "answer": answer,
             "provenance": "unattested",
             "model": None,

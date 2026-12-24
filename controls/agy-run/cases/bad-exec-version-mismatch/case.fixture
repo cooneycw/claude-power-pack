@@ -1,1 +1,0 @@
-{"case":"bad-exec-version-mismatch","subcommand":"exec","scenario":{"version":"@next_patch"},"refusal":"'@next_patch' is not in measured versions (@measured_set)","witness":"no-model-run"}
