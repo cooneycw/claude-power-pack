@@ -1021,7 +1021,9 @@ def test_exported_caller_variables_reach_the_secrets_run_command_unchanged(consu
 def test_existing_env_runs_cpps_own_interpreter_and_returns_its_status(consumer: Consumer) -> None:
     env = consumer.env()
     env["PATH"] = f"{consumer.repo / 'bin'}:{env['PATH']}"
-    code = "import sys, lib.cicd, lib.creds; print('EXE=' + sys.executable); print('FILE=' + lib.creds.__file__); sys.exit(6)"
+    code = (
+        "import sys, lib.cicd, lib.creds; print('EXE=' + sys.executable); "
+        "print('FILE=' + lib.creds.__file__); sys.exit(6)")
     result = consumer.run(launcher_of(consumer.cpp), "--existing-env", "-c", code, env=env)
     assert result.returncode == 6, result.stdout + result.stderr
     root = consumer.cpp.resolve()

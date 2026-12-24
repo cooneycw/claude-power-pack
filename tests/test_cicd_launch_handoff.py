@@ -52,6 +52,46 @@ DYNAMIC_MODULE = re.compile(
     r"\s+(?:-[A-Z]\s+)*-m\s+[^\s;|&]*\$[^\s;|&]*")
 
 
+#: CPP's audited launcher (scripts/cpp-python.sh, #2233) ALWAYS hands the caller's PATH and
+#: UV_PROJECT_ENVIRONMENT to lib.cicd; tests/test_cpp_python_launcher.py proves that against
+#: the real reader. So a launch through it is credited without the words on the line. Only
+#: these spellings of its path are the launcher, and only its own options may precede -m.
+LAUNCHER_PATHS = frozenset({
+    "$CPP_DIR/scripts/cpp-python.sh",
+    "${CPP_DIR}/scripts/cpp-python.sh",
+    "$HOME/Projects/claude-power-pack/scripts/cpp-python.sh",
+    "${HOME}/Projects/claude-power-pack/scripts/cpp-python.sh",
+})
+LAUNCHER_FLAGS = frozenset({"--system", "--existing-env"})
+LAUNCHER_VALUE_OPTIONS = frozenset({"--uv-python", "--uv-env"})
+
+
+def through_launcher(tokens: list[str]) -> bool:
+    """Whether this simple command is `<launcher> [its own options] -m lib.cicd ...`."""
+    if "-m" not in tokens:
+        return False
+    cursor = tokens.index("-m") - 1
+    while cursor >= 1:
+        if tokens[cursor] in LAUNCHER_FLAGS:
+            cursor -= 1
+        elif tokens[cursor - 1] in LAUNCHER_VALUE_OPTIONS and not tokens[cursor].startswith("-"):
+            cursor -= 2
+        else:
+            break
+    if cursor < 0:
+        return False
+    word = tokens[cursor]
+    # The command word may open a command substitution: `OUT=$(<launcher> ...` or `$(<launcher>`.
+    opened = word.rpartition("$(")
+    path, before = (opened[2], opened[0]) if opened[1] else (word, "")
+    if path not in LAUNCHER_PATHS:
+        return False
+    if before and not re.fullmatch(r"[A-Za-z_]\w*=", before):
+        return False
+    # Nothing but variable assignments may stand before the launcher in its own command.
+    return all(re.match(r"^[A-Za-z_]\w*=", token) for token in tokens[:cursor])
+
+
 def direct_uv_python(tokens: list[str], file_token: str | None = None) -> bool:
     """Only reviewed direct uv/Python forms may carry a credited handoff."""
     terminal = file_token if file_token is not None else "-m"
@@ -289,7 +329,8 @@ def inventory(root: Path, *, complete: bool = False) -> list[dict[str, object]]:
                 command = "dispatcher"
             lexer = shlex.shlex(statement, posix=True, punctuation_chars=";&|")
             lexer.whitespace_split = True
-            needs_tokens = "uv run" in statement or file_token is not None or module == ".bootstrap"
+            needs_tokens = ("uv run" in statement or file_token is not None or module == ".bootstrap"
+                            or "cpp-python.sh" in statement)
             tokens = list(lexer) if needs_tokens else []
             # A preceding command's env is unrelated to this module launch.
             # Bind the matched module to its own shell simple-command segment.
@@ -302,7 +343,7 @@ def inventory(root: Path, *, complete: bool = False) -> list[dict[str, object]]:
                 if boundaries:
                     tokens = tokens[boundaries[-1] + 1:]
             uv = "uv" in tokens and "run" in tokens
-            handed = False
+            handed = file_token is None and through_launcher(tokens)
             if uv:
                 prefix = tokens[:tokens.index("uv")]
                 environments = [i for i, token in enumerate(prefix) if token == "env" or token.endswith("(env")]
@@ -846,3 +887,55 @@ def test_isolated_launcher_rejects_unauthorized_unsets_pythonpath_and_flags(
     source.write_text(mutated + "\n")
     rows = inventory(tmp_path)
     assert len(rows) == 1 and not rows[0]["handoff"] and rows[0]["error"], (label, rows)
+
+
+# --- Launches through CPP's launcher (scripts/cpp-python.sh, #2233 / #2208) ------
+
+
+def _launch_rows(tmp_path: Path, line: str) -> list[dict[str, object]]:
+    source = tmp_path / ".claude/commands/owned.md"
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_text("```bash\n" + line + "\n```\n")
+    return inventory(tmp_path)
+
+
+@pytest.mark.parametrize("line", [
+    '"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd run --plan deploy',
+    '"${CPP_DIR}/scripts/cpp-python.sh" -m lib.cicd verify --baseline',
+    '"$CPP_DIR/scripts/cpp-python.sh" --uv-python 3.11 -m lib.cicd verify',
+    '"$CPP_DIR/scripts/cpp-python.sh" --uv-python 3.11 --uv-env "$RUNTIME/venv" -m lib.cicd check',
+    'UV_LOCKED=1 "$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd health --summary',
+    'VERDICT=$( "$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd verify --summary 2>/dev/null | head -1 )',
+    'OUT=$("$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd smoke --summary)',
+])
+def test_a_target_launch_through_the_launcher_is_credited(tmp_path: Path, line: str) -> None:
+    """The launcher always passes the handoffs, so its line need not spell them."""
+    rows = _launch_rows(tmp_path, line)
+    assert len(rows) == 1 and rows[0]["category"] == "i", rows
+    assert rows[0]["handoff"] is True and rows[0]["error"] == "", rows
+
+
+@pytest.mark.parametrize("line", [
+    # a path that merely looks like the launcher
+    '"$CPP_DIR/scripts/not-cpp-python.sh" -m lib.cicd run --plan deploy',
+    '"$CPP_DIR/script/cpp-python.sh" -m lib.cicd run --plan deploy',
+    '"$PWD/scripts/cpp-python.sh" -m lib.cicd run --plan deploy',
+    './scripts/cpp-python.sh -m lib.cicd run --plan deploy',
+    # a foreign word between the launcher and -m
+    '"$CPP_DIR/scripts/cpp-python.sh" --bogus -m lib.cicd run --plan deploy',
+    '"$CPP_DIR/scripts/cpp-python.sh" python -m lib.cicd run --plan deploy',
+    '"$CPP_DIR/scripts/cpp-python.sh" --uv-python -m lib.cicd run --plan deploy',
+    # the launcher is not the command being run
+    'echo "$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd run --plan deploy',
+    'env PATH=/tmp "$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd run --plan deploy',
+])
+def test_a_launcher_lookalike_or_a_foreign_option_is_not_credited(tmp_path: Path, line: str) -> None:
+    rows = _launch_rows(tmp_path, line)
+    assert len(rows) == 1, rows
+    assert rows[0]["handoff"] is False
+    # Refused either as an uncredited target launch, or - for the wrapper that also rewrites
+    # PATH - for that stricter reason. Never clean.
+    assert rows[0]["error"] in {
+        "target execution/query launcher lacks exact PATH handoff",
+        "preceding PATH assignment/export needs explicit policy review",
+    }, rows

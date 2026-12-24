@@ -53,6 +53,7 @@ requires_git = pytest.mark.skipif(shutil.which("git") is None, reason="needs git
 #: Documents (or whole directories of them) that must launch through the
 #: launcher. #2208 and #2223 widen this; nothing inside it is exempt.
 SCOPE: tuple[str, ...] = (
+    ".claude/commands/flow",
     ".claude/commands/secrets",
     ".claude/commands/security/quick.md",
 )
@@ -60,6 +61,11 @@ SCOPE: tuple[str, ...] = (
 #: Launcher invocations per scoped document. An exact inventory, so a document
 #: that silently loses its launch is as visible as one that gains an unsafe one.
 EXPECTED_LAUNCHES: dict[str, int] = {
+    ".claude/commands/flow/auto.md": 2,
+    ".claude/commands/flow/check.md": 1,
+    ".claude/commands/flow/deploy.md": 7,
+    ".claude/commands/flow/doctor.md": 4,
+    ".claude/commands/flow/finish.md": 2,
     ".claude/commands/secrets/delete.md": 2,
     ".claude/commands/secrets/get.md": 1,
     ".claude/commands/secrets/help.md": 1,
@@ -92,7 +98,7 @@ _LIB_IMPORT = re.compile(
 _LAUNCH = re.compile(
     r"(?:^|[;&|(])[ \t]*(?:(?:if|then|else|elif|while|until|do|!)[ \t]+)*"
     r"(?:[A-Za-z_]\w*=(?:\"[^\"\n]*\"|\S*)[ \t]+|[A-Za-z_]\w*=\$\()*"
-    r"\"?(?P<path>[^\s\"']*cpp-python\.sh)\"?(?:[ \t]+--(?:system|uv-python[ \t]+\S+|uv-env[ \t]+\S+))*"
+    r"\"?(?P<path>[^\s\"']*cpp-python\.sh)\"?(?:[ \t]+--(?:system|existing-env|uv-python[ \t]+\S+|uv-env[ \t]+\S+))*"
     r"[ \t]+-(?:m[ \t]+lib\.|c\b)", re.MULTILINE)
 
 
@@ -331,19 +337,25 @@ def test_codex_mirrors_keep_the_launcher_line_and_bundle_the_launcher() -> None:
     findings: list[str] = []
     for path in scoped_documents():
         family = path.relative_to(ROOT / ".claude" / "commands").parts[0]
-        files = sync.generate_skill(path, family, names)
         skill = f"{family}-{path.stem}"
-        bundled = files.get(LAUNCHER)
-        assert bundled is not None, f"{skill} does not bundle {LAUNCHER}"
-        content = bundled if isinstance(bundled, bytes) else str(bundled).encode("utf-8")
-        assert content == (ROOT / LAUNCHER).read_bytes(), f"{skill}: bundled launcher differs from the source"
+        rel = path.relative_to(ROOT).as_posix()
+        if family not in sync.FAMILIES or path.name in sync.EXCLUDE.get(family, set()):
+            continue  # a document the Codex generator does not mirror
+        files = sync.generate_skill(path, family, names)
+        if rel in EXPECTED_LAUNCHES:
+            # A document that launches bundles the launcher, byte for byte.
+            bundled = files.get(LAUNCHER)
+            assert bundled is not None, f"{skill} does not bundle {LAUNCHER}"
+            content = bundled if isinstance(bundled, bytes) else str(bundled).encode("utf-8")
+            assert content == (ROOT / LAUNCHER).read_bytes(), f"{skill}: bundled launcher differs from the source"
         launches = 0
         for member, text in sorted(files.items()):
             if member in {"SKILL.md", "reference.md"} and isinstance(text, str):
                 count, found = scan(text, f"codex/skills/{skill}/{member}")
                 launches += count
                 findings.extend(found)
-        per_skill[path.relative_to(ROOT).as_posix()] = launches
+        if launches:
+            per_skill[rel] = launches
     assert findings == []
     assert per_skill == EXPECTED_LAUNCHES
 
