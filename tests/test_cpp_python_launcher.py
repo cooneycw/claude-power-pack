@@ -812,6 +812,9 @@ def test_env_bash_scripts_are_hijacked_by_a_planted_bash_and_the_launcher_is_not
     "# so does ''' here\nname = \"claude-power-pack\"",
     "description = \"it's '''quoted''' text\"\nname = \"claude-power-pack\"",
     'keywords = ["a", "b"]  # """ in a trailing comment\nname = "claude-power-pack"',
+    # Nor do three quotes after another value on the line, in a comment or in a string.
+    'version = "1" # example = """\nname = "claude-power-pack"',
+    "description = 'Use example = \"\"\" here'\nname = \"claude-power-pack\"",
 ])
 def test_root_recognition_does_not_depend_on_toml_formatting(tmp_path: Path, cpp: Path, line: str) -> None:
     """A reformatted checkout is still the root, even with another checkout installed as the fallback."""
@@ -836,6 +839,8 @@ def test_root_recognition_does_not_depend_on_toml_formatting(tmp_path: Path, cpp
     # An example quoted inside another project's multiline string is text, not a declaration.
     'name = "consumer-app"\n\n[tool.docs]\nexample = """\n[project]\nname = "claude-power-pack"\n"""',
     "name = 'consumer-app'\n\n[tool.docs]\nexample = '''\n[project]\nname = 'claude-power-pack'\n'''",
+    # A multiline string that opens as an array's first element hides its lines too.
+    'name = "consumer-app"\n\n[tool.docs]\nexamples = ["""\n[project]\nname = "claude-power-pack"\n"""]',
     # A comment carrying the delimiter does not cancel the real multiline string after it.
     'name = "consumer-app"\n\n[tool.docs]\n# uses """ below\nexample = """\n[project]\nname = "claude-power-pack"\n"""',
 ])
@@ -1174,3 +1179,14 @@ def test_flow_doctor_runs_its_ci_diagnostic_in_the_existing_environment() -> Non
     ], launches
     # and it stays behind the check that the environment exists at all
     assert 'if [ -x "$CPP_DIR/.venv/bin/python" ]; then' in block
+
+
+def test_a_checkout_path_with_a_colon_is_refused(tmp_path: Path, cpp: Path) -> None:
+    """PYTHONPATH is a colon-separated list. A checkout whose path ENDS in a colon would leave an
+    empty entry, which Python reads as the working directory: the consumer's. Refused outright."""
+    odd = tmp_path / "cpp-checkout:"
+    shutil.copytree(cpp, odd, symlinks=True, ignore=shutil.ignore_patterns("__pycache__", ".venv"))
+    consumer = Consumer(tmp_path, cpp)
+    result = consumer.run(odd / "scripts" / LAUNCHER_NAME, "--system", "-c", "import lib.creds")
+    assert result.returncode == REFUSED and "contains a colon" in result.stderr, result.stdout + result.stderr
+    assert not consumer.sentinel.exists()

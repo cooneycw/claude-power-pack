@@ -364,13 +364,17 @@ def through_launcher(words, index):
             flags.add(words[cursor])
             cursor -= 1
         elif words[cursor - 1] in LAUNCHER_VALUE_OPTIONS:
+            if not words[cursor]:
+                return False  # an empty value is refused by the launcher
             values.add(words[cursor - 1])
             cursor -= 2
         else:
             break
     if len(flags) > 1 or (flags and values):
         return False  # a combination the launcher refuses starts nothing
-    return cursor >= 0 and Path(words[cursor]).name == LAUNCHER
+    # The launcher by its place in a checkout, `<root>/scripts/cpp-python.sh`, never by its
+    # bare name: `./cpp-python.sh` is some other file.
+    return cursor >= 0 and words[cursor].endswith("/scripts/" + LAUNCHER)
 
 
 def inspect_command(report, path, number, words):

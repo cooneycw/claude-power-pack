@@ -119,12 +119,13 @@ _LIB_IMPORT = re.compile(
 _LAUNCH = re.compile(
     r"(?:^|[;&|(])[ \t]*(?:(?:if|then|else|elif|while|until|do|!)[ \t]+)*"
     r"(?:[A-Za-z_]\w*=(?:\"[^\"\n]*\"|\S*)[ \t]+|[A-Za-z_]\w*=\$\()*"
-    r"\"?(?P<path>[^\s\"']*cpp-python\.sh)\"?(?:[ \t]+--(?:system|existing-env|uv-python[ \t]+\S+|uv-env[ \t]+\S+))*"
-    r"[ \t]+-(?:m[ \t]+lib\.[A-Za-z_]|c[ \t]+(?!''(?![^\s;&|)])|\"\"(?![^\s;&|)]))[^\s;&|)])", re.MULTILINE)
+    r"\"?(?P<path>[^\s\"']*cpp-python\.sh)\"?"
+    r"(?:[ \t]+--(?:system|existing-env|uv-python[ \t]+(?!\"\"|'')\S+|uv-env[ \t]+(?!\"\"|'')\S+))*"
+    r"[ \t]+-(?:m[ \t]+lib\.[A-Za-z_]|c[ \t]+(?!\$?''(?![^\s;&|)])|\"\"(?![^\s;&|)]))[^\s;&|)])", re.MULTILINE)
 #: The launcher named with nothing to launch: `-c` and no code, `-m lib.` and no module.
 _EMPTY_LAUNCH = re.compile(
-    r"cpp-python\.sh\"?(?:[ \t]+--(?:system|existing-env|uv-python[ \t]+\S+|uv-env[ \t]+\S+))*"
-    r"[ \t]+-(?:c[ \t]*(?:''|\"\")?[ \t]*(?=$|[;&|)])|m[ \t]+lib\.(?![A-Za-z_]))", re.MULTILINE)
+    r"cpp-python\.sh\"?(?:[ \t]+--(?:system|existing-env|uv-python[ \t]+(?!\"\"|'')\S+|uv-env[ \t]+(?!\"\"|'')\S+))*"
+    r"[ \t]+-(?:c[ \t]*(?:(?:\$?''|\"\")(?=$|[\s;&|)])|(?=$|[;&|)]))|m[ \t]+lib\.(?![A-Za-z_]))", re.MULTILINE)
 
 
 #: The only spellings of the launcher's path a document may use: the installed
@@ -204,7 +205,13 @@ def _quoted_code(text: str, start: int) -> str:
 #: uv's own module form: `uv run [options] -m lib.x`, with no python word at all.
 #: Only uv's own options may sit between `run` and the module flag: once a command word
 #: appears (`uv run git commit -m ...`), a later `-m` belongs to that command.
-_UV_OPTION = r"[ \t]+--?[A-Za-z][\w-]*(?:=\S+|[ \t]+(?!-)(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s;&|]+))?"
+_UV_VALUE = r"(?:=|[ \t]+)(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s;&|]+)"
+_UV_OPTION = (
+    r"[ \t]+(?:(?:--(?:project|python|with|with-requirements|with-editable|directory|env-file|extra|group"
+    r"|only-group|index|default-index|package|config-file|cache-dir|refresh-package|upgrade-package"
+    r"|python-preference|python-platform|script|resolution|prerelease|exclude-newer|link-mode|color)|-p)" + _UV_VALUE
+    + r"|--?[A-Za-z][\w-]*(?:=\S+)?)"
+)
 _UV_MODULE = re.compile(
     r"(?<![\w./-])uv[\"']?[ \t]+run\b(?P<middle>(?:" + _UV_OPTION + r")*?)"
     r"[ \t]+(?:-m|--module)[ \t]*[\"']?lib\.")
@@ -915,3 +922,29 @@ def test_qwen_cpp_init_package_launches_only_through_the_launcher() -> None:
 
 #: Launcher lines in the packaged Qwen /cpp:init (the source document has 5).
 QWEN_CPP_INIT_LAUNCHES = 5
+
+
+@pytest.mark.parametrize("body", [
+    "\"$CPP_DIR/scripts/cpp-python.sh\" -c '' \"$CPP_DIR\"",
+    "\"$CPP_DIR/scripts/cpp-python.sh\" --system -c $'' \"$CPP_DIR\"",
+    '"$CPP_DIR/scripts/cpp-python.sh" -c "" one two',
+])
+def test_empty_code_followed_by_arguments_is_still_nothing_to_launch(body: str) -> None:
+    launches, findings = scan(_doc(body), "empty.md")
+    assert launches == 0 and len(findings) == 1 and "nothing to launch" in findings[0], (launches, findings)
+
+
+@pytest.mark.parametrize("body", [
+    '"$CPP_DIR/scripts/cpp-python.sh" --uv-env "" -m lib.cicd detect',
+    "\"$CPP_DIR/scripts/cpp-python.sh\" --uv-python '' -m lib.cicd detect",
+])
+def test_an_empty_launcher_option_value_is_not_a_launch(body: str) -> None:
+    assert scan(_doc(body), "empty-option.md")[0] == 0
+
+
+@pytest.mark.parametrize("body", [
+    "uv run --no-project pytest -m lib.slow",
+    "uv run --frozen --no-sync git commit -m lib.cicd",
+])
+def test_a_flag_that_takes_no_value_does_not_swallow_the_child_command(body: str) -> None:
+    assert scan(_doc(body), "uv.md") == (0, [])

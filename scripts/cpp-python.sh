@@ -187,9 +187,10 @@ is_cpp_root() {
     # and quoting are used; a `name` under any other table does not count.
     local header='^[[:space:]]*\[[[:space:]]*([^]]*[^][:space:]])[[:space:]]*\]'
     local key="^[[:space:]]*(name|\"name\"|'name')[[:space:]]*=[[:space:]]*[\"']claude-power-pack[\"']"
-    # A multiline string opens where a VALUE begins: after `=`. Three quotes in a
-    # comment or inside an ordinary string open nothing.
-    local opens="=[[:space:]]*(\"\"\"|''')"
+    # A multiline string opens where a key's VALUE begins: after the line's FIRST
+    # `=`, directly or as the first element of an array. Three quotes in a comment,
+    # after another value, or inside an ordinary string open nothing.
+    local opens="^[[:space:]]*[^=#[:space:]][^=]*=[[:space:]]*(\\[[[:space:]]*)?(\"\"\"|''')"
     local comment='^[[:space:]]*#'
     local multiline="" quote rest
     while IFS= read -r line || [ -n "$line" ]; do
@@ -203,7 +204,7 @@ is_cpp_root() {
             continue
         fi
         if [[ "$line" =~ $opens ]]; then
-            quote="${BASH_REMATCH[1]}"
+            quote="${BASH_REMATCH[2]}"
             rest="${line#*"$quote"}"
             case "$rest" in *"$quote"*) ;; *) multiline="$quote" ;; esac
         fi
@@ -253,6 +254,12 @@ else
     done
 fi
 [ -n "$cppl_root" ] || refuse "no CPP checkout: not beside this script, nor in ~/Projects/claude-power-pack, /opt/claude-power-pack, ~/.claude-power-pack"
+# PYTHONPATH is a colon-separated list. A checkout path with a colon in it cannot be named
+# there, and one that ENDS in a colon leaves an empty entry, which Python reads as the
+# working directory: the very thing this launcher keeps off the import path.
+case "$cppl_root" in
+    *:*) refuse "the CPP checkout path contains a colon ($cppl_root); it cannot be pinned on PYTHONPATH" ;;
+esac
 
 # --- Arguments ---------------------------------------------------------------
 cppl_system=0

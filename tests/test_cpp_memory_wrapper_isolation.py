@@ -24,6 +24,8 @@ ROOT = Path(__file__).resolve().parents[1]
 WRAPPER = ROOT / "scripts" / "cpp-memory"
 
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+#: The interpreter this environment was made from: unlike a virtual environment's, it has a user site.
+BASE_PYTHON = getattr(sys, "_base_executable", sys.executable)
 
 
 def _consumer(tmp_path: Path) -> tuple[Path, Path, Path]:
@@ -122,7 +124,7 @@ def test_the_isolated_fallback_still_sees_the_users_own_site_packages(tmp_path: 
     home, consumer, _ = _consumer(tmp_path)
     base = tmp_path / "userbase"
     probe = subprocess.run(
-        [sys.executable, "-c", "import site; print(site.getusersitepackages())"],
+        [BASE_PYTHON, "-c", "import site; print(site.getusersitepackages())"],
         env={**os.environ, "PYTHONUSERBASE": str(base)}, capture_output=True, text=True, check=True)
     user_site = Path(probe.stdout.strip())
     assert user_site.is_relative_to(base), user_site
@@ -133,11 +135,46 @@ def test_the_isolated_fallback_still_sees_the_users_own_site_packages(tmp_path: 
     old = tmp_path / "old-python"
     old.write_text(
         '#!/bin/bash\ncase "$1" in -P) exit 2 ;; esac\n'
-        f'exec env PYTHONUSERBASE="{base}" "{sys.executable}" "$@"\n', encoding="utf-8")
+        f'exec env PYTHONUSERBASE="{base}" "{BASE_PYTHON}" "$@"\n', encoding="utf-8")
     old.chmod(0o755)
-    env = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
+    env = {key: value for key, value in os.environ.items() if key not in {"PYTHONPATH", "PYTHONNOUSERSITE"}}
     env.update(HOME=str(home), CPP_MEMORIES_BACKEND="local", CPP_MEMORY_PYTHON=str(old))
     ran = subprocess.run(["bash", str(WRAPPER), "ping"], cwd=consumer, env=env, capture_output=True, text=True,
                          timeout=120, check=False)
     assert ran.returncode == 0, ran.stdout + ran.stderr
     assert seen.is_file(), "the isolated fallback did not add the user's site-packages back"
+
+    # The caller's own policy still holds: with the user site turned off, it stays off.
+    seen.unlink()
+    off = subprocess.run(["bash", str(WRAPPER), "ping"], cwd=consumer, env={**env, "PYTHONNOUSERSITE": "1"},
+                         capture_output=True, text=True, timeout=120, check=False)
+    assert off.returncode == 0, off.stdout + off.stderr
+    assert not seen.exists(), "PYTHONNOUSERSITE was overridden by the isolated fallback"
+
+    # And a virtual environment's interpreter, which has no user site, is not given one.
+    venv_old = tmp_path / "old-venv-python"
+    venv_old.write_text(
+        '#!/bin/bash\ncase "$1" in -P) exit 2 ;; esac\n'
+        f'exec env PYTHONUSERBASE="{base}" "{sys.executable}" "$@"\n', encoding="utf-8")
+    venv_old.chmod(0o755)
+    if sys.prefix != sys.base_prefix:
+        inside = subprocess.run(["bash", str(WRAPPER), "ping"], cwd=consumer,
+                                env={**env, "CPP_MEMORY_PYTHON": str(venv_old)},
+                                capture_output=True, text=True, timeout=120, check=False)
+        assert inside.returncode == 0, inside.stdout + inside.stderr
+        assert not seen.exists(), "a virtual environment was given the user's site-packages"
+
+
+def test_a_checkout_path_with_a_colon_is_refused(tmp_path: Path) -> None:
+    """A path ENDING in a colon would leave an empty PYTHONPATH entry, which Python reads as the
+    working directory. The wrapper refuses, and nothing of the consumer's runs."""
+    home, consumer, marker = _consumer(tmp_path)
+    odd = tmp_path / "checkout:" / "scripts"
+    odd.mkdir(parents=True)
+    shutil.copy2(WRAPPER, odd / "cpp-memory")
+    env = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
+    env.update(HOME=str(home), CPP_MEMORIES_BACKEND="local", CPP_MEMORY_PYTHON=sys.executable)
+    ran = subprocess.run(["bash", str(odd / "cpp-memory"), "ping"], cwd=consumer, env=env, capture_output=True,
+                         text=True, timeout=60, check=False)
+    assert ran.returncode == 2 and "contains a colon" in ran.stderr, ran.stdout + ran.stderr
+    assert not marker.exists()

@@ -25,7 +25,9 @@ source-file counts rather than claiming arbitrary shell/Python analysis.
 
 Since #2223 the checker also knows HOW `lib.cicd` may be started. In the
 document, the launch goes through `scripts/cpp-python.sh` (#2233), with only
-that launcher's own options (`--system`, `--uv-python V`, `--uv-env DIR`)
+that launcher's own options (`--system` or `--existing-env`, or `--uv-python V` and
+`--uv-env DIR` with non-empty values; never both interpreter options, never a uv
+option beside one, exactly as the launcher refuses them)
 between it and `-m`; a direct `python -m lib.cicd` there is a finding, even one
 that carries `-P`, because the document runs in the consumer's working
 directory and the launcher is where the import isolation lives. A helper script

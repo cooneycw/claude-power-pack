@@ -240,6 +240,8 @@ def test_launcher_with_its_own_options_is_the_document_launcher(tmp_path, option
 
 @pytest.mark.parametrize("line, finding", [
     (LAUNCHER + " --bogus -m lib.cicd detect --json", "unrecognized lib.cicd launcher"),
+    (LAUNCHER + ' --uv-env "" -m lib.cicd detect --json', "unrecognized lib.cicd launcher"),
+    ("./cpp-python.sh -m lib.cicd detect --json", "unrecognized lib.cicd launcher"),
     # combinations the launcher itself refuses
     (LAUNCHER + " --system --uv-python 3.11 -m lib.cicd detect --json", "unrecognized lib.cicd launcher"),
     (LAUNCHER + " --existing-env --system -m lib.cicd detect --json", "unrecognized lib.cicd launcher"),

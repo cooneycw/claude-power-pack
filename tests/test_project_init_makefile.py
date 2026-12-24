@@ -42,6 +42,8 @@ assert sys.argv[1:3] == ['run', '--project'], sys.argv
 # the shim then starts $VIRTUAL_ENV/bin/python. Stand in for uv by naming this interpreter's
 # environment and running that same shim, so the launcher's own last hop is still exercised.
 assert os.path.basename(sys.argv[4]) == 'bash' and sys.argv[5] == '-c', sys.argv
+# The shim needs <prefix>/bin/python; a virtual environment has one.
+assert os.path.exists(os.path.join(sys.prefix, 'bin', 'python')), sys.prefix
 os.environ['VIRTUAL_ENV'] = sys.prefix
 os.execv(sys.argv[4], sys.argv[4:])
 """)
