@@ -613,6 +613,11 @@ RELEASED_GIT_PATHS: dict[str, str] = {
         "names such as HEAD and MERGE_HEAD), index and sharedindex.* belong to a sibling; its sequencer and "
         "rebase state (commands git executes) and any other unknown name stay bound"
     ),
+    "modules/* (bookkeeping)": (
+        "under an initialized submodule gitdir in .git/modules/, shared object, ref, reflog, reftable, "
+        "FETCH_HEAD, packed-refs, info/refs, info/packs and lock bookkeeping written by a sibling's submodule "
+        "fetch; submodule config, hooks, alternates, HEAD, index and other steering files stay bound"
+    ),
 }
 # Top-level names git keeps in the common dir for every worktree (git's path.c
 # common_list); any other top-level name there is per-worktree state of the main
@@ -667,10 +672,30 @@ def _hash_path_entry(digest: Any, label: str, path: Path) -> None:
             raise Refused("source checkout contains unreadable symlink") from None
     elif stat.S_ISREG(st.st_mode):
         try:
-            body = path.read_bytes()
-            digest.update(f"F{len(body)}:".encode() + body + b"\0")
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         except OSError:
             raise Refused("source checkout contains unreadable file") from None
+        try:
+            fst = os.fstat(fd)
+            if not stat.S_ISREG(fst.st_mode):
+                raise Refused("source checkout file changed type during observation")
+            digest.update(f"F{fst.st_size}:".encode())
+            total = 0
+            while True:
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > fst.st_size:
+                    raise Refused("source checkout file grew during observation")
+                digest.update(chunk)
+            if total != fst.st_size:
+                raise Refused("source checkout file shrank during observation")
+            digest.update(b"\0")
+        except OSError:
+            raise Refused("source checkout contains unreadable file") from None
+        finally:
+            os.close(fd)
     elif stat.S_ISDIR(st.st_mode):
         digest.update(b"D\0")
     else:
@@ -910,6 +935,14 @@ def _bind_configured_hooks(digest: Any, root: Path, common_dir: Path) -> None:
         capture_output=True, env=_git_env(), check=False,
     )
     if proc.returncode == 1:
+        default_hooks = common_dir / "hooks"
+        if default_hooks.is_symlink():
+            try:
+                resolved_default = default_hooks.resolve()
+            except OSError:
+                raise Refused("cannot resolve the source checkout's default hooks symlink") from None
+            if resolved_default == common_dir or common_dir in resolved_default.parents:
+                _hash_git_tree(digest, "DEFAULT_HOOKS_TARGET", resolved_default, lambda _rel: False)
         return
     if proc.returncode != 0:
         raise Refused("cannot read the source checkout's hooks configuration")
@@ -922,6 +955,39 @@ def _bind_configured_hooks(digest: Any, root: Path, common_dir: Path) -> None:
         raise Refused("cannot resolve the source checkout's hooks directory") from None
     if resolved == common_dir or common_dir in resolved.parents:
         _hash_git_tree(digest, "CONFIGURED_HOOKS", resolved, lambda _rel: False)
+
+
+def _is_released_submodule_bookkeeping(common_dir: Path, rel: str) -> bool:
+    """Release only fetch/object/ref/log bookkeeping inside initialized .git/modules/<submod>/ dirs."""
+    parts = rel.split("/")
+    if len(parts) < 3 or parts[0] != "modules":
+        return False
+    # Find the deepest ancestor directory under modules/ that is a real submodule gitdir (has regular HEAD).
+    submod_end: int | None = None
+    for idx in range(2, len(parts)):
+        candidate = common_dir.joinpath(*parts[:idx])
+        head_file = candidate / "HEAD"
+        try:
+            if stat.S_ISREG(head_file.lstat().st_mode):
+                submod_end = idx
+        except OSError:
+            continue
+    if submod_end is None:
+        return False
+    submod_dir = common_dir.joinpath(*parts[:submod_end])
+    sub_rel = "/".join(parts[submod_end:])
+    sub_top = parts[submod_end]
+    if sub_top == "objects":
+        return not any(bound == sub_rel or bound.startswith(sub_rel + "/") for bound in _BOUND_OBJECT_FILES)
+    if sub_top in ("refs", "logs", "reftable"):
+        return True
+    if sub_rel in ("FETCH_HEAD", "packed-refs", "packed-refs.new", "gc.pid", "gc.log", "info/packs"):
+        return _is_plain_file(submod_dir / sub_rel)
+    if sub_rel == "info/refs" or (sub_rel.startswith("info/refs_") and sub_rel.count("/") == 1):
+        return _is_plain_file(submod_dir / sub_rel)
+    if "/" not in sub_rel and sub_rel.endswith(".lock"):
+        return _is_plain_file(submod_dir / sub_rel)
+    return False
 
 
 def _is_plain_file(path: Path) -> bool:
@@ -947,6 +1013,8 @@ def _fingerprint_git_metadata(root: Path, git_dir: Path, common_dir: Path, own_b
         top = rel.split("/", 1)[0]
         if top == "objects":
             return not any(bound == rel or bound.startswith(rel + "/") for bound in _BOUND_OBJECT_FILES)
+        if top == "modules" and _is_released_submodule_bookkeeping(common_dir, rel):
+            return True
         if rel == "config.worktree":
             return False
         if not linked:
@@ -1003,7 +1071,9 @@ def _gitlink_paths(root: Path) -> set[str]:
 def _ignored_rel_paths(root: Path, rel_paths: list[str]) -> set[str]:
     if not rel_paths:
         return set()
-    payload = b"\0".join(os.fsencode(p) for p in rel_paths) + b"\0"
+    # Prefix with "./" so leading ":" names (e.g. ":(notes)archive") are treated
+    # literally; git check-ignore rejects --literal-pathspecs on every path.
+    payload = b"\0".join(os.fsencode(f"./{p}") for p in rel_paths) + b"\0"
     proc = subprocess.run(
         ["git", *GIT_SAFE_CONFIG, "-C", str(root), "check-ignore", "--stdin", "-z"],
         input=payload,
@@ -1013,7 +1083,7 @@ def _ignored_rel_paths(root: Path, rel_paths: list[str]) -> set[str]:
     )
     if proc.returncode not in (0, 1):
         raise Refused("git check-ignore failed during source checkout observation")
-    return {os.fsdecode(p).rstrip("/") for p in proc.stdout.split(b"\0") if p}
+    return {os.fsdecode(p).removeprefix("./").rstrip("/") for p in proc.stdout.split(b"\0") if p}
 
 
 def _is_nested_git_repo(directory: Path) -> bool:
@@ -1111,35 +1181,43 @@ def _is_nested_git_repo(directory: Path) -> bool:
 
 
 def _non_ignored_worktree_dirs(root: Path) -> list[str]:
-    """Enumerate all non-ignored directories under root, pruning ignored dirs and submodules first."""
+    """Enumerate all non-ignored directories under root, batching ignore checks by depth."""
     submodules = _gitlink_paths(root)
     kept: list[str] = []
-    for dirpath, dirnames, _filenames in os.walk(
-        root, topdown=True, followlinks=False, onerror=_walk_fail_closed
-    ):
-        base = Path(dirpath)
-        rel_candidates: list[tuple[str, str]] = []
-        for dname in sorted(dirnames):
-            if dirpath == str(root) and dname == ".git":
-                continue
-            full = base / dname
-            if full.is_symlink():
-                continue
-            rel = full.relative_to(root).as_posix()
-            if rel in submodules:
-                continue
-            rel_candidates.append((dname, rel))
-        ignored = _ignored_rel_paths(root, [rel for _, rel in rel_candidates])
-        next_dirs: list[str] = []
-        for dname, rel in rel_candidates:
+    frontier: list[Path] = [root]
+    while frontier:
+        candidates: list[tuple[Path, str]] = []
+        for parent in frontier:
+            try:
+                entries = sorted(os.scandir(parent), key=lambda e: e.name)
+            except OSError:
+                raise Refused("source checkout contains unreadable directory or git metadata") from None
+            for entry in entries:
+                if parent == root and entry.name == ".git":
+                    continue
+                try:
+                    if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+                        continue
+                except OSError:
+                    raise Refused("source checkout contains unreadable directory or git metadata") from None
+                full = Path(entry.path)
+                rel = full.relative_to(root).as_posix()
+                if rel in submodules:
+                    continue
+                candidates.append((full, rel))
+        if not candidates:
+            break
+        ignored = _ignored_rel_paths(root, [rel for _, rel in candidates])
+        next_frontier: list[Path] = []
+        for full, rel in candidates:
             if rel in ignored:
                 continue
-            full = base / dname
             if _is_nested_git_repo(full):
                 continue
-            next_dirs.append(dname)
             kept.append(rel)
-        dirnames[:] = next_dirs
+            next_frontier.append(full)
+        frontier = next_frontier
+    kept.sort()
     return kept
 
 

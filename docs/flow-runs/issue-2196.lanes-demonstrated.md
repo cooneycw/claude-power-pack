@@ -12,6 +12,7 @@
 | Source permissions | passed | `umask 022` enforced for `make codex-skills`, `attribute-input-delta.py` (verified canonical `0o644`/`0o755` modes), and `controls/antigravity-skill-build`; `umask 000` runs on Woodpecker `ci-shape`. |
 | Home and temporary paths | passed | `tests/test_agy_run.py` re-ran private HOME and symlink/checkout-interior `TMPDIR` refusal tests. |
 | CI environment | not run | `CI` unset locally; `CI=true` runs on Woodpecker PR pipeline. |
+| CI shape identity | not run | Demonstrated by the PR pipeline, recorded in the PR body. |
 | Reader: scripts/agy-run.py (ask, code-review, status, exec) | passed | `tests/test_agy_run.py` end-to-end library + real CLI subprocess (`test_agy_cli_entrypoint_from_external_cwd_accepts_sibling_and_refuses_owned_mutation`, exit 0 on sibling commit, exit 3 on owned mutation) + `controls/agy-run --strict` (`PASS`, all 32 GOOD/BAD cases and 26 anchors). |
 | Reader: scripts/flow-helpers-install.sh and scripts/codex-skill-sync.py (`lib/agy_run.MANIFEST.sha256` & `codex-baseline.json`) | passed | `tests/test_flow_helpers_install.py`, `make codex-skills-check`, and `controls/antigravity-skill-build --strict` (`PASS`). |
 | Reader: tests/test_agy_version_single_source.py & tests/test_test_binary_guards.py | passed | `tests/test_agy_version_single_source.py` + `tests/test_test_binary_guards.py` + `tests/test_flow_helpers_install.py` (`271 passed in 65.22s`); `make binary-guards-check` ok. |

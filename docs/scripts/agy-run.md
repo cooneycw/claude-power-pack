@@ -113,8 +113,9 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
      backend, `for-each-ref --include-root-refs` under reftable (git 2.46+, else
      the run refuses).
      The main checkout's `config.worktree` includes are followed in every review,
-     and a configured `core.hooksPath` inside the common dir is walked even under
-     released metadata. While the shared config holds any `includeIf`, no
+     and both a configured `core.hooksPath` and a symlinked default `.git/hooks`
+     resolving inside the common dir are walked even under released metadata.
+     While the shared config holds any `includeIf`, no
      `branch.<other>.remote` entry is released. Exemptions for temp and lock
      names cover plain files only, never a directory of that name. When the main
      checkout is the reviewed root, its own `FETCH_HEAD`, its per-worktree refs
@@ -133,9 +134,13 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
      config entries (only `remote`, `merge`, `rebase` and `description`, and
      `remote` only while every value it has names a configured remote, so a
      redirect to a URL, a path or `.`, or one exposed by removing an override,
-     stays bound), and `<main checkout state>` (its all-caps pseudo-ref files,
+     stays bound), `<main checkout state>` (its all-caps pseudo-ref files,
      `index` and `sharedindex.*`, `info/sparse-checkout`) when the reviewed root
-     is a linked worktree. A sibling's `gc` packs even this worktree's own loose
+     is a linked worktree, and `modules/* (bookkeeping)` (shared object, ref,
+     reflog, reftable, `FETCH_HEAD`, `packed-refs`, `info/refs`, `info/packs`,
+     and lock bookkeeping inside initialized `.git/modules/` submodule gitdirs,
+     while submodule `config`, `hooks`, `objects/info/alternates`, `HEAD`, and
+     `index` stay bound). A sibling's `gc` packs even this worktree's own loose
      branch ref and expires its reflog, which is why the branch is bound by
      value and reflogs are released everywhere.
    - **What this no longer detects:** an escaped child writing an unrelated ref

@@ -3509,6 +3509,9 @@ def test_owned_or_shared_security_changes_during_an_agy_review_still_refuse(repo
     (common / "hooks").mkdir(exist_ok=True)
     assert (common / "hooks").is_dir()
 
+    if case == "own-tracked-mode":
+        os.chmod(own / "a.txt", 0o644)
+        assert stat.S_IMODE((own / "a.txt").lstat().st_mode) == 0o644, "precondition: initial tracked mode 0644"
     if case == "own-tracked-already-dirty-bytes":
         (own / "a.txt").write_text("dirty v1\n")
         assert _git(own, "status", "--porcelain=v1") == "M a.txt"
@@ -4000,10 +4003,12 @@ def test_agy_released_git_paths_are_documented():
 
 
 def test_agy_run_released_git_paths_parity_with_claude_run():
-    """#2196 mechanical parity: agy_run and claude_run share identical released/bound Git policy."""
+    """#2196 mechanical parity: agy_run preserves all claude_run policy keys plus #2196 submodule bookkeeping."""
     from lib import claude_run
 
-    assert agy_run.RELEASED_GIT_PATHS == claude_run.RELEASED_GIT_PATHS
+    # #2227 tracks porting modules/* (bookkeeping) to claude_run.
+    assert claude_run.RELEASED_GIT_PATHS.items() <= agy_run.RELEASED_GIT_PATHS.items()
+    assert set(agy_run.RELEASED_GIT_PATHS) - set(claude_run.RELEASED_GIT_PATHS) == {"modules/* (bookkeeping)"}
     assert agy_run._RELEASED_COMMON_TOP == claude_run._RELEASED_COMMON_TOP
     assert agy_run._RELEASED_BRANCH_KEYS == claude_run._RELEASED_BRANCH_KEYS
     assert agy_run._BOUND_OBJECT_FILES == claude_run._BOUND_OBJECT_FILES
@@ -4043,19 +4048,144 @@ def test_agy_untracked_binary_framing_prevents_boundary_collision(repo):
 
 
 def test_agy_fifo_at_orig_head_refuses_without_blocking(repo, tmp_path):
-    """#2196 Codex Pass 1 HIGH: a FIFO at ORIG_HEAD refuses promptly via O_NONBLOCK instead of hanging."""
+    """#2196 Codex Pass 1/2: a FIFO at ORIG_HEAD refuses promptly in a timeout-bounded subprocess."""
     own, _sibling = _linked_pair(repo, tmp_path)
     orig_head = Path(_git(own, "rev-parse", "--path-format=absolute", "--git-path", "ORIG_HEAD"))
     if orig_head.exists():
         orig_head.unlink()
     assert not orig_head.exists(), "precondition: ORIG_HEAD is absent before review"
     launcher, ran = _mid_run_agy(tmp_path, [{"mkfifo": str(orig_head)}])
-    started = time.monotonic()
-    with pytest.raises(agy_run.Refused, match="non-regular root ref"):
-        agy_run.run(plan(own, launcher), ENV)
-    elapsed = time.monotonic() - started
+    probe = (
+        f"import pathlib, sys; sys.path.insert(0, {str(ROOT)!r}); "
+        "from lib import agy_run; "
+        f"p = agy_run.Plan('ask', pathlib.Path({str(own)!r}), 'q', None, pathlib.Path({str(launcher)!r})); "
+        f"agy_run.run(p, {dict(ENV)!r})"
+    )
+    res = subprocess.run(
+        [sys.executable, "-c", probe],
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    assert res.returncode != 0, res.stdout + res.stderr
+    assert "non-regular root ref" in res.stderr, res.stderr
     assert ran.exists() and stat.S_ISFIFO(orig_head.lstat().st_mode), "precondition: FIFO planted at ORIG_HEAD"
-    assert elapsed < 10.0, f"observer should fail closed immediately, took {elapsed:.2f}s"
+
+
+def test_agy_tracked_non_exec_mode_change_changes_fingerprint_with_identical_status(repo):
+    """#2196 Codex Pass 2 MEDIUM: 0644 -> 0600 leaves git status unchanged yet changes fingerprint."""
+    target = repo / "a.txt"
+    os.chmod(target, 0o644)
+    assert stat.S_IMODE(target.lstat().st_mode) == 0o644
+    status_before = _git(repo, "status", "--porcelain=v1")
+    fp_before = agy_run.source_fingerprint(repo)
+
+    os.chmod(target, 0o600)
+    assert stat.S_IMODE(target.lstat().st_mode) == 0o600
+    assert _git(repo, "status", "--porcelain=v1") == status_before, "precondition: porcelain status unchanged"
+    fp_after = agy_run.source_fingerprint(repo)
+    assert fp_after != fp_before
+
+
+def test_agy_sibling_submodule_fetch_does_not_refuse_linked_review(repo, tmp_path):
+    """#2196 Codex Pass 2 HIGH: sibling fetch inside initialized .git/modules/ does not refuse linked review."""
+    sub_remote = tmp_path / "sub-remote"
+    sub_remote.mkdir()
+    _git(sub_remote, "init", "-q", "-b", "main")
+    _git(sub_remote, "config", "user.email", "t@e.invalid")
+    _git(sub_remote, "config", "user.name", "T")
+    (sub_remote / "lib.txt").write_text("v1\n")
+    _git(sub_remote, "add", "lib.txt")
+    _git(sub_remote, "commit", "-qm", "sub v1")
+
+    _git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(sub_remote), "vendor/sub")
+    _git(repo, "commit", "-qm", "add submodule")
+
+    # Advance remote submodule so a sibling fetch writes objects, refs, logs, and FETCH_HEAD under .git/modules/.
+    (sub_remote / "lib.txt").write_text("v2\n")
+    _git(sub_remote, "commit", "-qam", "sub v2")
+
+    own, _sibling = _linked_pair(repo, tmp_path)
+    sub_gitdir = _common_dir(own) / "modules" / "vendor" / "sub"
+    assert (sub_gitdir / "HEAD").is_file(), "precondition: submodule gitdir exists under common .git/modules/"
+
+    # Mid-review submodule fetch in the main checkout must NOT refuse the linked review.
+    ok_dir = tmp_path / "sub-fetch-ok"
+    ok_dir.mkdir()
+    launcher, ran = _mid_run_agy(
+        ok_dir,
+        [_git_step(repo / "vendor" / "sub", "-c", "protocol.file.allow=always", "fetch", "-q", "origin")],
+    )
+    assert agy_run.run(plan(own, launcher), ENV).packet["answer"] == "AGY-ANSWER"
+    assert ran.exists() and (sub_gitdir / "FETCH_HEAD").is_file(), "precondition: submodule fetch wrote FETCH_HEAD"
+
+    # Editing a steering hook inside the submodule gitdir MUST still refuse!
+    bad_dir = tmp_path / "sub-hook-bad"
+    bad_dir.mkdir()
+    (sub_gitdir / "hooks").mkdir(exist_ok=True)
+    launcher2, ran2 = _mid_run_agy(
+        bad_dir,
+        [{"write": str(sub_gitdir / "hooks" / "pre-commit"), "text": "#!/bin/sh\nexit 1\n"}],
+    )
+    with pytest.raises(agy_run.Refused, match="source checkout changed"):
+        agy_run.run(plan(own, launcher2), ENV)
+    assert ran2.exists()
+
+
+def test_agy_default_hooks_symlink_into_released_worktree_stays_bound(repo, tmp_path):
+    """#2196 Codex Pass 2 MEDIUM: symlinked .git/hooks pointing into released worktree dir stays bound."""
+    own, sibling = _linked_pair(repo, tmp_path)
+    common = _common_dir(own)
+    sib_gitdir = Path(_git(sibling, "rev-parse", "--absolute-git-dir"))
+    sib_hooks = sib_gitdir / "hooks"
+    sib_hooks.mkdir(exist_ok=True)
+    hook_file = sib_hooks / "pre-commit"
+    hook_file.write_text("#!/bin/sh\nexit 0\n")
+    default_hooks = common / "hooks"
+    if default_hooks.is_dir() and not default_hooks.is_symlink():
+        shutil.rmtree(default_hooks)
+    elif default_hooks.exists() or default_hooks.is_symlink():
+        default_hooks.unlink()
+    default_hooks.symlink_to(sib_hooks)
+    assert default_hooks.is_symlink()
+
+    launcher, ran = _mid_run_agy(
+        tmp_path,
+        [{"write": str(hook_file), "text": "#!/bin/sh\necho tampered\n"}],
+    )
+    with pytest.raises(agy_run.Refused, match="source checkout changed"):
+        agy_run.run(plan(own, launcher), ENV)
+    assert ran.exists()
+
+
+def test_agy_pathspec_magic_directory_name_does_not_break_fingerprint(repo):
+    """#2196 Codex Pass 2 MEDIUM: literal pathspecs prevent :(notes)archive from breaking check-ignore."""
+    magic_dir = repo / ":(notes)archive"
+    magic_dir.mkdir()
+    (magic_dir / "file.txt").write_text("hello\n")
+    fp = agy_run.source_fingerprint(repo)
+    assert "untracked" in fp and "status" in fp
+
+
+def test_agy_non_ignored_dirs_batches_check_ignore_by_depth(repo, monkeypatch):
+    """#2196 Codex Pass 2 MEDIUM: directory enumeration invokes check-ignore per depth, not per dir."""
+    for i in range(12):
+        sub = repo / f"pkg_{i:02d}" / "inner"
+        sub.mkdir(parents=True)
+        (sub / "f.txt").write_text("x\n")
+    calls = 0
+    orig = agy_run._ignored_rel_paths
+
+    def counting_ignored(root, rel_paths):
+        nonlocal calls
+        calls += 1
+        return orig(root, rel_paths)
+
+    monkeypatch.setattr(agy_run, "_ignored_rel_paths", counting_ignored)
+    dirs = agy_run._non_ignored_worktree_dirs(repo)
+    assert len(dirs) >= 24
+    assert calls <= 3, f"expected depth-bounded check-ignore calls (<=3), got {calls}"
 
 
 def test_agy_symlink_to_external_sibling_dir_does_not_refuse(repo, tmp_path):
