@@ -90,8 +90,8 @@ def _require_tgkill():
     return libc, tgkill_fn, sys_nr
 
 
-def _send_signal_to_secondary_thread(pid: int, signum: signal.Signals, *, timeout: float = 2.0) -> int:
-    """Deliver *signum* to a non-main thread of *pid* via Linux tgkill (#2228)."""
+def _send_signal_to_secondary_thread(pid: int, signum: signal.Signals, *, timeout: float = 2.0) -> tuple[int, float]:
+    """Discover a secondary TID first, then timestamp immediately around Linux tgkill (#2228)."""
     libc, tgkill_fn, sys_nr = _require_tgkill()
     task_dir = Path(f"/proc/{pid}/task")
     deadline = time.monotonic() + timeout
@@ -103,6 +103,7 @@ def _send_signal_to_secondary_thread(pid: int, signum: signal.Signals, *, timeou
             break
         time.sleep(0.01)
     assert secondary_tid is not None, f"coordinator {pid} had no secondary thread within {timeout:g}s"
+    kill_started = time.monotonic()
     if tgkill_fn is not None:
         rc = tgkill_fn(ctypes.c_int(pid), ctypes.c_int(secondary_tid), ctypes.c_int(int(signum)))
     else:
@@ -110,7 +111,7 @@ def _send_signal_to_secondary_thread(pid: int, signum: signal.Signals, *, timeou
             ctypes.c_long(sys_nr), ctypes.c_int(pid), ctypes.c_int(secondary_tid), ctypes.c_int(int(signum))
         )
     assert rc == 0, f"tgkill({pid}, {secondary_tid}, {signum}) failed with errno={ctypes.get_errno()}"
-    return secondary_tid
+    return secondary_tid, kill_started
 
 
 def assert_exit_marker(result):
@@ -491,6 +492,8 @@ def test_admission_off_stdout_stderr_and_effects_equal_the_committed_prefix(tmp_
     [("good-held", 0), ("bad-unavailable", 1), ("bad-begin-unavailable", 1), ("bad-interrupt-during-merge", 1)],
 )
 def test_registered_real_entry_control_and_blind_anchor(case, expected):
+    if case == "bad-interrupt-during-merge":
+        _require_tgkill()
     family = merge.ROOT / "controls/gh-pr-merge-coordination"
     for gate, answer in [
         (COORDINATOR, expected),
@@ -676,14 +679,13 @@ def test_interrupt_delivered_to_secondary_thread_releases_lease_promptly(tmp_pat
         pid_file = tmp_path / "calls.log.coordinator.pid"
         assert pid_file.exists(), "coordinator PID file missing after calls.log.active appeared"
         coordinator = int(pid_file.read_text())
-        kill_started = time.monotonic()
-        _send_signal_to_secondary_thread(coordinator, signum)
+        _tid, kill_started = _send_signal_to_secondary_thread(coordinator, signum)
         stdout, stderr = result.communicate(timeout=_CHILD_EXIT_TIMEOUT_SECONDS)
         stopped_at = float((tmp_path / "calls.log.stopped_at").read_text(encoding="utf-8"))
         child_stop_elapsed = stopped_at - kill_started
-        assert child_stop_elapsed < prompt_bound, (
+        assert 0.0 <= child_stop_elapsed < prompt_bound, (
             f"secondary-thread {signum.name} starved main-thread wait: child stop took {child_stop_elapsed:.2f}s "
-            f"(bound {prompt_bound:.2f}s from wait poll {poll_seconds:g}s)"
+            f"(bound 0..{prompt_bound:.2f}s from wait poll {poll_seconds:g}s)"
         )
         assert not (tmp_path / "calls.log.timed_out").exists(), "stub timed out: interrupt starved until child exit"
         assert result.returncode == 75, stdout + stderr

@@ -172,22 +172,12 @@ GATE_TMP_ROOT=""
 GATE_TMP_FD=""
 GATE_TMP_WAIT=""
 # Run a cleanup command in its own process group under a hard SIGKILL bound so
-# the EXIT-trap signal shield can never hang teardown. Returns 124 ONLY on
-# watchdog expiry, preserving launch and child exit codes otherwise (#2228).
+# the EXIT-trap signal shield can never hang teardown. Prefers python3's
+# monotonic supervisor (exact timeout marker + normalized signal exit codes);
+# falls back to GNU timeout when python3 is absent (#2228).
 _gate_run_bounded() {
     local bound="$1"
     shift
-    if command -v timeout >/dev/null 2>&1; then
-        local _t0="" _t1="" _rc=0 _elapsed=0
-        _t0="$(date +%s 2>/dev/null || printf '0')"
-        timeout -s KILL "$bound" "$@" || _rc=$?
-        _t1="$(date +%s 2>/dev/null || printf '0')"
-        [[ "$_t0" =~ ^[0-9]+$ && "$_t1" =~ ^[0-9]+$ ]] && _elapsed=$(( 10#$_t1 - 10#$_t0 ))
-        if [[ "$_rc" -eq 124 ]] || { [[ "$_rc" -eq 137 ]] && (( _elapsed >= bound )); }; then
-            return 124
-        fi
-        return "$_rc"
-    fi
     if command -v python3 >/dev/null 2>&1; then
         python3 -I -c '
 import os, signal, subprocess, sys
@@ -198,7 +188,7 @@ try:
 except OSError:
     raise SystemExit(127)
 try:
-    raise SystemExit(proc.wait(timeout=bound))
+    rc = proc.wait(timeout=bound)
 except subprocess.TimeoutExpired:
     try:
         os.killpg(proc.pid, signal.SIGKILL)
@@ -208,9 +198,21 @@ except subprocess.TimeoutExpired:
         proc.wait(timeout=5)
     except subprocess.TimeoutExpired:
         pass
+    sys.stdout.write("FLOW_FINISH_GATE_WATCHDOG_TIMEOUT\n")
+    sys.stdout.flush()
     raise SystemExit(124)
+raise SystemExit(rc if rc >= 0 else 128 - rc)
 ' "$bound" "$@"
         return $?
+    fi
+    if command -v timeout >/dev/null 2>&1; then
+        local _rc=0
+        timeout -s KILL "$bound" "$@" || _rc=$?
+        if [[ "$_rc" -eq 124 || "$_rc" -eq 137 ]]; then
+            printf 'FLOW_FINISH_GATE_WATCHDOG_TIMEOUT\n'
+            return 124
+        fi
+        return "$_rc"
     fi
     "$@"
 }
@@ -223,10 +225,10 @@ _gate_on_exit() {
     fi
     # Shield cleanup from a second TERM/INT/HUP (e.g. GNU timeout(1)'s
     # kill(pid, SIGTERM) followed by kill(0, SIGTERM)) ONLY when a bounded
-    # watchdog (timeout or python3) is available so teardown can never hang;
+    # watchdog (python3 or timeout) is available so teardown can never hang;
     # nothing long-lived is started here (#2228).
     local _has_watchdog=0
-    if command -v timeout >/dev/null 2>&1 || command -v python3 >/dev/null 2>&1; then
+    if command -v python3 >/dev/null 2>&1 || command -v timeout >/dev/null 2>&1; then
         _has_watchdog=1
         trap '' TERM INT HUP
     fi
@@ -266,16 +268,21 @@ _gate_on_exit() {
                 GATE_TMP_FD=""
             fi
             GATE_TMP_ROOT=""
-            local _cleanup_rc=0 _cleanup_out=""
+            local _cleanup_rc=0 _cleanup_out="" _cleanup_timed_out=0 _cleanup_clean=""
             _cleanup_out="$(
                 KEEP_BASETEMP="${KEEP_BASETEMP:-}" _gate_run_bounded "$_cleanup_bound" \
-                    bash -c '. "$1" && GATE_TMP_ROOT="$2" GATE_TMP_WAIT="$3" GATE_TMP_FD="" gate_tmp_end' \
+                    bash -c 'set -o pipefail; . "$1" && GATE_TMP_ROOT="$2" GATE_TMP_WAIT="$3" GATE_TMP_FD="" gate_tmp_end' \
                     _ "$_gate_tmp_lib" "$_cleanup_root" "$_cleanup_wait"
             )" || _cleanup_rc=$?
-            [[ -z "$_cleanup_out" ]] || printf '%s\n' "$_cleanup_out"
-            if [[ "$_cleanup_rc" -eq 124 ]]; then
+            if [[ "$_cleanup_out" == *FLOW_FINISH_GATE_WATCHDOG_TIMEOUT* ]]; then
+                _cleanup_timed_out=1
+            fi
+            _cleanup_clean="${_cleanup_out//FLOW_FINISH_GATE_WATCHDOG_TIMEOUT/}"
+            _cleanup_clean="${_cleanup_clean%$'\n'}"
+            [[ -z "$_cleanup_clean" ]] || printf '%s\n' "$_cleanup_clean"
+            if [[ "$_cleanup_timed_out" == 1 ]]; then
                 echo "FLOW_FINISH_GATE_TMP: retained $_cleanup_root (cleanup timed out after ${_cleanup_bound}s; a later gate sweeps it)"
-            elif [[ "$_cleanup_rc" -ne 0 && "$_cleanup_out" != *FLOW_FINISH_GATE_TMP:* ]]; then
+            elif [[ "$_cleanup_rc" -ne 0 && "$_cleanup_clean" != *FLOW_FINISH_GATE_TMP:* ]]; then
                 echo "FLOW_FINISH_GATE_TMP: retained $_cleanup_root (cleanup failed with exit ${_cleanup_rc}; a later gate sweeps it)"
             fi
         else

@@ -1188,8 +1188,10 @@ def test_linear_single_pass_matches_legacy_quadratic_walk_on_corpus(tmp_path: Pa
     control_cases: list[Path] = []
     for entry in registered_cases:
         case_target = control_root / entry["input"]
+        assert case_target.exists(), f"registered control case {entry['name']} path is missing: {case_target}"
         case_files = [case_target] if case_target.is_file() else sorted(case_target.rglob("*.py"))
         if entry["name"] == "bad-empty":
+            assert case_target.is_dir() and (case_target / "tests").is_dir()
             assert case_files == []
             assert checker.survey_paths([]) == _legacy_survey_paths([])
         else:

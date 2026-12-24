@@ -592,18 +592,27 @@ def test_double_sigterm_still_completes_cleanup_and_exit_marker(tmp_path: Path) 
     mid-flight, leaving the scratch root behind and dropping FLOW_FINISH_GATE_EXIT.
     """
     marker = tmp_path / "remove.started"
-    _wrap_python3_for_remove(tmp_path, f"    : > {str(marker)!r}\n    sleep 0.3")
+    release = tmp_path / "remove.release"
+    _wrap_python3_for_remove(
+        tmp_path,
+        f"    : > {str(marker)!r}\n"
+        f"    _n=0\n"
+        f"    while [[ ! -f {str(release)!r} && $_n -lt 750 ]]; do sleep 0.02; _n=$((_n + 1)); done",
+    )
     gate, private, root = _start_hanging_gate(tmp_path)
     try:
         # First SIGTERM targets the gate shell (mirrors timeout's kill(pid, SIGTERM)).
         os.kill(gate.pid, signal.SIGTERM)
-        # Wait until _gate_on_exit is actively inside gate_tmp_end's remove call.
+        # Wait until _gate_on_exit is demonstrably blocked inside gate_tmp_end's remove call.
         deadline = time.monotonic() + 15.0
         while not marker.exists() and gate.poll() is None and time.monotonic() < deadline:
             time.sleep(0.01)
         assert marker.exists(), "cleanup never reached remove after first SIGTERM"
-        # Second SIGTERM hits the entire process group (mirrors timeout's kill(0, SIGTERM)).
+        assert gate.poll() is None, "gate exited before second SIGTERM could arrive during cleanup"
+        # Second SIGTERM hits the entire process group while removal is blocked.
         os.killpg(gate.pid, signal.SIGTERM)
+        time.sleep(0.05)
+        release.write_text("", encoding="utf-8")
         stdout, stderr = gate.communicate(timeout=30)
     finally:
         if gate.poll() is None:
@@ -673,14 +682,10 @@ def test_stalled_cleanup_is_bounded_without_timeout_binary(tmp_path: Path) -> No
     assert "FLOW_FINISH_GATE_EXIT=128" in stderr, stderr
 
 
-@pytest.mark.parametrize("stub_rc", [125, 137])
+@pytest.mark.parametrize("stub_rc", [124, 125, 137])
 def test_cleanup_launch_and_immediate_kill_failures_are_reported(tmp_path: Path, stub_rc: int) -> None:
-    """Launch failure (125) and immediate child SIGKILL (137) must report failure, not timeout (#2228)."""
-    bindir = tmp_path / "bin"
-    bindir.mkdir(exist_ok=True)
-    fake_timeout = bindir / "timeout"
-    fake_timeout.write_text(f"#!/usr/bin/env bash\nexit {stub_rc}\n", encoding="utf-8")
-    fake_timeout.chmod(0o755)
+    """Child exit 124/125 and immediate SIGKILL (137) must report failure, not watchdog timeout (#2228)."""
+    _wrap_python3_for_remove(tmp_path, f"    exit {stub_rc}")
     got, private = run_gate(tmp_path)
     try:
         root = announced_root(got.stdout)
