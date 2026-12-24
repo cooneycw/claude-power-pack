@@ -1792,8 +1792,8 @@
         "1fb87dd7a7a08d5eb6e64e5d6be039eb40e44472652b86753a3aabfa656c7bb7",
         420
       ],
-      "source_commit": "8f1050f1b85277e308af7f64dd21bcc5c1229a0f",
-      "reason": "issue #2213 rev 34 single_rel removal"
+      "source_commit": "1c1c345d6b5c19abbdbf0d45a48404c378e9c6ae",
+      "reason": "issue #2213: update self-bundled codex-skill-sync.py mirrors on origin/main 30eeba53"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1825,8 +1825,8 @@
         "197fb87d9fcaaabc05a86fecdb7a6ce78147f674cba4b53207fcee0f7c1f9fba",
         493
       ],
-      "source_commit": "8f1050f1b85277e308af7f64dd21bcc5c1229a0f",
-      "reason": "issue #2213 rev 34 single_rel removal"
+      "source_commit": "1c1c345d6b5c19abbdbf0d45a48404c378e9c6ae",
+      "reason": "issue #2213: update self-bundled codex-skill-sync.py mirrors on origin/main 30eeba53"
     },
     "flow-auto/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2542,8 +2542,8 @@
         "6d74e2fbacaf6af0dafd00cd0d10469f2a7a90e2d94848017f300933359839f5",
         420
       ],
-      "source_commit": "8f1050f1b85277e308af7f64dd21bcc5c1229a0f",
-      "reason": "issue #2213 rev 34 single_rel removal"
+      "source_commit": "1c1c345d6b5c19abbdbf0d45a48404c378e9c6ae",
+      "reason": "issue #2213: update self-bundled codex-skill-sync.py mirrors on origin/main 30eeba53"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2554,8 +2554,8 @@
         "197fb87d9fcaaabc05a86fecdb7a6ce78147f674cba4b53207fcee0f7c1f9fba",
         493
       ],
-      "source_commit": "8f1050f1b85277e308af7f64dd21bcc5c1229a0f",
-      "reason": "issue #2213 rev 34 single_rel removal"
+      "source_commit": "1c1c345d6b5c19abbdbf0d45a48404c378e9c6ae",
+      "reason": "issue #2213: update self-bundled codex-skill-sync.py mirrors on origin/main 30eeba53"
     },
     "flow-finish/scripts/counter-model-codex-projection.json": {
       "baseline": null,
