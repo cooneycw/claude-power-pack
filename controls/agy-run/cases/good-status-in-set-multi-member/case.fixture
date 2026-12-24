@@ -1,0 +1,1 @@
+{"case":"good-status-in-set-multi-member","subcommand":"status","extra_measured_versions":["@next_patch"],"scenario":{"version":"@next_patch"}}

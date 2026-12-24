@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- Coordinated merges now use a short private socket directory when the
+  temporary path is too long. Directory and bind failures explain why the
+  merge stopped before it requested a lease (#2209).
 - CPP finish gates now reserve 40 GiB and 6,000,000 inodes by default.
   Consumer defaults and explicit overrides are unchanged. Cleanup warns
   when measured usage exceeds either reservation (#2192).

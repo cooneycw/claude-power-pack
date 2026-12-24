@@ -12,12 +12,12 @@ Secrets never appear in CLI arguments, logs, or output.
 When the user invokes `/secrets:run -- COMMAND`, run:
 
 ```bash
-PYTHONPATH="${HOME}/Projects/claude-power-pack:${PYTHONPATH}" uv run --project "${HOME}/Projects/claude-power-pack" python -m lib.creds run -- $COMMAND
+"${HOME}/Projects/claude-power-pack/scripts/cpp-python.sh" -m lib.creds run -- $COMMAND
 ```
 
 With provider override:
 ```bash
-PYTHONPATH="${HOME}/Projects/claude-power-pack:${PYTHONPATH}" uv run --project "${HOME}/Projects/claude-power-pack" python -m lib.creds run --provider aws -- $COMMAND
+"${HOME}/Projects/claude-power-pack/scripts/cpp-python.sh" -m lib.creds run --provider aws -- $COMMAND
 ```
 
 **IMPORTANT:**

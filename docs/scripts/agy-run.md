@@ -46,14 +46,18 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
 ## `status` and `exec` subcommands (#2064)
 
 - **`status [--json]`** (`agy-run-status/1`): probes `agy` on the allowlisted
-  `PATH`, checks that the installed version belongs to `AGY_MEASURED_VERSIONS`
-  (emitting `cli.measured_versions`, `cli.pinned_version` as the newest measured
-  version `AGY_MEASURED_VERSIONS[-1]`, and `cli.version_matches_pin` as the
-  in-set boolean), runs `agy login --status`
+  `PATH`, reads its version and reports whether it belongs to
+  `AGY_MEASURED_VERSIONS` (emitting `cli.measured_versions`, `cli.pinned_version`
+  as the newest measured version `AGY_MEASURED_VERSIONS[-1]`, and both
+  `cli.version_matches_pin` and `cli.version_measured` as the in-set boolean; an
+  unmeasured version is evidence, not a failure, #2220), runs `agy login --status`
   (`stdout=DEVNULL`, closed non-echoing stderr markers so neither account details
   nor raw stderr are ever printed), and verifies `#1886`'s `AgyAdapter` is
   registered in `lib.counter_model.build_default_registry()`. Exits `0` when all
-  checks pass (`ready: true`) and `3` otherwise (`ready: false`).
+  checks pass (`ready: true`) and `3` otherwise (`ready: false`). `ready` needs a
+  well-formed version, not a measured one: the JSON enum stays `ready` /
+  `not_ready`, and the text form reads
+  `AGY_STATUS: ready (unmeasured version X; measured: ...)` for an unmeasured CLI.
 - **`exec [--cwd DIR] --output PACKET [--stream-output JSONL] [--timeout SEC]`**
   (`agy-run-exec/1`): runs `agy --print --input-format text --output-format stream-json --mode auto --print-timeout <N>s`
   in `--cwd` (supporting greenfield non-git directories). Delivers the prompt
@@ -85,12 +89,106 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
 3. **Sandbox** - `--sandbox` (agy's terminal sandbox; shell commands only).
    Whether it is active on a given host is not measured: agy documents that it
    has no effect where its sandbox is unavailable.
-4. **Observation** - the source checkout (HEAD, refs, index, status, tracked
-   bytes) and the snapshot (root mode, paths, modes, bytes) are fingerprinted
-   before and after; any difference refuses. This is a snapshot-integrity rule,
-   not proof that agy wrote nothing: it cannot see a write to an existing
-   ignored file, and a concurrent edit by the user refuses exactly as a child
-   write would.
+4. **Observation** - the source checkout and the snapshot (root mode, paths,
+   modes, bytes) are fingerprinted before and after; any difference refuses.
+   This is a snapshot-integrity rule, not proof that agy wrote nothing: it
+   cannot see a write to an existing ignored file, and a concurrent edit by the
+   user refuses exactly as a child write would. What the source fingerprint
+   binds and what it releases (#2196/#2211) is the whole claim this layer makes:
+   - **Bound:** HEAD, and the branch it points through by name and by value;
+     the index, status, tracked file/dir modes and bytes and untracked
+     non-ignored content of this worktree; this worktree's own git-dir except
+     its reflogs; `refs/replace/*` by value, loose or packed, because a replace
+     ref makes git substitute one object for another wherever it reads it; and,
+     from the shared common dir, the files that change how git behaves: the
+     effective `config` (includes followed; a symlinked `config` also by its
+     link target), `hooks/`, `info/`, `objects/info/alternates` and
+     `http-alternates`, `description`, `branches/`, `remotes/`, `rr-cache/`
+     (rerere replays its resolutions in later merges) and `shallow` (it strips
+     parents from the commits it names), and any unknown top-level name, so a
+     hooks directory kept elsewhere in the common dir stays bound. For every
+     worktree entry, its `commondir` (accepted while it resolves to this common
+     dir, so an ordinary `git worktree add` passes; a surviving entry without
+     one is bound), its `config.worktree` with its includes followed, and its
+     `rebase-merge/`, `rebase-apply/` and `sequencer/` (todo lists hold commands
+     git executes on `--continue`); the same for the main checkout. This
+     checkout's root refs (`ORIG_HEAD`, `MERGE_HEAD`, `MERGE_AUTOSTASH` and the
+     like) are bound by stored value and exact name: raw files under the files
+     backend, `for-each-ref --include-root-refs` under reftable (git 2.46+, else
+     the run refuses).
+     The main checkout's `config.worktree` includes are followed in every review,
+     and both a configured `core.hooksPath` and a symlinked default `.git/hooks`
+     resolving inside the common dir are walked even under released metadata.
+     While the shared config holds any `includeIf`, no
+     `branch.<other>.remote` entry is released. Exemptions for temp and lock
+     names cover plain files only, never a directory of that name. When the main
+     checkout is the reviewed root, its own `FETCH_HEAD`, its per-worktree refs
+     (`refs/bisect/`, `refs/worktree/`, `refs/rewritten/`, walked with their
+     lock files) and its per-worktree lock files. In both layouts this
+     checkout's per-worktree refs are also bound by value, whatever the ref
+     backend.
+   - **Released**, because sibling worktrees change them during ordinary work
+     and the review never reads them after launch (`RELEASED_GIT_PATHS` in
+     `lib/agy_run.py`, pinned by a test as a superset of `lib/claude_run.py` by
+     `modules/* (bookkeeping)` until #2227, with executable exclusions derived
+     from pinned constants):
+     `refs`, `packed-refs`, `logs`, `objects`, `reftable`, `info/refs` (and its
+     `info/refs_*` temp file), `FETCH_HEAD` (in a linked review), `worktrees`,
+     `gc.log`, `gc.pid`, `packed-refs.new`, `*.lock` at the common-dir top level
+     (only shared-file locks in the main checkout's review), `branch.<other>.*`
+     config entries (only `remote`, `merge`, `rebase` and `description`, and
+     `remote` only while every value it has names a configured remote, so a
+     redirect to a URL, a path or `.`, or one exposed by removing an override,
+     stays bound), `<main checkout state>` (its all-caps pseudo-ref files,
+     `index` and `sharedindex.*`, `info/sparse-checkout`) when the reviewed root
+     is a linked worktree, and `modules/* (bookkeeping)` (shared object, ref,
+     reflog, reftable, `FETCH_HEAD`, `packed-refs`, `info/refs`, `info/packs`,
+     and lock bookkeeping inside initialized `.git/modules/` submodule gitdirs,
+     while submodule `config`, `hooks`, `objects/info/alternates`, `HEAD`, and
+     `index` stay bound). A sibling's `gc` packs even this worktree's own loose
+     branch ref and expires its reflog, which is why the branch is bound by
+     value and reflogs are released everywhere.
+   - **What this no longer detects:** an escaped child writing an unrelated ref
+     (any ref outside `refs/replace/`) or a reflog, or deleting objects. In a
+     shared common dir those writes cannot be told apart from a neighbour's
+     commit, fetch or `gc` prune, so binding them refused every review in a busy
+     repository. It is acceptable because such refs and reflogs are not
+     executable and do not change how git reads objects, and this run's snapshot
+     and reviewed patch are materialized from pinned SHAs before agy launches,
+     so no ref or object removal can change what this run reviewed. Nor does it
+     detect a moved shared ref pointing at content an escaped child wrote:
+     sibling workers would then merge or push that content, so the integrity of
+     other workers' inputs is a residual risk this layer does not cover. The
+     integrity of the source repository's object store is not part of this
+     claim, and binding `refs/replace/*` does not close object substitution: a
+     planted pack that shadows an existing object, or a rewritten commit-graph
+     that changes parent lists, is not detected, because a sibling's `gc`
+     rewrites both in ordinary work. Similarly, switching a sibling's
+     `branch.<other>.remote` from one already-configured remote to another
+     already-configured remote is released alongside `push -u` bookkeeping.
+   - **What still refuses in ordinary work (known limits):** these bind on
+     purpose, because the released set is an allowlist of state proven
+     sibling-only, and widening it is a follow-up decision (#2227):
+     - a sibling with any rebase in progress. The default backend writes a todo
+       list for every `git rebase` and `pull --rebase`, so under `pull.rebase`
+       or `branch.autoSetupRebase` that includes a routine `git pull`. The same
+       applies to a `git am`, a multi-commit cherry-pick or revert, and, with
+       rerere enabled, a sibling `gc` that prunes `rr-cache`. In a parallel wave
+       that rebases onto main, this is common, not rare;
+     - in a Git LFS repository, a sibling writing the shared `lfs/` store;
+     - a `branch.<other>.*` key other than the four released ones, such as a key
+       an editor writes;
+     - a fingerprint taken inside the brief window of a sibling's
+       `git worktree add` (an entry without its `commondir` yet);
+     - removing a worktree that carries a `config.worktree`, because the
+       fingerprint cannot tell that from deleting the file to drop a setting;
+     - a deepening or unshallowing fetch in a shallow clone;
+     - in a linked review, a sibling checkout, commit, or `git submodule update`
+       that changes the main checkout's submodule `HEAD` or `index` under
+       `.git/modules/` (submodule fetch bookkeeping is released, while submodule
+       `HEAD` and `index` stay bound; tracked for parity in #2227).
+
+     Each one fails closed.
 5. **Stream** - the stream must be one whole conversation: one `init` first,
    one `result` last, every event naming the same conversation, every tool step
    naming its tool and ending DONE or ERROR, and a non-empty answer; anything
@@ -110,8 +208,9 @@ rechecking, exactly as they would for the user. agy is resolved ONCE on `PATH` t
 for both the version probe (run in the private scratch directory, not the
 caller's) and the turn; the CLI has no flag that selects an executable.
 
-The runner also requires agy to belong to the live-measured version set
-`AGY_MEASURED_VERSIONS` in `lib/agy_run.py` (see `agy-run.py status`), verifies
+The runner also reads agy's version against the live-measured version set
+`AGY_MEASURED_VERSIONS` in `lib/agy_run.py` (see `agy-run.py status`; an
+unmeasured version runs with a warning, #2220, below), verifies
 login state up front via `agy login --status` (#2060,
 [not-signed-in measurements](../measurements/agy-run/2026-12-14-not-signed-in-1.5.30.md)),
 and requires `init.permission_mode` to
@@ -129,19 +228,44 @@ write, before any tool was attempted.
 
 ## Measured version set and re-measurement (#2068, #2188)
 
-agy updates itself, so the runner trusts only an explicit ordered tuple of
-live-measured versions: `AGY_MEASURED_VERSIONS` in `lib/agy_run.py` (oldest to
+agy updates itself, so the runner records which versions were live-measured: an
+explicit ordered tuple, `AGY_MEASURED_VERSIONS` in `lib/agy_run.py` (oldest to
 newest, newest last; `cli.pinned_version` in `agy-run-status/1` reports the
 newest measured version `AGY_MEASURED_VERSIONS[-1]`, alongside
-`cli.measured_versions`). Any version outside the set, older or newer, is
-refused by name citing the measured set before any turn runs. Every member of
+`cli.measured_versions`).
+
+**The measured set is evidence, not a gate (#2220).** By owner direction
+(2026-12-23, accepted risk R1: a release that changes deny-rule or sandbox
+semantics now runs, with the snapshot, observation and stream layers still in
+force), a well-formed version outside the set, older or newer, RUNS. It prints
+exactly one stderr line, `AGY_RUN_WARNING: agy version 'X' is not in measured
+versions (...); running an unmeasured CLI (the measured set is evidence, not a
+gate)`, never anything on stdout or in a packet's text fields, and every packet
+records `agy_version` with `agy_version_measured` (a boolean the validators bind
+to the set) so a consumer that needs a measured CLI can check it. The PACKET records
+the version; a counter-model RECEIPT built on an agy conversation does not, because
+its evidence is agy's own transcript, which carries no CLI version (unlike the
+delegated `harness_version` that qwen-code and opencode streams report). A receipt
+consumer therefore cannot yet require a measured agy version (#2220; tracked in
+#2230).
+
+`agy_version_measured` is validated against the measured set of the CODE doing
+the validating. A packet written for `1.6.3` with `agy_version_measured: false`
+stops validating once a later measurement adds `1.6.3` to the set: the flag
+records membership at write time, and validation recomputes it now. Packets
+are run evidence, not archives; revalidating historical packets across a
+remeasurement is not supported. For the same reason a packet written before
+#2220 (no `agy_version_measured`) no longer validates; it refuses as
+`packet has no agy_version_measured`, by name, rather than as a disagreement. Non-zero or
+malformed `--version` output still refuses, as do a missing login, a missing
+sandbox flag, an unparseable stream, an unknown event type, an unknown tool and
+an unknown step state. Every member of
 `AGY_MEASURED_VERSIONS` must have a committed non-empty regular live measurement
 log `docs/measurements/agy-run/*-live-<version>.md`, enforced by a repo
 consistency test in `tests/test_agy_run.py` (runtime `check_version` checks set
 membership only, with no install-layout heuristic). Dropping an older version is
-an explicit edit, never implicit. "Any version" is never accepted. When the
-host's agy moves outside the set, the runner fails closed until the new version
-is live-measured:
+an explicit edit, never implicit. When the host's agy moves outside the set, the
+runner warns on every run until the new version is live-measured:
 
 1. **L1, stream shape.** `agy -p "Reply with exactly: AGY-OK" --mode plan
    --output-format stream-json --disable-slash-commands` in a throwaway
@@ -176,8 +300,8 @@ call cap. 1.5.30 was re-measured this way on 2026-12-12
 (`2026-12-12-live-1.5.30.md`), and 1.6.2 on 2026-12-22
 (`2026-12-22-live-1.6.2.md`, #2175).
 
-Control fixtures under `controls/agy-run/cases/*/case.fixture` derive accepted
-and refused versions from `AGY_MEASURED_VERSIONS` using symbolic tokens
+Control fixtures under `controls/agy-run/cases/*/case.fixture` derive measured
+and unmeasured (warned) versions from `AGY_MEASURED_VERSIONS` using symbolic tokens
 (`@oldest`, `@newest`, `@next_patch`, `@next_patch_2`, `@measured_set`);
 `controls/agy-run/run-case.py` resolves those tokens and fails the case loudly
 with `AGY_RUN_CONTROL: ERROR` (exit 3) on any unknown `@...` token.
@@ -218,7 +342,7 @@ owner set for Codex children on 2026-12-10 (#2034).
 ## Tests and control
 
 - `tests/test_agy_run.py` - fake-agy tests: allowlist and injected-credential red
-  cases, version pin, permission mode, each undeniable tool, an unknown tool, a
+  cases, measured and unmeasured versions, permission mode, each undeniable tool, an unknown tool, a
   denied attempt that does not refuse, every layer removed in turn, dirty and
   committed links (omitted, including CPP's own tree), packet placement through
   an alias or `..`, `TMPDIR` inside the checkout, textconv and index locks,

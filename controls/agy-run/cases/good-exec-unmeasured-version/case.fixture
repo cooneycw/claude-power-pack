@@ -1,0 +1,1 @@
+{"case":"good-exec-unmeasured-version","subcommand":"exec","scenario":{"version":"@next_patch"},"expect_warning":["AGY_RUN_WARNING: agy version '@next_patch' is not in measured versions (@measured_set); running an unmeasured CLI (the measured set is evidence, not a gate)"],"expect_version":"@next_patch"}

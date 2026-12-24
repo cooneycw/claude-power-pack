@@ -1,0 +1,115 @@
+{
+  "branch": "issue-2196-fix-agy-run-source-fingerprint-hashes-every-reposi",
+  "counts": {
+    "accepted": 0,
+    "deferred": 9,
+    "rejected": 1
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 2,
+      "edge-case": 1,
+      "plan-bookkeeping": 1,
+      "security": 5,
+      "simplification": 0,
+      "test-adequacy": 1,
+      "unstated": 0
+    },
+    "report_record": 91,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 5,
+    "reference": "outbox rev 100",
+    "ruled_by": "orchestrator"
+  },
+  "extra_passes_reason": "orchestrator (claude-complete) rev=100 ratified final receipt-binding pass 5 on exact final patch 74b385cd after Pass 4 HIGH 1 bind-more fix, origin/main merge (75a689cb), and native Claude second review fixes (no fix round after pass 5)",
+  "head": "74b385cd8bce44d0dc355c69bd823ef38ed21377",
+  "implementer": "agy/gemini-4-neon-high",
+  "implementer_evidence": {
+    "agy_conversation_id": "b0823154-fbd1-48ae-a20c-b962fd212474",
+    "kind": "agy_conversation_id",
+    "models": [
+      "agy/gemini-4-neon-high"
+    ],
+    "runtime": "agy",
+    "sources": [
+      {
+        "bytes": 19868923,
+        "path": "b0823154-fbd1-48ae-a20c-b962fd212474/.system_generated/logs/transcript_full.jsonl",
+        "sha256": "f5404eaeb1c0ab0dfc24537a777c493b228f0ebf862b04186a7eebc19812cf5f"
+      }
+    ],
+    "transcript": "b0823154-fbd1-48ae-a20c-b962fd212474/.system_generated/logs/transcript_full.jsonl"
+  },
+  "issue": "2196",
+  "local_credentials": "absent",
+  "network": "unverified",
+  "passes": 5,
+  "recorded_at": "2026-12-24T17:00:36Z",
+  "red_cases": {
+    "already_covered": 10,
+    "proposed": 12
+  },
+  "required_review_skip_reason": "codex sandbox unavailable on host (measured scope=diff-only, network=unverified)",
+  "reviewed_artifact": {
+    "base_sha": "75a689cbabb41275431ee9d9eb69ad9af3b48760",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "75a689cbabb41275431ee9d9eb69ad9af3b48760",
+    "method": "captured-patch",
+    "patch_sha256": "ba5f9a67948430f1fc7f027d94535938529acd6e7fe253048beec2f442d27aa9",
+    "report_record": 91,
+    "review_delta": false,
+    "target_head": "74b385cd8bce44d0dc355c69bd823ef38ed21377",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "b6733a74adcee31d8c0d9489bc2dc2939a701fcce7d99433020a45902de482fa",
+        "head": "74b385cd8bce44d0dc355c69bd823ef38ed21377",
+        "paths": 6740,
+        "tree": "faaa205d63061264d4e6df318d4ec84e406c907f"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "b6733a74adcee31d8c0d9489bc2dc2939a701fcce7d99433020a45902de482fa",
+        "head": "74b385cd8bce44d0dc355c69bd823ef38ed21377",
+        "paths": 6740,
+        "tree": "faaa205d63061264d4e6df318d4ec84e406c907f"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "8ec5821b10779fdb03fc47b0667efe6d6741f82f882693b76d044b0666cc2166",
+        "network": "unverified",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "diff-only"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.W5N0Ll",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/24/rollout-2026-12-24T11-53-03-01a2a8f8-6e67-7461-a7e4-4b54564f3a52.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 13528,
+        "path": "codex-review-stream.W5N0Ll",
+        "sha256": "8ec5821b10779fdb03fc47b0667efe6d6741f82f882693b76d044b0666cc2166"
+      },
+      {
+        "bytes": 806481,
+        "path": "2026/12/24/rollout-2026-12-24T11-53-03-01a2a8f8-6e67-7461-a7e4-4b54564f3a52.jsonl",
+        "sha256": "c83183eb5c9793e6e226a8b02f9c355c1fd661872f845bfcbd0c770a309161b2"
+      }
+    ],
+    "thread_id": "01a2a8f8-6e67-7461-a7e4-4b54564f3a52"
+  },
+  "schema": 5,
+  "scope": "diff-only",
+  "status": "ran"
+}

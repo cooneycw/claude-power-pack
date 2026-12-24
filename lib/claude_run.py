@@ -396,7 +396,9 @@ class RunResult:
 #   (usageScopes.others.<hex-id>).
 # Text under any other key, and a dict under any key other than a named
 # container - content, message, tool_result, or a name nobody listed - is
-# refused without being named here.
+# reported on stderr by sanitized NAME only and ignored (#2220): nothing reads
+# this frame, so its drift is observable rather than blocking. A rate_limit_info
+# that is not a dict, or a missing uuid, still refuses.
 RATE_LIMIT_INFO_TEXT_KEYS = frozenset({
     "status", "rateLimitType", "overageStatus", "overageDisabledReason",
 })
@@ -475,6 +477,13 @@ def _rate_limit_info_error(value: object) -> str | None:
 
 def _rate_limit_info_ok(value: object) -> bool:
     return _rate_limit_info_error(value) is None
+
+
+def warn(message: str) -> None:
+    """One CLAUDE_RUN_WARNING line on stderr (#2220): never on stdout or in the
+    packet, which parsers read. Callers pass sanitized names, never field values."""
+    sys.stderr.write(f"CLAUDE_RUN_WARNING: {message}\n")
+    sys.stderr.flush()
 
 
 def _safe_display_token(value: object, *, fallback: str = "<unrecognised>") -> str:
@@ -1605,6 +1614,15 @@ def parse_stream(
 ) -> dict[str, Any]:
     """Parse Claude Code ``stream-json`` output into verified facts (fail closed)."""
     events: list[dict[str, Any]] = []
+    # #2220 native review: one stderr line per DISTINCT drift, however many
+    # rate_limit_event frames repeat it.
+    warned: set[str] = set()
+
+    def warn_once(message: str) -> None:
+        if message not in warned:
+            warned.add(message)
+            warn(message)
+
     for raw in stdout.splitlines():
         line = raw.strip()
         if not line:
@@ -1746,21 +1764,28 @@ def parse_stream(
                     "step": idx,
                 })
         elif etype == "rate_limit_event":
-            unexpected = set(event) - RATE_LIMIT_EVENT_ALLOWED_KEYS
-            if unexpected:
-                names = ", ".join(sorted({_safe_display_token(k) for k in unexpected}))
-                raise Refused(f"claude rate_limit_event carries unexpected fields: {names}")
-            if "written_at" in event:
-                written_at = event.get("written_at")
-                if not isinstance(written_at, str) or not _RFC3339_RE.fullmatch(written_at):
-                    raise Refused("claude rate_limit_event has malformed written_at")
-            info_err = _rate_limit_info_error(event.get("rate_limit_info"))
-            if info_err is not None:
-                detail = f" ({info_err})" if info_err else ""
-                raise Refused(f"claude rate_limit_event has malformed rate_limit_info{detail}")
+            # #2220: this frame is metadata nothing here reads (the quota
+            # classifier reads only result and assistant errors). REQUIRED: type,
+            # a non-empty uuid and a dict rate_limit_info. Anything else a CLI
+            # release adds is named on stderr (sanitized key names, never values)
+            # and ignored, rather than refusing the whole review (#2105, #2205).
+            if not isinstance(event.get("rate_limit_info"), dict):
+                raise Refused("claude rate_limit_event has malformed rate_limit_info")
             ev_uuid = event.get("uuid")
             if not isinstance(ev_uuid, str) or not ev_uuid.strip():
                 raise Refused("claude rate_limit_event has malformed uuid")
+            unexpected = set(event) - RATE_LIMIT_EVENT_ALLOWED_KEYS
+            if unexpected:
+                names = ", ".join(sorted({_safe_display_token(k) for k in unexpected}))
+                warn_once(f"claude rate_limit_event carries unrecognised fields (ignored): {names}")
+            if "written_at" in event:
+                written_at = event.get("written_at")
+                if not isinstance(written_at, str) or not _RFC3339_RE.fullmatch(written_at):
+                    warn_once("claude rate_limit_event has an unrecognised written_at (ignored)")
+            info_err = _rate_limit_info_error(event.get("rate_limit_info"))
+            if info_err is not None:
+                detail = f": {info_err}" if info_err else ""
+                warn_once(f"claude rate_limit_info has an unrecognised shape (ignored){detail}")
 
     if pending_calls:
         unfinished = ", ".join(

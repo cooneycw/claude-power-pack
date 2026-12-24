@@ -1789,11 +1789,11 @@
         420
       ],
       "candidate": [
-        "87c553b20584cb6bb16849d8c76784fba67a9b7615e2d3d95112e08143d546fb",
+        "ff26be0fc564468590976d29a260e395801111c0aea2e170fa8ab6b2bc81a428",
         420
       ],
-      "source_commit": "80355f5c76176b36a65bf4cae979ba2db1f5737d",
-      "reason": "Approved #2192/#2206 gate-tmp.sh sizing and python3 -I isolation mirrored into Codex skills after merging origin/main (499b9f8c, #2205 + #2148); checksum rows derived from a fresh umask 022 clone Make build."
+      "source_commit": "8723f9f0383d2fd230b87d3e4ebc56c8958ad332",
+      "reason": "issue #2213: umask 0002 mode normalization in scripts/codex-skill-sync.py and lib/host_update/host.py"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1822,11 +1822,11 @@
         493
       ],
       "candidate": [
-        "f459e5f68226ee88104cdd9693ca4ce12277a05abc9326d43b22c0da6b5003cd",
+        "197fb87d9fcaaabc05a86fecdb7a6ce78147f674cba4b53207fcee0f7c1f9fba",
         493
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "source_commit": "8723f9f0383d2fd230b87d3e4ebc56c8958ad332",
+      "reason": "issue #2213: umask 0002 mode normalization in scripts/codex-skill-sync.py and lib/host_update/host.py"
     },
     "flow-auto/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -1921,11 +1921,11 @@
     "flow-auto/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
       "candidate": [
-        "e0a527ceee631b331acacfdca860a756f646046e964f5847771b5986fbd36d4f",
+        "c32c4fc3ea74ba763e7711ae382a163cd0e683aa6819c37bd0787b704d183e95",
         493
       ],
-      "source_commit": "b89f9e10d018a3d4126f3232c346c4903af9aa29",
-      "reason": "Issue #2051 changes the merge helper and coordinator bundled by flow-auto and flow-merge. Checksums come from the same Make build."
+      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
+      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
     },
     "flow-auto/scripts/gh-pr-merge.sh": {
       "baseline": [
@@ -2098,11 +2098,11 @@
         420
       ],
       "candidate": [
-        "314e019105fe736a5dd08790748c68adb34d63dcab230752f29fac2b249c8775",
+        "29a7547a527f0e964c9a4caae10dcd71544b181276dc90fe60327529f662f3e2",
         420
       ],
-      "source_commit": "f8f3458cb131ccc76ab603647be412bf1838b76e",
-      "reason": "issue #2176 Pass 2 review fixes: distinct measured AGY ancestry provenance in flow-wave-registry.sh and flow-wave-mailbox.sh"
+      "source_commit": "fbfd4c0c9f1eea59043e08d76ad02393c3803b94",
+      "reason": "issue #2163: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} on origin/main 7d91b89b"
     },
     "flow-cleanup/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2134,11 +2134,11 @@
         493
       ],
       "candidate": [
-        "7ac49ec6035b6c692b36eb084b5fa3fde78062837015c1f0a99c6fbb435b4259",
+        "782bd8ac5d62586a4a4df80e19f459bbf4e7f462b104928e92f51326fc9561d7",
         493
       ],
-      "source_commit": "f8f3458cb131ccc76ab603647be412bf1838b76e",
-      "reason": "issue #2176 Pass 2 review fixes: distinct measured AGY ancestry provenance in flow-wave-registry.sh and flow-wave-mailbox.sh"
+      "source_commit": "fbfd4c0c9f1eea59043e08d76ad02393c3803b94",
+      "reason": "issue #2163: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} on origin/main 7d91b89b"
     },
     "flow-cleanup/scripts/flow-worktree-claim.sh": {
       "baseline": [
@@ -2167,38 +2167,38 @@
     "flow-doctor/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "897ff0b51205c26176cae315e82665a62fc8234f00d1cf3d099db42c96d16331",
+        "da1d94098dc225bbc1c1e7f9726159630b1abfb16974d4baa05d1a29e977bb49",
         420
       ],
-      "source_commit": "87f6b35481ba2233280a1ea23e44ad10d7029a75",
-      "reason": "Issue #2188 pass 1 fix: refresh lib/agy_run.py and lib/agy_run.MANIFEST.sha256 mirrors"
+      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
+      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
     },
     "flow-doctor/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "116865f6b8cc95fbbc55f660b8e9f3b5e3a835b33d113023f94d3f225ad8f990",
+        "488927c91f8a301c29b873e4a533838b84693b852c8e17634ce6c3731c36aff0",
         420
       ],
-      "source_commit": "87f6b35481ba2233280a1ea23e44ad10d7029a75",
-      "reason": "Issue #2188 pass 1 fix: refresh lib/agy_run.py and lib/agy_run.MANIFEST.sha256 mirrors"
+      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
+      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
     },
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "8995c4d79999a827ac8ed1f84f37ad99c92b1bfd4810c533431b1e072289fc0e",
+        "cf55dbff7f778b43fa9d0a43e7639c0778157412626c94c44cd02a91f6cd553d",
         420
       ],
-      "source_commit": "345bc20df2a4a666302c405386f3d0d6f082f0a2",
-      "reason": "#2211 claude-run source fingerprint bound to what the review owns (lib/claude_run.py and its manifest); checksum rows derive from the same Make build."
+      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
+      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
     },
     "flow-doctor/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "15a7f6a06f9fa045e12db886bf04d0b3aa71726eecebfe51273c7a5c231b7dc2",
+        "6c80cd90089270da0bbd529c085b6e99527f1ee9e4a4e7b4ba4471fda31f98ca",
         420
       ],
-      "source_commit": "345bc20df2a4a666302c405386f3d0d6f082f0a2",
-      "reason": "#2211 claude-run source fingerprint bound to what the review owns (lib/claude_run.py and its manifest); checksum rows derive from the same Make build."
+      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
+      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
     },
     "flow-doctor/lib/copilot.py": {
       "baseline": null,
@@ -2539,11 +2539,11 @@
         420
       ],
       "candidate": [
-        "17abacb346f3f500c5e09adea7eda81f741d25015ce12e7e3ff4ae5aee4b29f8",
+        "6d74e2fbacaf6af0dafd00cd0d10469f2a7a90e2d94848017f300933359839f5",
         420
       ],
-      "source_commit": "80355f5c76176b36a65bf4cae979ba2db1f5737d",
-      "reason": "Approved #2192/#2206 gate-tmp.sh sizing and python3 -I isolation mirrored into Codex skills after merging origin/main (499b9f8c, #2205 + #2148); checksum rows derived from a fresh umask 022 clone Make build."
+      "source_commit": "8723f9f0383d2fd230b87d3e4ebc56c8958ad332",
+      "reason": "issue #2213: umask 0002 mode normalization in scripts/codex-skill-sync.py and lib/host_update/host.py"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2551,11 +2551,11 @@
         493
       ],
       "candidate": [
-        "f459e5f68226ee88104cdd9693ca4ce12277a05abc9326d43b22c0da6b5003cd",
+        "197fb87d9fcaaabc05a86fecdb7a6ce78147f674cba4b53207fcee0f7c1f9fba",
         493
       ],
-      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
-      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
+      "source_commit": "8723f9f0383d2fd230b87d3e4ebc56c8958ad332",
+      "reason": "issue #2213: umask 0002 mode normalization in scripts/codex-skill-sync.py and lib/host_update/host.py"
     },
     "flow-finish/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2716,11 +2716,11 @@
         420
       ],
       "candidate": [
-        "f2cdc1edf79cfc8712905a2ac2b4b193d5b89ef208833b7957ce71400b7d9714",
+        "2ece3695f673bbc314741e67a46f63e2ffe27cc6e372b3067b764a4f8bba1865",
         420
       ],
-      "source_commit": "80355f5c76176b36a65bf4cae979ba2db1f5737d",
-      "reason": "Approved #2192/#2206 gate-tmp.sh sizing and python3 -I isolation mirrored into Codex skills after merging origin/main (499b9f8c, #2205 + #2148); checksum rows derived from a fresh umask 022 clone Make build."
+      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
+      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2779,11 +2779,11 @@
     "flow-merge/scripts/gh-pr-merge-coordination.py": {
       "baseline": null,
       "candidate": [
-        "e0a527ceee631b331acacfdca860a756f646046e964f5847771b5986fbd36d4f",
+        "c32c4fc3ea74ba763e7711ae382a163cd0e683aa6819c37bd0787b704d183e95",
         493
       ],
-      "source_commit": "b89f9e10d018a3d4126f3232c346c4903af9aa29",
-      "reason": "Issue #2051 changes the merge helper and coordinator bundled by flow-auto and flow-merge. Checksums come from the same Make build."
+      "source_commit": "01ae2dfda46faa0fe7b9b520a77578d1989e9b23",
+      "reason": "Approved #2209 private RPC directory selection and bind diagnostics. Aggregate checksums retain #2192/#2206 gate-tmp.sh sizing and python3 -I isolation from #2221, generated together under umask 022."
     },
     "flow-merge/scripts/gh-pr-merge.sh": {
       "baseline": [
@@ -2815,11 +2815,11 @@
         420
       ],
       "candidate": [
-        "1e4eb25ee3dcba060705ce91a68d038b744ccba4cfab92e7c95ca2fafefb66f4",
+        "bf59a76490a3cfd4aef661c9ef7b6ec90bbbdd137cf66b755e611f4bb4d421b1",
         420
       ],
-      "source_commit": "f8f3458cb131ccc76ab603647be412bf1838b76e",
-      "reason": "issue #2176 Pass 2 review fixes: distinct measured AGY ancestry provenance in flow-wave-registry.sh and flow-wave-mailbox.sh"
+      "source_commit": "fbfd4c0c9f1eea59043e08d76ad02393c3803b94",
+      "reason": "issue #2163: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} on origin/main 7d91b89b"
     },
     "flow-register/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -2851,11 +2851,11 @@
         493
       ],
       "candidate": [
-        "7ac49ec6035b6c692b36eb084b5fa3fde78062837015c1f0a99c6fbb435b4259",
+        "782bd8ac5d62586a4a4df80e19f459bbf4e7f462b104928e92f51326fc9561d7",
         493
       ],
-      "source_commit": "f8f3458cb131ccc76ab603647be412bf1838b76e",
-      "reason": "issue #2176 Pass 2 review fixes: distinct measured AGY ancestry provenance in flow-wave-registry.sh and flow-wave-mailbox.sh"
+      "source_commit": "fbfd4c0c9f1eea59043e08d76ad02393c3803b94",
+      "reason": "issue #2163: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} on origin/main 7d91b89b"
     },
     "flow-repair/PROVENANCE.md": {
       "baseline": [
@@ -2872,38 +2872,38 @@
     "flow-repair/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "897ff0b51205c26176cae315e82665a62fc8234f00d1cf3d099db42c96d16331",
+        "da1d94098dc225bbc1c1e7f9726159630b1abfb16974d4baa05d1a29e977bb49",
         420
       ],
-      "source_commit": "87f6b35481ba2233280a1ea23e44ad10d7029a75",
-      "reason": "Issue #2188 pass 1 fix: refresh lib/agy_run.py and lib/agy_run.MANIFEST.sha256 mirrors"
+      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
+      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
     },
     "flow-repair/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "116865f6b8cc95fbbc55f660b8e9f3b5e3a835b33d113023f94d3f225ad8f990",
+        "488927c91f8a301c29b873e4a533838b84693b852c8e17634ce6c3731c36aff0",
         420
       ],
-      "source_commit": "87f6b35481ba2233280a1ea23e44ad10d7029a75",
-      "reason": "Issue #2188 pass 1 fix: refresh lib/agy_run.py and lib/agy_run.MANIFEST.sha256 mirrors"
+      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
+      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
     },
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "8995c4d79999a827ac8ed1f84f37ad99c92b1bfd4810c533431b1e072289fc0e",
+        "cf55dbff7f778b43fa9d0a43e7639c0778157412626c94c44cd02a91f6cd553d",
         420
       ],
-      "source_commit": "345bc20df2a4a666302c405386f3d0d6f082f0a2",
-      "reason": "#2211 claude-run source fingerprint bound to what the review owns (lib/claude_run.py and its manifest); checksum rows derive from the same Make build."
+      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
+      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
     },
     "flow-repair/lib/claude_run.py": {
       "baseline": null,
       "candidate": [
-        "15a7f6a06f9fa045e12db886bf04d0b3aa71726eecebfe51273c7a5c231b7dc2",
+        "6c80cd90089270da0bbd529c085b6e99527f1ee9e4a4e7b4ba4471fda31f98ca",
         420
       ],
-      "source_commit": "345bc20df2a4a666302c405386f3d0d6f082f0a2",
-      "reason": "#2211 claude-run source fingerprint bound to what the review owns (lib/claude_run.py and its manifest); checksum rows derive from the same Make build."
+      "source_commit": "3992dc7b723afe84ba79fa4b9f29e219b1e33d5b",
+      "reason": "#2220: agy-run/claude-run warn, don't refuse, on an unmeasured CLI version or unknown rate_limit fields (lib/agy_run.py, lib/claude_run.py, agy command docs and their mirrors)"
     },
     "flow-repair/lib/copilot.py": {
       "baseline": null,
@@ -3169,11 +3169,11 @@
         420
       ],
       "candidate": [
-        "6aeff10bb14c1acbe343050be1ae0cdede6b93082cd2fb878f78b47e4e21f4f3",
+        "c410a3cb3685b1f7939b70b8a034915dc80abde69e03f5282a314d374b86ac04",
         420
       ],
-      "source_commit": "f8f3458cb131ccc76ab603647be412bf1838b76e",
-      "reason": "issue #2176 Pass 2 review fixes: distinct measured AGY ancestry provenance in flow-wave-registry.sh and flow-wave-mailbox.sh"
+      "source_commit": "fbfd4c0c9f1eea59043e08d76ad02393c3803b94",
+      "reason": "issue #2163: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} on origin/main 7d91b89b"
     },
     "flow-wave/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -3205,11 +3205,11 @@
         493
       ],
       "candidate": [
-        "7ac49ec6035b6c692b36eb084b5fa3fde78062837015c1f0a99c6fbb435b4259",
+        "782bd8ac5d62586a4a4df80e19f459bbf4e7f462b104928e92f51326fc9561d7",
         493
       ],
-      "source_commit": "f8f3458cb131ccc76ab603647be412bf1838b76e",
-      "reason": "issue #2176 Pass 2 review fixes: distinct measured AGY ancestry provenance in flow-wave-registry.sh and flow-wave-mailbox.sh"
+      "source_commit": "fbfd4c0c9f1eea59043e08d76ad02393c3803b94",
+      "reason": "issue #2163: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} on origin/main 7d91b89b"
     },
     "flow-wave/scripts/flow-worktree-claim.sh": {
       "baseline": [
@@ -3436,17 +3436,92 @@
       "source_commit": "0a049f86daac796385e95d46aee8e705014e0559",
       "reason": "CPP #2115: AGY session identity in flow helpers and AGY review/receipt instructions in flow/auto.md and flow/finish.md."
     },
+    "secrets-delete/PROVENANCE.md": {
+      "baseline": null,
+      "candidate": [
+        "b7041814cbb494d644d1f098edd610268155a8111a3e4063f5fdd66d1fc5968e",
+        420
+      ],
+      "source_commit": "f080f8435682c8f2c36fbb541fa5bb4c4b4a1193",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-delete/SKILL.md": {
+      "baseline": [
+        "7b07d6fa0f08166827aff30d5b24a95faed85f6c23138752b158639a7eaa2a5d",
+        420
+      ],
+      "candidate": [
+        "751be7a574632ee095c5f42f76f19b07ed5b15ef2d0f7e5ed752e6f6e2934161",
+        420
+      ],
+      "source_commit": "f080f8435682c8f2c36fbb541fa5bb4c4b4a1193",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-delete/scripts/SHA256SUMS": {
+      "baseline": null,
+      "candidate": [
+        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        420
+      ],
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-delete/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        493
+      ],
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-get/PROVENANCE.md": {
+      "baseline": null,
+      "candidate": [
+        "b7041814cbb494d644d1f098edd610268155a8111a3e4063f5fdd66d1fc5968e",
+        420
+      ],
+      "source_commit": "f080f8435682c8f2c36fbb541fa5bb4c4b4a1193",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
     "secrets-get/SKILL.md": {
       "baseline": [
         "6d2ff473e629fdc885f4ab6baf22d3e56dbc976a3dab2a0a23ae5654d79c139f",
         420
       ],
       "candidate": [
-        "1d0c120428eec05a8412efb23a933327e5e5a9f64501fad49ee5a7ca033c2d2e",
+        "3b8cee1733f5f5d80809034fd3f677389c6d790dcd6224b7f4d0fc03be72d9f5",
         420
       ],
-      "source_commit": "0a67995ac169a9cc021f4dfee4c1a59b90dab8c9",
-      "reason": "#1946 PR1 corrects public security/secrets capability and storage claims, including plaintext local storage and AWS-first auto selection. Claims-only input evolution; all runtime examples, historical members, pinned generator and parser are unchanged."
+      "source_commit": "f080f8435682c8f2c36fbb541fa5bb4c4b4a1193",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-get/scripts/SHA256SUMS": {
+      "baseline": null,
+      "candidate": [
+        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        420
+      ],
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-get/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        493
+      ],
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-help/PROVENANCE.md": {
+      "baseline": null,
+      "candidate": [
+        "b7041814cbb494d644d1f098edd610268155a8111a3e4063f5fdd66d1fc5968e",
+        420
+      ],
+      "source_commit": "f080f8435682c8f2c36fbb541fa5bb4c4b4a1193",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-help/SKILL.md": {
       "baseline": [
@@ -3454,11 +3529,302 @@
         420
       ],
       "candidate": [
-        "031f4d86bfda365fcd23cdaa96e5bb87e00cd3c8f599fd607368c3ceb01ab729",
+        "2e5e4d7ba790a864e7be74f4e9750e721348fad8f72f8de8d3ad2409661ffb56",
         420
       ],
-      "source_commit": "0a67995ac169a9cc021f4dfee4c1a59b90dab8c9",
-      "reason": "#1946 PR1 corrects public security/secrets capability and storage claims, including plaintext local storage and AWS-first auto selection. Claims-only input evolution; all runtime examples, historical members, pinned generator and parser are unchanged."
+      "source_commit": "f080f8435682c8f2c36fbb541fa5bb4c4b4a1193",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-help/scripts/SHA256SUMS": {
+      "baseline": null,
+      "candidate": [
+        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        420
+      ],
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-help/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        493
+      ],
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-list/PROVENANCE.md": {
+      "baseline": null,
+      "candidate": [
+        "b7041814cbb494d644d1f098edd610268155a8111a3e4063f5fdd66d1fc5968e",
+        420
+      ],
+      "source_commit": "f080f8435682c8f2c36fbb541fa5bb4c4b4a1193",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-list/SKILL.md": {
+      "baseline": [
+        "0ffcf5fcc46b3e93e98b26a68cefcf964baea90b5d717c9cadaaacd392be13a2",
+        420
+      ],
+      "candidate": [
+        "42574c62395c0583f05afb6075bd30ad8165c51d4490a99684d7ec6809c17644",
+        420
+      ],
+      "source_commit": "f080f8435682c8f2c36fbb541fa5bb4c4b4a1193",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-list/scripts/SHA256SUMS": {
+      "baseline": null,
+      "candidate": [
+        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        420
+      ],
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-list/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        493
+      ],
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-rotate/PROVENANCE.md": {
+      "baseline": null,
+      "candidate": [
+        "b7041814cbb494d644d1f098edd610268155a8111a3e4063f5fdd66d1fc5968e",
+        420
+      ],
+      "source_commit": "f080f8435682c8f2c36fbb541fa5bb4c4b4a1193",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-rotate/SKILL.md": {
+      "baseline": [
+        "a79e691be6fc6a4384cf8adc2e0e07df92912d01ea3187ff9f1a41396b22cb3e",
+        420
+      ],
+      "candidate": [
+        "4b0cd4cbb5a2bae2fe4116b6d3f68af0d0895585ff6ddb78da3a8470dcce58a7",
+        420
+      ],
+      "source_commit": "f080f8435682c8f2c36fbb541fa5bb4c4b4a1193",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-rotate/scripts/SHA256SUMS": {
+      "baseline": null,
+      "candidate": [
+        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        420
+      ],
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-rotate/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        493
+      ],
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-run/PROVENANCE.md": {
+      "baseline": null,
+      "candidate": [
+        "b7041814cbb494d644d1f098edd610268155a8111a3e4063f5fdd66d1fc5968e",
+        420
+      ],
+      "source_commit": "f080f8435682c8f2c36fbb541fa5bb4c4b4a1193",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-run/SKILL.md": {
+      "baseline": [
+        "843afef7b66539fd361fe7e6a6c3bfd73ef96b1bc71410e660be4326f336e014",
+        420
+      ],
+      "candidate": [
+        "5ede77a97d63f99f7d91722489b6e119d4c574158101016d493ecbe0bfe79f59",
+        420
+      ],
+      "source_commit": "f080f8435682c8f2c36fbb541fa5bb4c4b4a1193",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-run/scripts/SHA256SUMS": {
+      "baseline": null,
+      "candidate": [
+        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        420
+      ],
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-run/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        493
+      ],
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-set/PROVENANCE.md": {
+      "baseline": null,
+      "candidate": [
+        "b7041814cbb494d644d1f098edd610268155a8111a3e4063f5fdd66d1fc5968e",
+        420
+      ],
+      "source_commit": "f080f8435682c8f2c36fbb541fa5bb4c4b4a1193",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-set/SKILL.md": {
+      "baseline": [
+        "1e6f157b437baa16aa3a43bfd7014abc5331d1219c7d1c5e707fb8b5aa9ffd8b",
+        420
+      ],
+      "candidate": [
+        "4d6c2dc2138a60075974bec5339a3000fc9921a601ae4a75343e9ceb08269ea6",
+        420
+      ],
+      "source_commit": "f080f8435682c8f2c36fbb541fa5bb4c4b4a1193",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-set/scripts/SHA256SUMS": {
+      "baseline": null,
+      "candidate": [
+        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        420
+      ],
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-set/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        493
+      ],
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-ui/PROVENANCE.md": {
+      "baseline": null,
+      "candidate": [
+        "b7041814cbb494d644d1f098edd610268155a8111a3e4063f5fdd66d1fc5968e",
+        420
+      ],
+      "source_commit": "f080f8435682c8f2c36fbb541fa5bb4c4b4a1193",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-ui/SKILL.md": {
+      "baseline": [
+        "7752a1542f8a217ea02c400e900367f4542966d9905d89e750f35457e4f2f3cc",
+        420
+      ],
+      "candidate": [
+        "baa35da206aa3fc5c679fcdcbf71f896e7bd916e98ffc7d729b6272920a8518a",
+        420
+      ],
+      "source_commit": "f080f8435682c8f2c36fbb541fa5bb4c4b4a1193",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-ui/scripts/SHA256SUMS": {
+      "baseline": null,
+      "candidate": [
+        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        420
+      ],
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-ui/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        493
+      ],
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-validate/PROVENANCE.md": {
+      "baseline": null,
+      "candidate": [
+        "b7041814cbb494d644d1f098edd610268155a8111a3e4063f5fdd66d1fc5968e",
+        420
+      ],
+      "source_commit": "f080f8435682c8f2c36fbb541fa5bb4c4b4a1193",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-validate/SKILL.md": {
+      "baseline": [
+        "a72b89bb4c03f5c091534410c25372aba8fc55ab858ab4a4ff081bf62949bf7f",
+        420
+      ],
+      "candidate": [
+        "406371d0b298eb3a60229ce6b6c17becf09e96957ec5ae7e162a1521f92adf19",
+        420
+      ],
+      "source_commit": "f080f8435682c8f2c36fbb541fa5bb4c4b4a1193",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-validate/scripts/SHA256SUMS": {
+      "baseline": null,
+      "candidate": [
+        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        420
+      ],
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "secrets-validate/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        493
+      ],
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "security-quick/PROVENANCE.md": {
+      "baseline": null,
+      "candidate": [
+        "b7041814cbb494d644d1f098edd610268155a8111a3e4063f5fdd66d1fc5968e",
+        420
+      ],
+      "source_commit": "f080f8435682c8f2c36fbb541fa5bb4c4b4a1193",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "security-quick/SKILL.md": {
+      "baseline": [
+        "f94da2c703b61cb89f720fd611f04dceeb08ccc66e043ec53c68737ec54650cc",
+        420
+      ],
+      "candidate": [
+        "5b8d92d644917fa4b9f26a74dc2b8a312d7fe511db9f484d2c863d87da328498",
+        420
+      ],
+      "source_commit": "f080f8435682c8f2c36fbb541fa5bb4c4b4a1193",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "security-quick/scripts/SHA256SUMS": {
+      "baseline": null,
+      "candidate": [
+        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
+        420
+      ],
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
+    },
+    "security-quick/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
+        493
+      ],
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     }
   }
 }

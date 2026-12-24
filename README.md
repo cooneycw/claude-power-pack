@@ -292,8 +292,9 @@ commands with gateway model evidence, and host Codex wave-worker wake via
   refuses a group- or world-writable `TMPDIR` without the sticky bit, use a
   private `0700` directory or a sticky `/tmp`.
 - **Antigravity surfaces (`#2023`, `#2068`, `#2071`, `#2056`, `#1889`):**
-  `/agy:ask` and `/agy:code_review` (restricted to the measured version set in
-  `lib/agy_run.py`, see `agy-run.py status`, with forced
+  `/agy:ask` and `/agy:code_review` (any well-formed agy version runs; one
+  outside the measured set in `lib/agy_run.py` warns, #2220; see
+  `agy-run.py status`; with forced
   `AGY_CLI_DISABLE_AUTO_UPDATE=true`), declared-inventory command-skill
   packaging for Antigravity, and default-refusing native probe gating with
   verified ruling comments.

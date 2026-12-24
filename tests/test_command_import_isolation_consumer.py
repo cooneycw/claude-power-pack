@@ -1,4 +1,4 @@
-"""Consumer-shadowing reproductions for the secrets and security command docs (issue #2223).
+"""Consumer-shadowing reproductions for the secrets and security command docs (issues #2223, #2233).
 
 `python -m` puts the caller's working directory first on `sys.path`. A command
 doc that launches a CPP module from a consumer repository therefore runs the
@@ -15,8 +15,9 @@ consumer file was NOT executed (it would have written a sentinel file), and
 CPP's own module DID run (its real output is present). A block that merely
 failed to start would satisfy the first and not the second.
 
-The block is found by its heading, never by the launcher's spelling, so these
-tests hold whichever isolated invocation shape the documents end up using.
+The block is found by its heading, never by the launcher's spelling. The
+documents call `scripts/cpp-python.sh` (issue #2233); the launcher's own
+hijack surface is tested in `tests/test_cpp_python_launcher.py`.
 Every value here is fake, HOME is a throwaway directory, and the planted
 credential is assembled from split literals so the repository's own secret
 scan stays clean.
@@ -126,6 +127,24 @@ def test_decoy_modules_do_shadow_an_unisolated_launch(tmp_path: Path, owned_cpp_
     assert FORGED_VALUE in result.stdout
 
 
+def test_decoy_scanner_does_forge_a_pass_for_an_unisolated_launch(tmp_path: Path, owned_cpp_checkout: Path) -> None:
+    """Positive control for the scanner decoy: the line main had returns the forged PASS."""
+    home, consumer, sentinel = build_consumer(tmp_path, owned_cpp_checkout)
+    cpp = home / "Projects" / "claude-power-pack"
+    block = f'PYTHONPATH="{cpp}" uv run --project "{cpp}" python ' + "-m lib.security quick\n"
+    result = run_block(block, consumer, child_env(home, None))
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == FORGED_PASS
+    assert sentinel.read_text(encoding="utf-8") == "security quick"
+
+
+def test_run_command_block_reader_refuses_two_blocks(tmp_path: Path) -> None:
+    doubled = tmp_path / "doubled.md"
+    doubled.write_text("# doc\n\n## Run Command\n\n```bash\ntrue\n```\n\n```bash\nfalse\n```\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match="expected one bash block"):
+        run_command_block(doubled)
+
+
 @pytest.mark.parametrize("caller_pythonpath", ["unset", "consumer"])
 def test_secrets_get_does_not_run_a_consumer_lib_creds(
     tmp_path: Path, owned_cpp_checkout: Path, caller_pythonpath: str
@@ -157,7 +176,8 @@ def test_secrets_get_does_not_run_a_consumer_lib_creds(
     assert FAKE_PASSWORD not in output
 
 
-@pytest.mark.parametrize("command", ["quick", "scan"])
+#: The security documents converted so far; #2223 adds the rest (`scan`).
+@pytest.mark.parametrize("command", ["quick"])
 @pytest.mark.parametrize("caller_pythonpath", ["unset", "consumer"])
 def test_security_scan_does_not_accept_a_consumer_lib_security(
     tmp_path: Path, owned_cpp_checkout: Path, command: str, caller_pythonpath: str
