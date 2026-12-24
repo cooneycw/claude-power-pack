@@ -38,7 +38,16 @@ claude-run.py validate    --input PACKET
    dirty checkouts.
 4. **Observation** (`observation`): before/after fingerprints of the source
    checkout and snapshot; any change refuses. Cleanup never follows a swapped
-   workspace symlink. What the source fingerprint binds and what it releases
+   workspace symlink. The fingerprint reads safely (#2227): every checkout
+   path is opened one component at a time beneath the checkout root without
+   following links, so a symlinked or non-directory ancestor is recorded by
+   kind (and hashed as the link or file it is) and never traversed, and no
+   byte outside the checkout is read. A file is read only after it is proven
+   a regular file, so a FIFO, socket or device is recorded by type and mode
+   and never opened. A root ref (`ORIG_HEAD` and friends) that is not a
+   regular file refuses rather than block. Every field is length-framed, so two different file
+   sets cannot hash alike. The fingerprint is compared only within one run;
+   none is stored. What the source fingerprint binds and what it releases
    (#2211) is the whole claim this layer makes:
    - **Bound:** HEAD, and the branch it points through by name and by value;
      the index, status, tracked file/dir modes and bytes and untracked

@@ -731,31 +731,214 @@ def check_login(claude: str, env: dict[str, str], cwd: Path) -> dict[str, str | 
     return {"projects_dir": projects_dir}
 
 
-def _hash_path_entry(digest: Any, label: str, path: Path) -> None:
-    """Fingerprint a path's type, mode, and full bytes/link target; fail closed on OSError."""
-    digest.update(label.encode("utf-8", errors="surrogateescape") + b"\0")
+_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+_FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0)
+_READ_CHUNK = 1 << 20
+
+
+class _NotRegularFile(Exception):
+    """A path exists but is not a regular file (FIFO, socket, device, directory or link)."""
+
+
+def _frame(digest: Any, tag: bytes, value: bytes) -> None:
+    """Write ``tag`` and ``value``, each with an 8-byte length prefix (#2227).
+
+    Unframed fields let one file's bytes spell another entry's boundary, so two
+    different file sets could hash alike.
+    """
+    digest.update(len(tag).to_bytes(8, "big") + tag)
+    digest.update(len(value).to_bytes(8, "big") + value)
+
+
+def _rel_components(rel: str | bytes) -> list[bytes]:
+    raw = os.fsencode(rel)
+    parts = [part for part in raw.split(b"/") if part not in (b"", b".")]
+    if not parts or b".." in parts:
+        raise Refused("source checkout listed a non-canonical path")
+    return parts
+
+
+def _open_parent_beneath(root_fd: int, parts: list[bytes]) -> tuple[int | None, str, bytes]:
+    """Open each intermediate directory below ``root_fd`` without following links.
+
+    Returns ``(fd, outcome, name)``. On ``ok`` the fd is the directory holding the
+    final component ``name``. On ``ancestor-link`` or ``ancestor-notdir`` an
+    ancestor ``name`` is a symlink or a non-directory and the fd is ITS parent:
+    the walk stops there, so nothing beyond the checkout is ever reached. On
+    ``missing`` the fd is None. The caller closes a returned fd.
+    """
+    fd = os.dup(root_fd)
+    for part in parts[:-1]:
+        try:
+            nxt = os.open(part, _DIR_FLAGS, dir_fd=fd)
+        except FileNotFoundError:
+            os.close(fd)
+            return None, "missing", part
+        except OSError as exc:
+            if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                try:
+                    st = os.stat(part, dir_fd=fd, follow_symlinks=False)
+                except FileNotFoundError:
+                    os.close(fd)
+                    return None, "missing", part
+                except OSError:
+                    os.close(fd)
+                    raise Refused("source checkout contains an unreadable directory") from None
+                return fd, ("ancestor-link" if stat.S_ISLNK(st.st_mode) else "ancestor-notdir"), part
+            os.close(fd)
+            raise Refused("source checkout contains an unreadable directory") from None
+        os.close(fd)
+        fd = nxt
+    return fd, "ok", parts[-1]
+
+
+def _read_regular_at(
+    dir_fd: int, name: bytes, *, limit: int | None = None, prefix: int | None = None
+) -> bytes | None:
+    """Bytes of the regular file ``name`` in ``dir_fd``; None when absent.
+
+    The final component is opened with O_NOFOLLOW and O_NONBLOCK, and read only
+    after fstat proves a regular file, so a FIFO or device is never waited on.
+    Raises ``_NotRegularFile`` for anything else; ``limit`` refuses a larger
+    file, ``prefix`` returns at most that many bytes.
+    """
     try:
-        st = path.lstat()
+        fd = os.open(name, _FILE_FLAGS, dir_fd=dir_fd)
     except FileNotFoundError:
-        digest.update(b"MISSING\0")
+        return None
+    except OSError as exc:
+        if exc.errno in (errno.ELOOP, errno.ENXIO, errno.EISDIR, errno.ENOTDIR):
+            raise _NotRegularFile(os.fsdecode(name)) from None
+        raise Refused("source checkout contains an unreadable file") from None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise _NotRegularFile(os.fsdecode(name))
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            want = _READ_CHUNK if prefix is None else min(_READ_CHUNK, prefix - total)
+            if want <= 0:
+                break
+            chunk = os.read(fd, want)
+            if not chunk:
+                break
+            total += len(chunk)
+            if limit is not None and total > limit:
+                raise Refused(f"source checkout file is larger than {limit} bytes")
+            chunks.append(chunk)
+        return b"".join(chunks)
+    except OSError:
+        raise Refused("source checkout contains an unreadable file") from None
+    finally:
+        os.close(fd)
+
+
+def _read_regular_beneath(root_fd: int, rel: str | bytes, *, limit: int | None = None) -> bytes | None:
+    """Like ``_read_regular_at`` for a relative path, with no ancestor followed.
+
+    A symlinked or non-directory ancestor raises ``_NotRegularFile``; an absent
+    ancestor reads as None.
+    """
+    fd, outcome, name = _open_parent_beneath(root_fd, _rel_components(rel))
+    if fd is None:
+        return None
+    try:
+        if outcome != "ok":
+            raise _NotRegularFile(f"{outcome}: {os.fsdecode(name)}")
+        return _read_regular_at(fd, name, limit=limit)
+    finally:
+        os.close(fd)
+
+
+def _hash_entry_at(digest: Any, dir_fd: int, name: bytes) -> None:
+    """Hash one entry's type, mode and bytes or link target; never follow, never block."""
+    try:
+        st = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        _frame(digest, b"MISSING", b"")
         return
     except OSError:
         raise Refused("source checkout contains unreadable file or metadata") from None
-    digest.update(f"{st.st_mode}\0".encode())
+    _frame(digest, b"MODE", str(st.st_mode).encode())
     if stat.S_ISLNK(st.st_mode):
         try:
-            digest.update(b"L" + os.fsencode(os.readlink(path)) + b"\0")
+            _frame(digest, b"LINK", os.fsencode(os.readlink(name, dir_fd=dir_fd)))
         except OSError:
             raise Refused("source checkout contains unreadable symlink") from None
     elif stat.S_ISREG(st.st_mode):
         try:
-            digest.update(b"F" + path.read_bytes() + b"\0")
+            fd = os.open(name, _FILE_FLAGS, dir_fd=dir_fd)
         except OSError:
             raise Refused("source checkout contains unreadable file") from None
+        try:
+            fst = os.fstat(fd)
+            if not stat.S_ISREG(fst.st_mode) or (fst.st_dev, fst.st_ino) != (st.st_dev, st.st_ino):
+                raise Refused("source checkout file was replaced while it was read")
+            chunks: list[bytes] = []
+            while True:
+                chunk = os.read(fd, _READ_CHUNK)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+            _frame(digest, b"FILE", b"".join(chunks))
+        except OSError:
+            raise Refused("source checkout contains unreadable file") from None
+        finally:
+            os.close(fd)
     elif stat.S_ISDIR(st.st_mode):
-        digest.update(b"D\0")
+        _frame(digest, b"DIR", b"")
     else:
-        digest.update(b"O\0")
+        _frame(digest, b"OTHER", b"")  # FIFO, socket or device: type and mode only, never opened
+
+
+def _hash_entry_beneath(digest: Any, label: str, root_fd: int, rel: str | bytes) -> None:
+    """Fingerprint ``rel`` under ``root_fd`` without following any component (#2227).
+
+    A symlinked or non-directory ancestor is recorded by kind and then hashed as
+    the entry it is (its link target, or the file that replaced a directory),
+    and the walk stops there: no byte outside the checkout reaches the digest.
+    """
+    _frame(digest, b"ENTRY", label.encode("utf-8", errors="surrogateescape"))
+    fd, outcome, name = _open_parent_beneath(root_fd, _rel_components(rel))
+    if fd is None:
+        _frame(digest, b"MISSING", b"")
+        return
+    try:
+        if outcome != "ok":
+            _frame(digest, outcome.upper().encode(), name)
+        _hash_entry_at(digest, fd, name)
+    finally:
+        os.close(fd)
+
+
+def _open_dir(path: Path) -> int | None:
+    """Open a directory the run trusts by location (a git dir, the checkout root)."""
+    try:
+        return os.open(path, os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_CLOEXEC", 0))
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        if exc.errno == errno.ENOTDIR:
+            return None
+        raise Refused("source checkout contains unreadable directory or git metadata") from None
+
+
+def _hash_path_entry(digest: Any, label: str, path: Path) -> None:
+    """Fingerprint a path's type, mode, and full bytes/link target; fail closed on OSError.
+
+    The final component is never followed and never blocks (#2227); its parent
+    is a location this run already trusts (found by a non-following walk, or
+    named by git).
+    """
+    _frame(digest, b"ENTRY", label.encode("utf-8", errors="surrogateescape"))
+    fd = _open_dir(path.parent)
+    if fd is None:
+        _frame(digest, b"MISSING", b"")
+        return
+    try:
+        _hash_entry_at(digest, fd, os.fsencode(path.name))
+    finally:
+        os.close(fd)
 
 
 def _walk_fail_closed(_err: OSError) -> None:
@@ -894,7 +1077,8 @@ def _bind_worktree_steering(digest: Any, common_dir: Path) -> None:
             ok = False
             if stat.S_ISREG(st.st_mode):
                 # git trims only trailing line terminators from commondir
-                target = Path(os.fsdecode(pointer.read_bytes().rstrip(b"\r\n")))
+                raw = _read_git_file(pointer, f"worktrees/{name}/commondir")
+                target = Path(os.fsdecode(raw.rstrip(b"\r\n")))
                 if not target.is_absolute():
                     target = entry / target
                 try:
@@ -916,6 +1100,24 @@ def _bind_worktree_steering(digest: Any, common_dir: Path) -> None:
         for state in _COMMAND_STATE_DIRS:
             if os.path.lexists(entry / state):
                 _hash_git_tree(digest, f"WT_{state}:{name}", entry / state, lambda _rel: False)
+
+
+def _read_git_file(path: Path, what: str) -> bytes:
+    """Raw bytes of a git-dir file; ``<absent>`` when missing (#2227).
+
+    Never blocks: a FIFO, socket, device or symlink planted where git keeps a
+    plain file refuses instead of hanging or being followed.
+    """
+    fd = _open_dir(path.parent)
+    if fd is None:
+        return b"<absent>"
+    try:
+        value = _read_regular_at(fd, os.fsencode(path.name), limit=1 << 20)
+    except _NotRegularFile:
+        raise Refused(f"the source checkout's {what} is not a regular file") from None
+    finally:
+        os.close(fd)
+    return b"<absent>" if value is None else value
 
 
 def _root_refs_digest(root: Path) -> str:
@@ -946,15 +1148,10 @@ def _root_refs_digest(root: Path) -> str:
     for name in _ROOT_REFS:
         if not reftable:
             path = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-path", name).removesuffix("\n"))
-            try:
-                value = path.read_bytes()
-            except FileNotFoundError:
-                value = b"<absent>"
-            except OSError:
-                raise Refused("cannot read the source checkout's root refs") from None
+            value = _read_git_file(path, f"root ref {name}")
         else:
             value = reftable_roots.get(name.encode(), b"<absent>")
-        digest.update(name.encode() + b"=" + value + b"\0")
+        _frame(digest, name.encode(), value)
     return digest.hexdigest()
 
 
@@ -1080,6 +1277,19 @@ def _ignored_rel_paths(root: Path, rel_paths: list[str]) -> set[str]:
     return {os.fsdecode(p).rstrip("/") for p in proc.stdout.split(b"\0") if p}
 
 
+def _probe_head(git_dir: Path) -> bool:
+    """True when ``git_dir/HEAD`` is a readable regular file; never follows or blocks."""
+    fd = _open_dir(git_dir)
+    if fd is None:
+        return False
+    try:
+        return _read_regular_at(fd, b"HEAD", prefix=1) is not None
+    except _NotRegularFile:
+        return False
+    finally:
+        os.close(fd)
+
+
 def _is_nested_git_repo(directory: Path) -> bool:
     """Return True only when directory is a verified nested Git repo boundary."""
     git_entry = directory / ".git"
@@ -1097,26 +1307,21 @@ def _is_nested_git_repo(directory: Path) -> bool:
         return False
 
     if stat.S_ISDIR(st.st_mode):
-        head_path = git_entry / "HEAD"
-        try:
-            head_st = os.lstat(head_path)
-            if stat.S_ISREG(head_st.st_mode):
-                with head_path.open("rb") as fh:
-                    fh.read(1)
-        except FileNotFoundError:
-            return False
-        except OSError as exc:
-            if exc.errno == errno.ENOTDIR:
-                return False
-            raise Refused("source checkout contains unreadable git metadata") from None
-        if not stat.S_ISREG(head_st.st_mode):
+        if not _probe_head(git_entry):
             return False
     elif stat.S_ISREG(st.st_mode):
+        parent_fd = _open_dir(directory)
+        if parent_fd is None:
+            return False
         try:
-            with git_entry.open("rb") as fh:
-                raw = fh.read(4097)
-        except OSError:
-            raise Refused("source checkout contains unreadable git metadata") from None
+            raw_or_none = _read_regular_at(parent_fd, b".git", prefix=4097)
+        except _NotRegularFile:
+            return False
+        finally:
+            os.close(parent_fd)
+        if raw_or_none is None:
+            return False
+        raw = raw_or_none
         if len(raw) > 4096 or not raw.startswith(b"gitdir: "):
             return False
         lines = raw.splitlines()
@@ -1142,19 +1347,7 @@ def _is_nested_git_repo(directory: Path) -> bool:
             raise Refused("source checkout contains unreadable git metadata") from None
         if not stat.S_ISDIR(target_st.st_mode):
             return False
-        head_path = target_path / "HEAD"
-        try:
-            head_st = os.lstat(head_path)
-            if stat.S_ISREG(head_st.st_mode):
-                with head_path.open("rb") as fh:
-                    fh.read(1)
-        except FileNotFoundError:
-            return False
-        except OSError as exc:
-            if exc.errno == errno.ENOTDIR:
-                return False
-            raise Refused("source checkout contains unreadable git metadata") from None
-        if not stat.S_ISREG(head_st.st_mode):
+        if not _probe_head(target_path):
             return False
     else:
         return False
@@ -1197,6 +1390,11 @@ def _non_ignored_worktree_dirs(root: Path) -> list[str]:
             if rel in ignored:
                 continue
             full = base / dname
+            if full.is_symlink():
+                # Recorded (as a link) and never entered or probed: a link to a
+                # directory elsewhere is not part of this checkout (#2227).
+                kept.append(rel)
+                continue
             if _is_nested_git_repo(full):
                 continue
             next_dirs.append(dname)
@@ -1222,24 +1420,32 @@ def source_fingerprint(root: Path) -> dict[str, Any]:
     status = _git_bytes(root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 
     tracked_digest = hashlib.sha256()
-    _hash_path_entry(tracked_digest, "DIR:.", root)
-    _hash_path_entry(tracked_digest, "GIT_ENTRY:.git", root / ".git")
-    for rel_b in _git_bytes(root, "ls-files", "-z").split(b"\0"):
-        if not rel_b:
-            continue
-        rel = os.fsdecode(rel_b)
-        _hash_path_entry(tracked_digest, f"TRACKED:{rel}", root / rel)
-
     untracked_digest = hashlib.sha256()
-    for rel_b in _git_bytes(root, "ls-files", "--others", "--exclude-standard", "-z").split(b"\0"):
-        if not rel_b:
-            continue
-        rel = os.fsdecode(rel_b)
-        _hash_path_entry(untracked_digest, f"UNTRACKED:{rel}", root / rel)
-
     dir_digest = hashlib.sha256()
-    for rel_dir in _non_ignored_worktree_dirs(root):
-        _hash_path_entry(dir_digest, f"DIR:{rel_dir}", root / rel_dir)
+    _hash_path_entry(tracked_digest, "DIR:.", root)
+    root_fd = _open_dir(root)
+    if root_fd is None:
+        raise Refused("the source checkout disappeared while it was fingerprinted")
+    try:
+        # Every checkout path is opened beneath the root, one component at a
+        # time, so a symlinked ancestor never leads outside it (#2227).
+        _hash_entry_beneath(tracked_digest, "GIT_ENTRY:.git", root_fd, ".git")
+        for rel_b in _git_bytes(root, "ls-files", "-z").split(b"\0"):
+            if not rel_b:
+                continue
+            rel = os.fsdecode(rel_b)
+            _hash_entry_beneath(tracked_digest, f"TRACKED:{rel}", root_fd, rel_b)
+
+        for rel_b in _git_bytes(root, "ls-files", "--others", "--exclude-standard", "-z").split(b"\0"):
+            if not rel_b:
+                continue
+            rel = os.fsdecode(rel_b)
+            _hash_entry_beneath(untracked_digest, f"UNTRACKED:{rel}", root_fd, rel_b)
+
+        for rel_dir in _non_ignored_worktree_dirs(root):
+            _hash_entry_beneath(dir_digest, f"DIR:{rel_dir}", root_fd, rel_dir)
+    finally:
+        os.close(root_fd)
 
     git_dir, common_dir = _git_dirs(root)
     own_branch = head_ref[len("refs/heads/"):] if head_ref.startswith("refs/heads/") else None

@@ -147,3 +147,155 @@ def test_fifo_at_orig_head_refuses_within_deadline(tmp_path: Path) -> None:
         pytest.fail(f"source_fingerprint blocked on a FIFO at ORIG_HEAD for {DEADLINE}s")
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout.startswith("REFUSED"), proc.stdout
+
+
+def test_directory_replaced_by_file_is_hashed_not_raised(tmp_path: Path) -> None:
+    root = _new_repo(tmp_path / "repo", {"pkg/file.txt": b"tracked\n"})
+    before = claude_run.source_fingerprint(root)
+    shutil.rmtree(root / "pkg")
+    (root / "pkg").write_bytes(b"a file where the directory was\n")
+    # Precondition: the tracked path's parent is now a regular file.
+    assert (root / "pkg").is_file()
+    assert _git(root, "ls-files") == "pkg/file.txt"
+
+    after = claude_run.source_fingerprint(root)
+    assert after["tracked"] != before["tracked"]
+    (root / "pkg").write_bytes(b"different replacement bytes\n")
+    assert claude_run.source_fingerprint(root)["tracked"] != after["tracked"], (
+        "the file that replaced the directory is part of the fingerprint"
+    )
+
+
+def test_directory_symlink_is_recorded_not_probed(tmp_path: Path) -> None:
+    root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "x.txt").write_bytes(b"x\n")
+    (root / "linked").symlink_to(outside, target_is_directory=True)
+    # Precondition: os.walk lists the link as a directory entry of the root.
+    assert "linked" in next(os.walk(root))[1]
+    first = claude_run.source_fingerprint(root)
+
+    # Turning the OUTSIDE directory into a repository must not reach the digest.
+    _new_repo(outside, {"y.txt": b"y\n"})
+    assert (outside / ".git").is_dir()
+    second = claude_run.source_fingerprint(root)
+    assert second["dirs"] == first["dirs"], "the directory walk probed through a symlink"
+    assert second["untracked"] == first["untracked"]
+
+
+def test_tracked_symlink_and_special_files_hash_without_following(tmp_path: Path) -> None:
+    root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
+    target = tmp_path / "target.txt"
+    target.write_bytes(b"one\n")
+    (root / "link").symlink_to(target)
+    _git(root, "add", "link")
+    _git(root, "commit", "-qm", "link")
+    first = claude_run.source_fingerprint(root)
+    target.write_bytes(b"two, longer\n")
+    assert claude_run.source_fingerprint(root)["tracked"] == first["tracked"]
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs os.mkfifo")
+def test_untracked_fifo_is_recorded_without_blocking(tmp_path: Path) -> None:
+    root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
+    os.mkfifo(root / "pipe")
+    assert (root / "pipe").is_fifo()  # precondition
+    probe = textwrap.dedent(
+        """
+        import sys
+        from pathlib import Path
+        sys.path.insert(0, sys.argv[1])
+        from lib import claude_run
+        claude_run.source_fingerprint(Path(sys.argv[2]))
+        print("FINGERPRINTED")
+        """
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", probe, str(ROOT), str(root)],
+        capture_output=True, text=True, timeout=DEADLINE,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == "FINGERPRINTED"
+
+
+# --- the helpers themselves -------------------------------------------------
+
+
+@pytest.fixture
+def tree(tmp_path: Path):
+    root = tmp_path / "root"
+    (root / "pkg").mkdir(parents=True)
+    (root / "pkg" / "data.txt").write_bytes(b"inside\n")
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    yield root, fd
+    os.close(fd)
+
+
+def _entry_digest(root_fd: int, rel: str) -> str:
+    import hashlib
+
+    digest = hashlib.sha256()
+    claude_run._hash_entry_beneath(digest, "L", root_fd, rel)
+    return digest.hexdigest()
+
+
+def test_read_regular_beneath_reads_and_reports_absence(tree) -> None:
+    _root, fd = tree
+    assert claude_run._read_regular_beneath(fd, "pkg/data.txt") == b"inside\n"
+    assert claude_run._read_regular_beneath(fd, "pkg/nope") is None
+    assert claude_run._read_regular_beneath(fd, "nope/data.txt") is None
+
+
+def test_read_regular_beneath_refuses_a_symlinked_ancestor(tree, tmp_path: Path) -> None:
+    root, fd = tree
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "data.txt").write_bytes(b"outside\n")
+    os.rename(root / "pkg", root / "pkg.real")
+    (root / "pkg").symlink_to(outside, target_is_directory=True)
+    assert (root / "pkg" / "data.txt").read_bytes() == b"outside\n"  # precondition
+    with pytest.raises(claude_run._NotRegularFile, match="ancestor-link"):
+        claude_run._read_regular_beneath(fd, "pkg/data.txt")
+    first = _entry_digest(fd, "pkg/data.txt")
+    (outside / "data.txt").write_bytes(b"outside, changed\n")
+    assert _entry_digest(fd, "pkg/data.txt") == first
+
+
+def test_read_regular_beneath_refuses_a_final_symlink(tree, tmp_path: Path) -> None:
+    root, fd = tree
+    (root / "link").symlink_to(root / "pkg" / "data.txt")
+    with pytest.raises(claude_run._NotRegularFile):
+        claude_run._read_regular_beneath(fd, "link")
+
+
+def test_read_regular_limit_and_prefix(tree) -> None:
+    _root, fd = tree
+    with pytest.raises(claude_run.Refused, match="larger than"):
+        claude_run._read_regular_beneath(fd, "pkg/data.txt", limit=3)
+    pkg = os.open("pkg", os.O_RDONLY | os.O_DIRECTORY, dir_fd=fd)
+    try:
+        assert claude_run._read_regular_at(pkg, b"data.txt", prefix=2) == b"in"
+    finally:
+        os.close(pkg)
+
+
+def test_non_canonical_paths_refuse(tree) -> None:
+    _root, fd = tree
+    for rel in ("../x", "pkg/../../x", ""):
+        with pytest.raises(claude_run.Refused):
+            claude_run._read_regular_beneath(fd, rel)
+
+
+def test_frame_length_prefix_separates_boundaries() -> None:
+    import hashlib
+
+    def stream(entries: list[tuple[bytes, bytes]]) -> str:
+        digest = hashlib.sha256()
+        for label, value in entries:
+            claude_run._frame(digest, b"ENTRY", label)
+            claude_run._frame(digest, b"FILE", value)
+        return digest.hexdigest()
+
+    assert stream([(b"ab", b"")]) != stream([(b"a", b"b")])
+    assert stream([(b"a", b"x"), (b"b", b"y")]) != stream([(b"a", b"x" + b"\0" * 9 + b"b")])
