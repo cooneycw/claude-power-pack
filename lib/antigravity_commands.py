@@ -1819,12 +1819,7 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
     (
         '    if [ "$VERIFY_ENABLED" -eq 1 ]; then\n'
         '        echo "Capturing pre-deploy baseline..."\n'
-        '        PYTHONPATH="$CPP_DIR:$PYTHONPATH" env -u UV_PROJECT_ENVIRONMENT '
-        '"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-}" '
-        '"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT=${UV_PROJECT_ENVIRONMENT+x}" '
-        '"CPP_RUNNER_TARGET_PATH=${PATH-}" "CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}" '
-        'uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" '
-        "python -m lib.cicd verify --baseline --summary\n"
+        '        "$CPP_DIR/scripts/cpp-python.sh" --uv-python 3.11 -m lib.cicd verify --baseline --summary\n'
         "    fi\n\n"
         '    echo "Running: make deploy"\n'
         "    make deploy\n"
@@ -1832,12 +1827,7 @@ _FLOW_AUTO_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         '    VERDICT="none"\n'
         '    if [ "$VERIFY_ENABLED" -eq 1 ]; then\n'
         '        echo "Running deploy verification..."\n'
-        '        PYTHONPATH="$CPP_DIR:$PYTHONPATH" env -u UV_PROJECT_ENVIRONMENT '
-        '"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-}" '
-        '"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT=${UV_PROJECT_ENVIRONMENT+x}" '
-        '"CPP_RUNNER_TARGET_PATH=${PATH-}" "CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}" '
-        'uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" '
-        "python -m lib.cicd verify\n"
+        '        "$CPP_DIR/scripts/cpp-python.sh" --uv-python 3.11 -m lib.cicd verify\n'
         "        VERIFY_EXIT=$?\n"
         '        VERDICT=$( [ "$VERIFY_EXIT" -eq 1 ] && echo "rollback" || echo "proceed/review" )\n'
         '        if [ "$VERIFY_EXIT" -eq 1 ]; then\n'
@@ -2111,8 +2101,7 @@ _FLOW_FINISH_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
     ),
     (
         "```bash\n"
-        'PYTHONPATH="$CPP_DIR:$PYTHONPATH" uv run --project "$CPP_DIR" '
-        "python -m lib.cicd flow-host --path /path/to/worktree\n"
+        '"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd flow-host --path /path/to/worktree\n'
         "```",
         "```bash\n"
         f"{_flow_enter_wt(0)}\n"
@@ -2159,8 +2148,7 @@ _FLOW_FINISH_AGY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
         "done\n"
         '[ -n "$CPP_DIR" ] || { echo "STOP: no scanner in ~/Projects/claude-power-pack, '
         '/opt/claude-power-pack, ~/.claude-power-pack" >&2; exit 1; }\n'
-        'GATE_OUT=$(PYTHONPATH="$CPP_DIR:$PYTHONPATH" uv run --project "$CPP_DIR" '
-        "python -m lib.security gate flow_finish 2>&1); GATE_EXIT=$?\n"
+        'GATE_OUT=$("$CPP_DIR/scripts/cpp-python.sh" -m lib.security gate flow_finish 2>&1); GATE_EXIT=$?\n'
         "printf '%s\\n' \"$GATE_OUT\"\n"
         '[ "$GATE_EXIT" -eq 0 ] && grep -q \'^SECURITY_GATE: flow_finish PASS\' <<<"$GATE_OUT" '
         '|| { echo "STOP: scan did not pass (exit $GATE_EXIT)" >&2; exit 1; }\n'

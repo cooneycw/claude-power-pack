@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -34,11 +35,24 @@ OPT = "opt"  # `cpp_at=OPT` puts the checkout at the fixture-owned /opt stand-in
 
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 
+#: One line per call, whatever the arguments hold: the launcher hands uv a multi-line shim.
 UV_STUB = """#!/usr/bin/env bash
-printf '%s\\n' "$*" >> "$STUB_LOG"
+ARGS="$*"
+printf '%s\\n' "${ARGS//$'\\n'/ }" >> "$STUB_LOG"
 [ -n "${STUB_GATE_VERDICT:-}" ] && echo "SECURITY_GATE: flow_finish $STUB_GATE_VERDICT (stub)"
 exit "${STUB_GATE_EXIT:-0}"
 """
+
+
+def launcher_root(checkout: Path) -> None:
+    """Make a fixture checkout one the block's launcher accepts (#2208): the real
+    scripts/cpp-python.sh, and the markers by which it recognises a CPP root."""
+    (checkout / "scripts").mkdir()
+    shutil.copy2(REPO / "scripts" / "cpp-python.sh", checkout / "scripts" / "cpp-python.sh")
+    (checkout / "lib" / "cicd").mkdir(parents=True, exist_ok=True)
+    (checkout / "lib" / "cicd" / "__init__.py").write_text("", encoding="utf-8")
+    (checkout / "CLAUDE.md").write_text("# fixture checkout\n", encoding="utf-8")
+    (checkout / "pyproject.toml").write_text('[project]\nname = "claude-power-pack"\nversion = "0"\n', encoding="utf-8")
 
 
 def _section() -> str:
@@ -63,6 +77,7 @@ def _run(tmp_path: Path, *, cpp_at: str | None, gate_exit: int = 0, verdict: str
         checkout = fixture_opt if cpp_at == OPT else home / cpp_at
         (checkout / "lib" / "security").mkdir(parents=True)
         (checkout / "lib" / "security" / "__init__.py").write_text("", encoding="utf-8")
+        launcher_root(checkout)
     else:
         for place in (home / LOCATIONS[0], fixture_opt, home / LOCATIONS[1]):
             assert not place.exists(), "negative-fixture precondition: no checkout at any place the block looks"
@@ -138,3 +153,17 @@ def test_the_block_looks_in_the_three_known_places_and_the_harness_owns_opt() ->
     raw = [b for b in found if "lib.security gate flow_finish" in b]
     assert len(raw) == 1 and raw[0].count(LOOP) == 1
     assert "/opt/claude-power-pack;" not in _block() and '"$FIXTURE_OPT"' in _block()
+
+
+def test_a_checkout_without_the_launcher_is_a_gate_failure_never_a_pass(tmp_path: Path, monkeypatch) -> None:
+    """#2208: discovery selects a checkout by lib/security, so an OLDER checkout with no
+    scripts/cpp-python.sh can be selected. The block then cannot start the scan (exit 127);
+    that must stop the finish, never read as a pass or a skip."""
+    monkeypatch.setattr(sys.modules[__name__], "launcher_root", lambda checkout: None)
+    ran, calls = _run(tmp_path, cpp_at=LOCATIONS[0])
+    checkout = tmp_path / "home" / LOCATIONS[0]
+    assert (checkout / "lib" / "security" / "__init__.py").is_file(), "precondition: the checkout is discovered"
+    assert not (checkout / "scripts" / "cpp-python.sh").exists(), "precondition: it has no launcher"
+    assert ran.returncode == 1, ran.stdout + ran.stderr
+    assert "STOP: scan did not pass (exit 127)" in ran.stderr, ran.stderr
+    assert "REACHED-THE-NEXT-STEP" not in ran.stdout and calls == []

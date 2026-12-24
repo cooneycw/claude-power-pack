@@ -1,0 +1,110 @@
+{
+  "branch": "issue-2208-security-flow-commands-finish-deploy-check-fallbac",
+  "counts": {
+    "accepted": 16,
+    "deferred": 14,
+    "rejected": 0
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 0,
+      "edge-case": 1,
+      "plan-bookkeeping": 2,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 8,
+      "unstated": 0
+    },
+    "report_record": 79,
+    "scope": "selected_report"
+  },
+  "extra_passes_reason": "pass 2 fixes changed the handoff inventory, the parity helper and the document scan, and added the absent-launcher tests the orchestrator asked for; the last pass had to read the exact final patch",
+  "head": "8131844be466ed491d62f9e99148ec0b3de55565",
+  "implementer": "claude/claude-fable-5-2",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-fable-5-2"
+    ],
+    "runtime": "claude",
+    "session_id": "f8d8a7a0-bd75-4eae-90e7-cadc3508395d",
+    "sources": [
+      {
+        "bytes": 11521770,
+        "path": "-home-user-Projects/f8d8a7a0-bd75-4eae-90e7-cadc3508395d.jsonl",
+        "sha256": "b9ad58bc09337b657524cfadca9f57a1af49532e09292549053e15d48245496a"
+      }
+    ],
+    "transcript": "-home-user-Projects/f8d8a7a0-bd75-4eae-90e7-cadc3508395d.jsonl"
+  },
+  "issue": "2208",
+  "local_credentials": "absent",
+  "network": "unverified",
+  "passes": 3,
+  "recorded_at": "2026-12-24T21:35:25Z",
+  "red_cases": {
+    "already_covered": 21,
+    "proposed": 23
+  },
+  "required_review_skip_reason": "the Codex reviewer on this host reads the diff only and its network state is unverified; a full-repository, network-probed review is not available here",
+  "reviewed_artifact": {
+    "base_sha": "518f93ffddd80c0c4b59ceb1afd8a3b371bfbb66",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "518f93ffddd80c0c4b59ceb1afd8a3b371bfbb66",
+    "method": "captured-patch",
+    "patch_sha256": "2fbfbaa2b4024524585b6d13539921d4604939d715853324ffaf5af74083d707",
+    "report_record": 79,
+    "review_delta": false,
+    "target_head": "8131844be466ed491d62f9e99148ec0b3de55565",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "b0bbec33e50c325631256dc2dd41408fc0aae52feb68f24a4a6cf2863541af82",
+        "head": "8131844be466ed491d62f9e99148ec0b3de55565",
+        "paths": 6780,
+        "tree": "befde20c2cf90375be9e4521658cf70bf4ba1806"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "b0bbec33e50c325631256dc2dd41408fc0aae52feb68f24a4a6cf2863541af82",
+        "head": "8131844be466ed491d62f9e99148ec0b3de55565",
+        "paths": 6780,
+        "tree": "befde20c2cf90375be9e4521658cf70bf4ba1806"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "981b1edfa81e3600d68dc6268c0b3679ca775155be2cf304771c2f82070e298a",
+        "network": "unverified",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "diff-only"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.MdOBFb",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/24/rollout-2026-12-24T16-29-33-01a2a9f5-908f-71e3-a9fa-c8c7c595fe9c.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 16377,
+        "path": "codex-review-stream.MdOBFb",
+        "sha256": "981b1edfa81e3600d68dc6268c0b3679ca775155be2cf304771c2f82070e298a"
+      },
+      {
+        "bytes": 903266,
+        "path": "2026/12/24/rollout-2026-12-24T16-29-33-01a2a9f5-908f-71e3-a9fa-c8c7c595fe9c.jsonl",
+        "sha256": "5eaf83acfe3522dfa4b9778b63fe27a3f8962dc6f48a22e5ce38f2cf2e67c98d"
+      }
+    ],
+    "thread_id": "01a2a9f5-908f-71e3-a9fa-c8c7c595fe9c"
+  },
+  "schema": 5,
+  "scope": "diff-only",
+  "status": "ran"
+}

@@ -1,6 +1,6 @@
 ---
 description: Diagnose flow workflow setup and environment
-allowed-tools: Bash(~/.claude/scripts/flow-preflight.sh:*), Bash(git:*), Bash(gh:*), Bash(command:*), Bash(test:*), Bash(ls:*), Bash(readlink:*), Bash(grep:*), Bash(make:*), Bash(python3:*), Bash(PYTHONPATH=*), Read
+allowed-tools: Bash(~/.claude/scripts/flow-preflight.sh:*), Bash(git:*), Bash(gh:*), Bash(command:*), Bash(test:*), Bash(ls:*), Bash(readlink:*), Bash(grep:*), Bash(make:*), Bash(python3:*), Bash(PYTHONPATH=*), Bash("$CPP_DIR/scripts/cpp-python.sh":*), Read
 ---
 
 # Flow: Doctor - Diagnose Workflow Environment
@@ -83,11 +83,11 @@ for dir in ~/Projects/claude-power-pack /opt/claude-power-pack ~/.claude-power-p
   if [ -d "$dir/lib/cicd" ]; then CPP_DIR="$dir"; break; fi
 done
 
-# Invoke lib.cicd via uv so its deps (pydantic) resolve under a pinned >= 3.11
-# interpreter; PYTHONPATH points at CPP_DIR (parent of lib/) so `-m lib.cicd`
-# resolves from any project cwd. Bare python3 crashes in a venv-less tree (#430).
+# Invoke lib.cicd through CPP's launcher: uv resolves its deps (pydantic) under a
+# pinned >= 3.11 interpreter, from any project cwd, with the import path isolated.
+# Bare python3 crashes in a venv-less tree (#430).
 if [ -n "$CPP_DIR" ] && [ ! -f "Makefile" ] && command -v uv >/dev/null 2>&1; then
-  DETECTED=$(PYTHONPATH="$CPP_DIR:$PYTHONPATH" uv run --project "$CPP_DIR" python -c "
+  DETECTED=$("$CPP_DIR/scripts/cpp-python.sh" -c "
 from lib.cicd.detector import detect_framework
 info = detect_framework('.')
 print(f'{info.framework.value}:{info.package_manager.value}')
@@ -275,11 +275,11 @@ If `CPP_DIR` is found, run these checks:
 # 1. cicd.yml config file
 [ -f ".claude/cicd.yml" ] && echo "PASS cicd.yml" || echo "MISSING cicd.yml"
 
-# 2. Framework detection (via uv so deps resolve; PYTHONPATH=CPP_DIR, see #430)
-PYTHONPATH="$CPP_DIR:$PYTHONPATH" uv run --project "$CPP_DIR" python -m lib.cicd detect --quiet 2>/dev/null
+# 2. Framework detection (through CPP's launcher, see #430)
+"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd detect --quiet 2>/dev/null
 
 # 3. Makefile completeness (uses lib/cicd check)
-PYTHONPATH="$CPP_DIR:$PYTHONPATH" env "CPP_RUNNER_TARGET_PATH=${PATH-}" "CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}" uv run --project "$CPP_DIR" python -m lib.cicd check --summary 2>/dev/null
+"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd check --summary 2>/dev/null
 
 # 4. Health check configuration
 grep -q "endpoints:" .claude/cicd.yml 2>/dev/null && echo "PASS health endpoints" || echo "MISSING health endpoints"
@@ -304,7 +304,7 @@ create an environment during diagnosis. An absent environment reports unknown.
 <!-- CPP_DOCTOR_CI_BEGIN -->
 ```bash
 if [ -x "$CPP_DIR/.venv/bin/python" ]; then
-  CPP_DOCTOR_CI_REPORT=$(PYTHONPATH="$CPP_DIR" "$CPP_DIR/.venv/bin/python" -P -B -m lib.cicd doctor-ci --path "$PWD")
+  CPP_DOCTOR_CI_REPORT=$("$CPP_DIR/scripts/cpp-python.sh" --existing-env -m lib.cicd doctor-ci --path "$PWD")
   CPP_DOCTOR_CI_STATUS=$?
   if [ -n "$CPP_DOCTOR_CI_REPORT" ]; then
     printf '%s\n' "$CPP_DOCTOR_CI_REPORT"

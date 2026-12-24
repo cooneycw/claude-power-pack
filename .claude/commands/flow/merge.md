@@ -126,8 +126,13 @@ squash whose text carries a negated or incidental closing keyword beside an issu
 number (exits 5 and 7), and that guard cannot tell an example from an instruction. It
 is a backstop, not this decision.
 
-**Recorded CI preflight:** use `python -m lib.cicd flow-host --path <worktree>`
-through the resolved CPP runtime before CI-dependent merge work. Unknown project
+**Recorded CI preflight:** before CI-dependent merge work, run:
+
+```bash
+"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd flow-host --path /path/to/worktree
+```
+
+Unknown project
 providers stop with the canonical record-writer remedy. For selected providers,
 a host snapshot of `missing` stops with `/cpp:init` Tier 4 as the refresh remedy;
 host `unknown` warns and proceeds, including container-view. Report the as-of
