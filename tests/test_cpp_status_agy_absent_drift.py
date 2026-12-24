@@ -1208,3 +1208,170 @@ def test_step_8b_linked_worktree_cpp_root_cwd_and_ci_env(tmp_path: Path) -> None
     assert "INSTALL_DRIFT: ok" in proc.stdout, proc.stdout
     assert "[-] Antigravity global rules: not-applicable" in proc.stdout, proc.stdout
 
+
+@requires_git
+@requires_bash
+@pytest.mark.parametrize(
+    ("label", "payload"),
+    [
+        ("nan", '{"selected":{"capabilities":["antigravity",NaN]}}'),
+        ("infinity", '{"selected":{"capabilities":["antigravity",Infinity]}}'),
+        ("neg-infinity", '{"selected":{"capabilities":["antigravity",-Infinity]}}'),
+        ("deep-nesting", "[" * 2000 + "]" * 2000),
+    ],
+)
+def test_step_8b_invalid_json_constants_and_deep_nesting_exit_4_unknown(
+    tmp_path: Path, label: str, payload: str
+) -> None:
+    """NaN, Infinity, -Infinity, and 2000-level nesting must exit 4 (unknown) directly and in Step 8b."""
+    checkout = _make_disposable_checkout(tmp_path)
+    home = tmp_path / f"home-json-{label}"
+    (home / ".claude").mkdir(parents=True)
+    (home / ".claude" / "CLAUDE.md").write_text("# Shared Rules\n", encoding="utf-8")
+    _install_claude_helpers(checkout, home)
+
+    project = tmp_path / f"proj-json-{label}"
+    (project / ".claude").mkdir(parents=True)
+    (project / ".claude" / "cpp-install.json").write_text(payload, encoding="utf-8")
+
+    before = _snapshot_home(home)
+    sel = subprocess.run(
+        [
+            sys.executable, "-I", "-B",
+            str(checkout / "scripts" / "antigravity-skill-sync.py"),
+            "--drift-selection",
+            "--project-dir", str(project),
+            "--home", str(home),
+        ],
+        cwd=project,
+        env={"PATH": os.environ["PATH"], "HOME": str(home)},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    proc = _run_step_8b(checkout, home, project)
+    after = _snapshot_home(home)
+
+    assert after == before
+    assert sel.returncode == 4, (label, sel.returncode, sel.stdout, sel.stderr)
+    assert "AGY_DRIFT_SELECTION: unknown" in sel.stdout, sel.stdout
+    assert proc.returncode == 0, proc.stderr
+    agy_section = proc.stdout.split("antigravity skills", 1)[1].split("qwen skills", 1)[0]
+    assert "[!] Antigravity ownership: UNKNOWN" in proc.stdout, proc.stdout
+    assert "UNKNOWN:" in agy_section, agy_section
+    assert "[!] Antigravity global rules: UNKNOWN" in proc.stdout, proc.stdout
+    assert "[-] Antigravity global rules: not-applicable" not in proc.stdout, proc.stdout
+
+
+@requires_git
+@requires_bash
+def test_step_8b_receipt_exact_1_mib_boundary(tmp_path: Path) -> None:
+    """Valid JSON padded to 1,048,576 bytes succeeds; 1,048,577 bytes returns unknown (exit 4) and blocks _cap_sel."""
+    checkout = _make_disposable_checkout(tmp_path)
+    home = tmp_path / "home-1mib"
+    (home / ".claude").mkdir(parents=True)
+    (home / ".claude" / "CLAUDE.md").write_text("# Shared Rules\n", encoding="utf-8")
+    _install_claude_helpers(checkout, home)
+
+    # 1. Exactly 1,048,576 bytes (validated absent-agy receipt padded with trailing spaces) -> accepted (no)
+    proj_ok = tmp_path / "proj-1mib-ok"
+    ok_path = _write_absent_agy_receipt(proj_ok)
+    ok_raw = ok_path.read_bytes()
+    assert len(ok_raw) < 1_048_576
+    ok_path.write_bytes(ok_raw + b" " * (1_048_576 - len(ok_raw)))
+    assert ok_path.stat().st_size == 1_048_576
+
+    # 2. Exactly 1,048,577 bytes (valid JSON with qwen selected + padded spaces) -> rejected (unknown, exit 4)
+    proj_over = tmp_path / "proj-1mib-over"
+    (proj_over / ".claude").mkdir(parents=True)
+    over_base = json.dumps(
+        {"schema": 2, "selected": {"capabilities": ["commands", "qwen"], "requested": ["qwen"]}}
+    ).encode("utf-8")
+    over_path = proj_over / ".claude" / "cpp-install.json"
+    over_path.write_bytes(over_base + b" " * (1_048_577 - len(over_base)))
+    assert over_path.stat().st_size == 1_048_577
+
+    before = _snapshot_home(home)
+    sel_ok = subprocess.run(
+        [
+            sys.executable, "-I", "-B",
+            str(checkout / "scripts" / "antigravity-skill-sync.py"),
+            "--drift-selection",
+            "--project-dir", str(proj_ok),
+            "--home", str(home),
+        ],
+        cwd=proj_ok,
+        env={"PATH": os.environ["PATH"], "HOME": str(home)},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    sel_over = subprocess.run(
+        [
+            sys.executable, "-I", "-B",
+            str(checkout / "scripts" / "antigravity-skill-sync.py"),
+            "--drift-selection",
+            "--project-dir", str(proj_over),
+            "--home", str(home),
+        ],
+        cwd=proj_over,
+        env={"PATH": os.environ["PATH"], "HOME": str(home)},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    proc_over = _run_step_8b(checkout, home, proj_over)
+    after = _snapshot_home(home)
+
+    assert after == before
+    assert sel_ok.returncode == 0 and "AGY_DRIFT_SELECTION: no" in sel_ok.stdout, sel_ok.stdout + sel_ok.stderr
+    assert sel_over.returncode == 4 and "AGY_DRIFT_SELECTION: unknown" in sel_over.stdout, (
+        sel_over.stdout + sel_over.stderr
+    )
+    assert proc_over.returncode == 0, proc_over.stderr
+    assert "[!] Antigravity ownership: UNKNOWN" in proc_over.stdout, proc_over.stdout
+    assert "[!] Antigravity global rules: UNKNOWN" in proc_over.stdout, proc_over.stdout
+    assert "[-] Qwen global rules: not-applicable" in proc_over.stdout, proc_over.stdout
+
+
+@requires_git
+@requires_bash
+def test_step_8b_cap_sel_fallback_distinguishes_unreadable_unknown_from_missing_unselected(tmp_path: Path) -> None:
+    """Missing helper fallback: _cap_sel maps corrupt/NaN/symlink receipts to UNKNOWN and missing to auto."""
+    checkout = _make_disposable_checkout(tmp_path)
+    (checkout / "scripts" / "antigravity-skill-sync.py").unlink()
+
+    home = tmp_path / "home-fallback-tristate"
+    (home / ".claude").mkdir(parents=True)
+    (home / ".claude" / "CLAUDE.md").write_text("# Shared Rules\n", encoding="utf-8")
+    _install_claude_helpers(checkout, home)
+
+    proj_missing = tmp_path / "proj-fallback-missing"
+    proj_missing.mkdir()
+
+    proj_corrupt = tmp_path / "proj-fallback-corrupt"
+    (proj_corrupt / ".claude").mkdir(parents=True)
+    (proj_corrupt / ".claude" / "cpp-install.json").write_text(
+        '{"selected":{"capabilities":["antigravity",NaN]}}', encoding="utf-8"
+    )
+
+    before = _snapshot_home(home)
+    proc_missing = _run_step_8b(checkout, home, proj_missing)
+    proc_corrupt = _run_step_8b(checkout, home, proj_corrupt)
+    after = _snapshot_home(home)
+
+    assert after == before
+    assert proc_missing.returncode == 0, proc_missing.stderr
+    assert "[!] Antigravity ownership: UNKNOWN" not in proc_missing.stdout, proc_missing.stdout
+    assert "[-] Antigravity global rules: not-applicable" in proc_missing.stdout, proc_missing.stdout
+    assert "INSTALL_DRIFT: ok" in proc_missing.stdout, proc_missing.stdout
+
+    assert proc_corrupt.returncode == 0, proc_corrupt.stderr
+    assert "[!] Antigravity ownership: UNKNOWN" in proc_corrupt.stdout, proc_corrupt.stdout
+    assert "[!] Antigravity global rules: UNKNOWN" in proc_corrupt.stdout, proc_corrupt.stdout
+    assert "INSTALL_DRIFT: skipped" in proc_corrupt.stdout, proc_corrupt.stdout
+
+

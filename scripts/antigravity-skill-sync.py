@@ -114,6 +114,10 @@ def _receipt_selects_antigravity(raw: object) -> bool:
     return "antigravity" in names
 
 
+def _reject_json_constant(token: str) -> Any:
+    raise ValueError(f"non-standard JSON constant {token!r}")
+
+
 def _resolve_agy_drift_selection(project_dir: Path, home: Path) -> tuple[str, str, int]:
     """Compute /cpp:status Step 8b AGY_SELECTED (yes|auto|no|unknown) without writing anything."""
     status, raw_text, detail = _read_project_receipt_bounded(project_dir)
@@ -123,8 +127,8 @@ def _resolve_agy_drift_selection(project_dir: Path, home: Path) -> tuple[str, st
         return "unknown", detail, 4
 
     try:
-        raw = json.loads(raw_text)
-    except ValueError:
+        raw = json.loads(raw_text, parse_constant=_reject_json_constant)
+    except (ValueError, RecursionError):
         return "unknown", "project install receipt is not valid JSON", 4
 
     if not isinstance(raw, dict):

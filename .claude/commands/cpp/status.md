@@ -611,10 +611,11 @@ try:
   st=os.fstat(fd);assert stat.S_ISREG(st.st_mode) and st.st_size<=1048576
   with os.fdopen(fd,"rb",closefd=False) as f:raw=f.read(1048577)
  finally:os.close(fd)
- assert len(raw)<=1048576;d=json.loads(raw.decode())
-except Exception:sys.exit(1)
+ assert len(raw)<=1048576;d=json.loads(raw.decode(),parse_constant=lambda c:1/0);assert isinstance(d,dict)
+except FileNotFoundError:sys.exit(1)
+except (Exception,RecursionError):sys.exit(4)
 L=lambda o,k:o.get(k) if isinstance(o,dict) and isinstance(o.get(k),list) and all(isinstance(x,str) for x in o.get(k)) else []
-s,c=(d.get("selected"),d.get("capabilities")) if isinstance(d,dict) else (None,None)
+s,c=d.get("selected"),d.get("capabilities")
 sys.exit(0 if sys.argv[1] in {x for a in (L(s,"capabilities"),L(s,"requested"),L(c,"resolved"),L(c,"requested")) for x in a} else 1)' "$1" 2>/dev/null; }
 if [ -n "$CPP_DIR" ] && [ -f "$CPP_DIR/scripts/antigravity-skill-sync.py" ]; then
   AGY_SEL_OUT=$(python3 -I -B "$CPP_DIR/scripts/antigravity-skill-sync.py" --drift-selection --project-dir "$PWD" --home "${CPP_INSTALL_DRIFT_HOME:-$HOME}" 2>/dev/null)
@@ -626,7 +627,8 @@ if [ -n "$CPP_DIR" ] && [ -f "$CPP_DIR/scripts/antigravity-skill-sync.py" ]; the
     *) AGY_SELECTED=unknown ;;
   esac
 else
-  _cap_sel antigravity && AGY_SELECTED=yes
+  _cap_sel antigravity
+  case $? in 0) AGY_SELECTED=yes;;4) AGY_SELECTED=unknown;;esac
 fi
 _cap_sel qwen && QWEN_SELECTED=yes
 [ -z "${CPP_INSTALL_DRIFT_AGY_SELECTED:-}" ] && [ "$AGY_SELECTED" = unknown ] && echo "  [!] Antigravity ownership: UNKNOWN (${AGY_SEL_REASON:-unexaminable shared HOME state})"
