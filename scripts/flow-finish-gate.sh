@@ -188,9 +188,9 @@ _gate_parse_cleanup_timeout() {
 }
 # Run a cleanup command in its own process group under a hard SIGKILL bound so
 # the EXIT-trap signal shield on unannounced/signal exits can never hang
-# teardown. Prefers python3's monotonic supervisor (exact timeout marker +
-# normalized signal exit codes); falls back to GNU timeout when python3 is
-# absent (#2228).
+# teardown. Uses python3's monotonic supervisor (exact timeout marker +
+# normalized signal exit codes); no external timeout fallback is needed because
+# gate_tmp_end (scripts/gate-tmp.sh) itself requires python3 (#2228).
 _gate_run_bounded() {
     local bound="$1"
     shift
@@ -220,15 +220,6 @@ except subprocess.TimeoutExpired:
 raise SystemExit(rc if rc >= 0 else 128 - rc)
 ' "$bound" "$@"
         return $?
-    fi
-    if command -v timeout >/dev/null 2>&1; then
-        local _rc=0
-        timeout -s KILL "$bound" "$@" || _rc=$?
-        if [[ "$_rc" -eq 124 || "$_rc" -eq 137 ]]; then
-            printf 'FLOW_FINISH_GATE_WATCHDOG_TIMEOUT\n'
-            return 124
-        fi
-        return "$_rc"
     fi
     "$@"
 }
