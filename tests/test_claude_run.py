@@ -2236,6 +2236,8 @@ if argv != ["--version"] and argv[:2] != ["auth", "status"]:
         if "write" in step:
             with open(step["write"], "w") as handle:
                 handle.write(step["text"])
+        elif "mkdir" in step:
+            os.makedirs(step["mkdir"], exist_ok=True)
         elif "unlink" in step:
             os.unlink(step["unlink"])
         elif "retarget" in step:
@@ -2607,3 +2609,39 @@ def test_released_common_top_is_derived_from_the_pinned_policy():
     assert claude_run._RELEASED_COMMON_TOP <= set(claude_run.RELEASED_GIT_PATHS)
     for name in ("hooks", "info", "description", "branches", "remotes", "rr-cache", "shallow", "config"):
         assert name not in claude_run._RELEASED_COMMON_TOP, name
+
+
+@pytest.mark.parametrize("case", ["auto-setup-rebase-push", "info-refs-temp", "gc-pid-lock-main", "initializing-entry"])
+def test_transient_or_ordinary_sibling_bookkeeping_is_accepted(repo, tmp_path, case):
+    """#2211 live-review findings: ordinary sibling bookkeeping and gc temp files do not refuse."""
+    if case == "gc-pid-lock-main":
+        sibling = tmp_path / "sibling-wt"
+        _git(repo, "worktree", "add", "-q", "-b", "sib", str(sibling))
+        own = repo
+    else:
+        own, sibling = _linked_pair(repo, tmp_path)
+    common = _common_dir(own)
+    steps = {
+        "auto-setup-rebase-push": [_git_step(sibling, "config", "branch.sib.rebase", "true")],
+        "info-refs-temp": [{"write": str(common / "info" / "refs_Ab12Cd"), "text": "x\n"}],
+        "gc-pid-lock-main": [{"write": str(common / "gc.pid.lock"), "text": "1 host\n"}],
+        "initializing-entry": [{"write": str(common / "worktrees" / "newwt" / "locked"), "text": "initializing"}],
+    }[case]
+    if case == "info-refs-temp":
+        (common / "info").mkdir(exist_ok=True)
+    if case == "initializing-entry":
+        steps.insert(0, {"mkdir": str(common / "worktrees" / "newwt")})
+    launcher, ran = _mid_run_claude(tmp_path, steps)
+    assert claude_run.run(plan(own, launcher), ENV).packet["answer"] == "CLAUDE-ANSWER"
+    assert ran.exists(), f"precondition: the {case} change was made mid-review"
+
+
+def test_main_checkout_sparse_checkout_is_its_own_state_in_a_linked_review(repo, tmp_path):
+    """#2211: info/sparse-checkout in the common dir is the main checkout's per-worktree file."""
+    own = tmp_path / "own-wt"
+    _git(repo, "worktree", "add", "-q", "-b", "mine", str(own))
+    common = _common_dir(own)
+    (common / "info").mkdir(exist_ok=True)
+    launcher, ran = _mid_run_claude(tmp_path, [{"write": str(common / "info" / "sparse-checkout"), "text": "/*\n"}])
+    assert claude_run.run(plan(own, launcher), ENV).packet["answer"] == "CLAUDE-ANSWER"
+    assert ran.exists(), "precondition: the main checkout's sparse-checkout changed mid-review"

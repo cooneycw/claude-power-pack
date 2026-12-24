@@ -63,11 +63,11 @@ claude-run.py validate    --input PACKET
      and the review never reads them after launch (`RELEASED_GIT_PATHS` in
      `lib/claude_run.py`, pinned by a test, and the executable exclusions are
      derived from it): `refs`, `packed-refs`, `logs`, `objects`, `reftable`,
-     `info/refs`, `FETCH_HEAD` (in a linked review), `worktrees`, `gc.log`,
+     `info/refs` (and its `info/refs_*` temp file), `FETCH_HEAD` (in a linked review), `worktrees`, `gc.log`,
      `gc.pid`, `*.lock` at the common-dir top level (only shared-file locks in
      the main checkout's review), `branch.<other>.*` config entries (only
-     `remote`, `merge` and `description`), and `<main checkout state>` (its
-     all-caps pseudo-refs, `index`, sequencer and rebase state) when the
+     `remote`, `merge`, `rebase` and `description`), and `<main checkout state>` (its
+     all-caps pseudo-refs, `index`, sequencer and rebase state, `info/sparse-checkout`) when the
      reviewed root is a linked worktree. A sibling's `gc` packs even this
      worktree's own loose branch ref and expires its reflog, which is why the
      branch is bound by value and reflogs are released everywhere.
@@ -80,7 +80,10 @@ claude-run.py validate    --input PACKET
      and reviewed patch are materialized from pinned SHAs before Claude
      launches, so no ref or object removal can change what this run reviewed.
      The integrity of the source repository's object store is not part of this
-     claim.
+     claim, and binding `refs/replace/*` does not close object substitution: a
+     planted pack that shadows an existing object, or a rewritten commit-graph
+     that changes parent lists, is not detected, because a sibling's `gc`
+     rewrites both in ordinary work.
    - **What still refuses in ordinary work:** removing a worktree that carries a
      `config.worktree` (the fingerprint cannot tell that from deleting the file
      to drop a setting), a deepening or unshallowing fetch in a shallow clone,
