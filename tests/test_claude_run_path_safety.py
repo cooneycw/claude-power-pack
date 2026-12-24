@@ -80,16 +80,18 @@ def test_symlinked_ancestor_never_reads_outside_bytes(tmp_path: Path) -> None:
     assert (root / "pkg").is_symlink()
     assert (root / "pkg" / "data.txt").resolve() == secret.resolve()
 
-    first = _fingerprint_or_refusal(root)
+    first = claude_run.source_fingerprint(root)
     secret.write_bytes(b"outside two, different length\n")
-    second = _fingerprint_or_refusal(root)
-
-    if isinstance(first, str) or isinstance(second, str):
-        assert isinstance(first, str) and isinstance(second, str), (first, second)
-        return
+    second = claude_run.source_fingerprint(root)
     assert first["tracked"] == second["tracked"], (
         "bytes outside the checkout, reached through a symlinked ancestor, changed the fingerprint"
     )
+    # The ancestor is still bound, as the link it is: retargeting it moves the digest.
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (root / "pkg").unlink()
+    (root / "pkg").symlink_to(elsewhere, target_is_directory=True)
+    assert claude_run.source_fingerprint(root)["tracked"] != first["tracked"]
 
 
 def test_untracked_digest_frames_path_and_content(tmp_path: Path) -> None:
@@ -217,6 +219,140 @@ def test_untracked_fifo_is_recorded_without_blocking(tmp_path: Path) -> None:
     )
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout.strip() == "FINGERPRINTED"
+    # The claim is only "never blocks": git does not list an untracked FIFO at all,
+    # so it is not part of the bound population (the binding of special files
+    # is pinned on a tracked path, below).
+    status = _git(root, "status", "--porcelain=v1", "--untracked-files=all")
+    assert "pipe" not in status
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs os.mkfifo")
+def test_tracked_path_replaced_by_a_fifo_is_bound_by_type_and_mode(tmp_path: Path) -> None:
+    root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n", "b.txt": b"b\n"})
+    before = claude_run.source_fingerprint(root)
+    (root / "b.txt").unlink()
+    os.mkfifo(root / "b.txt", 0o644)
+    assert (root / "b.txt").is_fifo()  # precondition: a tracked path, now a FIFO with no writer
+    as_fifo = claude_run.source_fingerprint(root)
+    assert as_fifo["tracked"] != before["tracked"]
+    os.chmod(root / "b.txt", 0o600)
+    assert claude_run.source_fingerprint(root)["tracked"] != as_fifo["tracked"], "a FIFO's mode is not bound"
+
+
+def _fingerprint_in_child(root: Path, timeout_seconds: int) -> subprocess.CompletedProcess[str]:
+    probe = textwrap.dedent(
+        """
+        import sys
+        from pathlib import Path
+        sys.path.insert(0, sys.argv[1])
+        from lib import claude_run
+        claude_run.GIT_TIMEOUT_SECONDS = int(sys.argv[3])
+        try:
+            claude_run.source_fingerprint(Path(sys.argv[2]))
+        except claude_run.Refused as exc:
+            print("REFUSED", exc)
+        else:
+            print("FINGERPRINTED")
+        """
+    )
+    try:
+        return subprocess.run(
+            [sys.executable, "-c", probe, str(ROOT), str(root), str(timeout_seconds)],
+            capture_output=True, text=True, timeout=DEADLINE,
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail(f"source_fingerprint blocked for {DEADLINE}s")
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs os.mkfifo")
+@pytest.mark.parametrize("name", ["CHERRY_PICK_HEAD", "REVERT_HEAD", "index"])
+def test_a_fifo_git_itself_reads_refuses_within_the_bound(tmp_path: Path, name: str) -> None:
+    """Codex #2227 pass 1: git status itself opens these, so the bound is on git, not only on our reads."""
+    root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
+    path = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-path", name))
+    if path.exists():
+        path.unlink()
+    os.mkfifo(path)
+    assert path.is_fifo()  # precondition: no writer, so a blocking open never returns
+    proc = _fingerprint_in_child(root, timeout_seconds=3)
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.startswith("REFUSED"), proc.stdout
+    if name == "index":
+        assert "git did not answer within 3 s" in proc.stdout, proc.stdout
+
+
+def test_the_git_bound_is_one_named_generous_constant() -> None:
+    # Measured 2026-12-24: the slowest single call was 12.3 s on a loaded host.
+    assert claude_run.GIT_TIMEOUT_SECONDS >= 60
+
+
+def test_a_directory_symlinks_target_vanishing_does_not_move_the_fingerprint(tmp_path: Path) -> None:
+    """Codex #2227 pass 1 HIGH: os.walk lists a link by its TARGET's type."""
+    root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (root / "linked").symlink_to(outside, target_is_directory=True)
+    assert "linked" in next(os.walk(root))[1]  # precondition: walked as a directory today
+    first = claude_run.source_fingerprint(root)
+    outside.rmdir()
+    assert "linked" in next(os.walk(root))[2]  # precondition: now walked as a file
+    assert claude_run.source_fingerprint(root) == first
+    outside.write_bytes(b"now a file\n")
+    assert claude_run.source_fingerprint(root) == first
+
+
+def test_symlinked_orig_head_to_an_invalid_ref_name_refuses(tmp_path: Path) -> None:
+    """Codex #2227 pass 1 HIGH: git follows a refs/ link whose name is invalid, so text cannot bind it."""
+    root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
+    orig_head = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-path", "ORIG_HEAD"))
+    if orig_head.exists() or orig_head.is_symlink():
+        orig_head.unlink()
+    orig_head.symlink_to("refs/heads/topic.lock")
+    proc = subprocess.run(["git", "check-ref-format", "refs/heads/topic.lock"], check=False)
+    assert proc.returncode != 0  # precondition: git itself rejects the name
+    with pytest.raises(claude_run.Refused, match="symlink to something other than a ref"):
+        claude_run.source_fingerprint(root)
+
+
+def test_nested_repository_probes_never_open_a_checkout_path_by_name(tmp_path: Path, monkeypatch) -> None:
+    """Codex #2227 pass 1: the probe opens beneath the root, one component at a time."""
+    root = _new_repo(tmp_path / "repo", {"a.txt": b"a\n"})
+    nested = _new_repo(root / "vendor" / "nested", {"n.txt": b"n\n"})
+    pointer = root / "vendor" / "pointer"
+    pointer.mkdir()
+    (pointer / ".git").write_text(f"gitdir: {nested / '.git'}\n")
+    opened: list[Path] = []
+    real_open_dir = claude_run._open_dir
+
+    def recording(path: Path) -> int | None:
+        opened.append(Path(path))
+        return real_open_dir(path)
+
+    monkeypatch.setattr(claude_run, "_open_dir", recording)
+    claude_run.source_fingerprint(root)
+    # The checkout's own git dir is a location the run trusts; the working tree is not.
+    in_tree = [p for p in opened if p != root and root in p.parents and root / ".git" not in (p, *p.parents)]
+    # The only working-tree opens by name are git dirs a .git FILE names: git goes there too.
+    by_name = [p for p in in_tree if nested / ".git" not in (p, *p.parents)]
+    assert by_name == [], by_name
+    assert any(nested / ".git" in (p, *p.parents) for p in in_tree)  # precondition: the pointer was probed
+    assert claude_run._is_nested_git_repo(root, claude_run._open_dir(root), "vendor/nested") is True
+
+
+def test_streamed_file_hash_equals_the_framed_bytes(tmp_path: Path) -> None:
+    import hashlib
+
+    (tmp_path / "f").write_bytes(b"x" * (3 << 20) + b"tail")
+    fd = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        streamed = hashlib.sha256()
+        claude_run._hash_entry_at(streamed, fd, b"f")
+    finally:
+        os.close(fd)
+    framed = hashlib.sha256()
+    claude_run._frame(framed, b"MODE", str(os.lstat(tmp_path / "f").st_mode).encode())
+    claude_run._frame(framed, b"FILE", (tmp_path / "f").read_bytes())
+    assert streamed.hexdigest() == framed.hexdigest()
 
 
 # --- the helpers themselves -------------------------------------------------

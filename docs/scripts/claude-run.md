@@ -42,16 +42,27 @@ claude-run.py validate    --input PACKET
    path is opened one component at a time beneath the checkout root without
    following links, so a symlinked or non-directory ancestor is recorded by
    kind (and hashed as the link or file it is) and never traversed, and no
-   byte outside the checkout is read. Every entry is classified with lstat
+   byte outside the checkout is read. A symlink is never walked as a
+   directory, whatever its target is: it is bound by its link text as the
+   tracked or untracked entry git lists, so its target vanishing or changing
+   type does not move the fingerprint. The nested-repository probe opens its
+   directory beneath the root the same way; a `.git` file's `gitdir:` target is
+   probed where git itself would go. Every entry is classified with lstat
    before anything opens it, and a file is read only after it is proven a
    regular file (and still the same one once open), so a FIFO, socket or
    device is recorded by type and mode and never opened. A root ref (`HEAD`,
    `ORIG_HEAD` and friends) is read whole, with no size cap (`FETCH_HEAD`
-   holds a line per fetched ref). One that is a symlink to a ref name (git
+   holds a line per fetched ref), and a file's bytes are streamed into a
+   frame whose length fstat gave. A root ref that is a symlink to a valid ref
+   name under `refs/` (`git check-ref-format`; git
    still writes `HEAD` as one under the deprecated `core.preferSymlinkRefs`)
    is bound by its link text and never followed; a symlink to anything else
    refuses, because git would follow it to a target the fingerprint does not
-   read, and a FIFO, socket or device refuses rather than block. Every field
+   read, and a FIFO, socket or device refuses rather than block. Every git
+   call the fingerprint makes is bounded by `GIT_TIMEOUT_SECONDS` (120 s, about
+   ten times the slowest call measured on a loaded host): a FIFO where git
+   itself expects a file (`CHERRY_PICK_HEAD`, the index, config) refuses with
+   "git did not answer within 120 s" instead of hanging the run. Every field
    is length-framed, and every stored value names its kind (absent, file or
    link), so two different file sets cannot hash alike. The fingerprint is compared only within one run;
    none is stored. What the source fingerprint binds and what it releases
