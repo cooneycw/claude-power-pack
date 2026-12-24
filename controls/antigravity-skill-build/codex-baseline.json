@@ -1666,11 +1666,11 @@
         420
       ],
       "candidate": [
-        "df55ceff67a0bf4df3649c2192512d957e078b720cb16e4b24ebb84f553e2128",
+        "c2e2da1f35fb688b15773053ff45ee066eabfe2cfe721d32f9826b127991fa2e",
         420
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-auto/docs/agents/closing-report-contract.md": {
       "baseline": [
@@ -1690,11 +1690,11 @@
         420
       ],
       "candidate": [
-        "31f61dd80d469f8d765f985bce1e83319c64db88b6799ace8c6b48516437be86",
+        "7e33d86fc10649300e9bf7e95e9345de3ade489ac77a909b811b58fe70d65296",
         420
       ],
-      "source_commit": "f4fb557a23f737f4b087b04a89ef326cff4695b7",
-      "reason": "#2197/#2198 counter-model verifier: shared receipt-identity check on both scopes, partial-scope patch recomputation and partial-pair materialization; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-auto/docs/agents/issue-contract.md": {
       "baseline": [
@@ -1708,6 +1708,24 @@
       "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
+    "flow-auto/lib/agy_run.py": {
+      "baseline": null,
+      "candidate": [
+        "b23948cb0f370ad9ac8d19b1e8499a25199ac82eda857b36175ff5f48d110948",
+        420
+      ],
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+    },
+    "flow-auto/lib/claude_run.py": {
+      "baseline": null,
+      "candidate": [
+        "6c80cd90089270da0bbd529c085b6e99527f1ee9e4a4e7b4ba4471fda31f98ca",
+        420
+      ],
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+    },
     "flow-auto/lib/copilot.py": {
       "baseline": null,
       "candidate": [
@@ -1720,47 +1738,47 @@
     "flow-auto/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        "f15ef6a7f730f654fe412570267902f11263bcd1fc9f58e2bdefeec51609a6bd",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-auto/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-auto/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        "0b0a6a00d36b9658371a83d8740a969bf68d7fe6b5ac609ac20f813babb71a65",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-auto/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        "a19c1df2d1d97b93a3ad9332c63e1ddec416a21c8a4c9be2ea242c78781b561c",
         420
       ],
-      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
-      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-auto/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        "578ee3a4bfb880c9b868b846505faeda6b9598bc61b4e653c5d13ff6013751e6",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-auto/lib/counter_model/codex.py": {
       "baseline": null,
@@ -1777,11 +1795,11 @@
         420
       ],
       "candidate": [
-        "8a4ffa8b3b041e59806d54ecf7993c30043702c016c06a73f1531de2c3884d12",
+        "46e495dfda0efba0effb20cfd6ac320bb15f786d3c45d1898d1a55bd36f62cd8",
         420
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "53b9ef18176baac4a5f22ae71ee052cbf909358e",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh.; issue #2146: add --pre-review mode and dangling receipt-dir symlink guard in flow-finish-gate.sh and pre-review gate in flow/auto.md Issue #1877: route PR creation through fix capture #2167 - include the read-only referee before editing while retaining #1877 fix provenance capture."
     },
     "flow-auto/scripts/SHA256SUMS": {
       "baseline": [
@@ -1789,11 +1807,11 @@
         420
       ],
       "candidate": [
-        "9b5d794293737433cd13a39c8fe7eb0542e122fde0b1dd2db74f49e089caea1b",
+        "fe54985ff4c565a84cec5964bb1f61e36ab9a5dc50672071a893267553445bea",
         420
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1843,20 +1861,11 @@
         493
       ],
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
-    },
-    "flow-auto/scripts/cpp-python.sh": {
-      "baseline": null,
-      "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
-        493
-      ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -1954,11 +1963,11 @@
         420
       ],
       "candidate": [
-        "c7980ce58e7a86f2082e29fa1f96cdb123746d94131e56115484cb0c11fd2a41",
+        "43cfe6e0a883e91f9a8757d1e95419d37dbee4f21be8bb58aedb9912d6ab10c3",
         420
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-check/SKILL.md": {
       "baseline": [
@@ -1972,6 +1981,24 @@
       "source_commit": "820f708f84f5d0f0e5f6e2ce0dcedbce7b52422c",
       "reason": "Owner option A for Kyle #2863: authenticated write-time immutable facts lookup, offline retained-shape qualification, and reviewed CLI help/documentation inputs; checksum rows derive from the same Make build."
     },
+    "flow-check/lib/agy_run.py": {
+      "baseline": null,
+      "candidate": [
+        "b23948cb0f370ad9ac8d19b1e8499a25199ac82eda857b36175ff5f48d110948",
+        420
+      ],
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+    },
+    "flow-check/lib/claude_run.py": {
+      "baseline": null,
+      "candidate": [
+        "6c80cd90089270da0bbd529c085b6e99527f1ee9e4a4e7b4ba4471fda31f98ca",
+        420
+      ],
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+    },
     "flow-check/lib/copilot.py": {
       "baseline": null,
       "candidate": [
@@ -1984,47 +2011,47 @@
     "flow-check/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        "f15ef6a7f730f654fe412570267902f11263bcd1fc9f58e2bdefeec51609a6bd",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-check/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-check/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        "0b0a6a00d36b9658371a83d8740a969bf68d7fe6b5ac609ac20f813babb71a65",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-check/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        "a19c1df2d1d97b93a3ad9332c63e1ddec416a21c8a4c9be2ea242c78781b561c",
         420
       ],
-      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
-      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-check/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        "578ee3a4bfb880c9b868b846505faeda6b9598bc61b4e653c5d13ff6013751e6",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-check/lib/counter_model/codex.py": {
       "baseline": null,
@@ -2041,11 +2068,11 @@
         420
       ],
       "candidate": [
-        "33757f8577bddd0b018da9bf142aa38be690142919f367e64be072279b367a59",
+        "33009756d1f9af0c3eb92e191fba1fb9db22415b0eae4443e62ff993aaa50605",
         420
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-check/scripts/SHA256SUMS": {
       "baseline": [
@@ -2053,11 +2080,11 @@
         420
       ],
       "candidate": [
-        "a9742aef89666de8d4c57e1d361ddfc91de007660b5b7a7bc94785a945c1cbff",
+        "053d77d65e2795173ed2751fba45afda5c701c2261d0e4001dba8945ce9663b4",
         420
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2074,20 +2101,11 @@
         493
       ],
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
-    },
-    "flow-check/scripts/cpp-python.sh": {
-      "baseline": null,
-      "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
-        493
-      ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2170,86 +2188,35 @@
       "source_commit": "0efb88285510d0c381ff08f94f0a4f29d7a9aebd",
       "reason": "CPP #2115 Pass-1 fixes: active-harness selector in flow/auto.md Step 5.1d and PID-1/ps ancestor walk + empty-AGY-var isolation in flow-worktree-claim.sh."
     },
-    "flow-deploy/PROVENANCE.md": {
-      "baseline": null,
-      "candidate": [
-        "b7041814cbb494d644d1f098edd610268155a8111a3e4063f5fdd66d1fc5968e",
-        420
-      ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
-    },
-    "flow-deploy/SKILL.md": {
-      "baseline": [
-        "cee22a1a1d843dc1ec6d310a9bfc56f0ab628b67be1fe108dd74589dad9fe696",
-        420
-      ],
-      "candidate": [
-        "1e46f8f7847320f95f3ab8a387a75762dfd819be79f7d95abafbe3ce77240abb",
-        420
-      ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
-    },
-    "flow-deploy/reference.md": {
-      "baseline": [
-        "a8fcb875582cba6b42f2a1be79a59e747fe43fbd008a4e3006181e30ddc2d160",
-        420
-      ],
-      "candidate": [
-        "b548e7be813959509fcd47d0f02f4e591d1185db3166c29522381dfb86cc408e",
-        420
-      ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
-    },
-    "flow-deploy/scripts/SHA256SUMS": {
-      "baseline": null,
-      "candidate": [
-        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
-        420
-      ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
-    },
-    "flow-deploy/scripts/cpp-python.sh": {
-      "baseline": null,
-      "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
-        493
-      ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
-    },
     "flow-doctor/PROVENANCE.md": {
       "baseline": [
         "3b18316f019a8ab56495da9f10b5fefe4407313695da8d49162c4762cdbd8342",
         420
       ],
       "candidate": [
-        "165f26b60cce128958fe217de4ec64fbee497ac4dad5e36dd9cb9a3bd1e279a6",
+        "7006f7506695aa01251e87447d54a43adbc3797754256e7fa80de724d1e1d44a",
         420
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "039b9c7695edcba19002e6f19c11cf525ad983cc",
+      "reason": "Merge origin/main (8b681665, #2064) into #2061 preserving claude-run, agy-run, and qwen-run bundles (#2061)"
     },
     "flow-doctor/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "da1d94098dc225bbc1c1e7f9726159630b1abfb16974d4baa05d1a29e977bb49",
+        "499fe5e291f18dbea062d8a7f6f0058386fbf7070d073582d502f963e594ff0a",
         420
       ],
-      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
-      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-doctor/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "488927c91f8a301c29b873e4a533838b84693b852c8e17634ce6c3731c36aff0",
+        "b23948cb0f370ad9ac8d19b1e8499a25199ac82eda857b36175ff5f48d110948",
         420
       ],
-      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
-      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-doctor/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
@@ -2281,47 +2248,47 @@
     "flow-doctor/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        "f15ef6a7f730f654fe412570267902f11263bcd1fc9f58e2bdefeec51609a6bd",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-doctor/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-doctor/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        "0b0a6a00d36b9658371a83d8740a969bf68d7fe6b5ac609ac20f813babb71a65",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-doctor/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        "a19c1df2d1d97b93a3ad9332c63e1ddec416a21c8a4c9be2ea242c78781b561c",
         420
       ],
-      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
-      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-doctor/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        "578ee3a4bfb880c9b868b846505faeda6b9598bc61b4e653c5d13ff6013751e6",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-doctor/lib/counter_model/codex.py": {
       "baseline": null,
@@ -2356,11 +2323,11 @@
         420
       ],
       "candidate": [
-        "9a619e1983baf606b1d047b364ea8d3eb15942f6e29ccb2367c4405957eaf67e",
+        "0dacaaa068a18fc636ec7eb8ededff27bf5e9ef5b834c235d6327b65aee7ac51",
         420
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "e66b8eea4cbdc968b99caadcf8c181640b283f7d",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards."
     },
     "flow-doctor/scripts/SHA256SUMS": {
       "baseline": [
@@ -2368,11 +2335,11 @@
         420
       ],
       "candidate": [
-        "5cc5c33bc210e9c54c8592f4bbc89a82dbf0e73af967076e374a059de486157d",
+        "95472a23c7b3d237b50adcee4db701c2d7c98eab284b2dcde239914a8440489b",
         420
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
@@ -2404,20 +2371,11 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
-    },
-    "flow-doctor/scripts/cpp-python.sh": {
-      "baseline": null,
-      "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
-        493
-      ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2494,11 +2452,11 @@
         420
       ],
       "candidate": [
-        "c2297fffc9a6f4a5624b57b8c534f7cf010718aa6b9c019a5d5e870db3eaa5fc",
+        "54896dadb3515b9ebe66b8464cb571ce24f318b28298bac2b426dfd764e01086",
         420
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-finish/docs/agents/closing-report-contract.md": {
       "baseline": [
@@ -2518,11 +2476,11 @@
         420
       ],
       "candidate": [
-        "31f61dd80d469f8d765f985bce1e83319c64db88b6799ace8c6b48516437be86",
+        "7e33d86fc10649300e9bf7e95e9345de3ade489ac77a909b811b58fe70d65296",
         420
       ],
-      "source_commit": "f4fb557a23f737f4b087b04a89ef326cff4695b7",
-      "reason": "#2197/#2198 counter-model verifier: shared receipt-identity check on both scopes, partial-scope patch recomputation and partial-pair materialization; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-finish/docs/agents/issue-contract.md": {
       "baseline": [
@@ -2536,6 +2494,24 @@
       "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
+    "flow-finish/lib/agy_run.py": {
+      "baseline": null,
+      "candidate": [
+        "b23948cb0f370ad9ac8d19b1e8499a25199ac82eda857b36175ff5f48d110948",
+        420
+      ],
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+    },
+    "flow-finish/lib/claude_run.py": {
+      "baseline": null,
+      "candidate": [
+        "6c80cd90089270da0bbd529c085b6e99527f1ee9e4a4e7b4ba4471fda31f98ca",
+        420
+      ],
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+    },
     "flow-finish/lib/copilot.py": {
       "baseline": null,
       "candidate": [
@@ -2548,47 +2524,47 @@
     "flow-finish/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        "f15ef6a7f730f654fe412570267902f11263bcd1fc9f58e2bdefeec51609a6bd",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-finish/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-finish/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        "0b0a6a00d36b9658371a83d8740a969bf68d7fe6b5ac609ac20f813babb71a65",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-finish/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        "a19c1df2d1d97b93a3ad9332c63e1ddec416a21c8a4c9be2ea242c78781b561c",
         420
       ],
-      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
-      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-finish/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        "578ee3a4bfb880c9b868b846505faeda6b9598bc61b4e653c5d13ff6013751e6",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-finish/lib/counter_model/codex.py": {
       "baseline": null,
@@ -2605,11 +2581,11 @@
         420
       ],
       "candidate": [
-        "222ed2a59d8426e17d6779a2289de0336ab4deef1b27055d2755a5a55cbb21a1",
+        "4e44a7049f178cfdde0bd6e5229ae06958fdc531a0cfda962e974931f768dca8",
         420
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "3a1718751573ca2ad4654a6c1e818f4398361f72",
+      "reason": "CPP #2117: /codex:ask stream attribution, codex-ask-relay subcommand in counter-model-receipt.py, and CLAUDE_PLUGIN_ROOT:+ fallback guards. Issue #1877: route PR creation through fix capture"
     },
     "flow-finish/scripts/SHA256SUMS": {
       "baseline": [
@@ -2617,11 +2593,11 @@
         420
       ],
       "candidate": [
-        "544efe8d34a6324e26a6246bb6b02f324fefa77d2750b3360ba89e899bd8a397",
+        "423447dc4a3384d2d1e9c6848a4a6ca24fa0d5a1b34336853394f190bb08c087",
         420
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2650,20 +2626,11 @@
         493
       ],
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
-    },
-    "flow-finish/scripts/cpp-python.sh": {
-      "baseline": null,
-      "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
-        493
-      ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2692,11 +2659,11 @@
         420
       ],
       "candidate": [
-        "505e249aac976ca3abd44340de01eb30f707fae2562a95aa67e96ef58d8eb3cb",
+        "5e401433037841c4e3723f777fb3d3e68ef87472cbf76205356f21f832350db7",
         420
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-merge/docs/agents/closing-report-contract.md": {
       "baseline": [
@@ -2722,6 +2689,24 @@
       "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
+    "flow-merge/lib/agy_run.py": {
+      "baseline": null,
+      "candidate": [
+        "b23948cb0f370ad9ac8d19b1e8499a25199ac82eda857b36175ff5f48d110948",
+        420
+      ],
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+    },
+    "flow-merge/lib/claude_run.py": {
+      "baseline": null,
+      "candidate": [
+        "6c80cd90089270da0bbd529c085b6e99527f1ee9e4a4e7b4ba4471fda31f98ca",
+        420
+      ],
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+    },
     "flow-merge/lib/copilot.py": {
       "baseline": null,
       "candidate": [
@@ -2734,47 +2719,47 @@
     "flow-merge/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        "f15ef6a7f730f654fe412570267902f11263bcd1fc9f58e2bdefeec51609a6bd",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-merge/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-merge/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        "0b0a6a00d36b9658371a83d8740a969bf68d7fe6b5ac609ac20f813babb71a65",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-merge/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        "a19c1df2d1d97b93a3ad9332c63e1ddec416a21c8a4c9be2ea242c78781b561c",
         420
       ],
-      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
-      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-merge/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        "578ee3a4bfb880c9b868b846505faeda6b9598bc61b4e653c5d13ff6013751e6",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-merge/lib/counter_model/codex.py": {
       "baseline": null,
@@ -2791,11 +2776,11 @@
         420
       ],
       "candidate": [
-        "58424c193eb7700fdc5302c4b652239b9c2efbb30968c5aa4315f496b9e0f756",
+        "5d32546179aca185c9c986e0800b330a17f7749471e965f02f99b772ca321387",
         420
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "9decd7f720358cc8397e242421795d9d214b7917",
+      "reason": "CPP #2137: delta (--since) review-base full-scope refusal, live artifact verification, and online default-ref preparation in scripts/counter-model-receipt.py and scripts/codex-review-run.sh."
     },
     "flow-merge/scripts/SHA256SUMS": {
       "baseline": [
@@ -2803,11 +2788,11 @@
         420
       ],
       "candidate": [
-        "67f37da2f38badbe3992562be072d891089d28aafd0258e98217d6627674b712",
+        "55f266e6a63d92ef67d4e4bd84e4f73554f7eddaac401df4cf3eb85380b4c2d2",
         420
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2824,20 +2809,11 @@
         493
       ],
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
-    },
-    "flow-merge/scripts/cpp-python.sh": {
-      "baseline": null,
-      "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
-        493
-      ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2968,20 +2944,20 @@
     "flow-repair/lib/agy_run.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "da1d94098dc225bbc1c1e7f9726159630b1abfb16974d4baa05d1a29e977bb49",
+        "499fe5e291f18dbea062d8a7f6f0058386fbf7070d073582d502f963e594ff0a",
         420
       ],
-      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
-      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-repair/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
-        "488927c91f8a301c29b873e4a533838b84693b852c8e17634ce6c3731c36aff0",
+        "b23948cb0f370ad9ac8d19b1e8499a25199ac82eda857b36175ff5f48d110948",
         420
       ],
-      "source_commit": "4c33074f148a3f8e48a6625b1a33965fba6c15b3",
-      "reason": "issue #2196: agy_run leftover submodule gitdir fix and pinned submod constants"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-repair/lib/claude_run.MANIFEST.sha256": {
       "baseline": null,
@@ -3013,47 +2989,47 @@
     "flow-repair/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        "f15ef6a7f730f654fe412570267902f11263bcd1fc9f58e2bdefeec51609a6bd",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-repair/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-repair/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        "0b0a6a00d36b9658371a83d8740a969bf68d7fe6b5ac609ac20f813babb71a65",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-repair/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        "a19c1df2d1d97b93a3ad9332c63e1ddec416a21c8a4c9be2ea242c78781b561c",
         420
       ],
-      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
-      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-repair/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        "578ee3a4bfb880c9b868b846505faeda6b9598bc61b4e653c5d13ff6013751e6",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-repair/lib/counter_model/codex.py": {
       "baseline": null,
@@ -3100,11 +3076,11 @@
         420
       ],
       "candidate": [
-        "59406a57b00a10bc0bbcc4db69f63efd86dd2b680b284ebbaeb6583d6431b299",
+        "eb59bc6372d8539c6c6fe8aa61b9878eaaf0e774e4ed0289828532bd0ec943d3",
         420
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
@@ -3154,11 +3130,11 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -3361,11 +3337,11 @@
         420
       ],
       "candidate": [
-        "6c7e4f389b32fb032c500681e40b87f10537086dc1c5c81b6fc393f07c471dd4",
+        "a90e477469cd02d49f5bed6eec86527bd6fe8d39e5ecb18cff5ffcba55291f0b",
         420
       ],
-      "source_commit": "d2fbe78821c6e3ad48117668ae7c02d9de68d576",
-      "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "monthly-create/SKILL.md": {
       "baseline": [
@@ -3403,6 +3379,24 @@
       "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
+    "monthly-create/lib/agy_run.py": {
+      "baseline": null,
+      "candidate": [
+        "b23948cb0f370ad9ac8d19b1e8499a25199ac82eda857b36175ff5f48d110948",
+        420
+      ],
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+    },
+    "monthly-create/lib/claude_run.py": {
+      "baseline": null,
+      "candidate": [
+        "6c80cd90089270da0bbd529c085b6e99527f1ee9e4a4e7b4ba4471fda31f98ca",
+        420
+      ],
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+    },
     "monthly-create/lib/copilot.py": {
       "baseline": null,
       "candidate": [
@@ -3415,47 +3409,47 @@
     "monthly-create/lib/counter_model/MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "0ac94cefc27ec4c145c64d1bdb8784ba049a4644e6a7d9392d44f8808ee04afe",
+        "f15ef6a7f730f654fe412570267902f11263bcd1fc9f58e2bdefeec51609a6bd",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "monthly-create/lib/counter_model/__init__.py": {
       "baseline": null,
       "candidate": [
-        "8875fa1b1c08ddd9a2499d7591898ef9ca19e507bd16a9305e11c8434cfe1280",
+        "6f019c825a91bbc2969ab2086313655e813daf84b64f8e5d614fd6edbc871a11",
         420
       ],
-      "source_commit": "50fc5a1455b16fb2051de80c08d10de2489cf1f3",
-      "reason": "Issue #1886: bundle hardened lib/counter_model/agy.py, adapter.py, __init__.py, and MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "monthly-create/lib/counter_model/adapter.py": {
       "baseline": null,
       "candidate": [
-        "1fe9797d25b30de8e44ca8dafadb603e227ed2670df85eab4f08d1b2b9c967e1",
+        "0b0a6a00d36b9658371a83d8740a969bf68d7fe6b5ac609ac20f813babb71a65",
         420
       ],
-      "source_commit": "587075c24ad8a7a84218a7039e0988ce40a1f3c0",
-      "reason": "Update codex-baseline after #1886 Pass 4 structured nesting classification"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "monthly-create/lib/counter_model/agy.py": {
       "baseline": null,
       "candidate": [
-        "ad6c1f1fcf0ae1981a896947344ba3b9362e6f234b00ca88b2e38ec9a4aca775",
+        "a19c1df2d1d97b93a3ad9332c63e1ddec416a21c8a4c9be2ea242c78781b561c",
         420
       ],
-      "source_commit": "1e698587f94fc1e5cc3c891e769311db8ed79df3",
-      "reason": "Update codex-baseline after #1886 Pass 3 hardening of adapter.py and agy.py"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "monthly-create/lib/counter_model/claude.py": {
       "baseline": null,
       "candidate": [
-        "02a2ce96e611ce99ec17f09d07e7dee3cea2cd51a949d0808f46cfe492172c65",
+        "578ee3a4bfb880c9b868b846505faeda6b9598bc61b4e653c5d13ff6013751e6",
         420
       ],
-      "source_commit": "75eb18846eb8393b4baa96f4032957835e6945bd",
-      "reason": "Issue #1929: bundle lib/counter_model/ runtime-evidence adapters and lib/counter_model/MANIFEST.sha256"
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "monthly-create/lib/counter_model/codex.py": {
       "baseline": null,
@@ -3472,11 +3466,11 @@
         420
       ],
       "candidate": [
-        "a60bb9ee39b97b0bbd9a6d2d93de431c71a0382bcded18458095b2944a206114",
+        "072ecadf27985b825613fae05ffc42f7073d7bb581a14ef5af7b089716d450ef",
         420
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -3490,11 +3484,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "f77f51974bedb128b86a5aa768f2f1745ef66cab93503b6d9ffaad5ae59875c7",
+        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
         493
       ],
-      "source_commit": "efb0a86a2158ed0cfe343ef80c36fa9fc8a2236d",
-      "reason": "#2197/#2198 counter-model verifier after the Codex pass-1 fixes; checksum rows derive from the same Make build."
+      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
+      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [
@@ -3556,20 +3550,20 @@
     "secrets-delete/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
+        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
         420
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-delete/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
         493
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-get/PROVENANCE.md": {
       "baseline": null,
@@ -3595,20 +3589,20 @@
     "secrets-get/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
+        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
         420
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-get/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
         493
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-help/PROVENANCE.md": {
       "baseline": null,
@@ -3634,20 +3628,20 @@
     "secrets-help/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
+        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
         420
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-help/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
         493
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-list/PROVENANCE.md": {
       "baseline": null,
@@ -3673,20 +3667,20 @@
     "secrets-list/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
+        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
         420
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-list/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
         493
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-rotate/PROVENANCE.md": {
       "baseline": null,
@@ -3712,20 +3706,20 @@
     "secrets-rotate/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
+        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
         420
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-rotate/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
         493
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-run/PROVENANCE.md": {
       "baseline": null,
@@ -3751,20 +3745,20 @@
     "secrets-run/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
+        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
         420
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-run/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
         493
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-set/PROVENANCE.md": {
       "baseline": null,
@@ -3790,20 +3784,20 @@
     "secrets-set/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
+        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
         420
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-set/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
         493
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-ui/PROVENANCE.md": {
       "baseline": null,
@@ -3829,20 +3823,20 @@
     "secrets-ui/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
+        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
         420
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-ui/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
         493
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-validate/PROVENANCE.md": {
       "baseline": null,
@@ -3868,20 +3862,20 @@
     "secrets-validate/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
+        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
         420
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "secrets-validate/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
         493
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "security-quick/PROVENANCE.md": {
       "baseline": null,
@@ -3907,20 +3901,20 @@
     "security-quick/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
+        "e96e1a6333febd9aef314b520f7d043d5542547866a4c363831e66bf11e404ba",
         420
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     },
     "security-quick/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        "c66f28e5fb660c068a37643464fa104e4092315373d0dc8465793e99fcc3d043",
         493
       ],
-      "source_commit": "d71f909a2ab72d31f4a6242649b813283c3e53cb",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "a001bd4da3d3d458577b7fe891934f6f8ed9e0b5",
+      "reason": "#2233: the secrets documents and security/quick.md call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records; checksum rows derive from the same Make build."
     }
   }
 }

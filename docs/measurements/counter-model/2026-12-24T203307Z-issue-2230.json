@@ -1,0 +1,115 @@
+{
+  "branch": "issue-2230-counter-model-receipts-record-the-agy-and-claude-r",
+  "counts": {
+    "accepted": 0,
+    "deferred": 7,
+    "rejected": 3
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 2,
+      "edge-case": 0,
+      "plan-bookkeeping": 2,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 6,
+      "unstated": 0
+    },
+    "report_record": 67,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 6,
+    "reference": "outbox-worker-04.md rev 72",
+    "ruled_by": "orchestrator (claude-complete)"
+  },
+  "extra_passes_reason": "Pass 6 ratified by orchestrator after proxVMpretest50 tripwire test update in tests/test_codex_skill_sync.py (9->11 bundled libs: +lib/agy_run.py, +lib/claude_run.py) and copied plugin bundle AGY+Claude test extension",
+  "head": "f11d8045770f13208239477897e1aa26588f4a31",
+  "implementer": "agy/gemini-4-neon-high",
+  "implementer_evidence": {
+    "agy_conversation_id": "7da6e691-e7cf-4cd9-a927-f49be375f124",
+    "kind": "agy_conversation_id",
+    "models": [
+      "agy/gemini-4-neon-high"
+    ],
+    "runtime": "agy",
+    "sources": [
+      {
+        "bytes": 13394805,
+        "path": "7da6e691-e7cf-4cd9-a927-f49be375f124/.system_generated/logs/transcript_full.jsonl",
+        "sha256": "9f926e03211ef84799c5e2ab76902c4dc2fdba4ac41638960c11d52318723037"
+      }
+    ],
+    "transcript": "7da6e691-e7cf-4cd9-a927-f49be375f124/.system_generated/logs/transcript_full.jsonl"
+  },
+  "issue": "2230",
+  "local_credentials": "absent",
+  "network": "unverified",
+  "passes": 6,
+  "recorded_at": "2026-12-24T20:33:07Z",
+  "red_cases": {
+    "already_covered": 19,
+    "proposed": 20
+  },
+  "required_review_skip_reason": "codex sandbox could not start in host bubblewrap probe (scope=diff-only, network=unverified); completed 6 full-diff Codex passes plus 1 native Claude review",
+  "reviewed_artifact": {
+    "base_sha": "250ccf7f45137ebc23980c54d954da8555402266",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "75a689cbabb41275431ee9d9eb69ad9af3b48760",
+    "method": "captured-patch",
+    "patch_sha256": "e1fea610c62171b2956201fa9f78d4b9645f072bbb91bef0862ae708c8bf8c49",
+    "report_record": 67,
+    "review_delta": false,
+    "target_head": "f11d8045770f13208239477897e1aa26588f4a31",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "7b17a959bc075053539efc8005a0e619950fb96e17ac5cb010ff99d8b5fa4fd8",
+        "head": "f11d8045770f13208239477897e1aa26588f4a31",
+        "paths": 6744,
+        "tree": "d3e8bdd7c75c02d3ef56f5b3cab17a7c0d20ddca"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "7b17a959bc075053539efc8005a0e619950fb96e17ac5cb010ff99d8b5fa4fd8",
+        "head": "f11d8045770f13208239477897e1aa26588f4a31",
+        "paths": 6744,
+        "tree": "d3e8bdd7c75c02d3ef56f5b3cab17a7c0d20ddca"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "9de9fe5955431d29ee4754926d50abef739c4a5aeda44986bfcf7be624a60ac0",
+        "network": "unverified",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "diff-only"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.fTzIXi",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/24/rollout-2026-12-24T15-28-03-01a2a9bd-427e-7c12-a046-325d354aadb5.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 12069,
+        "path": "codex-review-stream.fTzIXi",
+        "sha256": "9de9fe5955431d29ee4754926d50abef739c4a5aeda44986bfcf7be624a60ac0"
+      },
+      {
+        "bytes": 880845,
+        "path": "2026/12/24/rollout-2026-12-24T15-28-03-01a2a9bd-427e-7c12-a046-325d354aadb5.jsonl",
+        "sha256": "9a85b712a85e1026f909ccfe2fe3de8fe9b7a2d496d1e28e3767764f3f354ea6"
+      }
+    ],
+    "thread_id": "01a2a9bd-427e-7c12-a046-325d354aadb5"
+  },
+  "schema": 5,
+  "scope": "diff-only",
+  "status": "ran"
+}

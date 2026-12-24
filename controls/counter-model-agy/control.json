@@ -22,6 +22,11 @@
       "expect": "GOOD"
     },
     {
+      "name": "good-codex-impl-agy-rev-packet",
+      "input": "cases/good-codex-impl-agy-rev-packet",
+      "expect": "GOOD"
+    },
+    {
       "name": "bad-user-input-spoof",
       "input": "cases/bad-user-input-spoof",
       "expect": "BAD",
@@ -54,6 +59,18 @@
     {
       "name": "bad-wrong-artifact-binding",
       "input": "cases/bad-wrong-artifact-binding",
+      "expect": "BAD",
+      "expected_exit": 1
+    },
+    {
+      "name": "bad-agy-packet-forged-measured",
+      "input": "cases/bad-agy-packet-forged-measured",
+      "expect": "BAD",
+      "expected_exit": 1
+    },
+    {
+      "name": "bad-agy-packet-head-mismatch",
+      "input": "cases/bad-agy-packet-head-mismatch",
       "expect": "BAD",
       "expected_exit": 1
     }
