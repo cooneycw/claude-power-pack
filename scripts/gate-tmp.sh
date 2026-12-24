@@ -82,15 +82,61 @@ def try_lock(fd):
             return False
         raise
 
+def identity():
+    # The gate runs in the target checkout. Its helper may live elsewhere.
+    try:
+        import tomllib
+        fd = os.open("pyproject.toml", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as project:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return "unknown"
+            name = tomllib.load(project)["project"]["name"]
+    except (ImportError, OSError, ValueError, KeyError, TypeError, RecursionError):
+        return "unknown"
+    if not isinstance(name, str) or not name.strip():
+        return "unknown"
+    return "cpp" if name == "claude-power-pack" else "other"
+
 def allocated(root):
-    total = 0
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-        for name in dirnames + filenames:
-            try:
-                total += os.lstat(os.path.join(dirpath, name)).st_blocks * 512
-            except OSError:
-                pass
-    return total
+    """Count the root and its entries once per device/inode, including links."""
+    seen = set()
+    total = count = 0
+    pending = [root]
+    try:
+        while pending:
+            path = pending.pop()
+            st = os.lstat(path)
+            # Only multiply linked files can recur in a normal directory tree.
+            # Track directories as well to avoid revisiting a bind mount.
+            if stat.S_ISDIR(st.st_mode) or st.st_nlink > 1:
+                key = (st.st_dev, st.st_ino)
+                if key in seen:
+                    continue
+                seen.add(key)
+            count += 1
+            total += st.st_blocks * 512
+            if stat.S_ISDIR(st.st_mode):
+                with os.scandir(path) as entries:
+                    pending.extend(entry.path for entry in entries)
+    except OSError:
+        return None
+    return total, count
+
+def report_usage(root, head):
+    usage = allocated(root)
+    if usage is None:
+        print(f"FLOW_FINISH_GATE_TMP_USAGE: unknown root={root} (incomplete walk)")
+        return "unknown"
+    size, count = usage
+    match = BUDGET.search(head)
+    if match:
+        for resource, observed, budget in (
+            ("bytes", size, int(match[1]) * 1024 ** 3),
+            ("inodes", count, int(match[2])),
+        ):
+            if observed > budget:
+                print(f"FLOW_FINISH_GATE_TMP_OVERRUN: root={root} resource={resource} observed={observed} budget={budget}")
+    return size
 
 def destroy(root):
     """Remove a verified root. Write-protected directories inside it are made
@@ -145,10 +191,11 @@ def cmd_sweep(parent):
             if not try_lock(fd):
                 kept += 1
                 continue
-            size = allocated(root)
+            usage = allocated(root)
+            size = usage[0] if usage else "unknown"
             if destroy_if_present(root):
                 removed += 1
-                freed += size
+                freed = freed + size if usage and freed != "unknown" else "unknown"
                 print(f"GATE_TMP_SWEPT: {root} ({size} bytes)")
         finally:
             os.close(fd)
@@ -212,18 +259,24 @@ def cmd_floor(root, budget_gib, inode_budget):
     return 0
 
 def cmd_remove(root, wait):
-    fd = marker_fd(root)
-    if fd is None:
+    got = marker_fd(root, want_head=True)
+    if got is None:
+        if wait is None:
+            return 1  # The caller reports unknown usage and retention once.
         print(f"GATE_TMP_REMOVE: retained {root} (not a verified gate root)")
         return 1
+    fd, head = got
     try:
+        if wait is None:  # KEEP_BASETEMP: the caller still holds the lock.
+            report_usage(root, head)
+            return 0
         deadline = time.monotonic() + wait
         while not try_lock(fd):
             if time.monotonic() >= deadline:
                 print(f"GATE_TMP_REMOVE: retained {root} (a child still holds the lifetime lock; a later gate sweeps it)")
                 return 1
             time.sleep(0.2)
-        size = allocated(root)
+        size = report_usage(root, head)
         if not destroy_if_present(root):
             print(f"GATE_TMP_REMOVE: removed {root} (already removed by a peer sweep)")
             return 0
@@ -239,6 +292,11 @@ def positive(text, what):
     return int(text)
 
 verb, args = sys.argv[1], sys.argv[2:]
+if verb == "identity":
+    print(identity())
+    sys.exit(0)
+if verb == "keep":
+    sys.exit(cmd_remove(args[0], None))
 if verb == "sweep":
     sys.exit(cmd_sweep(args[0]))
 if verb == "probe":
@@ -294,7 +352,7 @@ GATE_TMP_DEFAULT_INODES=1000000
 
 _gate_tmp_py() {
     GATE_TMP_DEFAULT_GIB="$GATE_TMP_DEFAULT_GIB" GATE_TMP_DEFAULT_INODES="$GATE_TMP_DEFAULT_INODES" \
-        python3 -c "$_GATE_TMP_PY" "$@"
+        python3 -I -c "$_GATE_TMP_PY" "$@"
 }
 
 # gate_tmp_begin: sweep stale roots, create ours, take the lock, check the floor,
@@ -376,7 +434,14 @@ gate_tmp_begin() {
         GATE_TMP_REFUSAL="tmp root: could not take the lifetime lock on $root"
         return 1
     fi
-    local budget="${CPP_GATE_TMP_BUDGET_GIB:-$GATE_TMP_DEFAULT_GIB}" inodes="${CPP_GATE_TMP_INODE_BUDGET:-$GATE_TMP_DEFAULT_INODES}"
+    local budget="$GATE_TMP_DEFAULT_GIB" inodes="$GATE_TMP_DEFAULT_INODES" identity_note=""
+    case "$(_gate_tmp_py identity)" in
+        cpp) budget=40; inodes=6000000 ;;
+        other) ;;
+        *) identity_note=" (unknown target identity, using non-CPP defaults before overrides)" ;;
+    esac
+    budget="${CPP_GATE_TMP_BUDGET_GIB:-$budget}"
+    inodes="${CPP_GATE_TMP_INODE_BUDGET:-$inodes}"
     chmod 0600 "$root/.cpp-gate"
     if ! printf '%s uid=%s pid=%s start=%s budget_gib=%s inodes=%s\n' "$GATE_TMP_FORMAT" "$(id -u)" "$$" "$(date +%s)" \
             "$budget" "$inodes" >&"$GATE_TMP_FD" \
@@ -388,7 +453,7 @@ gate_tmp_begin() {
     local floor
     floor="$(_gate_tmp_py floor "$root" "$budget" "$inodes" 2>&1)"
     local floor_rc=$?
-    printf '%s\n' "$floor" | sed 's/^GATE_TMP_/FLOW_FINISH_GATE_TMP_/'
+    printf '%s%s\n' "$floor" "$identity_note" | sed 's/^GATE_TMP_/FLOW_FINISH_GATE_TMP_/'
     if [[ "$floor_rc" -ne 0 ]]; then
         GATE_TMP_REFUSAL="tmp floor: ${floor#*\(}"
         GATE_TMP_REFUSAL="${GATE_TMP_REFUSAL%)}"
@@ -424,6 +489,7 @@ gate_tmp_end() {
         # Only THIS gate's removal is skipped (narrowed at the counter-model
         # ceiling): once this gate exits the root is stale, and a later gate's
         # sweep may remove it. Copy what you need first.
+        _gate_tmp_py keep "$root" || echo "FLOW_FINISH_GATE_TMP_USAGE: unknown root=$root"
         echo "FLOW_FINISH_GATE_TMP: retained $root (KEEP_BASETEMP=1: not removed by this gate; a later gate's sweep may remove it, so copy what you need)"
         return 0
     fi
