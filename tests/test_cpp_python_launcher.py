@@ -1190,3 +1190,47 @@ def test_a_checkout_path_with_a_colon_is_refused(tmp_path: Path, cpp: Path) -> N
     result = consumer.run(odd / "scripts" / LAUNCHER_NAME, "--system", "-c", "import lib.creds")
     assert result.returncode == REFUSED and "contains a colon" in result.stderr, result.stdout + result.stderr
     assert not consumer.sentinel.exists()
+
+
+@pytest.mark.skipif(shutil.which("uv") is None, reason="needs uv")
+@pytest.mark.parametrize("options", [(), ("--uv-python", "3.11")], ids=["default", "uv-python-3.11"])
+@pytest.mark.parametrize("route", ["found-from-the-working-directory", "active-virtual-env"])
+def test_uv_mode_does_not_build_on_a_consumer_environment(
+    consumer: Consumer, tmp_path: Path, route: str, options: tuple[str, ...]
+) -> None:
+    """Measured, not assumed (#2223): a consumer's own .venv, found from the working directory or
+    named by VIRTUAL_ENV, contributes nothing to the launcher's uv run. Its .pth marker stays unrun."""
+    venv = consumer.repo / ".venv"
+    made = subprocess.run(["uv", "venv", "--quiet", "--python", "3.11", str(venv)], env=uv_child_env(),
+                          capture_output=True, text=True, timeout=300, check=False)
+    if made.returncode != 0:
+        pytest.skip(f"uv could not make a Python 3.11 environment here: {made.stderr.strip()[:200]}")
+    marker = tmp_path / "consumer-environment-ran"
+    purelib = subprocess.run(
+        [str(venv / "bin" / "python"), "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
+        capture_output=True, text=True, check=True).stdout.strip()
+    (Path(purelib) / "consumer_marker.pth").write_text(
+        f"import pathlib; pathlib.Path({str(marker)!r}).write_text('ran')\n", encoding="utf-8")
+    subprocess.run([str(venv / "bin" / "python"), "-c", "pass"], check=True)
+    assert marker.is_file(), "control failed: the consumer environment does not run its .pth marker"
+    marker.unlink()
+
+    env = consumer.env()
+    env.pop("VIRTUAL_ENV", None)
+
+    # Positive control: left to choose an interpreter here, uv DOES start the consumer's one.
+    # Without that, an unrun marker below would prove nothing about the code under test.
+    control_env = {**env, "VIRTUAL_ENV": str(venv)} if route == "active-virtual-env" else env
+    subprocess.run(["uv", "run", "--no-project", "--python", "3.11", "python", "-c", "pass"],
+                   cwd=consumer.repo, env=control_env, capture_output=True, text=True, timeout=300, check=False)
+    assert marker.is_file(), "control failed: uv did not touch the consumer environment on this host"
+    marker.unlink()
+    if route == "active-virtual-env":
+        env["VIRTUAL_ENV"] = str(venv)
+        env["PATH"] = f"{venv / 'bin'}{os.pathsep}{env['PATH']}"
+    result = consumer.run(
+        launcher_of(consumer.cpp), *options, "-c", "import sys, lib.creds; print('PREFIX=' + sys.prefix)", env=env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not marker.exists(), f"the consumer's environment ran under the launcher ({route})\n{result.stderr}"
+    assert f"PREFIX={venv}" not in result.stdout, result.stdout
+    assert not consumer.sentinel.exists()

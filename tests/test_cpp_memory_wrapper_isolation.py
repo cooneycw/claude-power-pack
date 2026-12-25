@@ -178,3 +178,72 @@ def test_a_checkout_path_with_a_colon_is_refused(tmp_path: Path) -> None:
                          text=True, timeout=60, check=False)
     assert ran.returncode == 2 and "contains a colon" in ran.stderr, ran.stdout + ran.stderr
     assert not marker.exists()
+
+
+def _consumer_environment(tmp_path: Path, consumer: Path) -> tuple[Path, Path]:
+    """A real Python 3.11 virtual environment in the consumer, with a .pth marker in its
+    site-packages. The marker's own positive control: that environment's python runs it."""
+    venv = consumer / ".venv"
+    made = subprocess.run(["uv", "venv", "--quiet", "--python", "3.11", str(venv)], env=uv_child_env(),
+                          capture_output=True, text=True, timeout=300, check=False)
+    if made.returncode != 0:
+        pytest.skip(f"uv could not make a Python 3.11 environment here: {made.stderr.strip()[:200]}")
+    marker = tmp_path / "consumer-environment-ran"
+    purelib = subprocess.run(
+        [str(venv / "bin" / "python"), "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
+        capture_output=True, text=True, check=True).stdout.strip()
+    (Path(purelib) / "consumer_marker.pth").write_text(
+        f"import pathlib; pathlib.Path({str(marker)!r}).write_text('ran')\n", encoding="utf-8")
+    subprocess.run([str(venv / "bin" / "python"), "-c", "pass"], check=True)
+    assert marker.is_file(), "control failed: the consumer environment does not run its .pth marker"
+    marker.unlink()
+    return venv, marker
+
+
+@pytest.mark.skipif(shutil.which("uv") is None, reason="needs uv")
+@pytest.mark.parametrize("route", ["found-from-the-working-directory", "active-virtual-env"])
+def test_uv_form_does_not_build_on_a_consumer_environment(tmp_path: Path, route: str) -> None:
+    """`uv run --no-project` still bases the run on an active VIRTUAL_ENV or a .venv found from
+    the working directory. Its packages and .pth hooks then run in the ledger process. -P does
+    not help: that is site-packages, not the working directory (#2223, review pass 3)."""
+    home, consumer, stand_in = _consumer(tmp_path)
+    venv, marker = _consumer_environment(tmp_path, consumer)
+    env = {key: value for key, value in uv_child_env().items()
+           if key not in {"PYTHONPATH", "CPP_MEMORY_PYTHON", "VIRTUAL_ENV"}}
+    env.update(HOME=str(home), CPP_MEMORIES_BACKEND="local")
+    cwd = consumer
+    if route == "active-virtual-env":
+        cwd = tmp_path / "elsewhere"
+        cwd.mkdir()
+
+    # Positive control: left to choose an interpreter here, uv DOES start the consumer's one.
+    # Without that, an unrun marker below would prove nothing about the code under test.
+    control_env = {**env, "VIRTUAL_ENV": str(venv)} if route == "active-virtual-env" else env
+    subprocess.run(["uv", "run", "--no-project", "--python", "3.11", "python", "-c", "pass"],
+                   cwd=cwd, env=control_env, capture_output=True, text=True, timeout=300, check=False)
+    assert marker.is_file(), "control failed: uv did not touch the consumer environment on this host"
+    marker.unlink()
+    if route == "active-virtual-env":
+        env["VIRTUAL_ENV"] = str(venv)
+    ran = subprocess.run(["bash", str(WRAPPER), "ping"], cwd=cwd, env=env, capture_output=True, text=True,
+                         timeout=600, check=False)
+    assert not marker.exists(), f"the consumer's environment ran in the ledger process ({route})\n{ran.stderr}"
+    assert not stand_in.exists()
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    assert "backend" in json.loads(ran.stdout)
+
+
+@pytest.mark.skipif(shutil.which("uv") is None, reason="needs uv")
+def test_uv_form_still_supplies_the_driver(tmp_path: Path) -> None:
+    """Positive control for --isolated: the run still has psycopg, which only `--with` provides."""
+    home, consumer, _ = _consumer(tmp_path)
+    probe = consumer / "lib" / "cpp_memory.py"
+    probe.unlink()  # no stand-in here: CPP's module must be the one that answers
+    env = {key: value for key, value in uv_child_env().items()
+           if key not in {"PYTHONPATH", "CPP_MEMORY_PYTHON", "VIRTUAL_ENV"}}
+    env.update(HOME=str(home), CPP_MEMORIES_BACKEND="local")
+    ran = subprocess.run(["bash", str(WRAPPER), "ping"], cwd=consumer, env=env, capture_output=True, text=True,
+                         timeout=600, check=False)
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    report = json.loads(ran.stdout)
+    assert report["driver_error"] is None, report

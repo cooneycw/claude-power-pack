@@ -54,8 +54,24 @@ run_ledger() {
 if [ -n "${CPP_MEMORY_PYTHON:-}" ]; then
   run_ledger "$CPP_MEMORY_PYTHON" "$@"
 elif command -v uv >/dev/null 2>&1; then
-  exec uv run --no-project --python 3.11 --with 'psycopg[binary]>=3.1' -- \
-    python -P -m lib.cpp_memory "$@"
+  # --no-project stops uv reading the working directory's PROJECT, not its ENVIRONMENT. Left to
+  # choose an interpreter, uv looks at an active VIRTUAL_ENV and at a .venv found from the working
+  # directory, STARTS that interpreter to ask what it is (its .pth hooks run), and may build on
+  # it. So the interpreter is chosen first, from a directory that is nobody's project and with
+  # no active environment, and then named to uv by path; --isolated gives the run its own
+  # environment on top of it. Measured with an empty uv cache: a cached answer hides the probe.
+  CPP_MEMORY_UV_PYTHON="$(cd / && env -u VIRTUAL_ENV uv python find 3.11 2>/dev/null)" || CPP_MEMORY_UV_PYTHON=""
+  if [ -z "$CPP_MEMORY_UV_PYTHON" ]; then
+    # None installed yet: let uv fetch its own 3.11, still from the neutral directory.
+    (cd / && env -u VIRTUAL_ENV uv python install 3.11 >/dev/null 2>&1) || true
+    CPP_MEMORY_UV_PYTHON="$(cd / && env -u VIRTUAL_ENV uv python find 3.11 2>/dev/null)" || CPP_MEMORY_UV_PYTHON=""
+  fi
+  if [ -n "$CPP_MEMORY_UV_PYTHON" ]; then
+    exec env -u VIRTUAL_ENV uv run --no-project --isolated --python "$CPP_MEMORY_UV_PYTHON" \
+      --with 'psycopg[binary]>=3.1' -- python -P -m lib.cpp_memory "$@"
+  fi
+  # uv has no Python 3.11 to offer: fail open on the system interpreter, as without uv.
+  run_ledger python3 "$@"
 else
   run_ledger python3 "$@"
 fi
