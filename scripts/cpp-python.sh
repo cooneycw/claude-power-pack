@@ -1,4 +1,5 @@
 #!/bin/bash
+#: HOST-SURFACE: none - writes nothing itself; uv may create or repair CPP's environment in the checkout (or the --uv-env directory) and fill its cache
 # cpp-python.sh - the one audited launcher for CPP's own Python modules (issue #2233).
 #
 # Command documents run CPP modules while standing inside a consumer repository.
@@ -186,7 +187,28 @@ is_cpp_root() {
     # and quoting are used; a `name` under any other table does not count.
     local header='^[[:space:]]*\[[[:space:]]*([^]]*[^][:space:]])[[:space:]]*\]'
     local key="^[[:space:]]*(name|\"name\"|'name')[[:space:]]*=[[:space:]]*[\"']claude-power-pack[\"']"
+    # A multiline string opens where a key's VALUE begins: after the line's FIRST
+    # `=`, directly or as the first element of an array. Three quotes in a comment,
+    # after another value, or inside an ordinary string open nothing.
+    local opens="^[[:space:]]*[^=#[:space:]][^=]*=[[:space:]]*(\\[[[:space:]]*)?(\"\"\"|''')"
+    local comment='^[[:space:]]*#'
+    local multiline="" quote rest
     while IFS= read -r line || [ -n "$line" ]; do
+        # Lines inside a TOML multiline string are text, whatever they look like:
+        # a quoted example of `[project]` and `name = ...` is not a declaration.
+        if [ -n "$multiline" ]; then
+            case "$line" in *"$multiline"*) multiline="" ;; esac
+            continue
+        fi
+        if [[ "$line" =~ $comment ]]; then
+            continue
+        fi
+        if [[ "$line" =~ $opens ]]; then
+            quote="${BASH_REMATCH[2]}"
+            rest="${line#*"$quote"}"
+            case "$rest" in *"$quote"*) ;; *) multiline="$quote" ;; esac
+        fi
+        [ -z "$multiline" ] || continue
         if [[ "$line" =~ $header ]]; then
             table="${BASH_REMATCH[1]}"
         elif [ "$table" = "project" ] && [[ "$line" =~ $key ]]; then
@@ -232,6 +254,12 @@ else
     done
 fi
 [ -n "$cppl_root" ] || refuse "no CPP checkout: not beside this script, nor in ~/Projects/claude-power-pack, /opt/claude-power-pack, ~/.claude-power-pack"
+# PYTHONPATH is a colon-separated list. A checkout path with a colon in it cannot be named
+# there, and one that ENDS in a colon leaves an empty entry, which Python reads as the
+# working directory: the very thing this launcher keeps off the import path.
+case "$cppl_root" in
+    *:*) refuse "the CPP checkout path contains a colon ($cppl_root); it cannot be pinned on PYTHONPATH" ;;
+esac
 
 # --- Arguments ---------------------------------------------------------------
 cppl_system=0

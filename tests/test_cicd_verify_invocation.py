@@ -148,10 +148,11 @@ def test_verify_runs_through_uv(location: str, line: str):
         f"bare python3 - the system interpreter has no pydantic (issue #595):\n  {location}: {line}"
     )
     loc_path = location.split(":", 1)[0]
-    is_flow_cmd = loc_path.startswith(".claude/commands/flow/") or (
-        loc_path.startswith("codex/skills/flow-") and loc_path.endswith(("/SKILL.md", "/reference.md"))
+    # Every command document and its generated copy launches through the launcher (#2208, #2223).
+    is_command_doc = loc_path.startswith((".claude/commands/", ".claude/skills/")) or (
+        loc_path.startswith("codex/skills/") and loc_path.endswith(("/SKILL.md", "/reference.md"))
     )
-    if is_flow_cmd:
+    if is_command_doc:
         assert CORRECT_LAUNCHER.search(line), (
             'expected the launcher invocation `"$CPP_DIR/scripts/cpp-python.sh" [--uv-python 3.11] '
             f"-m lib.cicd verify` (issues #595, #2208, #2233):\n  {location}: {line}"

@@ -1624,6 +1624,336 @@
   "parser_path": "reference/check-md-relative-links.py",
   "parser_sha256": "e807b3bb918ab46fed38e27a979956896fa0f5543221798ad80c75d9c05698cd",
   "attributed_input_delta": {
+    "cicd-check/PROVENANCE.md": {
+      "baseline": null,
+      "candidate": [
+        "b7041814cbb494d644d1f098edd610268155a8111a3e4063f5fdd66d1fc5968e",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-check/SKILL.md": {
+      "baseline": [
+        "9f03b29534d1ef982363d7f17020a3964403f565abdaf4f766650ee6e0ccaae2",
+        420
+      ],
+      "candidate": [
+        "601a95283039cd721ac77a64ffbe5c389d9a0a94cf75b5ba6b60c672e2fa0bd5",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-check/reference.md": {
+      "baseline": [
+        "93d6310266af6e1a1867a5fba9584c1874597c155d9346646cce1dd9fa4941a2",
+        420
+      ],
+      "candidate": [
+        "0d5457002cfcf3249896548fd1f3f44c6664bff494776a866bfef273bf68d9fb",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-check/scripts/SHA256SUMS": {
+      "baseline": null,
+      "candidate": [
+        "6875976cc461cc13bd4039a6c6901eb84779386dcfbecc8dd9e0bea29499c80d",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-check/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
+        493
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-container/PROVENANCE.md": {
+      "baseline": null,
+      "candidate": [
+        "b7041814cbb494d644d1f098edd610268155a8111a3e4063f5fdd66d1fc5968e",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-container/SKILL.md": {
+      "baseline": [
+        "84af8fce5ee0f6fa69a1395b914d894fa823c5af4066e496acb30f00935a2afd",
+        420
+      ],
+      "candidate": [
+        "4f2b7b0fab32967af3773e980f88f9bd4d7a9d8fee7a5698e897ab402ef0bacb",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-container/scripts/SHA256SUMS": {
+      "baseline": null,
+      "candidate": [
+        "6875976cc461cc13bd4039a6c6901eb84779386dcfbecc8dd9e0bea29499c80d",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-container/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
+        493
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-health/PROVENANCE.md": {
+      "baseline": null,
+      "candidate": [
+        "b7041814cbb494d644d1f098edd610268155a8111a3e4063f5fdd66d1fc5968e",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-health/SKILL.md": {
+      "baseline": [
+        "abec01f6c9cb5e287b249b7ddd8bbaa727289ef6edd991a7c16b3991b531ca97",
+        420
+      ],
+      "candidate": [
+        "e838955a18ae8be66953c8c55f0a49973b73e204c84ff4118adc0cabf4b9030a",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-health/reference.md": {
+      "baseline": [
+        "82132fea8b377754cf4c91654fd277bc2d0a6d285a2d37651927708f171a3853",
+        420
+      ],
+      "candidate": [
+        "854ee3c63068effb7a6a3485f7f19415fdaebcff126c5ba27b2bcbb467c359a0",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-health/scripts/SHA256SUMS": {
+      "baseline": null,
+      "candidate": [
+        "6875976cc461cc13bd4039a6c6901eb84779386dcfbecc8dd9e0bea29499c80d",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-health/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
+        493
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-infra-discover/PROVENANCE.md": {
+      "baseline": null,
+      "candidate": [
+        "b7041814cbb494d644d1f098edd610268155a8111a3e4063f5fdd66d1fc5968e",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-infra-discover/SKILL.md": {
+      "baseline": [
+        "d29cc8a5c4538de9cdc5f509448777ec4f499bb51cf86e69b29edf79d9a449e0",
+        420
+      ],
+      "candidate": [
+        "37ace4200b006314b9b5eb3d82e07c8d979fb455358855c226d0288e3ae36804",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-infra-discover/scripts/SHA256SUMS": {
+      "baseline": null,
+      "candidate": [
+        "6875976cc461cc13bd4039a6c6901eb84779386dcfbecc8dd9e0bea29499c80d",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-infra-discover/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
+        493
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-infra-init/PROVENANCE.md": {
+      "baseline": null,
+      "candidate": [
+        "b7041814cbb494d644d1f098edd610268155a8111a3e4063f5fdd66d1fc5968e",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-infra-init/SKILL.md": {
+      "baseline": [
+        "43b2e98df26dd5db61ff08d8694bb08ffff93d430a1a927e7b45f60758cb7930",
+        420
+      ],
+      "candidate": [
+        "25bd2fc025e890174aa589c46a0b36d1a2da1c9a8402666c9d5e722f74fb5939",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-infra-init/scripts/SHA256SUMS": {
+      "baseline": null,
+      "candidate": [
+        "6875976cc461cc13bd4039a6c6901eb84779386dcfbecc8dd9e0bea29499c80d",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-infra-init/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
+        493
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-infra-pipeline/PROVENANCE.md": {
+      "baseline": [
+        "88481089d5af1805c476fb1a55bf0a8a9e2413bd27a2a0077ff04f274ab56a7d",
+        420
+      ],
+      "candidate": [
+        "59d04ec3aba81596bb757e336e6aec4f3ef43b4b293dbd39c783061e1a5847ae",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-infra-pipeline/SKILL.md": {
+      "baseline": [
+        "c8154d25e17c61a0151eda93c7d6e7fe902a1eab323d80f32aca4ccdc3611306",
+        420
+      ],
+      "candidate": [
+        "7d900585526409bb9511588e1bdc2c6331644d3e1f6f9a63e9c8da1de648419f",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-infra-pipeline/scripts/SHA256SUMS": {
+      "baseline": null,
+      "candidate": [
+        "6875976cc461cc13bd4039a6c6901eb84779386dcfbecc8dd9e0bea29499c80d",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-infra-pipeline/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
+        493
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-init/PROVENANCE.md": {
+      "baseline": [
+        "246da6bde3cc42fdb73dec7644c47944204ced09c9ec06c307deb1131eb0f19d",
+        420
+      ],
+      "candidate": [
+        "bcc26b1e2ae5c8d37c437e1c3a6f761d57042d8e4c7fa73132f09419a29807be",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-init/reference.md": {
+      "baseline": [
+        "d3b76b16a19cba980d5699e916aeda99ab9993f41bffb62691498ba7326ae3bc",
+        420
+      ],
+      "candidate": [
+        "fc0785dca12ed46baf7c5bff8c64b0bde097d7360ccaa6600b1295637eab7b12",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-init/scripts/SHA256SUMS": {
+      "baseline": [
+        "475395542e7660a97709644e04029dd05f927c82bd2d7755590990b0572de6b5",
+        420
+      ],
+      "candidate": [
+        "7bf8a60682bbc822eff558696450b4b53a50c9e4e1a915fc5239135f9846e73e",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-init/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
+        493
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-pipeline/PROVENANCE.md": {
+      "baseline": [
+        "995e2b03cdad662043849d3965b1a0099feae6c04fdbb279e76b027d5b7522fb",
+        420
+      ],
+      "candidate": [
+        "8193a02c221ae732536caea1b018ac60fe043d2dee8f698102690556342cf958",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-pipeline/SKILL.md": {
+      "baseline": [
+        "639fc4ebf39f67616dfc2257e1f459f3db5e154b247004cbd81ff01b23cbf1a3",
+        420
+      ],
+      "candidate": [
+        "8ce52dcbd3646e8006168cc45359f589dcc125db7d863d4bf141363769f9ea50",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
     "cicd-pipeline/docs/agents/generated-ci-enrolment.md": {
       "baseline": [
         "1a9a6ccd8a6742e14e01377467dc8cafb30874aec3f78ff48b9a0891d4256bb0",
@@ -1635,6 +1965,189 @@
       ],
       "source_commit": "d054c2c77e5a36a6c815958a1c693ba0d0fe98a8",
       "reason": "issue #2161: document Woodpecker prepare-default-ref fetch and pre-#2147 fallback in generated-ci-enrolment.md"
+    },
+    "cicd-pipeline/reference.md": {
+      "baseline": [
+        "20fee1e073b7b83de5a4b3d7605b2b5ba0ae0db36873406786fe27bd2f1d515a",
+        420
+      ],
+      "candidate": [
+        "59e759f6e3a03897cacc4442c2470c4a4a363f79c63e959ba61c8dd579a4a66d",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-pipeline/scripts/SHA256SUMS": {
+      "baseline": null,
+      "candidate": [
+        "6875976cc461cc13bd4039a6c6901eb84779386dcfbecc8dd9e0bea29499c80d",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-pipeline/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
+        493
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-smoke/PROVENANCE.md": {
+      "baseline": null,
+      "candidate": [
+        "b7041814cbb494d644d1f098edd610268155a8111a3e4063f5fdd66d1fc5968e",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-smoke/SKILL.md": {
+      "baseline": [
+        "50e3b7a569474f17bb6361f3bf24ba1d3f92c0d8ee05dfe52292a329372f90b4",
+        420
+      ],
+      "candidate": [
+        "3b7e42436d03f761c56df908d0e6a4dfec9dc6f76b5a4081dc272ef6c0456283",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-smoke/reference.md": {
+      "baseline": [
+        "b9853d32065a683d4704b8e113d41b519122bdfb361e715096770875e3d3bffc",
+        420
+      ],
+      "candidate": [
+        "4e1c6549f2e856379029b139ba8aec94b60c9d90a5f7351a820707413ff51aa0",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-smoke/scripts/SHA256SUMS": {
+      "baseline": null,
+      "candidate": [
+        "6875976cc461cc13bd4039a6c6901eb84779386dcfbecc8dd9e0bea29499c80d",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-smoke/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
+        493
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-verify/PROVENANCE.md": {
+      "baseline": null,
+      "candidate": [
+        "b7041814cbb494d644d1f098edd610268155a8111a3e4063f5fdd66d1fc5968e",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-verify/SKILL.md": {
+      "baseline": [
+        "2b1971591ff29a83459286605a8835c9ee3da071b8116c1da67e4f3b1b3d4f21",
+        420
+      ],
+      "candidate": [
+        "116b5afc2f9a5913e1fe71f262ce259272398e37d7839c665f7a46a9b41d1e31",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-verify/reference.md": {
+      "baseline": [
+        "3b903dfbc2d87aa1c9ad638cae24c2d7e79299ad113840867d68171639a42073",
+        420
+      ],
+      "candidate": [
+        "57a46b102062e1b32641c1b602eb091a80ca384dace4a80f364c02d3d610e80d",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-verify/scripts/SHA256SUMS": {
+      "baseline": null,
+      "candidate": [
+        "6875976cc461cc13bd4039a6c6901eb84779386dcfbecc8dd9e0bea29499c80d",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-verify/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
+        493
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-woodpecker/PROVENANCE.md": {
+      "baseline": null,
+      "candidate": [
+        "b7041814cbb494d644d1f098edd610268155a8111a3e4063f5fdd66d1fc5968e",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-woodpecker/SKILL.md": {
+      "baseline": [
+        "3aa77b43c8d9c5eb457be6c3c0515109d0e431cbe1cb37c37c6ec3bf0c2cdf4f",
+        420
+      ],
+      "candidate": [
+        "a0bd4a1aa319f7d18f4578d59662cecb9f8d9fb5da300fb4ecbca061e791429d",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-woodpecker/reference.md": {
+      "baseline": [
+        "ce57cfbdc7d0dda295df854e10ac3bb393a7958a11b03cf420c9c844b90a007a",
+        420
+      ],
+      "candidate": [
+        "185c87156fddc57a5fae33ffb6cf678d3f696d8e1884ae3c6da69dba07d5bf32",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-woodpecker/scripts/SHA256SUMS": {
+      "baseline": null,
+      "candidate": [
+        "6875976cc461cc13bd4039a6c6901eb84779386dcfbecc8dd9e0bea29499c80d",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "cicd-woodpecker/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
+        493
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "cpp-help/reference.md": {
       "baseline": [
@@ -1819,11 +2332,11 @@
         420
       ],
       "candidate": [
-        "eaf13b9e8b82f3e5f2508c074771ae90cdbab2b7dc2eb456d3a8d458f053d51f",
+        "1dc623c3c71454b6afbaa8fa3e4c2be0c027f6ca9032a439e74481ce709a1677",
         420
       ],
-      "source_commit": "fa8e395ced357e199e5fb7bcafd5b0ff5a4fc648",
-      "reason": "issue #2245: isolate lib.cicd.flow Python hops with -I -S, refuse colon CPP_DIR in flow-finish-gate, and update helper docs"
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1882,11 +2395,11 @@
     "flow-auto/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
         493
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/flow-ci-status.sh": {
       "baseline": [
@@ -2113,11 +2626,11 @@
         420
       ],
       "candidate": [
-        "0b4796c1bdddab1a0b1452d952d3770397e80293438ad49ca817f9cfe94116d0",
+        "5f24ce00e6b0923210bf2099a98d5549ac1cfea27168f58b2fb6d456622429af",
         420
       ],
-      "source_commit": "fa8e395ced357e199e5fb7bcafd5b0ff5a4fc648",
-      "reason": "issue #2245: isolate lib.cicd.flow Python hops with -I -S, refuse colon CPP_DIR in flow-finish-gate, and update helper docs"
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2143,11 +2656,11 @@
     "flow-check/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
         493
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "flow-check/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2266,20 +2779,20 @@
     "flow-deploy/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
+        "6875976cc461cc13bd4039a6c6901eb84779386dcfbecc8dd9e0bea29499c80d",
         420
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "flow-deploy/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
         493
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "flow-doctor/PROVENANCE.md": {
       "baseline": [
@@ -2428,11 +2941,11 @@
         420
       ],
       "candidate": [
-        "5671303f2ded9821e992b948aa2a4f4659af1b67e6d63280022ce935a0c79c93",
+        "b8ee0c5cb687beb589aa5a95f4d110c9edcb81ca1ac4145c11abe7882984d1db",
         420
       ],
-      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
-      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
@@ -2473,11 +2986,11 @@
     "flow-doctor/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
         493
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "flow-doctor/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -2695,11 +3208,11 @@
         420
       ],
       "candidate": [
-        "b5647ed889cc24880c48e18a8b190643e26e3e28267b33b53d406982c204db9e",
+        "3dd6606f1bd1b3170fc69cfe11cf14a880104fa8a718d897f9eb2322189f500d",
         420
       ],
-      "source_commit": "fa8e395ced357e199e5fb7bcafd5b0ff5a4fc648",
-      "reason": "issue #2245: isolate lib.cicd.flow Python hops with -I -S, refuse colon CPP_DIR in flow-finish-gate, and update helper docs"
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2737,11 +3250,11 @@
     "flow-finish/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
         493
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2899,11 +3412,11 @@
         420
       ],
       "candidate": [
-        "655a969646202b837311b5f5a05bac33206e57434109b084cc5cf8a6990bd8e1",
+        "2b3ba3585c81e2fd3af7089db97c84186d015d743fdcd28b1f050feaca8ce604",
         420
       ],
-      "source_commit": "fa8e395ced357e199e5fb7bcafd5b0ff5a4fc648",
-      "reason": "issue #2245: isolate lib.cicd.flow Python hops with -I -S, refuse colon CPP_DIR in flow-finish-gate, and update helper docs"
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2929,11 +3442,11 @@
     "flow-merge/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
         493
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "flow-merge/scripts/flow-ci-status.sh": {
       "baseline": [
@@ -3646,6 +4159,51 @@
       "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
       "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
     },
+    "project-init/PROVENANCE.md": {
+      "baseline": [
+        "d79840ec6e8b5fa11874d90abced807f658fff2d3caae632dc0e95f2115e751d",
+        420
+      ],
+      "candidate": [
+        "3fbd70a49786bb9d524665573a3fd57f87073cfb7cd397525e70fee1b0639d8b",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "project-init/reference.md": {
+      "baseline": [
+        "460d85ec68a26ce3911096ced63e9b470b30a007856f33fec3d8e558cc3ad366",
+        420
+      ],
+      "candidate": [
+        "a7aa142de417d3e2e787b9da981ba43b221a4416f773e6d29bf1fb4463b56398",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "project-init/scripts/SHA256SUMS": {
+      "baseline": [
+        "56dee77bdd75135adcf2b82bb803014a50ab602502e149704d54e7451f8139eb",
+        420
+      ],
+      "candidate": [
+        "ddcd168a4164aee09dde123fba3fb2c6efdbc7c153f341959f02aa524116a6af",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "project-init/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
+        493
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
     "project-next/scripts/SHA256SUMS": {
       "baseline": [
         "65dfdedb1637696b4a2dc9aa243bf16ae2a05e6b5b9912bc3d2bed132bb8abe0",
@@ -3694,20 +4252,20 @@
     "secrets-delete/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
+        "6875976cc461cc13bd4039a6c6901eb84779386dcfbecc8dd9e0bea29499c80d",
         420
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "secrets-delete/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
         493
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "secrets-get/PROVENANCE.md": {
       "baseline": null,
@@ -3733,20 +4291,20 @@
     "secrets-get/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
+        "6875976cc461cc13bd4039a6c6901eb84779386dcfbecc8dd9e0bea29499c80d",
         420
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "secrets-get/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
         493
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "secrets-help/PROVENANCE.md": {
       "baseline": null,
@@ -3772,20 +4330,20 @@
     "secrets-help/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
+        "6875976cc461cc13bd4039a6c6901eb84779386dcfbecc8dd9e0bea29499c80d",
         420
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "secrets-help/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
         493
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "secrets-list/PROVENANCE.md": {
       "baseline": null,
@@ -3811,20 +4369,20 @@
     "secrets-list/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
+        "6875976cc461cc13bd4039a6c6901eb84779386dcfbecc8dd9e0bea29499c80d",
         420
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "secrets-list/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
         493
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "secrets-rotate/PROVENANCE.md": {
       "baseline": null,
@@ -3850,20 +4408,20 @@
     "secrets-rotate/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
+        "6875976cc461cc13bd4039a6c6901eb84779386dcfbecc8dd9e0bea29499c80d",
         420
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "secrets-rotate/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
         493
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "secrets-run/PROVENANCE.md": {
       "baseline": null,
@@ -3889,20 +4447,20 @@
     "secrets-run/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
+        "6875976cc461cc13bd4039a6c6901eb84779386dcfbecc8dd9e0bea29499c80d",
         420
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "secrets-run/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
         493
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "secrets-set/PROVENANCE.md": {
       "baseline": null,
@@ -3928,20 +4486,20 @@
     "secrets-set/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
+        "6875976cc461cc13bd4039a6c6901eb84779386dcfbecc8dd9e0bea29499c80d",
         420
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "secrets-set/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
         493
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "secrets-ui/PROVENANCE.md": {
       "baseline": null,
@@ -3967,20 +4525,20 @@
     "secrets-ui/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
+        "6875976cc461cc13bd4039a6c6901eb84779386dcfbecc8dd9e0bea29499c80d",
         420
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "secrets-ui/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
         493
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "secrets-validate/PROVENANCE.md": {
       "baseline": null,
@@ -4006,20 +4564,98 @@
     "secrets-validate/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
+        "6875976cc461cc13bd4039a6c6901eb84779386dcfbecc8dd9e0bea29499c80d",
         420
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "secrets-validate/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
         493
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "security-deep/PROVENANCE.md": {
+      "baseline": null,
+      "candidate": [
+        "b7041814cbb494d644d1f098edd610268155a8111a3e4063f5fdd66d1fc5968e",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "security-deep/SKILL.md": {
+      "baseline": [
+        "addce83eda56fb9d38085d6be29d9b6d7b8a44f34f22e3717ff6213d7e5b91b2",
+        420
+      ],
+      "candidate": [
+        "8b72d3f8a8d04a3d2e24676538004c8da9cf42ac398a7299d56597b05f42cf40",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "security-deep/scripts/SHA256SUMS": {
+      "baseline": null,
+      "candidate": [
+        "6875976cc461cc13bd4039a6c6901eb84779386dcfbecc8dd9e0bea29499c80d",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "security-deep/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
+        493
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "security-explain/PROVENANCE.md": {
+      "baseline": null,
+      "candidate": [
+        "b7041814cbb494d644d1f098edd610268155a8111a3e4063f5fdd66d1fc5968e",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "security-explain/SKILL.md": {
+      "baseline": [
+        "23374d8adcbff195d92cb3cf7c4ab8a33541bdb19187f1dfe4434bd9f162595b",
+        420
+      ],
+      "candidate": [
+        "8ebd74716c30c25ef5412a83e8d87a274b4317a801368cc3644c47847451c541",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "security-explain/scripts/SHA256SUMS": {
+      "baseline": null,
+      "candidate": [
+        "6875976cc461cc13bd4039a6c6901eb84779386dcfbecc8dd9e0bea29499c80d",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "security-explain/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
+        493
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "security-quick/PROVENANCE.md": {
       "baseline": null,
@@ -4045,20 +4681,110 @@
     "security-quick/scripts/SHA256SUMS": {
       "baseline": null,
       "candidate": [
-        "cb5e52e3df9f0d729e8e66ba66fcaf8ed5dc08b07d814b21c077f4b9fde3d0c2",
+        "6875976cc461cc13bd4039a6c6901eb84779386dcfbecc8dd9e0bea29499c80d",
         420
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     },
     "security-quick/scripts/cpp-python.sh": {
       "baseline": null,
       "candidate": [
-        "f340f193e98d5a592dbdfb942237bcbd53b7de15dc3ae5e84bc38535185360e0",
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
         493
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "security-scan/PROVENANCE.md": {
+      "baseline": null,
+      "candidate": [
+        "b7041814cbb494d644d1f098edd610268155a8111a3e4063f5fdd66d1fc5968e",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "security-scan/SKILL.md": {
+      "baseline": [
+        "70f836e06beaef6aa4b8e8113e0afdae8d942eea4efe9db069ea32c2d27ce30e",
+        420
+      ],
+      "candidate": [
+        "65306e944556d0a54b523b2c6aa62766d6759cb0ab4bacdbeb456939d46dfd25",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "security-scan/scripts/SHA256SUMS": {
+      "baseline": null,
+      "candidate": [
+        "6875976cc461cc13bd4039a6c6901eb84779386dcfbecc8dd9e0bea29499c80d",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "security-scan/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
+        493
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "self-improvement-deployment/PROVENANCE.md": {
+      "baseline": null,
+      "candidate": [
+        "b7041814cbb494d644d1f098edd610268155a8111a3e4063f5fdd66d1fc5968e",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "self-improvement-deployment/SKILL.md": {
+      "baseline": [
+        "d9b03a612acccda3d7d1a79889dfc810492f40858b2d40415f1688fb333613e9",
+        420
+      ],
+      "candidate": [
+        "620118e07733d55b58985e9baf583fe6d9d0c3dab0bd543fa4f70622cc4236a9",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "self-improvement-deployment/reference.md": {
+      "baseline": [
+        "2aa771c5aebd0b4cd8eb27eb0769f5290f771b0f235b22bf03e0bbd873d46172",
+        420
+      ],
+      "candidate": [
+        "8b1fa95811988eab1219299fdc30afbfa092abc5fc2957e486af614d118d3a64",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "self-improvement-deployment/scripts/SHA256SUMS": {
+      "baseline": null,
+      "candidate": [
+        "6875976cc461cc13bd4039a6c6901eb84779386dcfbecc8dd9e0bea29499c80d",
+        420
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "self-improvement-deployment/scripts/cpp-python.sh": {
+      "baseline": null,
+      "candidate": [
+        "8f6e348223415f7ab86c9a86806cd2d7d255cd4e641df5aa24150d721c8a71fb",
+        493
+      ],
+      "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
+      "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
     }
   }
 }

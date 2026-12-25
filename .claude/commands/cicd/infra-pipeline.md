@@ -1,6 +1,6 @@
 ---
 description: Generate CI/CD pipelines for infrastructure tiers with approval gates
-allowed-tools: Bash(PYTHONPATH=*), Bash(python3:*), Bash(ls:*), Read, AskUserQuestion
+allowed-tools: Bash(PYTHONPATH=*), Bash("$CPP_DIR/scripts/cpp-python.sh":*), Bash(python3:*), Bash(ls:*), Read, AskUserQuestion
 ---
 
 # /cicd:infra-pipeline - Infrastructure CI/CD Pipelines
@@ -29,7 +29,7 @@ fi
 ## Instructions
 
 1. **Read configuration** from `.claude/cicd.yml`, including the recorded
-   `pipeline.providers` list. Use `python -m lib.cicd provider --json`; unknown
+   `pipeline.providers` list. Use `"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd provider --json`; unknown
    stops generation. An explicit `--providers NAME[,NAME]` override is deliberate.
    Generate each selected provider; legacy `--provider both` remains readable.
 
@@ -37,7 +37,7 @@ fi
    providers; ask before overwriting existing files. Then generate the reviewed files:
 
 ```bash
-PYTHONPATH="$CPP_DIR:$PYTHONPATH" uv run --project "$CPP_DIR" python -m lib.cicd infra-pipeline --path "$(pwd)" --write
+"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd infra-pipeline --path "$(pwd)" --write
 ```
 
 3. **Report what was generated** and explain the approval model:

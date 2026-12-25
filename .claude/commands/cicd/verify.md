@@ -1,6 +1,6 @@
 ---
 description: Verify a deployment against a pre-deploy baseline (proceed/rollback)
-allowed-tools: Bash(python3:*), Bash(PYTHONPATH=*), Bash(curl:*), Bash(ls:*), Bash(test:*), Bash(cat:*), Read
+allowed-tools: Bash(python3:*), Bash(PYTHONPATH=*), Bash("$CPP_DIR/scripts/cpp-python.sh":*), Bash(curl:*), Bash(ls:*), Bash(test:*), Bash(cat:*), Read
 ---
 
 # /cicd:verify - Deploy Verification
@@ -77,7 +77,7 @@ fi
 **Before deploying**, snapshot the currently-running system:
 
 ```bash
-PYTHONPATH="$CPP_DIR:$PYTHONPATH" env "CPP_RUNNER_TARGET_PATH=${PATH-}" "CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}" uv run --project "$CPP_DIR" python -m lib.cicd verify --baseline
+"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd verify --baseline
 ```
 
 This runs every health check and smoke test once and writes the result to
@@ -94,7 +94,7 @@ baseline is the "before" picture the post-deploy run is compared against.
 **After `make deploy`**, re-run the probes and diff against the baseline:
 
 ```bash
-PYTHONPATH="$CPP_DIR:$PYTHONPATH" env "CPP_RUNNER_TARGET_PATH=${PATH-}" "CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}" uv run --project "$CPP_DIR" python -m lib.cicd verify
+"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd verify
 ```
 
 Add `--summary` for a one-line verdict, or `--json` for machine-readable output.
@@ -107,7 +107,7 @@ configure `health.deploy_verification.release_probe` (below) and pass
 `--release <id>`:
 
 ```bash
-PYTHONPATH="$CPP_DIR:$PYTHONPATH" env "CPP_RUNNER_TARGET_PATH=${PATH-}" "CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}" uv run --project "$CPP_DIR" python -m lib.cicd verify --release "$(git rev-parse --short HEAD)"
+"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd verify --release "$(git rev-parse --short HEAD)"
 ```
 
 This is opt-in: without `--release`, the verdict is unchanged from before

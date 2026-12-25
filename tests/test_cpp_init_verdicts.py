@@ -153,7 +153,12 @@ def test_host_record_verdict_never_claims_persistence_without_a_receipt(tmp_path
                STEP_RC=str(step_rc), RECORD_STATE=state)
     probe = subprocess.run([str(uv)], env=env, capture_output=True, text=True, timeout=10)
     assert probe.returncode == step_rc and state in probe.stdout, "fixture must supply the exact write outcome"
-    result = subprocess.run(["bash", "-c", blocks[0]], cwd=tmp_path, env=env,
+    # #2223: the block starts uv through CPP's launcher, which will not take a tool from inside
+    # the working tree. The stand-in uv therefore sits beside the project, never under it.
+    project = tmp_path / "project"
+    project.mkdir()
+    assert not bindir.is_relative_to(project)
+    result = subprocess.run(["bash", "-c", blocks[0]], cwd=project, env=env,
                             capture_output=True, text=True, timeout=10)
     output = result.stdout + result.stderr
     assert ("Host CI record persisted;" in output) is (step_rc == 0)

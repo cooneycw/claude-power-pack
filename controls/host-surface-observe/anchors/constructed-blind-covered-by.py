@@ -105,6 +105,10 @@ ESCAPES: dict[str, str] = {
     # Copilot gateway under a private HOME. Neither is sandboxed by a redirected HOME.
     "agy-run.py": "agy",
     "copilot-run.py": "claude",
+    # #2223: /cpp:init starts CPP's own Python through the launcher. It runs uv, which creates
+    # or repairs an environment in the CPP checkout or the host runtime and fills uv's cache -
+    # none of it under a redirected HOME - and then whatever lib module it was asked for.
+    "cpp-python.sh": "uv, python3 (CPP's environment and uv's cache, outside HOME)",
 }
 
 #: How to actually EXERCISE each observable member. `[]` means the script does

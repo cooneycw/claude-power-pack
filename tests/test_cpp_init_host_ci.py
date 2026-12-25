@@ -39,6 +39,13 @@ def test_tier4_writes_only_the_approved_host_record(tmp_path):
     (cpp / "templates").mkdir()
     (cpp / "templates/cicd.yml.example").write_text("build:\n  framework: python\n")
     (cpp / "scripts/flow-preflight.sh").write_text('#!/bin/bash\nprintf \'{}\\n\'\nexit 0\n')
+    # #2223: host-ci starts through CPP's launcher, so the stand-in checkout carries the real one
+    # and the markers by which it recognises a CPP root. uv below is still the recording stand-in.
+    shutil.copy2(ROOT / "scripts/cpp-python.sh", cpp / "scripts/cpp-python.sh")
+    (cpp / "lib/cicd").mkdir(parents=True)
+    (cpp / "lib/cicd/__init__.py").write_text("")
+    (cpp / "CLAUDE.md").write_text("# fixture checkout\n")
+    (cpp / "pyproject.toml").write_text('[project]\nname = "claude-power-pack"\nversion = "0"\n')
     bindir = tmp_path / "bin"
     bindir.mkdir()
     uv = bindir / "uv"

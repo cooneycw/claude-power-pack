@@ -1,6 +1,6 @@
 ---
 description: Explain a security finding in detail
-allowed-tools: Bash(python3:*), Bash(PYTHONPATH=*)
+allowed-tools: Bash(python3:*), Bash(PYTHONPATH=*), Bash("${HOME}/Projects/claude-power-pack/scripts/cpp-python.sh":*)
 ---
 
 # Security Explain
@@ -36,7 +36,7 @@ Get a detailed explanation of a specific security finding type.
 ## Run Command
 
 ```bash
-PYTHONPATH="${HOME}/Projects/claude-power-pack" uv run --project "${HOME}/Projects/claude-power-pack" python -m lib.security explain "$@"
+"${HOME}/Projects/claude-power-pack/scripts/cpp-python.sh" -m lib.security explain "$@"
 ```
 
 > These finding IDs cover CPP's *deterministic* checks (secrets, dependencies,

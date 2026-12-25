@@ -1,6 +1,6 @@
 ---
 description: Run smoke tests from cicd.yml configuration
-allowed-tools: Bash(python3:*), Bash(PYTHONPATH=*), Bash(curl:*), Bash(ls:*), Bash(test:*), Bash(cat:*), Read
+allowed-tools: Bash(python3:*), Bash(PYTHONPATH=*), Bash("$CPP_DIR/scripts/cpp-python.sh":*), Bash(curl:*), Bash(ls:*), Bash(test:*), Bash(cat:*), Read
 ---
 
 # /cicd:smoke - Smoke Tests
@@ -56,7 +56,7 @@ If `.claude/cicd.yml` exists but has no `smoke_tests:` section, the CLI will rep
 ## Step 3: Run Smoke Tests
 
 ```bash
-PYTHONPATH="$CPP_DIR:$PYTHONPATH" env "CPP_RUNNER_TARGET_PATH=${PATH-}" "CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}" uv run --project "$CPP_DIR" python -m lib.cicd smoke
+"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd smoke
 ```
 
 ---

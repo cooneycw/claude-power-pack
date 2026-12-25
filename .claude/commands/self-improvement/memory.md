@@ -36,8 +36,8 @@ cpp-memory reject --fingerprint <fp> --actor <user> --note "<why>"        # stop
 ```
 
 If `cpp-memory` is not yet on PATH: `bash scripts/install-memory-harness.sh`, or
-from the repo root run
-`uv run --no-project --python 3.11 --with 'psycopg[binary]>=3.1' -- python -m lib.cpp_memory ...`
+from the repo root run `scripts/cpp-memory ...`, the same wrapper, which
+starts uv with `psycopg[binary]`
 (bare `--with psycopg` has no libpq, fails to load, and misreads as
 store-down, #497).
 

@@ -1,0 +1,115 @@
+{
+  "branch": "issue-2223-security-commands-non-flow-command-docs-secrets-se",
+  "counts": {
+    "accepted": 22,
+    "deferred": 53,
+    "rejected": 1
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 1,
+      "edge-case": 1,
+      "plan-bookkeeping": 3,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 7,
+      "unstated": 0
+    },
+    "report_record": 73,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 5,
+    "reference": "claude-complete wave mailbox outbox-worker-new-01.md rev 35",
+    "ruled_by": "owner (approval relayed by the wave orchestrator, claude-complete outbox-worker-new-01 rev 35; pass 4 raised by the orchestrator, rev 34)"
+  },
+  "extra_passes_reason": "pass 3 found a HIGH in scripts/cpp-memory, which had been folded into this change; pass 4 found two more routes into that wrapper and one pre-existing HIGH outside this change; the wrapper was withdrawn (issue #2246) and the last pass had to read the narrowed, final patch",
+  "head": "28eee6f7ff49187227881e4e109a702d34d3b63b",
+  "implementer": "claude/claude-fable-5-2",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-fable-5-2"
+    ],
+    "runtime": "claude",
+    "session_id": "f8d8a7a0-bd75-4eae-90e7-cadc3508395d",
+    "sources": [
+      {
+        "bytes": 15557606,
+        "path": "-home-user-Projects/f8d8a7a0-bd75-4eae-90e7-cadc3508395d.jsonl",
+        "sha256": "a651b2e2e31f8695d9f0ec21f8cbfc90a6c824f5bef285d29fd87b47ffc00bce"
+      }
+    ],
+    "transcript": "-home-user-Projects/f8d8a7a0-bd75-4eae-90e7-cadc3508395d.jsonl"
+  },
+  "issue": "2223",
+  "local_credentials": "absent",
+  "network": "unverified",
+  "passes": 5,
+  "recorded_at": "2026-12-25T01:00:06Z",
+  "red_cases": {
+    "already_covered": 19,
+    "proposed": 19
+  },
+  "required_review_skip_reason": "the Codex reviewer on this host reads the diff only and its network state is unverified; a full-repository, network-probed review is not available here",
+  "reviewed_artifact": {
+    "base_sha": "d1a38ae57f69598cc33194add095bbc0fcd49425",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "d1a38ae57f69598cc33194add095bbc0fcd49425",
+    "method": "captured-patch",
+    "patch_sha256": "44a34051155976c86c899b241caa5f04c9f85b4622cbff67fea4d248fe3be3db",
+    "report_record": 73,
+    "review_delta": false,
+    "target_head": "28eee6f7ff49187227881e4e109a702d34d3b63b",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "ea4456b8cecf00bdedd21be837f2c37b2aaf618a666597f48a0e7dd3f92ad9c7",
+        "head": "28eee6f7ff49187227881e4e109a702d34d3b63b",
+        "paths": 6807,
+        "tree": "6be5e2ff24f8462ad4bf5f621d8f845ec9dfde7a"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "ea4456b8cecf00bdedd21be837f2c37b2aaf618a666597f48a0e7dd3f92ad9c7",
+        "head": "28eee6f7ff49187227881e4e109a702d34d3b63b",
+        "paths": 6807,
+        "tree": "6be5e2ff24f8462ad4bf5f621d8f845ec9dfde7a"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "e76b3c191359639200d3df513128d885da4ffb17a89350d4fea19deca253885c",
+        "network": "unverified",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "diff-only"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.2kuLP5",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/24/rollout-2026-12-24T19-54-52-01a2aab1-8cfd-70c3-91c8-ee88edea4531.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 15188,
+        "path": "codex-review-stream.2kuLP5",
+        "sha256": "e76b3c191359639200d3df513128d885da4ffb17a89350d4fea19deca253885c"
+      },
+      {
+        "bytes": 946212,
+        "path": "2026/12/24/rollout-2026-12-24T19-54-52-01a2aab1-8cfd-70c3-91c8-ee88edea4531.jsonl",
+        "sha256": "55bbe5486c308499398bcea50766f9609e049646351a82b100afcff6252d7bda"
+      }
+    ],
+    "thread_id": "01a2aab1-8cfd-70c3-91c8-ee88edea4531"
+  },
+  "schema": 5,
+  "scope": "diff-only",
+  "status": "ran"
+}

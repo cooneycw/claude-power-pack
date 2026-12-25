@@ -1,6 +1,6 @@
 ---
 description: Validate Makefile against CPP standards
-allowed-tools: Bash(python3:*), Bash(PYTHONPATH=*), Bash(ls:*), Bash(test:*), Bash(cat:*), Bash(grep:*), Read
+allowed-tools: Bash(python3:*), Bash(PYTHONPATH=*), Bash("$CPP_DIR/scripts/cpp-python.sh":*), Bash(ls:*), Bash(test:*), Bash(cat:*), Bash(grep:*), Read
 ---
 
 # /cicd:check - Makefile Validation
@@ -48,7 +48,7 @@ fi
 If `.claude/cicd.yml` exists, it overrides default required/recommended targets:
 
 ```bash
-PYTHONPATH="$CPP_DIR:$PYTHONPATH" env "CPP_RUNNER_TARGET_PATH=${PATH-}" "CPP_RUNNER_TARGET_PATH_PRESENT=${PATH+x}" uv run --project "$CPP_DIR" python -m lib.cicd check
+"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd check
 ```
 
 ---

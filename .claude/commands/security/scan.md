@@ -1,6 +1,6 @@
 ---
 description: Run full security scan (native + external tools)
-allowed-tools: Bash(python3:*), Bash(PYTHONPATH=*), Read(*.py), Read(*.yml)
+allowed-tools: Bash(python3:*), Bash(PYTHONPATH=*), Bash("${HOME}/Projects/claude-power-pack/scripts/cpp-python.sh":*), Read(*.py), Read(*.yml)
 ---
 
 # Security Scan
@@ -42,5 +42,5 @@ Run a full security scan using native checks plus any available external tools.
 ## Run Command
 
 ```bash
-PYTHONPATH="${HOME}/Projects/claude-power-pack" uv run --project "${HOME}/Projects/claude-power-pack" python -m lib.security scan
+"${HOME}/Projects/claude-power-pack/scripts/cpp-python.sh" -m lib.security scan
 ```

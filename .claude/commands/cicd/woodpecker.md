@@ -1,6 +1,6 @@
 ---
 description: Generate a hardened self-hosted Woodpecker CI pipeline and scaffold the server/agent
-allowed-tools: Bash(python3:*), Bash(PYTHONPATH=*), Bash(cat:*), Bash(ls:*), Bash(test:*), Bash(mkdir:*), Bash(cp:*), Read, Write
+allowed-tools: Bash(python3:*), Bash(PYTHONPATH=*), Bash("$HOME/Projects/claude-power-pack/scripts/cpp-python.sh":*), Bash(cat:*), Bash(ls:*), Bash(test:*), Bash(mkdir:*), Bash(cp:*), Read, Write
 ---
 
 # Woodpecker Self-Hosted CI
@@ -25,7 +25,7 @@ cat "$HOME/Projects/claude-power-pack/docs/skills/woodpecker-ci.md" 2>/dev/null 
 2. **Detect framework**:
 
 ```bash
-PYTHONPATH="$PWD:$HOME/Projects/claude-power-pack:$PYTHONPATH" uv run --project "$HOME/Projects/claude-power-pack" python -m lib.cicd detect --quiet
+"$HOME/Projects/claude-power-pack/scripts/cpp-python.sh" -m lib.cicd detect --quiet
 ```
 
 3. **Set the provider and hardening flags** in `.claude/cicd.yml`. Ask the user
@@ -57,7 +57,7 @@ For deploy secrets, prefer AWS Secrets Manager over the Woodpecker secret store:
 4. **Generate the pipeline** (dry run first):
 
 ```bash
-PYTHONPATH="$PWD:$HOME/Projects/claude-power-pack:$PYTHONPATH" uv run --project "$HOME/Projects/claude-power-pack" python -m lib.cicd pipeline
+"$HOME/Projects/claude-power-pack/scripts/cpp-python.sh" -m lib.cicd pipeline
 ```
 
 5. **Review output** with the user. Confirm the stage order is
@@ -69,7 +69,7 @@ PYTHONPATH="$PWD:$HOME/Projects/claude-power-pack:$PYTHONPATH" uv run --project 
 7. **Write the pipeline** if approved:
 
 ```bash
-PYTHONPATH="$PWD:$HOME/Projects/claude-power-pack:$PYTHONPATH" uv run --project "$HOME/Projects/claude-power-pack" python -m lib.cicd pipeline --write
+"$HOME/Projects/claude-power-pack/scripts/cpp-python.sh" -m lib.cicd pipeline --write
 ```
 
 8. **Scaffold the server/agent (optional)** - if the user needs to stand up

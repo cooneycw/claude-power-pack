@@ -1,6 +1,6 @@
 ---
 description: Full project scaffolding orchestrator - zero to GitHub repo in one command
-allowed-tools: Bash(mkdir:*), Bash(cd:*), Bash(ls:*), Bash(git:*), Bash(gh:*), Bash(uv:*), Bash(npm:*), Bash(cat:*), Bash(test:*), Bash(echo:*), Bash(cp:*), Bash(ln:*), Bash(touch:*), Bash(command -v:*), Bash(PYTHONPATH=:*), Read, Write, Glob, Grep, AskUserQuestion, Skill
+allowed-tools: Bash(mkdir:*), Bash(cd:*), Bash(ls:*), Bash(git:*), Bash(gh:*), Bash(uv:*), Bash(npm:*), Bash(cat:*), Bash(test:*), Bash(echo:*), Bash(cp:*), Bash(ln:*), Bash(touch:*), Bash(command -v:*), Bash(PYTHONPATH=:*), Bash("$CPP_DIR/scripts/cpp-python.sh":*), Read, Write, Glob, Grep, AskUserQuestion, Skill
 ---
 
 # /project:init - Full Project Scaffolding
@@ -137,7 +137,7 @@ If the directory already exists, check what steps have been completed and resume
 - Has `pyproject.toml` / `package.json` / `go.mod` / `Cargo.toml`? → Step 2 done.
 - Has `.git/`? → Step 3 partially done. Check if GitHub remote exists.
 - CI setup is complete only when the recorded providers, their emitted pipeline files,
-  and `.claude/branch-protection.json` agree: run `python -m lib.cicd checks --path <repo> --json`.
+  and `.claude/branch-protection.json` agree: run `"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd checks --path <repo> --json`.
   File presence alone never completes CI setup. `unknown` or `drift` resumes the CI step;
   host capability is reported separately as recorded evidence with its timestamp.
 - Has `.claude/commands` symlink? → cpp:init done.
@@ -340,7 +340,7 @@ else
     # Preserve every existing directory entry, including dangling symlinks.
     if [ -e "Makefile" ] || [ -L "Makefile" ]; then
         echo "Preserved existing Makefile entry"
-    elif PYTHONPATH="$CPP_DIR:$PYTHONPATH" uv run --project "$CPP_DIR" python -m lib.cicd detect --path "$PWD" --generate-makefile; then
+    elif "$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd detect --path "$PWD" --generate-makefile; then
         : # The guarded writer reports the actual written path; no shell redirect.
     else
         GENERATION_STATUS=$?
@@ -360,8 +360,8 @@ fi
 ### 4a.1: Record CI providers and generate their artifacts
 
 Use the same deterministic CI setup as `/cicd:init` for an existing repository.
-Read choices with `python -m lib.cicd provider --registry --json` and the current
-selection with `python -m lib.cicd provider --path <repo> --json`. If selection is
+Read choices with `"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd provider --registry --json` and the current
+selection with `"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd provider --path <repo> --json`. If selection is
 unknown, ask once with AskUserQuestion using `multiSelect: true` over the registered
 names (today `woodpecker` and `github-actions`). Require one or more explicit
 choices; there is no default provider or separate `both` choice. On resume,
@@ -371,14 +371,14 @@ Record the comma-separated selected names through the shared writer and preview
 both pipelines and local protection:
 
 ```bash
-PYTHONPATH="$CPP_DIR:$PYTHONPATH" uv run --project "$CPP_DIR" python -m lib.cicd pipeline --path "$PWD" --providers "$CI_PROVIDERS" --record --protection --json
+"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd pipeline --path "$PWD" --providers "$CI_PROVIDERS" --record --protection --json
 ```
 
 Inspect every proposed path in `files`, including `.woodpecker.yml`,
 `.github/workflows/ci.yml` and `.claude/branch-protection.json`. Ask before
 overwriting existing files; do not infer consent from a resume checkpoint.
 Then generate the reviewed files with the same command plus `--write`, and run
-`python -m lib.cicd checks --path "$PWD" --json`. A nonzero result stops this
+`"$CPP_DIR/scripts/cpp-python.sh" -m lib.cicd checks --path "$PWD" --json`. A nonzero result stops this
 step with its named reason. Unsupported pipeline shapes are unknown, never a
 successful consistency check.
 

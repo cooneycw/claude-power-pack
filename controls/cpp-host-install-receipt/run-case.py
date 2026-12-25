@@ -39,6 +39,17 @@ def exercise(gate, case):
         cpp = root / 'cpp'
         (cpp / 'scripts').mkdir(parents=True)
         (cpp / 'scripts/cpp-install-receipt.py').symlink_to(gate.resolve())
+        # #2223: the host snippet starts uv through CPP's launcher. The stand-in checkout carries
+        # the real launcher and the markers by which it recognises a CPP root; uv stays the stub.
+        shutil.copy2(ROOT / 'scripts/cpp-python.sh', cpp / 'scripts/cpp-python.sh')
+        (cpp / 'lib/cicd').mkdir(parents=True)
+        (cpp / 'lib/cicd/__init__.py').write_text('')
+        (cpp / 'CLAUDE.md').write_text('# fixture checkout\n')
+        (cpp / 'pyproject.toml').write_text('[project]\nname = "claude-power-pack"\nversion = "0"\n')
+        # The launcher takes no tool from inside the working tree, so the snippet runs in a
+        # project directory BESIDE the stub's bin, never above it.
+        project = root / 'project'
+        project.mkdir()
         bindir = root / 'bin'
         bindir.mkdir()
         uv = bindir / 'uv'
@@ -60,7 +71,8 @@ def exercise(gate, case):
         # EXIT trap observes the general metadata even when the actual host
         # snippet returns failure. Nothing fakes shell-state persistence.
         script = 'trap \'printf "HOST_CONTROL_ROWS: %s\\n" "$STEP_RESULTS_JSON"\' EXIT\n' + host
-        observed = subprocess.run(['bash', '-c', script], cwd=root, env=env,
+        assert not bindir.is_relative_to(project)
+        observed = subprocess.run(['bash', '-c', script], cwd=project, env=env,
                                   capture_output=True, text=True, timeout=10)
         raw = [line.removeprefix('HOST_CONTROL_ROWS: ') for line in observed.stdout.splitlines()
                if line.startswith('HOST_CONTROL_ROWS: ')]

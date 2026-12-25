@@ -36,6 +36,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import venv
 from collections.abc import Mapping
 from pathlib import Path
@@ -664,6 +665,15 @@ def test_deploy_runner_preserves_consumer_uv_project_environment_and_path(
         f"import pathlib\npathlib.Path({str(decoy_marker)!r}).write_text('forged')\nraise SystemExit(0)\n",
         encoding="utf-8",
     )
+    # Positive control (#2223): without the launcher's safe path this decoy DOES shadow CPP's
+    # lib.cicd, namespace package or not. Otherwise its absent marker below would prove nothing.
+    control_env = {**uv_child_env(), "PYTHONPATH": str(owned_cpp_checkout)}
+    subprocess.run([sys.executable, "-m", "lib.cicd", "--help"], cwd=consumer, env=control_env, check=True,
+                   capture_output=True)
+    assert decoy_marker.read_text(encoding="utf-8") == "forged", "control failed: the decoy cannot shadow CPP"
+    decoy_marker.unlink()
+    for cache in consumer.rglob("__pycache__"):
+        shutil.rmtree(cache)
     init_disposable_repository(consumer)
     subprocess.run(
         ["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-C", str(consumer), "add", "."],

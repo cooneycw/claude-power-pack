@@ -96,26 +96,27 @@ def test_init_repair_is_allowed_and_cpp_calls_are_process_selected():
                 assert line.startswith('"$CPP_DIR/scripts/cpp-python.sh" --uv-python 3.11 -m lib.cicd '), line
                 assert "PYTHONPATH" not in line and "uv run" not in line
                 continue
-            else:
-                assert 'PYTHONPATH="$CPP_DIR:$PYTHONPATH"' in line
-                assert 'uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" python -m lib.cicd' in line
-                assert (
-                    "env -u UV_PROJECT_ENVIRONMENT "
-                    '"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-}"'
-                ) in line
-            assert '"CPP_RUNNER_TARGET_UV_PROJECT_ENVIRONMENT_PRESENT=${UV_PROJECT_ENVIRONMENT+x}"' in line
+            # #2223: /cpp:init's host-ci launches through the same launcher, pinned to uv's 3.11 and to
+            # the host runtime's own environment, with uv's cache and lock policy still set in the line.
+            assert line.startswith(
+                'CPP_HOST_CI_REPORT=$(UV_CACHE_DIR="$CPP_HOST_RUNTIME/uv" UV_LOCKED=1 PYTHONDONTWRITEBYTECODE=1 '
+                '"$CPP_DIR/scripts/cpp-python.sh" --uv-python 3.11 --uv-env "$CPP_HOST_RUNTIME/venv" '
+                "-m lib.cicd host-ci "
+            ), line
+            assert "PYTHONPATH=" not in line and "uv run" not in line
 
 
 @pytest.mark.parametrize("mutation", ["wrong-project", "missing-project", "bare-python", "empty"])
 def test_process_policy_assertion_rejects_missing_or_changed_sites(tmp_path, monkeypatch, mutation):
     text = INIT.read_text()
-    assert text.count('--project "$CPP_DIR"') == 1
+    site = '"$CPP_DIR/scripts/cpp-python.sh" --uv-python 3.11 --uv-env "$CPP_HOST_RUNTIME/venv" -m lib.cicd host-ci'
+    assert text.count(site) == 1
     if mutation == "wrong-project":
-        text = text.replace('--project "$CPP_DIR"', '--project "."')
+        text = text.replace(site, site.replace("$CPP_DIR", "."))
     elif mutation == "missing-project":
-        text = text.replace('--project "$CPP_DIR" ', "")
+        text = text.replace(site, site.replace(' --uv-env "$CPP_HOST_RUNTIME/venv"', ""))
     elif mutation == "bare-python":
-        text = text.replace('uv run --python 3.11 --no-python-downloads --project "$CPP_DIR" python', "python3")
+        text = text.replace(site, "python3 -m lib.cicd host-ci")
     else:
         text = "\n".join(line for line in text.splitlines() if "-m lib.cicd" not in line)
     owned = tmp_path / "init.md"

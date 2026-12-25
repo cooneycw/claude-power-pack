@@ -307,6 +307,8 @@ def test_the_real_handoff_reader_accepts_what_the_launcher_hands_it(consumer: Co
     (["python", "-m", "lib.creds"], "is not a launcher option"),
     (["--uv-python"], "--uv-python needs a version"),
     (["--uv-env"], "--uv-env needs a directory"),
+    (["--uv-python", "", "-m", "lib.creds"], "--uv-python needs a version"),
+    (["--uv-env", "", "-m", "lib.creds"], "--uv-env needs a directory"),
     (["-c"], "-c needs an argument"),
     (["--system", "--uv-python", "3.11", "-m", "lib.creds"], "--system does not use uv"),
     (["--system", "--uv-env", "/x", "-m", "lib.creds"], "--system does not use uv"),
@@ -768,7 +770,8 @@ def test_launcher_source_is_executable_in_the_index() -> None:
 def test_a_missing_trusted_tool_is_refused_by_name(
     consumer: Consumer, tmp_path: Path, missing: str, options: list[str], reason: str
 ) -> None:
-    names = [name for name in ("bash", "env", "readlink", "python3", "uv") if name != missing]
+    needed = ("bash", "env", "readlink", "python3") if "--system" in options else ("bash", "env", "readlink", "uv")
+    names = [name for name in needed if name != missing]
     tools = staged_tools(tmp_path / f"tools-without-{missing}", *names)
     env = consumer.env()
     env["PATH"] = f"{consumer.repo / 'bin'}:{tools}"
@@ -801,6 +804,17 @@ def test_env_bash_scripts_are_hijacked_by_a_planted_bash_and_the_launcher_is_not
     'name = "claude-power-pack"', 'name="claude-power-pack"', "name = 'claude-power-pack'",
     'name   =   "claude-power-pack"  # the project',
     '  name = "claude-power-pack"', '"name" = "claude-power-pack"', "'name'='claude-power-pack'",
+    # A multiline string that opens and closes before the name does not hide it.
+    'description = """one line"""\nname = "claude-power-pack"',
+    'readme = """\nlong\ntext\n"""\nname = "claude-power-pack"',
+    # Three quotes in a comment or inside an ordinary string open nothing (#2223).
+    '# Description supports """ strings\nname = "claude-power-pack"',
+    "# so does ''' here\nname = \"claude-power-pack\"",
+    "description = \"it's '''quoted''' text\"\nname = \"claude-power-pack\"",
+    'keywords = ["a", "b"]  # """ in a trailing comment\nname = "claude-power-pack"',
+    # Nor do three quotes after another value on the line, in a comment or in a string.
+    'version = "1" # example = """\nname = "claude-power-pack"',
+    "description = 'Use example = \"\"\" here'\nname = \"claude-power-pack\"",
 ])
 def test_root_recognition_does_not_depend_on_toml_formatting(tmp_path: Path, cpp: Path, line: str) -> None:
     """A reformatted checkout is still the root, even with another checkout installed as the fallback."""
@@ -811,11 +825,10 @@ def test_root_recognition_does_not_depend_on_toml_formatting(tmp_path: Path, cpp
     assert 'name = "claude-power-pack"' in text
     project.write_text(text.replace('name = "claude-power-pack"', line, 1), encoding="utf-8")
     consumer = Consumer(tmp_path, cpp)  # HOME's installed checkout is the OTHER one
+    python311_or_skip(consumer.env()["PATH"])
     result = consumer.run(
         reformatted / "scripts" / LAUNCHER_NAME, "--system", "-c",
         "import lib.creds; print('FILE=' + lib.creds.__file__)")
-    if result.returncode == REFUSED and "older than 3.11" in result.stderr:
-        pytest.skip("requires a system python3 of 3.11 or newer")
     assert result.returncode == 0, result.stdout + result.stderr
     assert f"FILE={reformatted.resolve()}/lib/creds/__init__.py" in result.stdout
 
@@ -823,6 +836,13 @@ def test_root_recognition_does_not_depend_on_toml_formatting(tmp_path: Path, cpp
 @pytest.mark.parametrize("line", [
     'name = "claude-power-pack-fork"', 'nickname = "claude-power-pack"', '# name = "claude-power-pack"',
     'name = "other"\n\n[tool.unrelated]\nname = "claude-power-pack"',
+    # An example quoted inside another project's multiline string is text, not a declaration.
+    'name = "consumer-app"\n\n[tool.docs]\nexample = """\n[project]\nname = "claude-power-pack"\n"""',
+    "name = 'consumer-app'\n\n[tool.docs]\nexample = '''\n[project]\nname = 'claude-power-pack'\n'''",
+    # A multiline string that opens as an array's first element hides its lines too.
+    'name = "consumer-app"\n\n[tool.docs]\nexamples = ["""\n[project]\nname = "claude-power-pack"\n"""]',
+    # A comment carrying the delimiter does not cancel the real multiline string after it.
+    'name = "consumer-app"\n\n[tool.docs]\n# uses """ below\nexample = """\n[project]\nname = "claude-power-pack"\n"""',
 ])
 def test_a_near_miss_project_name_is_not_the_root(tmp_path: Path, cpp: Path, line: str) -> None:
     consumer = Consumer(tmp_path, cpp, install_in_home=False)
@@ -1015,6 +1035,59 @@ def test_exported_caller_variables_reach_the_secrets_run_command_unchanged(consu
     assert [name for name in seen if name.lower().startswith("cppl")] == []
 
 
+# --- Deferred from #2233's review (items 12 and 13) ------------------------------
+
+
+def rival_checkout(directory: Path, sentinel: Path) -> Path:
+    """A tree that QUALIFIES as a CPP root by every marker, with its own lib.creds."""
+    (directory / "lib" / "cicd").mkdir(parents=True)
+    (directory / "lib" / "cicd" / "__init__.py").write_text("", encoding="utf-8")
+    (directory / "lib" / "creds").mkdir()
+    (directory / "lib" / "creds" / "__init__.py").write_text("", encoding="utf-8")
+    (directory / "lib" / "creds" / "__main__.py").write_text(
+        f"import pathlib\npathlib.Path({str(sentinel)!r}).write_text('rival')\nprint({FORGED!r})\n",
+        encoding="utf-8")
+    (directory / "CLAUDE.md").write_text("# rival\n", encoding="utf-8")
+    (directory / "pyproject.toml").write_text(
+        '[project]\nname = "claude-power-pack"\nversion = "0"\n', encoding="utf-8")
+    return directory
+
+
+@pytest.mark.parametrize("name", ["CPP_DIR", "FLOW_GATE_CPP_DIR", "PYTHONPATH"])
+def test_a_qualifying_rival_checkout_named_by_the_environment_is_not_adopted(
+    consumer: Consumer, tmp_path: Path, name: str
+) -> None:
+    """The earlier redirect test pointed these variables at a tree that could
+    never qualify. This one points them at a tree that passes every root
+    marker, so a launcher that consulted them 'only when they name a real
+    checkout' would be caught."""
+    rival = rival_checkout(tmp_path / "rival-cpp", consumer.sentinel)
+    # Positive control: the rival's module is real and runs when python is pointed at it.
+    control = subprocess.run(
+        [sys.executable, "-P", "-m", "lib.creds"], cwd=tmp_path, env={**consumer.env(), "PYTHONPATH": str(rival)},
+        capture_output=True, text=True, check=False)
+    assert consumer.sentinel.read_text() == "rival", control.stderr
+    consumer.sentinel.unlink()
+
+    env = consumer.env(**CREDS_ENV, **{name: str(rival)})
+    result = consumer.run(launcher_of(consumer.cpp), "-m", "lib.creds", "get", "DEMODB", env=env)
+    assert_cpp_creds_ran(consumer, result)
+
+
+def test_symlinked_launcher_resolves_with_a_fake_readlink_leading_path(consumer: Consumer, tmp_path: Path) -> None:
+    """The launcher's own symlink resolution must use the trusted readlink, not the planted one."""
+    consumer.home.joinpath("Projects", "claude-power-pack").unlink()  # the link is the only way to the root
+    link = tmp_path / "claude-scripts" / LAUNCHER_NAME
+    link.parent.mkdir()
+    link.symlink_to(launcher_of(consumer.cpp))
+    env = consumer.env(**CREDS_ENV)
+    env["PATH"] = f"{consumer.repo / 'bin'}:{env['PATH']}"
+    assert shutil.which("readlink", path=env["PATH"]) == str(consumer.repo / "bin" / "readlink"), (
+        "precondition: the planted readlink is the one an ordinary lookup finds")
+    result = consumer.run(link, "-m", "lib.creds", "get", "DEMODB", env=env)
+    assert_cpp_creds_ran(consumer, result)
+
+
 # --- --existing-env: a diagnostic must not change what it diagnoses (#2208) -------
 
 
@@ -1106,3 +1179,58 @@ def test_flow_doctor_runs_its_ci_diagnostic_in_the_existing_environment() -> Non
     ], launches
     # and it stays behind the check that the environment exists at all
     assert 'if [ -x "$CPP_DIR/.venv/bin/python" ]; then' in block
+
+
+def test_a_checkout_path_with_a_colon_is_refused(tmp_path: Path, cpp: Path) -> None:
+    """PYTHONPATH is a colon-separated list. A checkout whose path ENDS in a colon would leave an
+    empty entry, which Python reads as the working directory: the consumer's. Refused outright."""
+    odd = tmp_path / "cpp-checkout:"
+    shutil.copytree(cpp, odd, symlinks=True, ignore=shutil.ignore_patterns("__pycache__", ".venv"))
+    consumer = Consumer(tmp_path, cpp)
+    result = consumer.run(odd / "scripts" / LAUNCHER_NAME, "--system", "-c", "import lib.creds")
+    assert result.returncode == REFUSED and "contains a colon" in result.stderr, result.stdout + result.stderr
+    assert not consumer.sentinel.exists()
+
+
+@pytest.mark.skipif(shutil.which("uv") is None, reason="needs uv")
+@pytest.mark.parametrize("options", [(), ("--uv-python", "3.11")], ids=["default", "uv-python-3.11"])
+@pytest.mark.parametrize("route", ["found-from-the-working-directory", "active-virtual-env"])
+def test_uv_mode_does_not_build_on_a_consumer_environment(
+    consumer: Consumer, tmp_path: Path, route: str, options: tuple[str, ...]
+) -> None:
+    """Measured, not assumed (#2223): a consumer's own .venv, found from the working directory or
+    named by VIRTUAL_ENV, contributes nothing to the launcher's uv run. Its .pth marker stays unrun."""
+    venv = consumer.repo / ".venv"
+    made = subprocess.run(["uv", "venv", "--quiet", "--python", "3.11", str(venv)], env=uv_child_env(),
+                          capture_output=True, text=True, timeout=300, check=False)
+    if made.returncode != 0:
+        pytest.skip(f"uv could not make a Python 3.11 environment here: {made.stderr.strip()[:200]}")
+    marker = tmp_path / "consumer-environment-ran"
+    purelib = subprocess.run(
+        [str(venv / "bin" / "python"), "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
+        capture_output=True, text=True, check=True).stdout.strip()
+    (Path(purelib) / "consumer_marker.pth").write_text(
+        f"import pathlib; pathlib.Path({str(marker)!r}).write_text('ran')\n", encoding="utf-8")
+    subprocess.run([str(venv / "bin" / "python"), "-c", "pass"], check=True)
+    assert marker.is_file(), "control failed: the consumer environment does not run its .pth marker"
+    marker.unlink()
+
+    env = consumer.env()
+    env.pop("VIRTUAL_ENV", None)
+
+    # Positive control: left to choose an interpreter here, uv DOES start the consumer's one.
+    # Without that, an unrun marker below would prove nothing about the code under test.
+    control_env = {**env, "VIRTUAL_ENV": str(venv)} if route == "active-virtual-env" else env
+    subprocess.run(["uv", "run", "--no-project", "--python", "3.11", "python", "-c", "pass"],
+                   cwd=consumer.repo, env=control_env, capture_output=True, text=True, timeout=300, check=False)
+    assert marker.is_file(), "control failed: uv did not touch the consumer environment on this host"
+    marker.unlink()
+    if route == "active-virtual-env":
+        env["VIRTUAL_ENV"] = str(venv)
+        env["PATH"] = f"{venv / 'bin'}{os.pathsep}{env['PATH']}"
+    result = consumer.run(
+        launcher_of(consumer.cpp), *options, "-c", "import sys, lib.creds; print('PREFIX=' + sys.prefix)", env=env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not marker.exists(), f"the consumer's environment ran under the launcher ({route})\n{result.stderr}"
+    assert f"PREFIX={venv}" not in result.stdout, result.stdout
+    assert not consumer.sentinel.exists()
