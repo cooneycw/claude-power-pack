@@ -20,58 +20,17 @@ while [ -h "$SRC" ]; do
 done
 SCRIPTS_DIR="$(cd -P "$(dirname "$SRC")" && pwd)"
 REPO_ROOT="$(dirname "$SCRIPTS_DIR")"
-# The import path is CPP's checkout and nothing else (issue #2223). This wrapper is called
-# from ANY working directory, and `python -m` puts that directory first on the import path:
-# a project's own lib/cpp_memory.py would run in place of CPP's. So the caller's PYTHONPATH
-# is not inherited, and every launch below keeps the working directory off the path.
-# PYTHONPATH is a colon-separated list: a checkout path with a colon cannot be named in it,
-# and one ending in a colon leaves an empty entry, which Python reads as the working
-# directory. Refuse rather than run something else.
-case "$REPO_ROOT" in
-  *:*) echo "cpp-memory: the CPP checkout path contains a colon ($REPO_ROOT); refusing to run" >&2; exit 2 ;;
-esac
-export PYTHONPATH="${REPO_ROOT}"
-
-# Start lib.cpp_memory with the given interpreter. -P (Python 3.11+) drops the working
-# directory from the import path. An older interpreter has no -P: it runs isolated (-I, which
-# also ignores PYTHONPATH and the user site), with the checkout put on the path by hand and
-# the user's own site-packages added back, where a `pip install --user` psycopg lives -
-# unless the caller turned the user site off (PYTHONNOUSERSITE) or the interpreter is a
-# virtual environment's, which never had one.
-run_ledger() {
-  local py="$1"
-  shift
-  if "$py" -P -c pass 2>/dev/null; then
-    exec "$py" -P -m lib.cpp_memory "$@"
-  fi
-  exec "$py" -I -c 'import os, runpy, site, sys; (os.environ.get("PYTHONNOUSERSITE") or sys.prefix != sys.base_prefix) or site.addsitedir(site.getusersitepackages()); sys.path.insert(0, sys.argv.pop(1)); runpy.run_module("lib.cpp_memory", run_name="__main__", alter_sys=True)' "$REPO_ROOT" "$@"
-}
+export PYTHONPATH="${REPO_ROOT}${PYTHONPATH:+:$PYTHONPATH}"
 
 # Python selection order:
 #   1. $CPP_MEMORY_PYTHON  - explicit interpreter (must have psycopg)
 #   2. uv                  - fetches psycopg on demand, no persistent install
 #   3. system python3      - fail-open (local fallback if psycopg absent)
 if [ -n "${CPP_MEMORY_PYTHON:-}" ]; then
-  run_ledger "$CPP_MEMORY_PYTHON" "$@"
+  exec "$CPP_MEMORY_PYTHON" -m lib.cpp_memory "$@"
 elif command -v uv >/dev/null 2>&1; then
-  # --no-project stops uv reading the working directory's PROJECT, not its ENVIRONMENT. Left to
-  # choose an interpreter, uv looks at an active VIRTUAL_ENV and at a .venv found from the working
-  # directory, STARTS that interpreter to ask what it is (its .pth hooks run), and may build on
-  # it. So the interpreter is chosen first, from a directory that is nobody's project and with
-  # no active environment, and then named to uv by path; --isolated gives the run its own
-  # environment on top of it. Measured with an empty uv cache: a cached answer hides the probe.
-  CPP_MEMORY_UV_PYTHON="$(cd / && env -u VIRTUAL_ENV uv python find 3.11 2>/dev/null)" || CPP_MEMORY_UV_PYTHON=""
-  if [ -z "$CPP_MEMORY_UV_PYTHON" ]; then
-    # None installed yet: let uv fetch its own 3.11, still from the neutral directory.
-    (cd / && env -u VIRTUAL_ENV uv python install 3.11 >/dev/null 2>&1) || true
-    CPP_MEMORY_UV_PYTHON="$(cd / && env -u VIRTUAL_ENV uv python find 3.11 2>/dev/null)" || CPP_MEMORY_UV_PYTHON=""
-  fi
-  if [ -n "$CPP_MEMORY_UV_PYTHON" ]; then
-    exec env -u VIRTUAL_ENV uv run --no-project --isolated --python "$CPP_MEMORY_UV_PYTHON" \
-      --with 'psycopg[binary]>=3.1' -- python -P -m lib.cpp_memory "$@"
-  fi
-  # uv has no Python 3.11 to offer: fail open on the system interpreter, as without uv.
-  run_ledger python3 "$@"
+  exec uv run --no-project --python 3.11 --with 'psycopg[binary]>=3.1' -- \
+    python -m lib.cpp_memory "$@"
 else
-  run_ledger python3 "$@"
+  exec python3 -m lib.cpp_memory "$@"
 fi
