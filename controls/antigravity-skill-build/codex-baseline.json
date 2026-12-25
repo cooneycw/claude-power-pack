@@ -1708,18 +1708,6 @@
       "source_commit": "42cb31fa2497bbbdb8025e5a26683550b41fe254",
       "reason": "#2136 Codex Pass 2 fixes: review-MEDIUM routing, delegated receipt ordering and --passes, unfragmented triage links, --since freshness and exit-status checks #2167 - bundle the updated severity, referee and deferral rules."
     },
-    "flow-auto/docs/scripts/flow-ci-status.md": {
-      "baseline": [
-        "d14bd7579fc0f8da974509b272064158712429db3bf034d4a2842500cf14ec6a",
-        420
-      ],
-      "candidate": [
-        "08ab1791c5238a5f915708eceb6265571ec110b9325d38a77482b9ea9f4d0ef7",
-        420
-      ],
-      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
-      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
-    },
     "flow-auto/lib/agy_run.py": {
       "baseline": null,
       "candidate": [
@@ -1819,11 +1807,11 @@
         420
       ],
       "candidate": [
-        "c09d359b510492888919e0c2cb6d7d8d1c87958c6456dc19f69689a2a30dd696",
+        "62f7715cddc831a529a38e0a8821355e7e5fefa477aabffdd55f9d8446b27b3a",
         420
       ],
-      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
-      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1873,11 +1861,11 @@
         493
       ],
       "candidate": [
-        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
+        "c75c6c17451f55e4395746591da989c7ce4ad64a70c154794309dc6f3f76f024",
         493
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "flow-auto/scripts/cpp-python.sh": {
       "baseline": null,
@@ -1887,18 +1875,6 @@
       ],
       "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
       "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
-    },
-    "flow-auto/scripts/flow-ci-status.sh": {
-      "baseline": [
-        "b318f8e5fea88c14635c8be84e664581873511c90c807b104ce55d0c9129dbc3",
-        493
-      ],
-      "candidate": [
-        "75be0d20752acd48dc438f12ca9077d527f169b630a88330f0ad6cf82c181046",
-        493
-      ],
-      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
-      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -1918,11 +1894,11 @@
         493
       ],
       "candidate": [
-        "0c397dc60cf464edbee3e8b1839fee31883f04ff55371297d9b6cb3a72289e52",
+        "00e82f5d500600a18dab5620bfbbeaee2054fa0bd5eca75f347e544b75db4707",
         493
       ],
-      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
-      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
+      "source_commit": "be35cf82243bed02659403c50f480401ad0f6e47",
+      "reason": "issue #2228: refresh codex-baseline for Pass 5 after shellcheck SC2317/SC2016 directives, line-262 cleanup, and origin/main merge"
     },
     "flow-auto/scripts/flow-plan-record.py": {
       "baseline": [
@@ -1984,11 +1960,11 @@
         493
       ],
       "candidate": [
-        "a4f54a9a9bae8965acc527110e8c2666405306c005cdd54b1399f5796ea758d0",
+        "01f99f9720b05441f5269723c72df5c2b3affc0879314f4400f8cc89392f3179",
         493
       ],
-      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
-      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
+      "source_commit": "b89f9e10d018a3d4126f3232c346c4903af9aa29",
+      "reason": "Issue #2051 changes the merge helper and coordinator bundled by flow-auto and flow-merge. Checksums come from the same Make build."
     },
     "flow-check/PROVENANCE.md": {
       "baseline": [
@@ -2113,11 +2089,11 @@
         420
       ],
       "candidate": [
-        "c8b5ca24e7ec1606d54cac1377f84f3fcc36195c8fe40a7aed37bee06b575e04",
+        "b26177dae7c60bb8f76caf0cc7ae43fbecc2d15a6cb56278db79715d947a2fff",
         420
       ],
-      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
-      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2134,11 +2110,11 @@
         493
       ],
       "candidate": [
-        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
+        "c75c6c17451f55e4395746591da989c7ce4ad64a70c154794309dc6f3f76f024",
         493
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "flow-check/scripts/cpp-python.sh": {
       "baseline": null,
@@ -2155,11 +2131,11 @@
         493
       ],
       "candidate": [
-        "0c397dc60cf464edbee3e8b1839fee31883f04ff55371297d9b6cb3a72289e52",
+        "00e82f5d500600a18dab5620bfbbeaee2054fa0bd5eca75f347e544b75db4707",
         493
       ],
-      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
-      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
+      "source_commit": "be35cf82243bed02659403c50f480401ad0f6e47",
+      "reason": "issue #2228: refresh codex-baseline for Pass 5 after shellcheck SC2317/SC2016 directives, line-262 cleanup, and origin/main merge"
     },
     "flow-check/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2428,11 +2404,11 @@
         420
       ],
       "candidate": [
-        "922f5ad0387522d880864386e5707b260c6ecbf6586795bd38da44d2f4ac9fe4",
+        "5671303f2ded9821e992b948aa2a4f4659af1b67e6d63280022ce935a0c79c93",
         420
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
@@ -2464,11 +2440,11 @@
     "flow-doctor/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
+        "c75c6c17451f55e4395746591da989c7ce4ad64a70c154794309dc6f3f76f024",
         493
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "flow-doctor/scripts/cpp-python.sh": {
       "baseline": null,
@@ -2695,11 +2671,11 @@
         420
       ],
       "candidate": [
-        "ae4af14d31a096b7802050a9012a7f9d6f997cdf0af72023bb86b25937de9b16",
+        "90ab74c3734b8ec9984e731cd5d681be2a859f872da399b8970f14a64e42188c",
         420
       ],
-      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
-      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2728,11 +2704,11 @@
         493
       ],
       "candidate": [
-        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
+        "c75c6c17451f55e4395746591da989c7ce4ad64a70c154794309dc6f3f76f024",
         493
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "flow-finish/scripts/cpp-python.sh": {
       "baseline": null,
@@ -2749,11 +2725,11 @@
         493
       ],
       "candidate": [
-        "0c397dc60cf464edbee3e8b1839fee31883f04ff55371297d9b6cb3a72289e52",
+        "00e82f5d500600a18dab5620bfbbeaee2054fa0bd5eca75f347e544b75db4707",
         493
       ],
-      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
-      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
+      "source_commit": "be35cf82243bed02659403c50f480401ad0f6e47",
+      "reason": "issue #2228: refresh codex-baseline for Pass 5 after shellcheck SC2317/SC2016 directives, line-262 cleanup, and origin/main merge"
     },
     "flow-finish/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2899,11 +2875,11 @@
         420
       ],
       "candidate": [
-        "19df6e63c0ffbc72d724d60d7c98e19f56984e6c01579bdb6f4daff32e82c384",
+        "cd505a9b240602bf3ee4bb2c86e02573871b746dc88247c2a91a2c7069ec7020",
         420
       ],
-      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
-      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2920,11 +2896,11 @@
         493
       ],
       "candidate": [
-        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
+        "c75c6c17451f55e4395746591da989c7ce4ad64a70c154794309dc6f3f76f024",
         493
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "flow-merge/scripts/cpp-python.sh": {
       "baseline": null,
@@ -2935,29 +2911,17 @@
       "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
       "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
     },
-    "flow-merge/scripts/flow-ci-status.sh": {
-      "baseline": [
-        "b318f8e5fea88c14635c8be84e664581873511c90c807b104ce55d0c9129dbc3",
-        493
-      ],
-      "candidate": [
-        "75be0d20752acd48dc438f12ca9077d527f169b630a88330f0ad6cf82c181046",
-        493
-      ],
-      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
-      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
-    },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
         "7343756ac852fc327c44784434d2dcbe8c13e31ce9989408e7b65348e3d31239",
         493
       ],
       "candidate": [
-        "0c397dc60cf464edbee3e8b1839fee31883f04ff55371297d9b6cb3a72289e52",
+        "00e82f5d500600a18dab5620bfbbeaee2054fa0bd5eca75f347e544b75db4707",
         493
       ],
-      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
-      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
+      "source_commit": "be35cf82243bed02659403c50f480401ad0f6e47",
+      "reason": "issue #2228: refresh codex-baseline for Pass 5 after shellcheck SC2317/SC2016 directives, line-262 cleanup, and origin/main merge"
     },
     "flow-merge/scripts/flow-worktree-claim.sh": {
       "baseline": [
@@ -2995,11 +2959,11 @@
         493
       ],
       "candidate": [
-        "a4f54a9a9bae8965acc527110e8c2666405306c005cdd54b1399f5796ea758d0",
+        "01f99f9720b05441f5269723c72df5c2b3affc0879314f4400f8cc89392f3179",
         493
       ],
-      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
-      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
+      "source_commit": "b89f9e10d018a3d4126f3232c346c4903af9aa29",
+      "reason": "Issue #2051 changes the merge helper and coordinator bundled by flow-auto and flow-merge. Checksums come from the same Make build."
     },
     "flow-register/reference.md": {
       "baseline": [
@@ -3208,11 +3172,11 @@
         420
       ],
       "candidate": [
-        "eb59bc6372d8539c6c6fe8aa61b9878eaaf0e774e4ed0289828532bd0ec943d3",
+        "6b97ad90532e73160c4705a26b7f17b9f381620307d471c6e1d437dd45beef26",
         420
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
@@ -3262,11 +3226,11 @@
     "flow-repair/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
+        "c75c6c17451f55e4395746591da989c7ce4ad64a70c154794309dc6f3f76f024",
         493
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "flow-repair/scripts/flow-helpers-install.sh": {
       "baseline": [
@@ -3373,11 +3337,11 @@
         420
       ],
       "candidate": [
-        "773de2816e40ea3281e806ae0e928da918daefea4dc7775b4801d587e806d9d8",
+        "c410a3cb3685b1f7939b70b8a034915dc80abde69e03f5282a314d374b86ac04",
         420
       ],
-      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
-      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
+      "source_commit": "fbfd4c0c9f1eea59043e08d76ad02393c3803b94",
+      "reason": "issue #2163: update bundled flow-wave-registry.sh mirrors in flow-{cleanup,register,wave} on origin/main 7d91b89b"
     },
     "flow-wave/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -3390,18 +3354,6 @@
       ],
       "source_commit": "cdbc4f1c7a9b9706c588ecb3f505af036dfbfbe2",
       "reason": "CPP #2065 merge origin/main (8d8f6724): preserve #2057 AGY and #2065 Copilot entries in flow-driver-capability.sh and derived SHA256SUMS"
-    },
-    "flow-wave/scripts/flow-pr-watch.sh": {
-      "baseline": [
-        "7b7223dff7c4f7b2f3313a6256a11e330705af2b9d77228c6aa0bfc75da4bab1",
-        493
-      ],
-      "candidate": [
-        "e8ca6f1d3892bf190e2d6c988351e1032434dd5644b9051e98d9f6ff4ae56265",
-        493
-      ],
-      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
-      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
     },
     "flow-wave/scripts/flow-wave-mailbox.sh": {
       "baseline": [
@@ -3610,11 +3562,11 @@
         420
       ],
       "candidate": [
-        "072ecadf27985b825613fae05ffc42f7073d7bb581a14ef5af7b089716d450ef",
+        "7f03284231780cd26de185686a6f0705ad7c7ff8bc1b9a69f13d405ab277a309",
         420
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -3628,11 +3580,11 @@
     "monthly-create/scripts/counter-model-receipt.py": {
       "baseline": null,
       "candidate": [
-        "fca4e31215dd8183dc56051fa2fe58124b195321e98b05c40e20c3842374b086",
+        "c75c6c17451f55e4395746591da989c7ce4ad64a70c154794309dc6f3f76f024",
         493
       ],
-      "source_commit": "509943053eab486ad9a48110987b7e1513517e71",
-      "reason": "issue #2230: counter-model packet-bound cli_version and agy measured flag (lib/counter_model, lib/agy_run, counter-model-receipt, agy/claude code_review docs)"
+      "source_commit": "d6cf7a62d9c3136fd28472cb6ad94604cb96c69b",
+      "reason": "issue #2235: refresh codex baseline after merging #2208 (67684b33)"
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [

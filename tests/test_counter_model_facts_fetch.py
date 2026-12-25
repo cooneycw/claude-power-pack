@@ -337,3 +337,170 @@ def test_vendored_projection_reaches_real_writer(tmp_path, location):
             assert "COUNTER_MODEL_EVIDENCE: REFUSED - codex_model_projection_mismatch" in refused.stderr
             assert len(context.events) == 1
             assert list(context.receipts.glob("*.json")) == [receipt]
+
+
+@requires_git
+def test_authenticated_write_with_unmeasured_cli_version_warns_records_and_validates_offline(tmp_path):
+    source = packet()
+    source["envelope"]["observation"]["facts"]["cli_version"] = "9.9.9"
+    with support.writer_case(tmp_path, SCRIPT, source) as context:
+        written = subprocess.run(context.args, cwd=context.repo, env=context.env, capture_output=True, text=True)
+        assert written.returncode == 0, written.stdout + written.stderr
+        assert "COUNTER_MODEL_FACTS_WARNING" not in written.stdout
+        warnings = [ln for ln in written.stderr.splitlines() if ln.startswith("COUNTER_MODEL_FACTS_WARNING:")]
+        assert len(warnings) == 1, written.stderr
+        assert "9.9.9" in warnings[0]
+        assert "measured set is evidence, not a gate" in warnings[0]
+        receipt_path, = context.receipts.glob("*.json")
+        receipt = json.loads(receipt_path.read_text())
+        evidence = receipt["implementer_evidence"]
+        assert evidence["cli_version"] == "9.9.9"
+        assert evidence["cli_version_measured"] is False
+        assert evidence["observation"] == context.packet
+        assert len(context.events) == 1 and context.events[0]["authenticated"] is True
+
+        offline = {key: value for key, value in context.env.items() if not key.startswith("KYLE_")}
+        validated = subprocess.run(
+            [sys.executable, str(SCRIPT), "validate", "--required", "--dir", str(context.receipts)],
+            cwd=context.repo, env=offline, capture_output=True, text=True,
+        )
+        assert validated.returncode == 0, validated.stdout + validated.stderr
+        rendered = subprocess.run(
+            [sys.executable, str(SCRIPT), "render", "--required", "--receipt", str(receipt_path)],
+            cwd=context.repo, env=offline, capture_output=True, text=True,
+        )
+        assert rendered.returncode == 0, rendered.stderr
+        assert "unmeasured codex cli_version=9.9.9" in rendered.stdout
+
+        # Commit the unmeasured receipt and exercise offline enrolment before tampering.
+        context.git("add", "docs")
+        context.git("commit", "-qm", "unmeasured-facts-receipt")
+        for mode in ("gate", "enrolment"):
+            enrolled = subprocess.run(
+                [sys.executable, str(SCRIPT), "enrolment", "--root", str(context.repo),
+                 "--branch", "case-review", "--mode", mode],
+                env=offline, capture_output=True, text=True,
+            )
+            assert enrolled.returncode == 10, enrolled.stdout + enrolled.stderr
+            assert receipt_path.name in enrolled.stdout
+            assert "shape/digests only" in enrolled.stdout
+        assert len(context.events) == 1, "offline enrolment must not repeat the write-time GET"
+
+        # Forging cli_version_measured=True in the stored receipt must fail offline validation.
+        receipt["implementer_evidence"]["cli_version_measured"] = True
+        receipt_path.write_text(json.dumps(receipt))
+        forged = subprocess.run(
+            [sys.executable, str(SCRIPT), "validate", "--required", "--dir", str(context.receipts)],
+            cwd=context.repo, env=offline, capture_output=True, text=True,
+        )
+        assert forged.returncode == 1, forged.stdout + forged.stderr
+        assert "unmeasured" in (forged.stdout + forged.stderr)
+
+        # Stripping both version fields from a 9.9.9 receipt must fail offline validation.
+        del receipt["implementer_evidence"]["cli_version"]
+        del receipt["implementer_evidence"]["cli_version_measured"]
+        receipt_path.write_text(json.dumps(receipt))
+        stripped = subprocess.run(
+            [sys.executable, str(SCRIPT), "validate", "--required", "--dir", str(context.receipts)],
+            cwd=context.repo, env=offline, capture_output=True, text=True,
+        )
+        assert stripped.returncode == 1, stripped.stdout + stripped.stderr
+        assert "requires cli_version and cli_version_measured" in (stripped.stdout + stripped.stderr)
+
+
+@requires_git
+def test_generated_codex_skill_helper_handles_unmeasured_facts_write_and_offline_read(tmp_path):
+    if shutil.which("bash") is None:
+        pytest.skip("helper installation requires bash")
+    from tests.test_codex_skill_sync import codex_skill_sync
+
+    command = codex_skill_sync.SOURCE_ROOT / "flow" / "auto.md"
+    bundle = tmp_path / "flow-auto"
+    for relative, contents in codex_skill_sync.generate_skill(command, "flow", {}).items():
+        destination = bundle / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(contents, encoding="utf-8")
+    home = tmp_path / "home"
+    installed = subprocess.run(
+        ["bash", str(ROOT / "scripts/flow-helpers-install.sh")],
+        env={**os.environ, "FLOW_HELPERS_HOME": str(home), "FLOW_HELPERS_SOURCE": str(bundle / "scripts")},
+        capture_output=True, text=True,
+    )
+    assert installed.returncode == 0, installed.stdout + installed.stderr
+    writer = home / ".claude" / "scripts" / SCRIPT.name
+    source = packet()
+    source["envelope"]["observation"]["facts"]["cli_version"] = "9.9.9"
+    with support.writer_case(tmp_path, writer, source) as context:
+        written = subprocess.run(context.args, cwd=context.repo, env=context.env, capture_output=True, text=True)
+        assert written.returncode == 0, written.stdout + written.stderr
+        warnings = [ln for ln in written.stderr.splitlines() if ln.startswith("COUNTER_MODEL_FACTS_WARNING:")]
+        assert len(warnings) == 1 and "9.9.9" in warnings[0]
+        assert "COUNTER_MODEL_FACTS_WARNING" not in written.stdout
+        receipt_path, = context.receipts.glob("*.json")
+        evidence = json.loads(receipt_path.read_text())["implementer_evidence"]
+        assert evidence["cli_version"] == "9.9.9" and evidence["cli_version_measured"] is False
+        offline = {key: value for key, value in context.env.items() if not key.startswith("KYLE_")}
+        validated = subprocess.run(
+            [sys.executable, str(writer), "validate", "--required", "--dir", str(context.receipts)],
+            cwd=context.repo, env=offline, capture_output=True, text=True,
+        )
+        assert validated.returncode == 0, validated.stdout + validated.stderr
+
+
+@requires_git
+def test_fetch_control_enforces_unmeasured_warning_under_python_optimize(tmp_path):
+    """Ensure python -O cannot bypass unmeasured warning/evidence checks in run-case.py."""
+    scripts_dir = tmp_path / "scripts"
+    scripts_dir.mkdir(parents=True)
+    shutil.copytree(ROOT / "lib" / "counter_model", tmp_path / "lib" / "counter_model", dirs_exist_ok=True)
+    shutil.copyfile(PROJECTION, scripts_dir / PROJECTION.name)
+    original = SCRIPT.read_text(encoding="utf-8")
+    warn_line = 'print(_facts_unmeasured_warning(facts_evidence["cli_version"]), file=sys.stderr)'
+    assert original.count(warn_line) == 1
+    run_case = CONTROL / "run-case.py"
+    case_dir = CONTROL / "cases/good-unmeasured-cli-version"
+
+    # Positive control: the exact same copied layout with the warning intact yields GOOD under python -O.
+    intact_writer = scripts_dir / "intact-writer.py"
+    intact_writer.write_text(original, encoding="utf-8")
+    ok_res = subprocess.run(
+        [sys.executable, "-O", str(run_case), str(case_dir), str(intact_writer)],
+        capture_output=True, text=True,
+    )
+    assert ok_res.returncode == 0 and "CM_FETCH: GOOD" in ok_res.stdout, ok_res.stdout + ok_res.stderr
+
+    # Negative control: suppressing the warning must produce ERROR even under python -O.
+    silent_writer = scripts_dir / "silent-writer.py"
+    silent_writer.write_text(original.replace(warn_line, "pass", 1), encoding="utf-8")
+    result = subprocess.run(
+        [sys.executable, "-O", str(run_case), str(case_dir), str(silent_writer)],
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 3 and "CM_FETCH: ERROR" in result.stdout, result.stdout + result.stderr
+
+
+@requires_git
+def test_unmeasured_facts_refused_on_later_reviewer_error_emits_no_warning(tmp_path):
+    source = packet()
+    source["envelope"]["observation"]["facts"]["cli_version"] = "9.9.9"
+    with support.writer_case(tmp_path, SCRIPT, source) as context:
+        bad_args = list(context.args)
+        bad_args[bad_args.index("fixture-reviewer")] = "missing-reviewer-session"
+        refused = subprocess.run(bad_args, cwd=context.repo, env=context.env, capture_output=True, text=True)
+        assert refused.returncode == 1, refused.stdout + refused.stderr
+        assert not list(context.receipts.glob("*.json"))
+        assert "COUNTER_MODEL_FACTS_WARNING" not in refused.stdout
+        assert "COUNTER_MODEL_FACTS_WARNING" not in refused.stderr
+
+
+@requires_git
+def test_authenticated_write_with_measured_cli_version_emits_no_warning_and_marks_measured(tmp_path):
+    with support.writer_case(tmp_path, SCRIPT, packet()) as context:
+        written = subprocess.run(context.args, cwd=context.repo, env=context.env, capture_output=True, text=True)
+        assert written.returncode == 0, written.stdout + written.stderr
+        assert "COUNTER_MODEL_FACTS_WARNING" not in written.stdout
+        assert "COUNTER_MODEL_FACTS_WARNING" not in written.stderr
+        receipt_path, = context.receipts.glob("*.json")
+        evidence = json.loads(receipt_path.read_text())["implementer_evidence"]
+        assert evidence["cli_version"] == "0.167.1"
+        assert evidence["cli_version_measured"] is True
