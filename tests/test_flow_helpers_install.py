@@ -1979,3 +1979,29 @@ def test_a_shared_pair_the_installer_cannot_check_is_unverifiable_not_tampered(
     else:
         assert _verdict(proc) == "unverifiable", out
         assert "UNVERIFIABLE lib/source_fingerprint.py (could not check" in proc.stdout
+
+
+def test_a_bundle_the_installer_cannot_check_for_nul_is_unverifiable_not_tampered(
+    tmp_path: Path, bundle_source: Path
+):
+    """Codex #2227 structural pass 1 MEDIUM: the bundle verifier reads a failing `tr` as
+    "no NUL"; the pair check after it asks again, so the outcome is still unverifiable-source
+    (exit 6) with nothing installed and nothing called tampered. Pinned here for a bundle."""
+    if shutil.which("tr") is None:
+        pytest.skip("tr is required to build the shim")
+    home = tmp_path / "home"
+    shims = tmp_path / "shims"
+    shims.mkdir()
+    (shims / "tr").write_text("#!/bin/sh\nexit 2\n")
+    (shims / "tr").chmod(0o755)
+    env_path = f"{shims}{os.pathsep}{os.environ['PATH']}"
+    assert shutil.which("tr", path=env_path) == str(shims / "tr")  # precondition: the shim wins
+    assert (bundle_source.parent / "PROVENANCE.md").is_file()  # precondition: the bundle verifier runs
+    env = os.environ.copy()
+    env.update(FLOW_HELPERS_HOME=str(home), FLOW_HELPERS_SOURCE=str(bundle_source), PATH=env_path)
+    env.pop("CLAUDE_PLUGIN_ROOT", None)
+    proc = subprocess.run([str(INSTALLER)], check=False, capture_output=True, text=True, env=env)
+    out = proc.stdout + proc.stderr
+    assert _verdict(proc) == "unverifiable-source" and proc.returncode == 6, out
+    assert "TAMPERED" not in out and _installed(home) == []
+

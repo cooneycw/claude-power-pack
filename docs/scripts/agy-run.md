@@ -94,10 +94,17 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
    This is a snapshot-integrity rule, not proof that agy wrote nothing: it
    cannot see a write to an existing ignored file, and a concurrent edit by the
    user refuses exactly as a child write would. Reads are path-safe, never
-   block, refuse git metadata that is not plain, pre-scan nested `.git`
-   pointers before git's discovery runs, and bound every git call, exactly as
-   [claude-run](claude-run.md) layer 4 describes, with its "what refuses, and
-   what to do" table and its threat boundary: it is the same code.
+   block, walk the working tree without git's discovery, refuse git metadata
+   that is not plain and any stray `.git`, establish submodules by descriptor,
+   and bound every git call, exactly as [claude-run](claude-run.md) layer 4
+   describes, with its "what refuses, and what to do" table, its pre-launch
+   dirty check and its threat boundary: it is the same code. The known
+   refusals it lists, each with a one-line remedy:
+   `untracked embedded repository`, `in-tree linked worktree`, `tracked files under a stray .git`,
+   `symlinked root .git`, `symlinked .gitignore`, `symlinked hooks directory`,
+   `symlinked metadata`, `FIFO root ref`, `non-canonical hooksPath`,
+   `submodule gitdir outside modules` and
+   `submodule pointer through a symlink`.
 
    **What the source fingerprint claims (#2227, design B).** Both runners call
    one implementation, `lib/source_fingerprint.py`, verified by digest before
@@ -113,15 +120,11 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
    `the source checkout changed during the run (hooks)`.
    - **Bound** (the keys of `BOUND`, each a component in the refusal):
      - `files` - tracked entries, untracked non-ignored entries and the
-       non-ignored directory set, read with the path-safe walker. An untracked
-       embedded repository's working files are bound too, minus its `.git`. The
-       outer repository's ignore rules decide whether the embedded directory is
-       walked; the embedded repository's own ignore rules are not consulted. A
-       nested repository git does not list as untracked (the outer repository
-       tracks files in it) is bound the same way, and so are the contents of an
-       uninitialized submodule directory (one with no `.git`), which git's
-       discovery never lists.
-     - `index` - the index (`ls-files -s`) and status.
+       non-ignored directory set, all found and read by the path-safe walker,
+       and the contents of an uninitialized submodule directory (one with no
+       `.git`).
+     - `index` - the index entries (`ls-files -s`); the index file's bytes are
+       in `gitdir`. An unstaged edit moves `files`, not `index`.
      - `head_state` - HEAD's commit, the symbolic ref git reports, the HEAD
        file's bytes and that branch's value. A symlinked `HEAD` (the deprecated
        `core.preferSymlinkRefs`) refuses as `not plain`.
@@ -143,30 +146,23 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
        guess.
      - `hooks` - the hooks directory git would run here
        (`rev-parse --git-path hooks`, so `core.hooksPath` and worktree config
-       count), when it is inside the repository, as plain files. A hook
-       symlink is bound by its link text plus the bytes it names, streamed at
-       any size, only when the text is relative and, joined to the hooks
-       directory, lands in the working tree and in no git dir (rev 117 ruling
-       1; such a target is working-tree content anyway). A dispatcher layout
-       is accepted too (rev 120): a hook symlink whose text is a bare sibling
-       name in the same hooks directory (`pre-commit -> overcommit-hook`) is
-       bound by its text, its target being a plain file the listing already
-       binds. Any other hook symlink, and a symlinked hooks directory, refuses
-       as `symlinked hook`.
-     - `gitdir` - this checkout's own git-dir state: `config.worktree` (its
-       entry shape; its values are in `config`, minus `branch.<other>.*`),
-       `rebase-merge/`, `rebase-apply/`, `sequencer/`, its locks and the rest of
-       its admin dir except `modules/` (for the main checkout: `index`,
-       `config.worktree`, `rebase-merge/`, `rebase-apply/`, `sequencer/` and
-       split-index files, with their locks, and nothing else, so an unknown
-       name is released in both layouts).
-     - `submodules` - each submodule initialized in this checkout: its HEAD,
-       status, config, hooks (from its git dir or its common dir) and object
-       substitution, recursively. Each is verified before git's discovery runs:
-       its `.git` must stay inside the repository, git must report it as its own
-       top level, and its directory must be the same one after git ran. One
-       reached through a symlinked ancestor, or one git cannot confirm, refuses
-       as `submodule unverified`.
+       count), when it is inside the repository, as plain files streamed at any
+       size. Rev 121 withdrew every hook-link exception: any hook that is a
+       symlink, and a symlinked hooks directory, refuses as `symlinked hook`.
+       No `core.hooksPath` override is passed to the fingerprint's own git
+       (rev 123 ruling 1b), so git's answer is the real hooks directory.
+     - `gitdir` - this checkout's own git-dir state, by the one partition
+       above: `config.worktree` (its entry shape; its values are in `config`,
+       minus `branch.<other>.*`), and every other entry of a linked worktree's
+       admin dir except `logs/`, `reftable/`, `modules/` and fsmonitor state
+       (for the main checkout: `index`, `rebase-merge/`, `rebase-apply/`,
+       `sequencer/`, `NOTES_MERGE_WORKTREE` and split-index files, with their
+       locks, and nothing else, so an unknown name is released in both
+       layouts).
+     - `submodules` - each submodule initialized in this checkout: its files
+       and index (walked as for the checkout itself), git dirs, HEAD, config,
+       hooks and object substitution, recursively, each established by
+       descriptor as above. Its root refs and git-dir state are released.
    - **Released** (the keys of `RELEASED`, each with its reason in the module):
      - `other refs` - other branches, tags, remotes, notes, stash,
        `packed-refs`, `reftable` and logs.
@@ -181,14 +177,10 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
        `description`, `branches/`, `remotes/`, `svn/` (git-svn metadata),
        `gc.log`, `gc.pid`, shared locks, git's fsmonitor daemon state
        (`fsmonitor--daemon*`, a socket and a cookie directory), and a
-       submodule's objects, refs, logs and `FETCH_HEAD`.
+       submodule's objects, refs, logs, `FETCH_HEAD` and git-dir state.
      - `unknown common-dir names` - a directory such as `team-hooks/` that git
        does not read unless configured; once `core.hooksPath` names it, it is
        this checkout's hooks directory and bound.
-     - `embedded .git` - an untracked embedded repository's own store. A
-       linked worktree of this repository placed inside the checkout (its
-       `.git` and its admin dir's `gitdir` naming each other) is a sibling, so
-       its files are released as `other worktrees`; its entry stays bound.
      - `outside hooks directory` - a `core.hooksPath` naming a directory
        outside the repository (a global `~/.githooks`, a shared directory,
        `/dev/null`) is bound by its path only and never read, so a write there
@@ -202,10 +194,9 @@ in `lib/counter_model/agy.py` (`--implementer-agy-conversation-id` /
      model launches, so none of them changes what this run reviewed. The
      ordinary work that #2211 refused (a sibling's rebase, a sibling worktree's
      removal, `lfs/` and `rr-cache/` writes, editor `branch.<other>.*` keys,
-     the window of a sibling's `git worktree add`) now passes. An initialized
-     submodule is bound by its status, not its file bytes: a write to a
-     submodule file that was already modified or untracked before the run is
-     NOT detected.
+     the window of a sibling's `git worktree add`) now passes. A linked
+     worktree kept inside the checkout passes only in an ignored directory
+     (the usual `.worktrees/` layout).
    - **Reftable:** root refs are read with `for-each-ref --include-root-refs`,
      which needs git 2.46+; an older git refuses on a reftable repository.
      File-backed operation state beside it (`MERGE_MSG` and the like) is still

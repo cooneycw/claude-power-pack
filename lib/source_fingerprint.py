@@ -9,9 +9,7 @@ and hooks did not change during the run. It never claims that the repository
 did not change. The rule is to bind what changes what this checkout's next
 ordinary git command reads or runs, plus this checkout's own in-progress
 operation, and to release what matters only to another checkout or to an
-explicit later operation someone else starts. Every bound item is asked of git
-where git can answer (``rev-parse --git-path``, ``config --show-scope``), never
-re-derived from the repository's file layout.
+explicit later operation someone else starts.
 
 Named consequence (documented in docs/scripts/claude-run.md and agy-run.md): a
 sandbox-escaped write that plants a sibling worktree's hook, rewrites another
@@ -19,30 +17,36 @@ branch, or edits rr-cache, the LFS store or another checkout's state is NOT
 detected. Those steer other checkouts or later operations, not this checkout's
 next command.
 
-Structure (agy design review of #2227, adopted in rev 116/117):
+Structure (agy design reads 1 and 2 of #2227, adopted in revs 116, 117 and 122):
 
-* Bound git metadata must be PLAIN: regular files and real directories. A
-  symlink, a FIFO or other special file, or an unreadable entry there refuses
-  by name, with its remedy, instead of being bound by some per-location rule.
-  Working-tree symlinks stay bound by their link text, as before.
+* Git is asked only for metadata (``rev-parse``, ``symbolic-ref``,
+  ``for-each-ref``, ``config --list``, ``ls-files -s``, ``check-ignore``). Git's
+  working-tree discovery never runs: no ``status``, no ``ls-files --others``,
+  no ``diff``. None of the calls made runs a filter, textconv, external diff
+  or hook, and there is no git traversal for Python to predict.
 * Every filesystem read goes through ONE primitive, ``_Tree``: a directory
   held open by descriptor, read beneath without following any link and never
-  blocking. Nothing else in this module touches the filesystem; a test parses
-  the module and fails on any such call outside ``_Tree``.
-* Before git runs its untracked discovery (``status``, ``ls-files --others``),
-  a pre-scan walks the same non-ignored directories git will and refuses a
-  ``.git`` pointer that leaves the checkout, so git never follows one.
+  blocking. It walks the non-ignored working tree itself and hashes untracked
+  files directly. Nothing else in this module touches the filesystem; a test
+  parses the module and fails on any such call outside ``_Tree``.
+* Bound git metadata must be PLAIN: regular files and real directories, the
+  root ``.git`` and every walked ``.gitignore`` included. A symlink, a FIFO or
+  other special file, or an unreadable entry there refuses by name, with its
+  remedy. Working-tree symlinks stay bound by their link text.
+* A ``.git`` entry in the walked tree that is neither the root's nor a
+  registered submodule's refuses. A submodule's git dir is established by
+  descriptor before git is asked about it: a real directory under the parent's
+  ``modules/``, reached without a symlink and without lexical normalization,
+  and the same directories git reports (device and inode).
 * Git runs with the checkout's own environment minus the variables that
-  redirect it to another repository or file set (``_GIT_ENV_STRIP``): the
-  configuration this checkout actually runs under is measured, and no ambient
-  override changes which repository, index or object store that is.
+  redirect it to another repository or file set (``_GIT_ENV_STRIP``).
 
 Threat boundary, stated plainly: static traps planted before the run are
 refused, and changes made during the run are detected afterwards. A concurrent
 same-user process that swaps paths WHILE a git subprocess runs is NOT
 defended: git takes pathnames. The one check kept around git is that each
-submodule directory is the same directory (device and inode) after git ran as
-before.
+submodule's directory, git dir and common dir are the same directories (device
+and inode) after git ran as before.
 """
 
 from __future__ import annotations
@@ -57,7 +61,13 @@ import subprocess
 from pathlib import Path
 from typing import Any, Callable, NamedTuple
 
-GIT_SAFE_CONFIG = ("-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false")
+#: Every fingerprint git call carries these. Not core.hooksPath=/dev/null (rev
+#: 123): the hooks component asks git where its hooks are, and that override
+#: would make the answer /dev/null; none of the calls below runs a hook anyway.
+GIT_SAFE_CONFIG = (
+    "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false",
+    "-c", "submodule.recurse=false", "-c", "protocol.allow=never",
+)
 
 #: The named digests a fingerprint carries; a refusal names the ones that changed.
 COMPONENTS = (
@@ -72,16 +82,20 @@ _PER_WORKTREE_REF_DIRS = ("refs/bisect", "refs/worktree", "refs/rewritten")
 #: What the MAIN checkout owns at the top of the common dir (the same state a
 #: linked worktree keeps in its admin dir). Exact names only: an unknown name
 #: there, such as config.worktree.backup, is shared or unknown and released in
-#: both layouts (Codex #2227 single-PR pass 3).
-_MAIN_OWNED_NAMES = frozenset({"index", "rebase-merge", "rebase-apply", "sequencer"})
+#: both layouts (Codex #2227 single-PR pass 3). NOTES_MERGE_WORKTREE is a
+#: ``git notes merge`` in progress (Codex structural pass 1 H9).
+_MAIN_OWNED_NAMES = frozenset({"index", "rebase-merge", "rebase-apply", "sequencer", "NOTES_MERGE_WORKTREE"})
 _TEMP_SUFFIXES = (".lock", ".new")
 #: config.worktree and its lock: bound by entry shape (its effective values are in ``config``).
-#: git's built-in fsmonitor daemon state (a socket and a cookie directory), never bound.
-_FSMONITOR_PREFIX = "fsmonitor--daemon"
 _CONFIG_WORKTREE_NAMES = frozenset({"config.worktree", "config.worktree.lock"})
-#: The environment git runs with (rev 117 ruling 6). Everything else, every
-#: ``GIT_*`` override above all, is dropped; XDG_CONFIG_HOME stays because git
-#: reads global config from it, and dropping it would change what is measured.
+#: Top-level git-dir names released in both layouts: reflogs, reftable
+#: bookkeeping, submodules' stores (the ``submodules`` component binds what a
+#: submodule owns), and git's fsmonitor daemon state (a socket and a cookie dir).
+_GITDIR_RELEASED = frozenset({"logs", "reftable", "modules"})
+_FSMONITOR_PREFIX = "fsmonitor--daemon"
+#: The most of a ``.git`` file or ``commondir`` the fingerprint reads. Git reads
+#: the whole file; anything longer than this refuses rather than being guessed at.
+_POINTER_LIMIT = 1 << 16
 #: The variables stripped from git's environment (rev 120 overruled rev 117's
 #: allowlist): each REDIRECTS git to another repository or file set, so with it
 #: set the fingerprint would measure something other than this checkout. Every
@@ -110,11 +124,10 @@ _GIT_ENV_STRIP = frozenset({
 #: widening RELEASED is a reviewed change, never a quiet one.
 BOUND: dict[str, str] = {
     "files": (
-        "tracked entries, untracked non-ignored entries (and the working files of an untracked embedded "
-        "repository, minus its .git), the non-ignored directory set, and the contents of an uninitialized "
-        "submodule directory, read with the path-safe walker"
+        "tracked entries, untracked non-ignored entries and the non-ignored directory set, all found and read "
+        "by the path-safe walker (git's own discovery never runs)"
     ),
-    "index": "the index (ls-files -s) and status",
+    "index": "the index entries (ls-files -s); the index file's bytes are in gitdir",
     "head_state": "HEAD's commit, the symbolic ref git reports, the HEAD file's bytes, and that branch's value",
     "refs": "every root ref of this checkout (ORIG_HEAD, MERGE_HEAD and friends): its own operation state",
     "substitution": "refs/replace/* by value, objects/info/alternates and http-alternates, info/grafts, shallow",
@@ -124,17 +137,17 @@ BOUND: dict[str, str] = {
         "branch.<other>.*; the config files' shape; info/attributes, info/exclude and info/sparse-checkout"
     ),
     "hooks": (
-        "the hooks directory git would run (rev-parse --git-path hooks) when it is inside the repository; "
-        "a hook symlink by its link text plus the bytes it names in the working tree, or by its text alone "
-        "when it names a plain sibling file in the same hooks directory"
+        "the hooks directory git would run (rev-parse --git-path hooks) when it is inside the repository, "
+        "as plain files: no hook may be a symlink"
     ),
     "gitdir": (
-        "this checkout's own git-dir state: config.worktree, rebase-merge, rebase-apply, sequencer and the "
-        "rest of its admin dir except modules/ (main checkout: index, config.worktree, rebase-merge, "
-        "rebase-apply, sequencer and split-index files, with their locks)"
+        "this checkout's own git-dir state, by one partition of the git dir's top-level entries: a linked "
+        "worktree's admin dir except logs/, reftable/ and modules/; the main checkout's index, rebase-merge, "
+        "rebase-apply, sequencer, NOTES_MERGE_WORKTREE and split-index files, with their locks"
     ),
     "submodules": (
-        "each initialized submodule's HEAD, status, config, hooks and object substitution, recursively"
+        "each initialized submodule's files and index (walked as for the checkout itself), git dirs, HEAD, "
+        "config, hooks and substitution, recursively; and an uninitialized submodule directory's contents"
     ),
 }
 
@@ -150,13 +163,12 @@ RELEASED: dict[str, str] = {
     "intermediate HEAD hops": "only the final ref and the commit are bound; the reviewed bytes are the same",
     "bookkeeping": (
         "FETCH_HEAD of another checkout, rr-cache, lfs/, description, branches/, remotes/, svn/, gc.log, gc.pid, "
-        "locks, fsmonitor--daemon state, and a submodule's objects, refs, logs and FETCH_HEAD"
+        "locks, fsmonitor--daemon state, and a submodule's objects, refs, logs, FETCH_HEAD and git-dir state"
     ),
     "unknown common-dir names": (
         "a directory such as team-hooks/ git does not read unless configured; once core.hooksPath names it, "
         "it is this checkout's hooks directory and bound"
     ),
-    "embedded .git": "an untracked embedded repository's own store (its working files stay bound)",
     "outside hooks directory": (
         "a core.hooksPath naming a directory outside the repository (a global ~/.githooks, a shared "
         "directory, /dev/null) is bound by its path only, never read"
@@ -167,28 +179,35 @@ RELEASED: dict[str, str] = {
 #: test pins this table and that every key is in docs/scripts/claude-run.md.
 REFUSES: dict[str, str] = {
     "not plain": (
-        "a symlink, FIFO or other special file in bound git metadata (hooks, info files, config files, "
-        "object substitution, root refs, this checkout's git-dir state): replace it with a regular file or a "
-        "real directory, or remove it"
+        "a symlink, FIFO or other special file in bound git metadata (the root .git, config files, info "
+        "files, object substitution, root refs, this checkout's git-dir state) or a walked .gitignore: "
+        "replace it with a regular file or a real directory (a .git symlink with a gitdir: file)"
     ),
     "symlinked hook": (
-        "a hook symlink whose link text is absolute, or lands outside the working tree or inside a git dir "
-        "(other than a bare sibling name in the same hooks directory): "
-        "point core.hooksPath at a tracked directory instead"
+        "any hook that is a symlink, or a symlinked hooks directory: point core.hooksPath at a tracked "
+        "directory of regular files"
     ),
-    "outside pointer": (
-        "a .git file, .git symlink or commondir in the checkout that leads outside it: add that directory to "
-        ".gitignore, or move its repository inside the checkout"
+    "stray .git": (
+        "a .git in the working tree that is neither the checkout's own nor a registered submodule's (an "
+        "untracked embedded repository, a linked worktree in a non-ignored directory, a .git above tracked "
+        "files): add its directory to .gitignore, register it as a submodule, or move it out"
     ),
     "submodule unverified": (
-        "a submodule git cannot confirm, or one whose git dir lies outside the repository: run "
-        "git -C <path> status to see why, or deinitialize it"
+        "a submodule whose git dir is not a real directory under its parent's modules/ reached without a "
+        "symlink, or which git reports differently: run git submodule absorbgitdirs, or deinitialize it"
     ),
-    "submodule moved": "a submodule directory replaced while git ran: re-run once nothing else writes there",
+    "submodule moved": "a submodule directory or git dir replaced while git ran: re-run once nothing else writes there",
+    "non-canonical path": (
+        "git names a bound path with . or .. components (core.hooksPath = tools/../hooks): give it a "
+        "canonical path"
+    ),
     "unreadable": "an unreadable directory or file the fingerprint must read: make it readable, or ignore it",
     "git": (
         "git failed, timed out, or is older than 2.31: run git status in the checkout to see why, "
         "replace any FIFO git would read, or upgrade git"
+    ),
+    "dirty unknown": (
+        "a filter driver the dirty check cannot disable by name (its name holds '='): rename the driver"
     ),
 }
 
@@ -205,44 +224,60 @@ class _Unreadable(FingerprintRefused):
     """An entry the fingerprint must read cannot be read (a refusal of its own kind)."""
 
 
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
 def _refusal(problem: str, remedy: str, kind: type[FingerprintRefused] = FingerprintRefused) -> FingerprintRefused:
-    """One refusal: what is wrong, then the remedy, on one line (rev 117). The only builder."""
-    return kind(f"{problem}. Remedy: {remedy}")
+    """One refusal: what is wrong, then the remedy, on one line (rev 117). The only builder.
+
+    A path in ``problem`` is repository-controlled: a control character in it (a newline
+    in a directory name) is escaped, so the refusal stays one line with its remedy on it
+    (Codex #2227 structural pass 1 MEDIUM).
+    """
+    shown = _CONTROL_RE.sub(lambda match: f"\\x{ord(match.group()):02x}", problem)
+    return kind(f"{shown}. Remedy: {remedy}")
 
 
 _REMEDY_PLAIN = "replace it with a regular file or a real directory, or remove it, then re-run"
-_REMEDY_HOOK = "point core.hooksPath at a tracked directory instead of symlinking hooks, then re-run"
+_REMEDY_DOTGIT_LINK = "replace the .git symlink with a gitdir: file, then re-run"
+_REMEDY_HOOK = (
+    "point core.hooksPath at a tracked directory of regular files instead of symlinking hooks, then re-run"
+)
 _REMEDY_UNREADABLE = "make it readable, or add it to .gitignore, then re-run"
 _REMEDY_GIT = "run git status in the source checkout to see the error, then re-run"
 _REMEDY_RACE = "re-run once nothing else is writing to the source checkout"
+_REMEDY_STRAY = (
+    "add its directory to .gitignore, register it as a submodule, or move it out of the checkout, then re-run"
+)
+_REMEDY_CANONICAL = "give it a canonical path (no . or .. components), then re-run"
 _KIND_TEXT = {
     "link": "a symlink", "special": "a FIFO, socket or device", "ancestor-link": "reached through a symlink",
     "ancestor-notdir": "reached through a non-directory", "dir": "a directory", "file": "a file",
 }
+_LISTING_KIND = {"L": "link", "S": "special", "D": "dir", "F": "file"}
 
 
 def _not_plain(component: str, where: str, kind: str, remedy: str = _REMEDY_PLAIN) -> FingerprintRefused:
     return _refusal(f"bound git metadata is not plain: {component} {where} is {_KIND_TEXT.get(kind, kind)}", remedy)
 
 
-def _outside_pointer(where: str) -> FingerprintRefused:
-    return _refusal(
-        f"a .git pointer in the checkout leads outside it: {where}",
-        "add that directory to .gitignore, or move its repository inside the checkout, then re-run",
-    )
+def _stray_git(rel: str) -> FingerprintRefused:
+    return _refusal(f"a .git in the working tree is neither the checkout's own nor a submodule's: {rel}",
+                    _REMEDY_STRAY)
 
 
 def _unverified_submodule(rel: str, why: str) -> FingerprintRefused:
     return _refusal(
         f"submodule {rel} could not be verified ({why})",
-        f"run git -C {rel} status to see why, or git submodule deinit {rel}, then re-run",
+        f"run git submodule absorbgitdirs, or git submodule deinit {rel}, then re-run",
     )
 
 
 def _git_env() -> dict[str, str]:
-    """This process's environment minus ``_GIT_ENV_STRIP``, with optional locks off."""
+    """This process's environment minus ``_GIT_ENV_STRIP``, with optional locks and lazy fetch off."""
     env = {key: value for key, value in os.environ.items() if key not in _GIT_ENV_STRIP}
     env["GIT_OPTIONAL_LOCKS"] = "0"
+    env["GIT_NO_LAZY_FETCH"] = "1"
     return env
 
 
@@ -281,8 +316,8 @@ def _git_proc(
 ) -> subprocess.CompletedProcess[bytes]:
     """One fingerprint git call, bounded by GIT_TIMEOUT_SECONDS, in its own process group.
 
-    ``subprocess.run(timeout=)`` kills git alone. Git spawns children of its own
-    (``status`` runs one per submodule), and a child blocked on a FIFO outlives
+    ``subprocess.run(timeout=)`` kills git alone. Git can spawn children of its
+    own (a config include helper, a credential helper), and a child blocked on a FIFO outlives
     that kill. So the call gets its own group, and the WHOLE group is killed
     on a timeout, on any exception and, as a sweep, after git exits.
     ``_ignored`` takes the callers' ``capture_output``/``check``: output is
@@ -390,9 +425,9 @@ class _Tree:
     link (O_NOFOLLOW), never opens a FIFO, socket or device, and reads a file
     only once fstat proves it is the regular file just looked at, so nothing
     blocks and nothing outside the tree is reached. ``keys`` are the absolute
-    paths this tree answers for (as git named it, its realpath, and any alias
-    proven to be the same directory); ``_locate`` maps git's answers onto them
-    lexically, with no filesystem call. A test parses this module and fails on
+    paths this tree answers for (as git named it, and its realpath);
+    ``_locate`` maps git's answers onto them by plain prefix, with no
+    filesystem call and no normalization. A test parses this module and fails on
     any filesystem call outside this class.
     """
 
@@ -454,10 +489,35 @@ class _Tree:
         held = os.fstat(self.fd)
         return stat.S_ISDIR(now.st_mode) and (now.st_dev, now.st_ino) == (held.st_dev, held.st_ino)
 
-    def alias(self, path: Path) -> None:
-        """Also answer for ``path`` when it names this very directory (a symlinked ``.git``)."""
-        if self.same_as(path):
-            self.keys.add(os.path.normpath(str(path)))
+    def identity(self) -> tuple[int, int]:
+        """This held directory's device and inode."""
+        held = os.fstat(self.fd)
+        return held.st_dev, held.st_ino
+
+    def literal_identity(self, target: str) -> tuple[int, int] | None:
+        """Device and inode of the directory a relative pointer names, walked LITERALLY from here.
+
+        Every component, ``..`` included, is opened as a directory without
+        following a link, so git's own ``../..`` works and a symlinked
+        component fails (None). The climb itself is never trusted: the caller
+        compares the result with a descriptor reached by descending only from
+        a held tree (rev 123 ruling 1d).
+        """
+        fd = os.dup(self.fd)
+        try:
+            for part in os.fsencode(target).split(b"/"):
+                if part in (b"", b"."):
+                    continue
+                try:
+                    nxt = os.open(part, _PATH_FLAGS, dir_fd=fd)
+                except OSError:
+                    return None
+                os.close(fd)
+                fd = nxt
+            st = os.fstat(fd)
+            return st.st_dev, st.st_ino
+        finally:
+            os.close(fd)
 
     # -- walking --------------------------------------------------------------
 
@@ -771,20 +831,37 @@ class _Tree:
         return sorted(found)
 
 
+
+def _canonical(path: str) -> bool:
+    """Whether ``path`` has no ``.`` or ``..`` component: then lexical equals physical
+    along any prefix the walker opens without following a link (rev 121 item 2)."""
+    return not any(part in (".", "..") for part in path.split("/"))
+
+
 def _locate(trees: tuple[_Tree, ...], path: str | Path) -> tuple[_Tree, str] | None:
-    """The held tree nearest above ``path`` and the path below it, decided lexically."""
-    norm = os.path.normpath(str(path))
+    """The held tree nearest above ``path`` and the path below it, by plain prefix.
+
+    No lexical normalization: a ``.`` or ``..`` component in what git reports
+    refuses, because git resolves it physically, through any symlink before it,
+    and a normalized spelling could name a different file (Codex structural
+    pass 1 H1/H7). Doubled slashes are the only thing collapsed.
+    """
+    text = re.sub(r"/{2,}", "/", str(path))
+    if len(text) > 1:
+        text = text.rstrip("/")
+    if not _canonical(text):
+        raise _refusal(f"git names a bound path with . or .. components: {text}", _REMEDY_CANONICAL)
     best: tuple[int, _Tree, str] | None = None
     for tree in trees:
         for key in tree.keys:
-            rel = _under(norm, key)
+            rel = _under(text, key)
             if rel is not None and (best is None or len(key) > best[0]):
                 best = (len(key), tree, rel)
     return None if best is None else (best[1], best[2])
 
 
 class _Checkout:
-    """One checkout (the reviewed one, or a submodule), established before git's discovery runs."""
+    """One checkout (the reviewed one, or a submodule), established before git is asked about it."""
 
     def __init__(self, path: Path, root: _Tree, git: _Tree, common: _Tree, trees: tuple[_Tree, ...]) -> None:
         self.path = path
@@ -792,11 +869,11 @@ class _Checkout:
         self.git = git
         self.common = common
         self.trees = trees
-        self.dirs: list[str] = []
-        self.nested: list[str] = []
-        self.own_worktrees: set[str] = set()
+        self.tracked: list[bytes] = []
+        self.gitlinks: dict[str, str] = {}
         self.uninitialized: list[str] = []
         self.submodules: list[tuple[str, _Checkout]] = []
+        self.reported: list[Path] = []  # git's top level, git dir and common dir, as it named them
 
     def metadata(self, name: str, component: str) -> tuple[_Tree, str]:
         """Where git keeps ``name`` for this checkout, as a held tree; outside the repository refuses."""
@@ -811,7 +888,7 @@ class _Checkout:
 
 
 def _git_path(root: Path, name: str) -> Path:
-    """Where git keeps ``name`` for this checkout, as git spells it (relative answers joined lexically)."""
+    """Where git keeps ``name`` for this checkout, as git spells it (a relative answer is relative to ``root``)."""
     raw = _git_path_bytes(root, "--git-path", name)
     return raw if raw.is_absolute() else root / raw
 
@@ -821,27 +898,33 @@ def _git_path_bytes(root: Path, *args: str) -> Path:
     return Path(os.fsdecode(_git_bytes(root, "rev-parse", *args).removesuffix(b"\n")))
 
 
-def _git_dirs(root: Path) -> tuple[Path, Path]:
-    git_dir = _git_path_bytes(root, "--absolute-git-dir")
-    raw = _git_bytes(root, "rev-parse", "--path-format=absolute", "--git-common-dir").removesuffix(b"\n")
+def _git_dirs(root: Path) -> tuple[Path, Path, Path]:
+    """Git's top level, git dir and common dir for ``root``, absolute, in one call."""
+    raw = _git_bytes(root, "rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir",
+                     "--git-common-dir")
+    lines = raw.removesuffix(b"\n").split(b"\n")
     # Before git 2.31 rev-parse echoes the unknown option back as a line of its own:
     # refuse by name rather than as "the git dir disappeared" (native round 2).
-    if b"\n" in raw or raw.startswith(b"--path-format"):
+    if len(lines) != 3 or lines[0].startswith(b"--path-format"):
         raise _refusal("this git cannot report absolute git paths (rev-parse --path-format needs git 2.31+)",
                        "upgrade git to 2.31 or later")
-    return git_dir, Path(os.fsdecode(raw))
+    top, git_dir, common_dir = (Path(os.fsdecode(line)) for line in lines)
+    return top, git_dir, common_dir
 
 
-def _gitlink_paths(root: Path) -> set[str]:
-    """Return tracked gitlink/submodule paths (mode 160000) in the index."""
-    links: set[str] = set()
-    for entry in _git_bytes(root, "ls-files", "-s", "-z").split(b"\0"):
+def _index_entries(root: Path) -> tuple[bytes, list[bytes], dict[str, str]]:
+    """``ls-files -s -z`` as git prints it, the tracked paths, and the gitlinks (path to recorded commit)."""
+    raw = _git_bytes(root, "ls-files", "-s", "-z")
+    tracked: list[bytes] = []
+    links: dict[str, str] = {}
+    for entry in raw.split(b"\0"):
         if not entry or b"\t" not in entry:
             continue
-        meta, raw_path = entry.split(b"\t", 1)
+        meta, path = entry.split(b"\t", 1)
+        tracked.append(path)
         if meta.startswith(b"160000 "):
-            links.add(os.fsdecode(raw_path).rstrip("/"))
-    return links
+            links[os.fsdecode(path).rstrip("/")] = meta.split(b" ")[1].decode()
+    return raw, tracked, links
 
 
 def _ignored_rel_paths(root: Path, rel_paths: list[str]) -> set[str]:
@@ -862,6 +945,21 @@ def _ignored_rel_paths(root: Path, rel_paths: list[str]) -> set[str]:
     return {os.fsdecode(p).removeprefix("./").rstrip("/") for p in proc.stdout.split(b"\0") if p}
 
 
+def _config_list(root: Path, *, scoped: bool) -> list[tuple[bytes, bytes]]:
+    """``config --list --null --includes`` as (scope, entry) pairs; scope empty without ``scoped``."""
+    args = ("config", "--list", "--null", "--includes") + (("--show-scope",) if scoped else ())
+    # Exit 1 is not "no config": every repository has core.* keys, so a failure here
+    # refuses rather than becoming an empty measurement (Codex #2227 structural pass 1).
+    proc = _run_git(root, args, ok=(0, 129))
+    if proc.returncode == 129:
+        raise _refusal("this git cannot report config scopes (git config --show-scope needs git 2.26+)",
+                       "upgrade git to 2.31 or later")
+    fields = proc.stdout.split(b"\0")
+    if scoped:
+        return list(zip(fields[0::2], fields[1::2]))
+    return [(b"", entry) for entry in fields if entry]
+
+
 def _scoped_config(root: Path, own_branch: str | None) -> bytes:
     """This checkout's effective local and worktree config, as git evaluates it here.
 
@@ -874,13 +972,8 @@ def _scoped_config(root: Path, own_branch: str | None) -> bytes:
     core.hooksPath still moves the hooks directory, which ``hooks`` binds by path).
     A git without ``--show-scope`` (before 2.26) fails closed.
     """
-    proc = _run_git(root, ("config", "--list", "--null", "--includes", "--show-scope"), ok=(0, 1, 129))
-    if proc.returncode == 129:
-        raise _refusal("this git cannot report config scopes (git config --show-scope needs git 2.26+)",
-                       "upgrade git to 2.31 or later")
-    fields = proc.stdout.split(b"\0")
     kept: list[bytes] = []
-    for scope, entry in zip(fields[0::2], fields[1::2]):
+    for scope, entry in _config_list(root, scoped=True):
         if scope not in (b"local", b"worktree", b"command"):
             continue
         key = entry.partition(b"\n")[0].decode("utf-8", errors="surrogateescape")
@@ -892,218 +985,209 @@ def _scoped_config(root: Path, own_branch: str | None) -> bytes:
     return b"\0".join(kept)
 
 
-# --- the pre-scan: what git's discovery will touch, before it runs ------------
+# --- establishing a checkout, by descriptor, before git is asked about it ------
 
 
-def _probe_gitdir(trees: tuple[_Tree, ...], tree: _Tree, rel: str) -> bool:
-    """Whether the directory at ``rel`` is a git dir as git's ``is_git_directory`` sees it.
+def _pointer_target(data: bytes, where: str, rel: str) -> str:
+    """The path in a ``.git`` file or ``commondir``, as git's reader takes it.
 
-    ``HEAD`` is a regular file holding a symbolic ref under ``refs/`` or an
-    object name, and ``objects/`` and ``refs/`` are directories in the common
-    dir (``commondir`` honoured). Git follows a link anywhere in that, so a link
-    refuses here; a ``commondir`` leading outside the held trees refuses too.
+    Git strips trailing line terminators (any run of ``\\n`` and ``\\r``) and
+    keeps the rest byte for byte. A record that cannot be classified exactly (a
+    terminator or NUL inside, nothing left, or over ``_POINTER_LIMIT``) refuses:
+    git might still follow it (Codex structural pass 1 H5).
     """
-    head = tree.peek(_join(rel, "HEAD"), prefix=512)
-    if head.kind in ("link", "ancestor-link"):
-        raise _outside_pointer(tree.where(_join(rel, "HEAD")))
-    if head.kind == "special":
-        raise _not_plain("files", tree.where(_join(rel, "HEAD")), head.kind)
-    if head.kind != "file":
-        return False
-    text = head.data.strip()
-    if text.startswith(b"ref: "):
-        if not text[5:].startswith(b"refs/"):
-            return False
-    elif not (len(text) in (40, 64) and all(c in b"0123456789abcdef" for c in text)):
-        return False
-    common, common_rel = tree, rel
-    pointer = tree.peek(_join(rel, "commondir"), prefix=4097)
-    if pointer.kind in ("link", "ancestor-link"):
-        raise _outside_pointer(tree.where(_join(rel, "commondir")))
-    if pointer.kind == "special":
-        raise _not_plain("files", tree.where(_join(rel, "commondir")), pointer.kind)
-    if pointer.kind == "file":
-        target = pointer.data.rstrip(b"\n")
-        if not target or len(pointer.data) > 4096 or b"\0" in target or b"\n" in target:
-            return False
-        found = _locate(trees, os.path.join(tree.key_for(rel), os.fsdecode(target)))
-        if found is None:
-            raise _outside_pointer(tree.where(_join(rel, "commondir")))
-        common, common_rel = found
-    for name in ("objects", "refs"):
-        kind = common.peek(_join(common_rel, name)).kind
-        if kind in ("link", "ancestor-link"):
-            raise _outside_pointer(common.where(_join(common_rel, name)))
-        if kind != "dir":
-            return False
-    return True
+    if len(data) > _POINTER_LIMIT:
+        raise _unverified_submodule(rel, f"{where} is too large to classify")
+    target = data.rstrip(b"\r\n")
+    if not target or any(byte in target for byte in (b"\0", b"\n", b"\r")):
+        raise _unverified_submodule(rel, f"{where} cannot be classified")
+    return os.fsdecode(target)
 
 
-def _gitdir_pointer(data: bytes) -> bytes | None:
-    """The target of a ``.git`` file's single ``gitdir:`` line, or None when git would not read it as one."""
-    if len(data) > 4096 or not data.startswith(b"gitdir: "):
-        return None
-    lines = data.splitlines()
-    if len(lines) != 1:
-        return None
-    target = lines[0][len(b"gitdir: "):]  # exact: a trailing space is part of the path
-    return target if target and b"\0" not in target else None
+def _held_gitdir(anchors: tuple[_Tree, ...], start: _Tree, target: str, label: str, rel: str) -> _Tree:
+    """The git (or common) dir a submodule's pointer names, held by descriptor.
 
-
-def _is_own_worktree(checkout: _Checkout, rel: str, admin: str) -> bool:
-    """Whether ``rel`` is a linked worktree of THIS repository: git's own two-way
-    link (``<rel>/.git`` names ``<common>/worktrees/<id>``, whose ``gitdir`` names
-    ``<rel>/.git`` back; git 2.48+ may write the back link relative)."""
-    parts = admin.split("/")
-    if len(parts) != 2 or parts[0] != "worktrees":
-        return False
-    back = checkout.common.peek(_join(admin, "gitdir"), prefix=4097)
-    if back.kind != "file" or not back.data.strip():
-        return False
-    named = os.path.normpath(os.path.join(checkout.common.key_for(admin), os.fsdecode(back.data.strip())))
-    return named in checkout.root.keys_for(_join(rel, ".git"))
-
-
-def _classify_dir(checkout: _Checkout, rel: str) -> str:
-    """What git's discovery makes of the directory ``rel``: none, repo or own (worktree).
-
-    A ``.git`` symlink, or a ``.git`` file whose pointer leaves the checkout and
-    its git dirs, refuses: git would follow it (rev 117 ruling 5).
+    It must be a real directory under one of ``anchors``' ``modules/``. An
+    absolute pointer must be canonical and start with an anchor's own path; a
+    relative one is walked literally from ``start`` (``..`` included, no link
+    followed, so git's own ``../..`` works and a symlinked component fails), and
+    the result must be the SAME directory (device and inode) as the one reached
+    by descending only from the anchor (rev 123 ruling 1d). Lexical joining only
+    picks the candidate; identity decides.
     """
-    root = checkout.root
-    dotgit = root.peek(_join(rel, ".git"), prefix=4097)
-    where = _join(rel, ".git")
-    if dotgit.kind in ("absent", "ancestor-link", "ancestor-notdir"):
-        return "none"
-    if dotgit.kind == "link":
-        raise _outside_pointer(where)
-    if dotgit.kind == "special":
-        raise _not_plain("files", root.where(where), dotgit.kind)
-    if dotgit.kind == "dir":
-        return "repo" if _probe_gitdir(checkout.trees, root, where) else "none"
-    target = _gitdir_pointer(dotgit.data)
-    if target is None:
-        return "none"
-    found = _locate(checkout.trees, os.path.join(root.key_for(rel), os.fsdecode(target)))
-    if found is None:
-        raise _outside_pointer(where)
-    tree, tree_rel = found
-    if tree is checkout.common and _is_own_worktree(checkout, rel, tree_rel):
-        return "own"
-    return "repo" if _probe_gitdir(checkout.trees, tree, tree_rel) else "none"
-
-
-def _prescan(checkout: _Checkout, gitlinks: set[str], *, strict: bool) -> None:
-    """Walk every non-ignored directory git's untracked discovery will, one check-ignore per depth.
-
-    A symlink is never entered (it is bound by its link text as the entry git
-    lists). A nested repository or own linked worktree is not entered, as git
-    does not enter it; an ignored directory is not entered either. In the
-    reviewed checkout an unreadable directory refuses (#2061: its files are
-    bound). In a submodule, bound by its status rather than its bytes, one is
-    skipped: git cannot follow a pointer it cannot read either (#2061 P3-F3).
-    """
-    frontier = [""]
-    while frontier:
-        candidates: list[str] = []
-        for parent in frontier:
-            try:
-                entries = checkout.root.listing(parent, lenient=True) or []
-            except _Unreadable:
-                if strict:
-                    raise
-                continue
-            for name, kind in entries:
-                if kind != "D" or (not parent and name == ".git"):
+    if os.path.isabs(target):
+        if not _canonical(target.rstrip("/")):
+            raise _unverified_submodule(rel, "its git dir pointer is not canonical")
+        candidates = [re.sub(r"/{2,}", "/", target).rstrip("/")]
+        literal = None
+    else:
+        literal = start.literal_identity(target)
+        if literal is None:
+            raise _unverified_submodule(rel, "its git dir pointer passes through a symlink or a missing directory")
+        candidates = [os.path.normpath(os.path.join(key, target)) for key in start.keys]
+    for candidate in candidates:
+        for anchor in anchors:
+            for key in anchor.keys:
+                sub = _under(candidate, key)
+                if not sub or not sub.startswith("modules/"):
                     continue
-                rel = _join(parent, name)
-                if rel not in gitlinks:
-                    candidates.append(rel)
-        ignored = _ignored_rel_paths(checkout.path, candidates)
-        frontier = []
-        for rel in candidates:
-            if rel in ignored:
-                continue
-            try:
-                kind = _classify_dir(checkout, rel)
-            except _Unreadable:
-                if strict:
-                    raise
-                continue
-            if kind == "none":
-                frontier.append(rel)
-                continue
-            checkout.nested.append(rel)
-            if kind == "own":
-                checkout.own_worktrees.add(rel)
-        checkout.dirs.extend(frontier)
-    checkout.dirs.sort()
+                tree = anchor.child(sub, label)
+                if literal is None or tree.identity() == literal:
+                    return tree
+                tree.__exit__()
+                raise _unverified_submodule(rel, "its git dir pointer names another directory than its parent's")
+    raise _unverified_submodule(rel, "its git dir is not under its parent's modules directory")
 
 
-def _prepare(path: Path, root: _Tree, outer: tuple[_Tree, ...], stack: contextlib.ExitStack, depth: int) -> _Checkout:
-    """Open one checkout's trees, verify its submodules and pre-scan it, all before git's discovery runs."""
-    git_dir, common_dir = _git_dirs(path)
-    if outer and (_locate(outer + (root,), git_dir) is None or _locate(outer + (root,), common_dir) is None):
-        raise _unverified_submodule(root.label.removeprefix("submodule "), "its git dir lies outside the repository")
-    prefix = f"{root.label} " if outer else ""
-    git = stack.enter_context(_Tree.at(git_dir, f"{prefix}git dir"))
+def _open_checkout(path: Path, root: _Tree, stack: contextlib.ExitStack) -> _Checkout:
+    """The reviewed checkout: its root ``.git`` must be plain; its git dirs are git's answer (by location)."""
+    dotgit = root.peek(".git")
+    if dotgit.kind == "link":
+        raise _not_plain("files", root.where(".git"), "link", _REMEDY_DOTGIT_LINK)
+    if dotgit.kind not in ("dir", "file"):
+        raise _not_plain("files", root.where(".git"), dotgit.kind)
+    _top, git_dir, common_dir = _git_dirs(path)
+    git = stack.enter_context(_Tree.at(git_dir, "git dir"))
     common = git
     if os.path.normpath(str(common_dir)) not in git.keys:
-        common = stack.enter_context(_Tree.at(common_dir, f"{prefix}common dir"))
-    if root.peek(".git").kind == "link":  # a symlinked .git: bound by its link text, git's answer is the handle
-        git.alias(path / ".git")
-    checkout = _Checkout(path, root, git, common, (root, git, common, *outer))
-    gitlinks = _gitlink_paths(path)
-    for rel in sorted(gitlinks):
-        _prepare_submodule(checkout, rel, stack, depth)
-    _prescan(checkout, gitlinks, strict=not outer)
-    return checkout
+        common = stack.enter_context(_Tree.at(common_dir, "common dir"))
+    return _Checkout(path, root, git, common, (root, git, common))
 
 
-def _prepare_submodule(checkout: _Checkout, rel: str, stack: contextlib.ExitStack, depth: int) -> None:
-    root = checkout.root
+def _open_submodule(parent: _Checkout, rel: str, stack: contextlib.ExitStack, depth: int) -> _Checkout | None:
+    """An initialized submodule, its root, git and common dir held before git is asked about it
+    (Codex structural pass 1 H2/H3); None when uninitialized or not a directory."""
+    root = parent.root
     found = root.peek(rel)
     if found.kind == "ancestor-link":
         raise _unverified_submodule(rel, "it is reached through a symlink")
     if found.kind != "dir":
-        return  # absent, a file or a link: git does not enter it; its TRACKED entry is bound
-    dotgit = root.peek(_join(rel, ".git"), prefix=4097)
+        return None  # absent, a file or a link: git does not enter it; its TRACKED entry is bound
+    dotgit = root.peek(_join(rel, ".git"), prefix=_POINTER_LIMIT + 1)
     if dotgit.kind == "absent":
-        checkout.uninitialized.append(rel)  # bound with the working-tree walker (rev 117 ruling 7)
-        return
-    if dotgit.kind == "file":
-        target = _gitdir_pointer(dotgit.data)
-        if target is None:
-            raise _unverified_submodule(rel, "its .git file is not a gitdir pointer")
-        if _locate(checkout.trees, os.path.join(root.key_for(rel), os.fsdecode(target))) is None:
-            raise _outside_pointer(_join(rel, ".git"))
-    elif dotgit.kind == "link":
-        raise _outside_pointer(_join(rel, ".git"))
-    elif dotgit.kind != "dir":
-        raise _not_plain("submodules", root.where(_join(rel, ".git")), dotgit.kind)
+        parent.uninitialized.append(rel)  # bound with the working-tree walker (rev 117 ruling 7)
+        return None
+    if dotgit.kind not in ("dir", "file"):
+        raise _not_plain("submodules", root.where(_join(rel, ".git")), dotgit.kind, _REMEDY_DOTGIT_LINK
+                         if dotgit.kind == "link" else _REMEDY_PLAIN)
     if depth >= _SUBMODULE_DEPTH:
         raise _refusal("submodules nest deeper than the fingerprint follows", "flatten the submodule nesting")
-    sub_tree = stack.enter_context(root.child(rel, f"submodule {rel}"))
-    proc = _run_git(checkout.path / rel, ("rev-parse", "--show-toplevel"), ok=(0, 128))
-    top = os.path.normpath(os.fsdecode(proc.stdout.removesuffix(b"\n")))
-    if proc.returncode != 0 or top not in sub_tree.keys:
-        raise _unverified_submodule(rel, "git does not report it as its own top level")
-    checkout.submodules.append((rel, _prepare(checkout.path / rel, sub_tree, checkout.trees, stack, depth + 1)))
+    label = f"submodule {rel}"
+    sub_root = stack.enter_context(root.child(rel, label))
+    anchors = (parent.git, parent.common)
+    if dotgit.kind == "dir":
+        git = stack.enter_context(sub_root.child(".git", f"{label} git dir"))
+    else:
+        if not dotgit.data.startswith(b"gitdir: "):
+            raise _unverified_submodule(rel, "its .git file is not a gitdir pointer")
+        target = _pointer_target(dotgit.data[len(b"gitdir: "):], ".git", rel)
+        git = stack.enter_context(_held_gitdir(anchors, sub_root, target, f"{label} git dir", rel))
+    common = git
+    pointer = git.read_plain("commondir", "submodules", limit=_POINTER_LIMIT)
+    if pointer is not None:
+        target = _pointer_target(pointer, "commondir", rel)
+        common = stack.enter_context(_held_gitdir(anchors, git, target, f"{label} common dir", rel))
+    if git.read_plain("HEAD", "submodules", limit=4096) is None:
+        raise _unverified_submodule(rel, "its git dir has no HEAD")
+    sub = _Checkout(parent.path / rel, sub_root, git, common, (sub_root, git, common, *parent.trees))
+    # Only now is git asked about the submodule: its answers must be the held directories.
+    proc = _run_git(sub.path, ("rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir",
+                               "--git-common-dir"), ok=(0, 128))
+    lines = [Path(os.fsdecode(line)) for line in proc.stdout.removesuffix(b"\n").split(b"\n")]
+    if proc.returncode != 0 or len(lines) != 3:
+        raise _unverified_submodule(rel, "git does not report it as a repository")
+    sub.reported = lines
+    if not (sub_root.same_as(lines[0]) and git.same_as(lines[1]) and common.same_as(lines[2])):
+        raise _unverified_submodule(rel, "git reports other directories than the ones established")
+    return sub
 
 
-def _non_ignored_worktree_dirs(root: Path) -> list[str]:
-    """Every non-ignored directory of the checkout, as the pre-scan walks it (#2196)."""
-    with contextlib.ExitStack() as stack:
-        tree = stack.enter_context(_Tree.at(root, "checkout"))
-        return list(_prepare(root, tree, (), stack, 1).dirs)
+def _establish(checkout: _Checkout, stack: contextlib.ExitStack, depth: int) -> None:
+    """The index, then every submodule, recursively, each held before git runs in it."""
+    _raw, checkout.tracked, checkout.gitlinks = _index_entries(checkout.path)
+    for rel in sorted(checkout.gitlinks):
+        sub = _open_submodule(checkout, rel, stack, depth)
+        if sub is not None:
+            checkout.submodules.append((rel, sub))
+            _establish(sub, stack, depth + 1)
 
 
 def _verify_unmoved(checkout: _Checkout) -> None:
-    """Each submodule directory is still the directory git was pointed at (device and inode)."""
+    """Each submodule's directory, git dir and common dir are still the ones git was pointed at."""
     for rel, sub in checkout.submodules:
-        if not sub.root.same_as(checkout.path / rel):
+        top, git_dir, common_dir = sub.reported
+        if not (sub.root.same_as(top) and sub.git.same_as(git_dir) and sub.common.same_as(common_dir)):
             raise _refusal(f"submodule {rel} changed while git ran", _REMEDY_RACE)
         _verify_unmoved(sub)
+
+
+# --- the working tree, walked by the one reader ---------------------------------
+
+
+def _walk(checkout: _Checkout, top: str = "", *, filtered: bool = True) -> tuple[list[str], list[str]]:
+    """The non-ignored directories and untracked entries below ``top``, walked by ``_Tree``.
+
+    One ``check-ignore --stdin`` per depth decides what is ignored (an ignored
+    directory is never entered); a symlink is never entered; a submodule is its
+    own checkout. Every ``.gitignore`` in a walked directory must be a regular
+    file before git reads it, and any ``.git`` other than the root's refuses (rev
+    122): that one rule replaces predicting where git's own discovery would go.
+    Without ``filtered`` (an uninitialized submodule's contents) nothing is ignored.
+    """
+    root = checkout.root
+    tracked = {os.fsdecode(path) for path in checkout.tracked}
+    dirs: list[str] = []
+    untracked: list[str] = []
+    frontier = [top]
+    while frontier:
+        candidates: list[tuple[str, str]] = []
+        for parent in frontier:
+            for name, kind in root.listing(parent) or []:
+                rel = _join(parent, name)
+                if name == ".git":
+                    if not parent:
+                        continue  # the root's own, bound as GIT_ENTRY
+                    raise _stray_git(rel)
+                if name == ".gitignore" and kind != "F":
+                    raise _not_plain("files", root.where(rel), _LISTING_KIND[kind])
+                if rel in checkout.gitlinks:
+                    continue  # a submodule: its TRACKED entry here, its contents in ``submodules``
+                candidates.append((rel, kind))
+        ignored = _ignored_rel_paths(checkout.path, [r for r, _k in candidates if r not in tracked]) if filtered \
+            else set()
+        frontier = []
+        for rel, kind in candidates:
+            if rel in ignored:
+                continue
+            if kind == "D":
+                dirs.append(rel)
+                frontier.append(rel)
+            elif rel not in tracked:
+                untracked.append(rel)
+    return sorted(dirs), sorted(untracked)
+
+
+def _non_ignored_worktree_dirs(root: Path) -> list[str]:
+    """The non-ignored working-tree directories of ``root``, as ``_walk`` finds them (#2196's
+    per-depth batching contract, kept by name for its test)."""
+    with contextlib.ExitStack() as stack:
+        checkout = _open_checkout(root, stack.enter_context(_Tree.at(root, "checkout")), stack)
+        checkout.tracked, checkout.gitlinks = _index_entries(root)[1:]
+        return _walk(checkout)[0]
+
+
+def _check_tracked_ancestors(checkout: _Checkout, walked: set[str]) -> None:
+    """A tracked file below an IGNORED directory is still this checkout's: no ``.git`` may sit above it."""
+    seen = set(walked)
+    for path in checkout.tracked:
+        parts = os.fsdecode(path).split("/")[:-1]
+        for depth in range(1, len(parts) + 1):
+            ancestor = "/".join(parts[:depth])
+            if ancestor in seen:
+                continue
+            seen.add(ancestor)
+            if checkout.root.peek(_join(ancestor, ".git")).kind in ("file", "dir", "link", "special"):
+                raise _stray_git(_join(ancestor, ".git"))
 
 
 # --- the components ------------------------------------------------------------
@@ -1143,13 +1227,9 @@ def _hooks(digest: Any, checkout: _Checkout) -> None:
 
     ``--git-path hooks`` honours core.hooksPath, a relative hooksPath and
     worktree config. Outside the repository it is released, bound by its path
-    only (rev 117 ruling 2). Inside, it must be plain, with one exception (ruling
-    1): a hook symlink whose link text, joined lexically to its directory, lands
-    in the working tree and in no git dir is bound by that text plus the plain
-    bytes it names there. And (rev 120) a dispatcher layout: a hook symlink whose
-    text is a bare sibling name in the same hooks directory is bound by its text,
-    its target being a plain file this listing already binds. Any other hook
-    symlink refuses.
+    only (rev 117 ruling 2). Inside, it must be plain: a hook that is a symlink,
+    or a symlinked hooks directory, refuses (rev 121 withdrew every hook-link
+    exception).
     """
     hooks = _git_path(checkout.path, "hooks")
     _frame(digest, b"HOOKS_DIR", os.fsencode(str(hooks)))
@@ -1158,29 +1238,7 @@ def _hooks(digest: Any, checkout: _Checkout) -> None:
         _frame(digest, b"HOOKS_RELEASED", b"outside the repository")
         return
     tree, rel = found
-    git_keys = checkout.git.keys | checkout.common.keys | checkout.root.keys_for(".git")
-
-    def on_link(link_rel: str, text: bytes) -> None:
-        where = tree.where(link_rel)
-        name = os.fsdecode(text)
-        if (os.path.dirname(link_rel) == rel and name not in ("", ".", "..") and "/" not in name
-                and "\0" not in name):
-            # A bare sibling name: the target must be a plain file in this same
-            # directory, which tree.plain binds by its bytes as its own entry.
-            if tree.peek(os.path.join(rel, name) if rel else name).kind != "file":
-                raise _not_plain("hooks", where, "link", _REMEDY_HOOK)
-            _frame(digest, b"HOOK_SIBLING_LINK", os.fsencode(link_rel) + b"\0" + text)
-            return
-        if os.path.isabs(name):
-            raise _not_plain("hooks", where, "link", _REMEDY_HOOK)
-        lexical = os.path.normpath(os.path.join(os.path.dirname(tree.key_for(link_rel)), os.fsdecode(text)))
-        in_tree = _locate((checkout.root,), lexical)
-        if in_tree is None or not in_tree[1] or any(_under(lexical, key) is not None for key in git_keys):
-            raise _not_plain("hooks", where, "link", _REMEDY_HOOK)
-        _frame(digest, b"HOOK_LINK", text)
-        checkout.root.plain(digest, f"HOOK_TARGET:{link_rel}", in_tree[1], "hooks", remedy=_REMEDY_HOOK)
-
-    tree.plain(digest, "HOOKS", rel, "hooks", on_link=on_link, remedy=_REMEDY_HOOK)
+    tree.plain(digest, "HOOKS", rel, "hooks", remedy=_REMEDY_HOOK)
 
 
 def _substitution(digest: Any, checkout: _Checkout) -> None:
@@ -1190,6 +1248,34 @@ def _substitution(digest: Any, checkout: _Checkout) -> None:
     for name in ("objects/info/alternates", "objects/info/http-alternates", "info/grafts", "shallow"):
         tree, rel = checkout.metadata(name, "substitution")
         tree.plain(digest, f"SUBST:{name}", rel, "substitution")
+
+
+def _main_owned(name: str) -> bool:
+    if name.startswith("sharedindex."):
+        return True
+    return any(name == base or name in (base + suffix for suffix in _TEMP_SUFFIXES) for base in _MAIN_OWNED_NAMES)
+
+
+def _gitdir_class(name: str, kind: str, *, linked: bool) -> str:
+    """The ONE partition of a git dir's top-level entries (rev 122): refs, config-shape,
+    released or gitdir. A test pins it over every (name class, entry kind) pair.
+
+    ``kind`` is a listing letter (D, F, L, S). Root refs are the all-caps
+    non-directories (the ``refs`` component reads them, so a link or FIFO there
+    refuses as not plain); an all-caps DIRECTORY such as NOTES_MERGE_WORKTREE is
+    operation state like any other name. A linked worktree owns its whole admin
+    dir; the main checkout owns only ``_MAIN_OWNED_NAMES`` among a common dir
+    every other checkout shares.
+    """
+    if name in _CONFIG_WORKTREE_NAMES:
+        return "config-shape"
+    if _ROOT_REF_RE.match(name) and kind != "D":
+        return "refs"
+    if name in _GITDIR_RELEASED or name.startswith(_FSMONITOR_PREFIX):
+        return "released"
+    if linked or _main_owned(name):
+        return "gitdir"
+    return "released"
 
 
 def _refs(digest: Any, checkout: _Checkout) -> None:
@@ -1210,8 +1296,9 @@ def _refs(digest: Any, checkout: _Checkout) -> None:
     # The raw all-caps files too, whatever the ref backend: operation state such
     # as MERGE_MSG, SQUASH_MSG or a multi-line FETCH_HEAD stays a file under
     # reftable (Codex #2227 single-PR pass 1).
+    linked = checkout.git is not checkout.common
     for name, kind in checkout.git.listing("") or []:
-        if _ROOT_REF_RE.match(name) and kind != "D":
+        if _gitdir_class(name, kind, linked=linked) == "refs":
             checkout.git.plain(digest, f"ROOT_REF:{name}", name, "refs")
     _frame(digest, b"PER_WORKTREE_REFS", _git_bytes(
         root, "for-each-ref", "--format=%(objectname) %(refname)", *(f"{d}/" for d in _PER_WORKTREE_REF_DIRS)))
@@ -1220,46 +1307,21 @@ def _refs(digest: Any, checkout: _Checkout) -> None:
         tree.plain(digest, f"REFS:{ref_dir}", rel, "refs")
 
 
-def _main_owned(name: str) -> bool:
-    if name.startswith("sharedindex."):
-        return True
-    return any(name == base or name in (base + suffix for suffix in _TEMP_SUFFIXES) for base in _MAIN_OWNED_NAMES)
-
-
 def _own_gitdir(digest: Any, checkout: _Checkout) -> None:
-    """This checkout's own git-dir state: config.worktree, rebase and sequencer state, index.
-
-    A linked worktree owns its admin dir, minus reflogs, reftable bookkeeping
-    and ``modules/`` (its submodules' stores: the ``submodules`` component binds
-    what a submodule owns). The main checkout owns ``_MAIN_OWNED_NAMES`` (with
-    their locks and split-index files) at the top of the common dir; every other
-    name there is shared or unknown and released. Root refs are in ``refs``;
-    config.worktree is bound by shape (its effective values are in ``config``).
-    """
-    def released(sub: str) -> bool:
-        return sub.split("/", 1)[0] in ("logs", "reftable", "modules")
-
-    def linked_released(sub: str) -> bool:
-        # git's fsmonitor daemon keeps a socket and a cookie dir in each worktree's
-        # git dir; the main layout releases them as unowned names, so this one does too.
-        return released(sub) or sub.split("/", 1)[0].startswith(_FSMONITOR_PREFIX)
-
-    if checkout.git is not checkout.common:
-        checkout.git.plain(digest, "GITDIR", "", "gitdir", skip=lambda sub: linked_released(sub)
-                           or sub in _CONFIG_WORKTREE_NAMES or _ROOT_REF_RE.match(sub) is not None)
-        for name in sorted(_CONFIG_WORKTREE_NAMES):
-            _frame(digest, f"SHAPE:{name}".encode(), checkout.git.shape(name, "gitdir"))
-        return
-    for name, _kind in checkout.common.listing("") or []:
-        if name in _CONFIG_WORKTREE_NAMES:
-            _frame(digest, f"SHAPE:{name}".encode(), checkout.common.shape(name, "gitdir"))
-        elif _main_owned(name) and not _ROOT_REF_RE.match(name):
-            checkout.common.plain(digest, f"OWN:{name}", name, "gitdir", skip=released)
+    """This checkout's own git-dir state, by ``_gitdir_class`` over its git dir's top-level entries:
+    the linked admin dir, or the main checkout's owned names in the common dir (root refs are in
+    ``refs``; config.worktree is bound by shape, its effective values in ``config``)."""
+    linked = checkout.git is not checkout.common
+    tree = checkout.git
+    for name in sorted(_CONFIG_WORKTREE_NAMES):
+        _frame(digest, f"SHAPE:{name}".encode(), tree.shape(name, "gitdir"))
+    for name, kind in tree.listing("") or []:
+        if _gitdir_class(name, kind, linked=linked) == "gitdir":
+            tree.plain(digest, f"OWN:{name}", name, "gitdir")
 
 
 def _files(digest: Any, checkout: _Checkout) -> None:
     root = checkout.root
-    path = checkout.path
     seen: set[bytes] = set()
     # The root's own metadata through its fd: opening its parent would need read
     # permission there, where search permission is enough (Codex #2227 pass 2).
@@ -1267,51 +1329,65 @@ def _files(digest: Any, checkout: _Checkout) -> None:
     _frame(digest, b"MODE", str(root.peek("").mode).encode())
     _frame(digest, b"DIR", b"")
     root.worktree_entry(digest, "GIT_ENTRY:.git", ".git")
-    for rel_b in _git_bytes(path, "ls-files", "-z").split(b"\0"):
-        if rel_b:
-            root.worktree_entry(digest, f"TRACKED:{os.fsdecode(rel_b)}", rel_b, seen)
-    embedded: set[str] = set()
-    for rel_b in _git_bytes(path, "ls-files", "--others", "--exclude-standard", "-z").split(b"\0"):
-        if rel_b:
-            root.worktree_entry(digest, f"UNTRACKED:{os.fsdecode(rel_b)}", rel_b, seen)
-            rel_dir = os.fsdecode(rel_b.rstrip(b"/"))
-            if rel_b.endswith(b"/") and rel_dir not in checkout.own_worktrees:
-                # git lists an untracked embedded repository as ONE entry, but its
-                # files are this checkout's working tree (rev 101); its .git is released.
-                for entry in root.worktree_entries(rel_dir):
-                    root.worktree_entry(digest, f"EMBEDDED:{entry}", entry, seen)
-                embedded.add(rel_dir)
-    for rel_dir in checkout.dirs:
-        root.worktree_entry(digest, f"DIR:{rel_dir}", rel_dir, seen)
-    for rel_dir in checkout.nested:
-        # A nested repository git did not list as untracked (the outer repository
-        # tracks files in it): its working tree is still this checkout's files.
-        # A linked sibling worktree stays released.
-        if rel_dir in embedded or rel_dir in checkout.own_worktrees:
+    dirs, untracked = _walk(checkout)
+    _check_tracked_ancestors(checkout, set(dirs))
+    for rel_b in checkout.tracked:
+        root.worktree_entry(digest, f"TRACKED:{os.fsdecode(rel_b)}", rel_b, seen)
+    for rel in untracked:
+        root.worktree_entry(digest, f"UNTRACKED:{rel}", rel, seen)
+    for rel in dirs:
+        root.worktree_entry(digest, f"DIR:{rel}", rel, seen)
+
+
+#: What a submodule binds: its files and index (rev 122: the same walk as the root's),
+#: HEAD, config, hooks and substitution. Its root refs and git-dir state are released,
+#: as before (#2196 pass 2 HIGH: a submodule's FETCH_HEAD and fetch state were bound).
+_SUBMODULE_COMPONENTS = ("files", "index", "head_state", "config", "hooks", "substitution", "submodules")
+
+
+def _components(checkout: _Checkout, *, submodule: bool = False) -> tuple[str, str, dict[str, str]]:
+    """HEAD, its symbolic ref and every component digest of one checkout (the root, or with
+    ``submodule`` a submodule's ``_SUBMODULE_COMPONENTS``).
+
+    Config and the info files are read (and proven plain) before the walk asks
+    check-ignore anything.
+    """
+    head, head_ref, own_branch, head_digest = _head_state(checkout)
+    out: dict[str, str] = {"head_state": head_digest.hex()}
+    builders: tuple[tuple[str, Callable[[Any], None]], ...] = (
+        ("config", lambda d: _config(d, checkout, own_branch)),
+        ("hooks", lambda d: _hooks(d, checkout)),
+        ("substitution", lambda d: _substitution(d, checkout)),
+        ("refs", lambda d: _refs(d, checkout)),
+        ("gitdir", lambda d: _own_gitdir(d, checkout)),
+        ("files", lambda d: _files(d, checkout)),
+    )
+    for name, build in builders:
+        if submodule and name not in _SUBMODULE_COMPONENTS:
             continue
-        root.worktree_entry(digest, f"NESTED_DIR:{rel_dir}", rel_dir, seen)
-        for entry in root.worktree_entries(rel_dir):
-            root.worktree_entry(digest, f"EMBEDDED:{entry}", entry, seen)
+        digest = hashlib.sha256()
+        build(digest)
+        out[name] = digest.hexdigest()
+    out["index"] = hashlib.sha256(_index_entries(checkout.path)[0]).hexdigest()
+    out["submodules"] = _submodule_digest(checkout).hex()
+    return head, head_ref, out
 
 
 def _submodule_digest(checkout: _Checkout) -> bytes:
     digest = hashlib.sha256()
     for rel in checkout.uninitialized:
-        # An uninitialized submodule's directory is working tree git's discovery
-        # never lists: bound with the working-tree walker (rev 117 ruling 7).
+        # An uninitialized submodule's directory is working tree no git command
+        # lists: its whole contents are bound (rev 117 ruling 7).
         checkout.root.worktree_entry(digest, f"UNINITIALIZED:{rel}", rel)
-        for entry in checkout.root.worktree_entries(rel):
+        dirs, entries = _walk(checkout, rel, filtered=False)
+        for entry in sorted(dirs + entries):
             checkout.root.worktree_entry(digest, f"UNINITIALIZED:{entry}", entry)
     for rel, sub in checkout.submodules:
-        _frame(digest, b"SUBMODULE", os.fsencode(rel))
-        _frame(digest, b"SUB_GIT_DIRS", os.fsencode(f"{sub.git.path}\0{sub.common.path}"))
-        head, head_ref, own_branch, _ = _head_state(sub)
-        _frame(digest, b"SUB_HEAD", os.fsencode(f"{head} {head_ref}"))
-        _frame(digest, b"SUB_STATUS", _git_bytes(sub.path, "status", "--porcelain=v1", "-z", "--untracked-files=all"))
-        _config(digest, sub, own_branch)
-        _hooks(digest, sub)
-        _substitution(digest, sub)
-        _frame(digest, b"SUB_NESTED", _submodule_digest(sub))
+        head, head_ref, components = _components(sub, submodule=True)
+        _frame(digest, b"SUBMODULE", os.fsencode(f"{rel}\0{head}\0{head_ref}"))
+        _frame(digest, b"SUB_GIT_DIRS", os.fsencode(f"{sub.reported[1]}\0{sub.reported[2]}"))
+        for name in _SUBMODULE_COMPONENTS:
+            _frame(digest, f"SUB_{name}".encode(), components[name].encode())
     return digest.digest()
 
 
@@ -1319,41 +1395,86 @@ def source_fingerprint(root: Path) -> dict[str, Any]:
     """Fingerprint what this review owns (design B); see the module docstring."""
     with contextlib.ExitStack() as stack:
         root_tree = stack.enter_context(_Tree.at(root, "checkout"))
-        # Everything git's discovery will touch is established first (rev 117 ruling 5).
-        checkout = _prepare(root, root_tree, (), stack, 1)
-        head, head_ref, own_branch, head_digest = _head_state(checkout)
-        status = _git_bytes(root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
-
-        files = hashlib.sha256()
-        _files(files, checkout)
-        refs = hashlib.sha256()
-        _refs(refs, checkout)
-        substitution = hashlib.sha256()
-        _substitution(substitution, checkout)
-        config = hashlib.sha256()
-        _config(config, checkout, own_branch)
-        hooks = hashlib.sha256()
-        _hooks(hooks, checkout)
-        gitdir = hashlib.sha256()
-        _own_gitdir(gitdir, checkout)
-        submodules = _submodule_digest(checkout).hex()
-        index = hashlib.sha256(_git_bytes(root, "ls-files", "-s", "-z") + b"\0" + status).hexdigest()
+        checkout = _open_checkout(root, root_tree, stack)
+        _establish(checkout, stack, 1)
+        head, head_ref, components = _components(checkout)
         _verify_unmoved(checkout)
+        return {"head": head, "head_ref": head_ref, **components}
 
-        return {
-            "head": head,
-            "head_ref": head_ref,
-            "dirty": bool(status),
-            "files": files.hexdigest(),
-            "index": index,
-            "head_state": head_digest.hex(),
-            "refs": refs.hexdigest(),
-            "substitution": substitution.hexdigest(),
-            "config": config.hexdigest(),
-            "hooks": hooks.hexdigest(),
-            "gitdir": gitdir.hexdigest(),
-            "submodules": submodules,
-        }
+
+# --- dirty: the runners' pre-launch precondition, never a digest -----------------
+
+#: ``filter.<name>.<key>`` keys that run or require a driver.
+_FILTER_KEY_RE = re.compile(rb"\Afilter\.(.+)\.(clean|smudge|process|required)\Z", re.DOTALL)
+
+
+def _filter_overrides(root: Path) -> tuple[str, ...]:
+    """``-c`` overrides that switch off every filter driver config names (all scopes, includes too).
+
+    Git has no wildcard for ``filter.*.clean``, so each name is disabled by
+    name. A name ``-c`` cannot spell (it holds ``=``) refuses as dirty unknown
+    rather than leaving its program able to run (rev 123 ruling 1a).
+    """
+    names: set[bytes] = set()
+    for _scope, entry in _config_list(root, scoped=False):
+        match = _FILTER_KEY_RE.match(entry.partition(b"\n")[0])
+        if match:
+            names.add(match.group(1))
+    overrides: list[str] = []
+    for name in sorted(names):
+        text = os.fsdecode(name)
+        if "=" in text:
+            raise _refusal(f"the dirty check cannot disable filter driver {text!r} by name", "rename the driver")
+        for key in ("clean", "smudge", "process"):
+            overrides += ["-c", f"filter.{text}.{key}="]
+        overrides += ["-c", f"filter.{text}.required=false"]
+    return tuple(overrides)
+
+
+def _dirty(checkout: _Checkout) -> bool:
+    root = checkout.path
+    _dirs, untracked = _walk(checkout)
+    if untracked:
+        return True
+    off = _filter_overrides(root)
+    # Tree against index (no working file read), then status for the working tree
+    # with every filter off. status refreshes stat data in memory only (optional
+    # locks are off, so the index is never written) and compares content, so a
+    # touched-but-unchanged file is clean; it runs no textconv, external diff or
+    # hook, fsmonitor is off, and submodules are judged below, by their own walk.
+    if _run_git(root, (*off, "diff-index", "--cached", "--quiet", "--ignore-submodules=all", "HEAD", "--"),
+                ok=(0, 1)).returncode == 1:
+        return True
+    status = _git_bytes(root, *off, "status", "--porcelain", "-z", "--untracked-files=no",
+                        "--ignore-submodules=all")
+    if status:
+        return True
+    for rel, sub in checkout.submodules:
+        if _git(sub.path, "rev-parse", "--verify", "HEAD^{commit}").strip() != checkout.gitlinks[rel] or _dirty(sub):
+            return True
+    return False
+
+
+def checkout_dirty(root: Path) -> bool:
+    """Whether the checkout has untracked or uncommitted changes (submodules included).
+
+    The runners' pre-launch precondition for a code review (rev 123 ruling 1a):
+    computed outside every digest, never compared, never run after the model.
+    It runs no filter, textconv, external diff, fsmonitor or hook program. A
+    stat-dirty file under a clean filter (LFS, eol) reads dirty, because the
+    filter that would normalize it is off; running ``git status`` once refreshes
+    the index.
+    """
+    with contextlib.ExitStack() as stack:
+        root_tree = stack.enter_context(_Tree.at(root, "checkout"))
+        checkout = _open_checkout(root, root_tree, stack)
+        _establish(checkout, stack, 1)
+        for name in ("info/exclude",):
+            tree, rel = checkout.metadata(name, "config")
+            tree.plain(hashlib.sha256(), f"INFO:{name}", rel, "config")
+        dirty = _dirty(checkout)
+        _verify_unmoved(checkout)
+        return dirty
 
 
 def changed_components(before: dict[str, Any], after: dict[str, Any]) -> list[str]:

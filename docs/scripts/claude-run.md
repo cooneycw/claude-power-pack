@@ -49,32 +49,67 @@ claude-run.py validate    --input PACKET
      The root's own metadata comes from its open descriptor, so search
      permission on its parent is enough (on Linux; search-only traversal needs
      `O_PATH`, and elsewhere a traversed directory must also be readable).
-   - **Working tree: links by text.** Every entry git lists (tracked or
-     untracked) and every non-ignored directory is recorded by type and mode,
-     with its bytes or link text. A symlinked or non-directory ancestor is
-     recorded by its full path prefix (so `a/a/file` tells the outer `a` from
-     the inner one), hashed once as the link or file it is, and never
-     traversed. A symlink's target is never looked up, so its target
+   - **Working tree: walked, never discovered by git.** Git's own
+     working-tree discovery never runs (no `status`, no `ls-files --others`,
+     no `diff` in any digest; agy design read 2, rev 122). The walker lists
+     the non-ignored tree by descriptor, asking `check-ignore --stdin` once per
+     depth (an ignored directory is never entered), and hashes tracked
+     entries, untracked entries and every non-ignored directory itself, by
+     type and mode, with its bytes or link text. A symlinked or non-directory
+     ancestor is recorded by its full path prefix (so `a/a/file` tells the
+     outer `a` from the inner one), hashed once as the link or file it is, and
+     never traversed. A symlink's target is never looked up, so its target
      vanishing, changing type or sitting on a stalled mount does not move or
-     block the fingerprint. An untracked special file is outside that
-     population: git does not list it, so it is not bound.
-   - **Git metadata: plain, or refuse.** Bound git metadata (`HEAD` and the
-     root refs, config and info files, hooks, object substitution, this
-     checkout's own git-dir state) must be regular files and real
-     directories. A symlink, FIFO or other special file there refuses by name
-     with its remedy (the table below) instead of being bound by a rule per
-     location. Two ordinary setups are accepted: a symlinked `.git` at the
-     root is bound by its link text, with git's own answer as the git dir;
-     and a hook symlink whose link text lands in the working tree or names a
-     sibling hook (see `hooks`).
-   - **Pre-scan before git's discovery.** `git status` and
-     `ls-files --others` follow nested `.git` pointers themselves. Before
-     either runs, the fingerprint walks the same non-ignored directories git
-     will (never into an ignored directory or a nested repository) and
-     refuses a `.git` file, `.git` symlink or `commondir` that leads outside
-     the checkout and its git dirs, so git never follows one. Each initialized
-     submodule is verified the same way, and git must report it as its own top
-     level.
+     block the fingerprint. An untracked FIFO, socket or device is recorded by
+     type and never opened.
+   - **Git: metadata only.** Git is asked only `rev-parse`, `symbolic-ref`,
+     `for-each-ref`, `config --list --null --includes --show-scope`,
+     `ls-files -s -z` and `check-ignore --stdin -z`, with `core.fsmonitor`,
+     the untracked cache and `submodule.recurse` off, `protocol.allow=never`
+     and `GIT_NO_LAZY_FETCH=1`. None of these runs a clean or smudge filter,
+     textconv, external diff, fsmonitor or hook, and none fetches: they read
+     the index, refs and config, and never an object a partial clone lacks.
+     `GIT_NO_LAZY_FETCH` is measured honoured on git 2.43.0 as installed
+     here (2026-12-24: in a `--filter=blob:none` clone, `cat-file` on a
+     missing blob refused "lazy fetching disabled" with it set and fetched the
+     blob without it). It is NOT measured on CI's 2.39.5; a git that ignores
+     it loses nothing here, because the listed calls read no object: under
+     `GIT_TRACE` in the same partial clone, `ls-files -s` and `for-each-ref`
+     started no subprocess at all.
+   - **Git metadata: plain, or refuse.** Bound git metadata (the root
+     `.git`, `HEAD` and the root refs, config and info files, hooks, object
+     substitution, this checkout's own git-dir state) and every `.gitignore`
+     in a walked directory must be regular files and real directories, checked
+     before git reads them. A symlink, FIFO or other special file there
+     refuses by name with its remedy, one rule for all git metadata (rev 123
+     ruling 1c withdrew the symlinked-`.git` exception; some multi-repository
+     tools use that layout, and they refuse with the remedy below). A path git
+     names with `.` or `..` components refuses rather than being normalized:
+     git resolves it physically, and a normalized spelling could name another
+     file.
+   - **One `.git` rule.** A `.git` entry anywhere in the walked tree that is
+     neither the root's own nor a registered submodule's (a `160000` gitlink)
+     refuses, and so does one above a tracked file in an ignored directory.
+     No pointer is classified or followed: an untracked embedded repository,
+     a linked worktree in a non-ignored directory, and a fixture `.git` file
+     all refuse alike, and ignoring their directory releases them.
+   - **Submodules, established by descriptor.** A gitlink's `.git` is absent
+     (an uninitialized submodule, walked as plain tree), a real directory, or
+     a regular `gitdir:` file. The pointer is walked literally by descriptor,
+     with no link followed and no lexical normalization, and the directory it
+     reaches must be the same one (device and inode) as one reached by
+     descending only from the parent's held git dir or common dir into
+     `modules/` (rev 123 ruling 1d). The submodule's directory, git dir and
+     common dir are held before git is asked anything about it; git must then
+     report exactly those directories, and they must be the same ones after
+     git ran.
+   - **One partition of the git dir.** Every top-level entry of a git dir
+     falls into exactly one class: a root ref (all-caps, not a directory;
+     `refs`), `config.worktree` (by shape), released (`logs/`, `reftable/`,
+     `modules/`, `fsmonitor--daemon*`), or this checkout's git-dir state
+     (`gitdir`). A test pins the class of every name class and entry kind, so
+     a directory such as `NOTES_MERGE_WORKTREE/` (a `git notes merge` in
+     progress) is bound rather than falling between two rules.
    - **Git's environment.** Git runs with the checkout's own environment
      minus the variables that redirect it to another repository or file set
      (`_GIT_ENV_STRIP`: `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`,
@@ -102,20 +137,42 @@ claude-run.py validate    --input PACKET
      and changes made during the run are detected afterwards. A concurrent
      same-user process that swaps paths while a git subprocess runs is NOT
      defended: git takes pathnames. The one check kept around git is that each
-     submodule directory is the same directory (device and inode) after git
-     ran as before.
+     submodule's directory, git dir and common dir are the same directories
+     (device and inode) after git ran as before.
    - **What refuses, and what to do** (the keys of `REFUSES`; every refusal
      names its remedy on the same line, after `Remedy:`):
 
      | Refusal | When | What to do |
      |---|---|---|
-     | `not plain` | a symlink, FIFO or other special file in bound git metadata | replace it with a regular file or a real directory, or remove it |
-     | `symlinked hook` | a hook symlink whose text is absolute, leaves the working tree or lands in a git dir (other than a bare sibling name in the same hooks directory), or a symlinked hooks directory | point `core.hooksPath` at a tracked directory instead |
-     | `outside pointer` | a `.git` file, `.git` symlink or `commondir` in the checkout that leads outside it | add that directory to `.gitignore`, or move its repository inside the checkout |
-     | `submodule unverified` | a submodule reached through a symlink, one git does not report as its own top level, or one whose git dir lies outside the repository | run `git -C <path> status` to see why, or `git submodule deinit <path>` |
-     | `submodule moved` | a submodule directory replaced while git ran | re-run once nothing else writes to the checkout |
+     | `not plain` | a symlink, FIFO or other special file in bound git metadata or a walked `.gitignore`, including a symlinked root `.git` | replace it with a regular file or a real directory (a `.git` symlink with a `gitdir:` file) |
+     | `symlinked hook` | any hook that is a symlink, or a symlinked hooks directory | point `core.hooksPath` at a tracked directory of regular files |
+     | `stray .git` | a `.git` in the working tree that is neither the checkout's own nor a registered submodule's | add its directory to `.gitignore`, register it as a submodule, or move it out |
+     | `submodule unverified` | a submodule whose git dir is not a real directory under its parent's `modules/` reached without a symlink, or which git reports differently | run `git submodule absorbgitdirs`, or `git submodule deinit <path>` |
+     | `submodule moved` | a submodule directory or git dir replaced while git ran | re-run once nothing else writes to the checkout |
+     | `non-canonical path` | git names a bound path with `.` or `..` components (`core.hooksPath = tools/../hooks`) | give it a canonical path |
      | `unreadable` | a directory or file the fingerprint must read cannot be read | make it readable, or add it to `.gitignore` |
      | `git` | git failed, did not answer within 120 s, or is older than 2.31 | run `git status` in the checkout to see why, replace any FIFO git reads, or upgrade git |
+     | `dirty unknown` | the pre-launch dirty check meets a filter driver it cannot disable by name | rename the driver |
+
+     The known refusals, each planted by a test with its one-line remedy:
+     `untracked embedded repository`, `in-tree linked worktree` (in a
+     non-ignored directory), `tracked files under a stray .git`,
+     `symlinked root .git`, `symlinked .gitignore`,
+     `symlinked hooks directory`, `symlinked metadata`, `FIFO root ref`,
+     `non-canonical hooksPath`, `submodule gitdir outside modules` (run
+     `git submodule absorbgitdirs`) and `submodule pointer through a symlink`.
+
+     **Dirty is a precondition, never a digest** (rev 123 ruling 1a). A code
+     review refuses an uncommitted or untracked change before launch. That
+     check runs once, before the model, and is never compared: the walker's
+     untracked entries, `diff-index --cached --quiet HEAD`, and
+     `status --porcelain --untracked-files=no --ignore-submodules=all` with
+     every `filter.<name>` driver config names (includes too) switched off by
+     `-c`, then each submodule the same way. No filter, textconv, external
+     diff, fsmonitor or hook program runs. A file whose stat data is stale
+     under a clean filter (LFS, eol) reads dirty, because the filter that
+     would normalize it is off: run `git status` once to refresh the index,
+     then re-run.
 
    **What the source fingerprint claims (#2227, design B).** Both runners call
    one implementation, `lib/source_fingerprint.py`, verified by digest before
@@ -131,15 +188,11 @@ claude-run.py validate    --input PACKET
    `the source checkout changed during the run (hooks)`.
    - **Bound** (the keys of `BOUND`, each a component in the refusal):
      - `files` - tracked entries, untracked non-ignored entries and the
-       non-ignored directory set, read with the path-safe walker. An untracked
-       embedded repository's working files are bound too, minus its `.git`. The
-       outer repository's ignore rules decide whether the embedded directory is
-       walked; the embedded repository's own ignore rules are not consulted. A
-       nested repository git does not list as untracked (the outer repository
-       tracks files in it) is bound the same way, and so are the contents of an
-       uninitialized submodule directory (one with no `.git`), which git's
-       discovery never lists.
-     - `index` - the index (`ls-files -s`) and status.
+       non-ignored directory set, all found and read by the path-safe walker,
+       and the contents of an uninitialized submodule directory (one with no
+       `.git`).
+     - `index` - the index entries (`ls-files -s`); the index file's bytes are
+       in `gitdir`. An unstaged edit moves `files`, not `index`.
      - `head_state` - HEAD's commit, the symbolic ref git reports, the HEAD
        file's bytes and that branch's value. A symlinked `HEAD` (the deprecated
        `core.preferSymlinkRefs`) refuses as `not plain`.
@@ -161,30 +214,23 @@ claude-run.py validate    --input PACKET
        guess.
      - `hooks` - the hooks directory git would run here
        (`rev-parse --git-path hooks`, so `core.hooksPath` and worktree config
-       count), when it is inside the repository, as plain files. A hook
-       symlink is bound by its link text plus the bytes it names, streamed at
-       any size, only when the text is relative and, joined to the hooks
-       directory, lands in the working tree and in no git dir (rev 117 ruling
-       1; such a target is working-tree content anyway). A dispatcher layout
-       is accepted too (rev 120): a hook symlink whose text is a bare sibling
-       name in the same hooks directory (`pre-commit -> overcommit-hook`) is
-       bound by its text, its target being a plain file the listing already
-       binds. Any other hook symlink, and a symlinked hooks directory, refuses
-       as `symlinked hook`.
-     - `gitdir` - this checkout's own git-dir state: `config.worktree` (its
-       entry shape; its values are in `config`, minus `branch.<other>.*`),
-       `rebase-merge/`, `rebase-apply/`, `sequencer/`, its locks and the rest of
-       its admin dir except `modules/` (for the main checkout: `index`,
-       `config.worktree`, `rebase-merge/`, `rebase-apply/`, `sequencer/` and
-       split-index files, with their locks, and nothing else, so an unknown
-       name is released in both layouts).
-     - `submodules` - each submodule initialized in this checkout: its HEAD,
-       status, config, hooks (from its git dir or its common dir) and object
-       substitution, recursively. Each is verified before git's discovery runs:
-       its `.git` must stay inside the repository, git must report it as its own
-       top level, and its directory must be the same one after git ran. One
-       reached through a symlinked ancestor, or one git cannot confirm, refuses
-       as `submodule unverified`.
+       count), when it is inside the repository, as plain files streamed at any
+       size. Rev 121 withdrew every hook-link exception: any hook that is a
+       symlink, and a symlinked hooks directory, refuses as `symlinked hook`.
+       No `core.hooksPath` override is passed to the fingerprint's own git
+       (rev 123 ruling 1b), so git's answer is the real hooks directory.
+     - `gitdir` - this checkout's own git-dir state, by the one partition
+       above: `config.worktree` (its entry shape; its values are in `config`,
+       minus `branch.<other>.*`), and every other entry of a linked worktree's
+       admin dir except `logs/`, `reftable/`, `modules/` and fsmonitor state
+       (for the main checkout: `index`, `rebase-merge/`, `rebase-apply/`,
+       `sequencer/`, `NOTES_MERGE_WORKTREE` and split-index files, with their
+       locks, and nothing else, so an unknown name is released in both
+       layouts).
+     - `submodules` - each submodule initialized in this checkout: its files
+       and index (walked as for the checkout itself), git dirs, HEAD, config,
+       hooks and object substitution, recursively, each established by
+       descriptor as above. Its root refs and git-dir state are released.
    - **Released** (the keys of `RELEASED`, each with its reason in the module):
      - `other refs` - other branches, tags, remotes, notes, stash,
        `packed-refs`, `reftable` and logs.
@@ -199,14 +245,10 @@ claude-run.py validate    --input PACKET
        `description`, `branches/`, `remotes/`, `svn/` (git-svn metadata),
        `gc.log`, `gc.pid`, shared locks, git's fsmonitor daemon state
        (`fsmonitor--daemon*`, a socket and a cookie directory), and a
-       submodule's objects, refs, logs and `FETCH_HEAD`.
+       submodule's objects, refs, logs, `FETCH_HEAD` and git-dir state.
      - `unknown common-dir names` - a directory such as `team-hooks/` that git
        does not read unless configured; once `core.hooksPath` names it, it is
        this checkout's hooks directory and bound.
-     - `embedded .git` - an untracked embedded repository's own store. A
-       linked worktree of this repository placed inside the checkout (its
-       `.git` and its admin dir's `gitdir` naming each other) is a sibling, so
-       its files are released as `other worktrees`; its entry stays bound.
      - `outside hooks directory` - a `core.hooksPath` naming a directory
        outside the repository (a global `~/.githooks`, a shared directory,
        `/dev/null`) is bound by its path only and never read, so a write there
@@ -220,10 +262,9 @@ claude-run.py validate    --input PACKET
      model launches, so none of them changes what this run reviewed. The
      ordinary work that #2211 refused (a sibling's rebase, a sibling worktree's
      removal, `lfs/` and `rr-cache/` writes, editor `branch.<other>.*` keys,
-     the window of a sibling's `git worktree add`) now passes. An initialized
-     submodule is bound by its status, not its file bytes: a write to a
-     submodule file that was already modified or untracked before the run is
-     NOT detected.
+     the window of a sibling's `git worktree add`) now passes. A linked
+     worktree kept inside the checkout passes only in an ignored directory
+     (the usual `.worktrees/` layout).
    - **Reftable:** root refs are read with `for-each-ref --include-root-refs`,
      which needs git 2.46+; an older git refuses on a reftable repository.
      File-backed operation state beside it (`MERGE_MSG` and the like) is still

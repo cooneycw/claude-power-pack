@@ -11,13 +11,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
-import stat
 import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import pytest
 
@@ -1531,6 +1531,13 @@ def test_source_fingerprint_prunes_unreadable_ignored_dir_and_initialized_submod
     sub_unreadable.chmod(0o000)
 
     try:
+        # #2227 rev 122: a submodule's files are walked like the root's, so an
+        # unreadable NON-ignored directory there refuses by name, as at the root...
+        if os.geteuid() != 0:
+            with pytest.raises(claude_run.Refused, match="unreadable entry: submodule vendor/sub unreadable_dir"):
+                claude_run.source_fingerprint(repo)
+        # ...and once the submodule ignores it, it is pruned before descent.
+        (repo / ".git" / "modules" / "vendor" / "sub" / "info" / "exclude").write_text("unreadable_dir/\n")
         fp = claude_run.source_fingerprint(repo)
         assert fp["head"]
     finally:
@@ -2072,146 +2079,82 @@ def test_rate_limit_info_usage_scopes_allowlist_warns(capfd, info, expected_diag
     assert "RL-SECRET" not in msg
 
 
-def test_dot_git_fixture_file_does_not_hide_subdir_mode_change(repo, tmp_path):
-    """P4-F1 (#2061): arbitrary .git fixture files do not prune directory observation.
-
-    #2227 (rev 101): a real nested repository is no longer pruned either. Its
-    working files are this checkout's, so they are walked and bound, and an
-    unreadable directory inside one fails closed like any other.
-    """
-    fixture_dir = repo / "fixture_pkg"
-    fixture_dir.mkdir()
-    (fixture_dir / ".git").write_text("not a git repo\n")
-    empty = fixture_dir / "empty"
-    empty.mkdir()
-    empty.chmod(0o755)
-    assert stat.S_IMODE(empty.stat().st_mode) == 0o755
-
-    # A fake gitdir pointer to a path outside the checkout, and a .git symlink, are
-    # pointers git follows itself: they refuse by name before git's discovery runs
-    # (#2227 rev 117 ruling 5, overruling "not nested, never a refusal").
-    bogus_dir = repo / "bogus_gitdir"
-    bogus_dir.mkdir()
-    (bogus_dir / ".git").write_text("gitdir: /nonexistent/path/to/gitdir\n")
-    with pytest.raises(claude_run.Refused, match="leads outside it: bogus_gitdir/.git"):
-        claude_run.source_fingerprint(repo)
-    shutil.rmtree(bogus_dir)
-    sym_dir = repo / "symlink_dot_git"
-    sym_dir.mkdir()
-    (sym_dir / ".git").symlink_to(tmp_path / "not-a-gitdir")
-    with pytest.raises(claude_run.Refused, match="leads outside it: symlink_dot_git/.git"):
-        claude_run.source_fingerprint(repo)
-    shutil.rmtree(sym_dir)
-
-    # A real nested Git repo (with .git/HEAD) and a real gitdir: pointer file ARE pruned safely.
-    nested_repo = repo / "real_nested_repo"
-    nested_repo.mkdir()
-    _git(nested_repo, "init", "-q", "-b", "main")
-    nested_unreadable = nested_repo / "secret_dir"
-    nested_unreadable.mkdir()
-    nested_unreadable.chmod(0o755)  # explicit: mkdir's mode is masked by the umask (Codex #2227)
-
-    nested_gitdir = repo / "real_gitdir_pointer"
-    nested_gitdir.mkdir()
-    (nested_gitdir / ".git").write_text(f"gitdir: {nested_repo / '.git'}\n")
-    gitdir_unreadable = nested_gitdir / "secret_dir"
-    gitdir_unreadable.mkdir()
-
-    try:
-        before = claude_run.source_fingerprint(repo)
-        empty.chmod(0o700)
-        after_fixture = claude_run.source_fingerprint(repo)
-        assert after_fixture["files"] != before["files"]
-
-        empty.chmod(0o755)
-
-        # Bound now, not pruned: a mode change inside the real nested repository shows,
-        nested_unreadable.chmod(0o700)
-        assert stat.S_IMODE(nested_unreadable.stat().st_mode) == 0o700  # precondition: the mode moved
-        assert claude_run.source_fingerprint(repo)["files"] != before["files"]
-        # and an unreadable directory inside it fails closed (root reads it anyway).
-        if os.geteuid() != 0:
-            nested_unreadable.chmod(0o000)
-            with pytest.raises(claude_run.Refused, match="unreadable"):
-                claude_run.source_fingerprint(repo)
-    finally:
-        nested_unreadable.chmod(0o755)
-        gitdir_unreadable.chmod(0o755)
-        empty.chmod(0o755)
+_STRAY = "a .git in the working tree is neither the checkout's own nor a submodule's: "
 
 
-def test_invalid_git_boundaries_do_not_prune_and_unreadable_metadata_fails_closed(repo, tmp_path):
-    """P5-F1 & P5-F2 (#2061): missing-space/trailing-space gitdir pointers and dummy HEAD-only dirs
-    do not prune observation; unreadable .git/HEAD or pointer target fails closed before launch."""
+def _stray_shapes(repo: Path, tmp_path: Path) -> dict[str, Callable[[Path], None]]:
+    """Every .git shape #2061 and #2227 met in a working tree, by builder (rev 122: all refuse)."""
     real_repo = tmp_path / "real-repo"
-    real_repo.mkdir()
-    _git(real_repo, "init", "-q", "-b", "main")
+    if not real_repo.exists():
+        real_repo.mkdir()
+        _git(real_repo, "init", "-q", "-b", "main")
     real_gitdir = real_repo / ".git"
 
-    # 1. Missing space in `gitdir:...`, trailing space in `gitdir: ... `, and dummy `.git/HEAD`-only dir
-    #    must ALL be rejected as Git repo boundaries so subdirectory mode changes remain observable.
-    cases: list[tuple[Path, Path]] = []
+    def nested(d: Path) -> None:
+        _git(d, "init", "-q", "-b", "main")
 
-    no_space = repo / "no_space_gitdir"
-    no_space.mkdir()
-    (no_space / ".git").write_text(f"gitdir:{real_gitdir}\n")
-    e1 = no_space / "empty"
-    e1.mkdir()
-    e1.chmod(0o755)
-    cases.append((no_space, e1))
+    def head_only(d: Path) -> None:
+        (d / ".git").mkdir()
+        (d / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
 
-    # A trailing-space pointer names "<real_gitdir>   ", a path outside the checkout
-    # that git itself would look up: it refuses by name (#2227 rev 117 ruling 5).
-    trailing_space = repo / "trailing_space_gitdir"
-    trailing_space.mkdir()
-    (trailing_space / ".git").write_text(f"gitdir: {real_gitdir}   \n")
-    with pytest.raises(claude_run.Refused, match="leads outside it: trailing_space_gitdir/.git"):
+    return {
+        "fixture-file": lambda d: (d / ".git").write_text("not a git repo\n"),
+        "bogus-pointer": lambda d: (d / ".git").write_text("gitdir: /nonexistent/path/to/gitdir\n"),
+        "no-space-pointer": lambda d: (d / ".git").write_text(f"gitdir:{real_gitdir}\n"),
+        "trailing-space-pointer": lambda d: (d / ".git").write_text(f"gitdir: {real_gitdir}   \n"),
+        "real-pointer": lambda d: (d / ".git").write_text(f"gitdir: {real_gitdir}\n"),
+        "symlink": lambda d: (d / ".git").symlink_to(tmp_path / "not-a-gitdir"),
+        "head-only-dir": head_only,
+        "nested-repository": nested,
+    }
+
+
+@pytest.mark.parametrize("shape", [
+    "fixture-file", "bogus-pointer", "no-space-pointer", "trailing-space-pointer", "real-pointer", "symlink",
+    "head-only-dir", "nested-repository",
+])
+def test_a_stray_dot_git_refuses_by_name_and_is_released_once_ignored(repo, tmp_path, shape):
+    """P4-F1/P5-F1 (#2061), restated by #2227 rev 122: a .git in the working tree that is
+    neither the checkout's own nor a registered submodule's refuses by name, whatever its
+    shape (no pointer is classified, followed or pruned); ignoring its directory releases
+    it, and a mode change elsewhere still shows."""
+    holder = repo / "holder"
+    holder.mkdir()
+    _stray_shapes(repo, tmp_path)[shape](holder)
+    assert os.path.lexists(holder / ".git")  # precondition: the stray entry exists
+    with pytest.raises(claude_run.Refused, match=re.escape(_STRAY + "holder/.git")) as caught:
         claude_run.source_fingerprint(repo)
-    shutil.rmtree(trailing_space)
+    assert "Remedy: add its directory to .gitignore" in str(caught.value)
 
-    dummy_head_dir = repo / "dummy_head_only"
-    (dummy_head_dir / ".git").mkdir(parents=True)
-    (dummy_head_dir / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
-    e3 = dummy_head_dir / "empty"
-    e3.mkdir()
-    e3.chmod(0o755)
-    cases.append((dummy_head_dir, e3))
-
+    (repo / ".git" / "info" / "exclude").write_text("holder/\n")
+    other = repo / "other"
+    other.mkdir()
+    other.chmod(0o755)
     before = claude_run.source_fingerprint(repo)
-    try:
-        for _parent, sub in cases:
-            assert stat.S_IMODE(sub.stat().st_mode) == 0o755
-            sub.chmod(0o700)
-            after = claude_run.source_fingerprint(repo)
-            assert after["files"] != before["files"], f"mode change hidden under {_parent.name}"
-            sub.chmod(0o755)
-    finally:
-        for _parent, sub in cases:
-            sub.chmod(0o755)
+    other.chmod(0o700)
+    assert claude_run.source_fingerprint(repo)["files"] != before["files"]
 
 
 @pytest.mark.skipif(
     os.geteuid() == 0,
     reason="root reads mode-000 paths, so the unreadable state cannot be built",
 )
-def test_unreadable_git_boundary_metadata_fails_closed(repo, tmp_path):
-    """P5-F2 (#2061): an unreadable nested .git/HEAD inside the checkout fails closed; an
-    unreadable pointer target outside it means "not nested" (#2227 rev 109)."""
-    dummy_head_dir = repo / "dummy_head_only"
-    (dummy_head_dir / ".git").mkdir(parents=True)
-    bad_head = dummy_head_dir / ".git" / "HEAD"
+def test_a_stray_dot_git_refuses_without_reading_what_it_names(repo, tmp_path):
+    """P5-F2 (#2061), restated by #2227 rev 122: the stray .git refusal never reads the entry
+    or what it points at, so an unreadable HEAD inside it, or an unreadable pointer target,
+    still refuses as stray, never as unreadable."""
+    dummy = repo / "dummy_head_only"
+    (dummy / ".git").mkdir(parents=True)
+    bad_head = dummy / ".git" / "HEAD"
     bad_head.write_text("ref: refs/heads/main\n")
     bad_head.chmod(0o000)
     try:
-        with pytest.raises(claude_run.Refused, match="unreadable"):
+        with pytest.raises(claude_run.Refused, match=re.escape(_STRAY + "dummy_head_only/.git")):
             claude_run.source_fingerprint(repo)
     finally:
         bad_head.chmod(0o644)
+    shutil.rmtree(dummy)
 
-    # A .git FILE naming a directory outside the checkout refuses by name, whatever
-    # its target's state (#2227 rev 117 ruling 5 overruled rev 109's "not nested"):
-    # git follows the pointer itself. An unreadable target is never read, so the
-    # refusal names the pointer, not "unreadable".
     target_parent = tmp_path / "unreadable-target-parent"
     target_dir = target_parent / "gitdir"
     target_dir.mkdir(parents=True)
@@ -2224,7 +2167,7 @@ def test_unreadable_git_boundary_metadata_fails_closed(repo, tmp_path):
         try:
             with pytest.raises(PermissionError):
                 (target_dir / "HEAD").read_bytes()  # precondition: the target is unreadable
-            with pytest.raises(claude_run.Refused, match="leads outside it: ptr_to_unreadable/.git") as caught:
+            with pytest.raises(claude_run.Refused, match=re.escape(_STRAY + "ptr_to_unreadable/.git")) as caught:
                 claude_run.source_fingerprint(repo)
             assert "contains an unreadable entry" not in str(caught.value)
         finally:

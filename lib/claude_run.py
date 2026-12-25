@@ -664,6 +664,16 @@ def source_fingerprint(root: Path) -> dict[str, Any]:
         raise Refused(str(exc)) from None
 
 
+def checkout_dirty(root: Path) -> bool:
+    """Whether the checkout has untracked or uncommitted changes, from the shared module
+    (#2227 rev 123): a pre-launch precondition, never part of a fingerprint."""
+    shared = _shared_fingerprint()
+    try:
+        return shared.checkout_dirty(root)
+    except shared.FingerprintRefused as exc:
+        raise Refused(str(exc)) from None
+
+
 def tree_fingerprint(top: Path) -> str:
     """Every path, mode, and byte under a directory (the snapshot)."""
     digest = hashlib.sha256()
@@ -1684,7 +1694,7 @@ def run(plan: Plan, parent_env: dict[str, str] | None = None) -> RunResult:
     before = source_fingerprint(root)
     if before["head"] != head:
         raise Refused("HEAD moved while the run was being prepared")
-    if plan.command == "code-review" and before["dirty"]:
+    if plan.command == "code-review" and checkout_dirty(root):
         raise Refused(
             "the checkout has uncommitted or untracked changes; commit them first "
             "(only committed content is reviewed)"
@@ -1798,9 +1808,11 @@ def _judge(
     try:
         after = source_fingerprint(root)
     except Refused as exc:
-        # Fingerprintable before the run, not after it: the checkout changed (#2227).
-        raise Refused(f"the source checkout changed during the run and can no longer be fingerprinted: {exc}") \
-            from None
+        # Fingerprintable before the run, not after it. That is not proof of a change (git
+        # can fail or time out for its own reasons), so say what is known (Codex #2227
+        # structural pass 1 MEDIUM): the run cannot show the checkout is unchanged.
+        raise Refused(f"the source checkout changed during the run or could not be fingerprinted after it, "
+                      f"so it cannot be shown unchanged: {exc}") from None
     problems: list[str] = []
     if "observation" in plan.layers:
         if after != before:
