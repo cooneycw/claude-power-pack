@@ -829,6 +829,17 @@ else
     done
 fi
 
+# PYTHONPATH is a colon-separated list. A checkout path with a colon in it
+# cannot be pinned there, and one ending in a colon leaves an empty entry that
+# Python reads as the working directory even with -P (#2245).
+case "$CPP_DIR" in
+    *:*)
+        echo "flow-finish-gate: the CPP checkout path contains a colon ($CPP_DIR); it cannot be pinned on PYTHONPATH" >&2
+        echo "FLOW_FINISH_GATE: fail (the CPP checkout path contains a colon; it cannot be pinned on PYTHONPATH)"
+        gate_exit fail
+        ;;
+esac
+
 RUNNER_OK=0
 if [[ -n "$CPP_DIR" ]] && command -v uv >/dev/null 2>&1; then
     RUNNER_OK=1

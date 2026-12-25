@@ -248,19 +248,21 @@ if [[ "${CPP_FLOW_CI_WORKER:-}" != "1" && "$*" != "--help" && "$*" != "-h" ]]; t
         echo "FLOW_CI_STATUS: unknown"
         exit 2
     fi
-    exec python3 - "$0" "${_ci_original_args[@]}" <<'PYCODE'
+    exec python3 -I -S - "$0" "${_ci_original_args[@]}" <<'PYCODE'
 import os, sys
 from pathlib import Path
 script = Path(sys.argv[1]).resolve()
-candidates = [*script.parents, Path(os.environ.get("CLAUDE_PLUGIN_ROOT", "/nonexistent")),
+plugin_root = os.environ.get("CLAUDE_PLUGIN_ROOT")
+candidates = [*script.parents,
+              *([Path(plugin_root)] if plugin_root and Path(plugin_root).is_absolute() else []),
               Path.home() / "Projects/claude-power-pack", Path("/opt/claude-power-pack"),
               Path.home() / ".claude-power-pack"]
 for root in candidates:
     if (root / "lib/cicd/flow.py").is_file():
         runtime = root / ".venv/bin/python"
-        if runtime.is_file() and Path(sys.prefix) != root / ".venv":
+        if runtime.is_file():
             code = "import sys; sys.path.insert(0, sys.argv[1]); from lib.cicd.flow import status_entry; raise SystemExit(status_entry(sys.argv[2], sys.argv[3:]))"
-            os.execv(str(runtime), [str(runtime), "-c", code, str(root), str(script), *sys.argv[2:]])
+            os.execv(str(runtime), [str(runtime), "-I", "-c", code, str(root), str(script), *sys.argv[2:]])
         sys.path.insert(0, str(root))
         from lib.cicd.flow import status_entry
         raise SystemExit(status_entry(str(script), sys.argv[2:]))
