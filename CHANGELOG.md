@@ -5,14 +5,15 @@
 ## [17.0.0] - 2026-12-25
 
 Forty-seven merged PRs since v16.1.0 (`v16.1.0..00b819a2`). This is a major
-release because default behavior changes: unmeasured `agy`, Claude, and
-`codex-cli` versions now warn and continue where they refused before (#2220,
-#2235), installed Codex skill modes are normalized (#2213), and a CPP checkout
+release because default behavior changes: unmeasured `agy` and `codex-cli`
+versions, and unknown Claude stream fields, now warn and continue where they
+refused before (#2220, #2235), installed Codex skill modes are normalized (#2213), and a CPP checkout
 path containing a colon is refused (#2223, #2245). Read the upgrade notes
 below before re-pinning.
 
 ### Security
 
+- **Also security-relevant, detailed below:** installed Codex skill and helper modes are normalized to `0644`/`0755`, removing group-writable bits (#2213, under Behavior changes), and `claude_run`/`agy_run` source fingerprints are rescoped to checkout-owned state (#2211, #2196, under Fixes; unbound inputs are listed under Known limits).
 - **Route all remaining command documents and topic skills through `scripts/cpp-python.sh`** - convert the remaining 38 fenced launches and 13 inline prose launches across 18 command documents (`cicd/*`, `cpp/{init,status}`, `project/init`, `security/{deep,explain,scan}`, `self-improvement/deployment`) and 2 topic skills (`cicd-verification`, `secrets`) to the audited launcher (keeping uv's cache/lock settings with `--uv-env` for `/cpp:init` host-ci, `--system` for its four inline code blocks, and pointing `self-improvement/memory.md` at the `cpp-memory` wrapper); widen `tests/test_command_launcher_doc_scan.py` repo-wide with exact fenced and prose counts and zero exemptions; harden `scripts/cpp-python.sh` TOML root recognition to skip multiline strings and declare its `HOST-SURFACE` entry (PR #2249, #2223).
 - **Isolate Python dispatch in `flow-ci-status`, `flow-pr-watch`, and `gh-pr-merge`** - run Hop 1 with `python3 -I -S -` (disabling site initialization so a consumer virtual environment first on `PATH` cannot execute editable `.pth` files or `sitecustomize.py` before CPP dispatch), unconditionally re-exec CPP's `.venv/bin/python -I` on Hop 2 when present, ignore empty/relative `CLAUDE_PLUGIN_ROOT`, and add a repo-wide `scripts/` import-isolation scan (PR #2248, #2245).
 - **Audited CPP Python module launcher (`scripts/cpp-python.sh`)** - run CPP modules with `python -P`, pinned `PYTHONPATH`, scrubbed launcher/venv variables, and in-tree `PATH` entries stripped; converts all nine `/secrets:*` commands and `/security:quick` so a consumer `lib/creds.py` or `lib/security.py` cannot intercept secrets or forge a scan pass (PR #2240, #2233).
@@ -68,6 +69,7 @@ below before re-pinning.
 
 1. **Repair pre-existing group-writable `~/.codex/skills` installs (#2213):**
    - **Step 1 (reports only, does not mutate or auto-adopt):** On a host whose legacy `~/.codex/skills` was installed under `umask 0002` (`0664`/`0775`), running `/cpp:update` (or `make host-update-refresh`) stops with **exit 4** (`legacy packages require explicit reviewed migration`) and reports a mode-only mismatch: `unverified legacy permissions/modes differ from the current build (file bytes match); review permissions before adoption` along with the remedy `file bytes match, file or directory permissions differ ... (or re-run scripts/codex-skill-sync.py --install to normalize permissions, then refresh)`.
+   - **If file contents also differ:** the exit-4 wording above is the mode-only case. An install made from `v16.1.0` also differs in content, because `v17.0.0` changes several skill bundles (see note 3), so `/cpp:update` may report stale or unverified legacy packages instead. The diagnostic for that mixed case was not measured separately; Step 2 rewrites every managed skill from the updated checkout in either case.
    - **Step 2 (repairs in place):** Run `python3 scripts/codex-skill-sync.py --install` from the updated CPP checkout to normalize all managed files and directories to canonical `0644`/`0755` inside private `0700` staging before atomic publication (restrictive `0600`/`0700` unmanaged user skills are preserved).
    - **Step 3 (adopts and verifies):** Re-run `/cpp:update` (or `make host-update-refresh`) to adopt the normalized install and confirm the host reports current.
 2. **Verify 24 commands with updated `allowed-tools` entries do not trigger a new permission prompt:** After `/cpp:update`, spot-check every command that gained or updated an `allowed-tools` entry in `v17.0.0` (nothing was loosened; how the harness matches quoted launcher entries is not measured by tests):
@@ -91,7 +93,7 @@ below before re-pinning.
 
 ### Still open at the tag
 
-- **#2227** *(v17.0.1, fingerprint rework)* - Today: submodule edge cases and reftable/sibling history-rewriting operations in `claude_run`/`agy_run` fingerprints remain fail-closed or unexercised (not a bypass; shared-module rework planned for `v17.0.1`).
+- **#2227** *(v17.0.1, fingerprint rework)* - Today: submodule edge cases and reftable/sibling history-rewriting operations in `claude_run`/`agy_run` fingerprints are either refused (false refusals), not bound into the fingerprint, or unexercised, as listed under Known limits; a change to an unbound input is not detected by the fingerprint (shared-module rework planned for `v17.0.1`).
 - **#2246** *(`scripts/cpp-memory`)* - Today: invoking `scripts/cpp-memory` from a consumer repository with its own `lib/cpp_memory.py` or hostile `uv`/Python config can still execute consumer code (temporarily exempted in `tests/test_flow_scripts_import_isolation.py` until `#2246` lands).
 - **#2247** *(inline `python3 -c` in command documents)* - Today: inline `python3 -c` snippets in command docs (22 lines across 7 documents, including `cpp/status.md:364`) run without `-P`/`-I`, so a consumer file named after a standard-library module (e.g. `json.py` or `pathlib.py` in cwd) can shadow the standard library.
 - **#2239** *(unblocked upstream, re-seal pending; planned for `v17.0.1`)* - Today: the counter-model facts route's sealed Codex model projection still stops at `gpt-6.2-sol`, so `gpt-6.3-astra` facts remain refused until the projection is re-sealed from the updated upstream catalog.
