@@ -2583,3 +2583,38 @@ def test_running_out_of_descriptors_is_a_named_refusal(tmp_path: Path) -> None:
         "from a checkout with fewer initialized submodules, then re-run"
     ), proc.stdout + proc.stderr
 
+
+def test_the_runners_git_may_lazy_fetch_but_the_fingerprints_never_does() -> None:
+    """Native review MEDIUM: the runners' diff and snapshot read objects; in a partial clone
+    they must fetch a missing blob, so only the fingerprint's metadata calls carry the flag."""
+    from lib import agy_run, claude_run
+
+    assert "GIT_NO_LAZY_FETCH" not in claude_run._git_env() and "GIT_NO_LAZY_FETCH" not in agy_run._git_env()
+    assert sf._fingerprint_env()["GIT_NO_LAZY_FETCH"] == "1"
+    assert {k: v for k, v in sf._fingerprint_env().items() if k != "GIT_NO_LAZY_FETCH"} == sf._git_env()
+
+
+def test_a_submodule_pointer_to_a_missing_modules_directory_is_unverified_not_a_race(with_submodule) -> None:
+    """Native review LOW: a static broken pointer was reported as a race with a "re-run" remedy."""
+    root, sub = with_submodule
+    missing = root / ".git" / "modules" / "absent"
+    assert not missing.exists()  # precondition
+    (sub / ".git").write_text(f"gitdir: {missing}\n")
+    with pytest.raises(sf.Refused, match=r"submodule sub could not be verified \(its git dir pointer names a "
+                                         r"directory that cannot be opened") as caught:
+        sf.source_fingerprint(root)
+    assert "re-run once nothing else" not in str(caught.value)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads mode-000 paths")
+def test_a_searchable_unreadable_submodule_directory_is_unreadable_not_a_race(with_submodule) -> None:
+    root, sub = with_submodule
+    sub.chmod(0o311)  # search, no listing
+    try:
+        with pytest.raises(PermissionError):
+            os.listdir(sub)  # precondition
+        with pytest.raises(sf.Refused, match=r"unreadable entry: submodule sub directory\. Remedy: make it readable"):
+            sf.source_fingerprint(root)
+    finally:
+        sub.chmod(0o755)
+

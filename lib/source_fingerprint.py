@@ -278,9 +278,20 @@ def _unverified_submodule(rel: str, why: str) -> FingerprintRefused:
 
 
 def _git_env() -> dict[str, str]:
-    """This process's environment minus ``_GIT_ENV_STRIP``, with optional locks and lazy fetch off."""
+    """This process's environment minus ``_GIT_ENV_STRIP``, with optional locks off: the
+    environment both runners' own git uses too, so the two never see different repositories."""
     env = {key: value for key, value in os.environ.items() if key not in _GIT_ENV_STRIP}
     env["GIT_OPTIONAL_LOCKS"] = "0"
+    return env
+
+
+def _fingerprint_env() -> dict[str, str]:
+    """``_git_env`` plus ``GIT_NO_LAZY_FETCH=1``, for the fingerprint's own metadata calls only.
+
+    The runners' diff and snapshot read objects, and in a partial clone they must still
+    fetch a missing blob on demand (native review MEDIUM), so the flag is not theirs.
+    """
+    env = _git_env()
     env["GIT_NO_LAZY_FETCH"] = "1"
     return env
 
@@ -323,7 +334,10 @@ def _git_proc(
     ``subprocess.run(timeout=)`` kills git alone. Git can spawn children of its
     own (a config include helper, a credential helper), and a child blocked on a FIFO outlives
     that kill. So the call gets its own group, and the WHOLE group is killed
-    on a timeout, on any exception and, as a sweep, after git exits.
+    on a timeout and on any exception, while git is still unreaped. There is no sweep
+    after a normal exit: git is reaped by then, so its group id can belong to an
+    unrelated process (native review LOW), and none of these metadata calls spawns a
+    helper that could outlive it.
     ``_ignored`` takes the callers' ``capture_output``/``check``: output is
     always captured and the exit status is always the caller's to judge.
     """
@@ -350,7 +364,6 @@ def _git_proc(
     except BaseException:
         _kill_group(proc)
         raise
-    _kill_group(proc)  # a straggler git left behind in its group
     return subprocess.CompletedProcess(argv, proc.returncode, out, err)
 
 
@@ -359,7 +372,7 @@ def _run_git(root: Path, args: tuple[str, ...], ok: tuple[int, ...] = (0,)) -> s
         ["git", *GIT_SAFE_CONFIG, "-C", str(root), *args],
         capture_output=True,
         check=False,
-        env=_git_env(),
+        env=_fingerprint_env(),
     )
     if proc.returncode not in ok:
         # The operation and its status only: git's stderr can carry private absolute
@@ -510,16 +523,25 @@ class _Tree:
             raise _refusal(f"the source checkout's {label} could not be opened", _REMEDY_UNREADABLE) from None
         return cls(fd, path, label, {os.path.normpath(str(path)), os.path.realpath(path)})
 
-    def child(self, rel: str, label: str) -> _Tree:
-        """A real directory beneath this one, opened without following any component."""
+    def child(self, rel: str, label: str,
+              failed: Callable[[], FingerprintRefused] | None = None) -> _Tree:
+        """A real directory beneath this one, opened without following any component.
+
+        A failure reads as a race by default; ``failed`` names a static cause instead (a
+        submodule pointer that never resolved, a submodule directory that cannot be read).
+        """
         parent, outcome, name, _depth = self._walk(_rel_components(rel))
         if parent is None or outcome != "ok":
             if parent is not None:
                 os.close(parent)
+            if failed is not None:
+                raise failed()
             raise _refusal(f"the source checkout's {label} moved while it was fingerprinted", _REMEDY_RACE)
         try:
             fd = _Tree._open(name, _DIR_FLAGS, dir_fd=parent)
         except OSError:
+            if failed is not None:
+                raise failed() from None
             raise _refusal(f"the source checkout's {label} moved while it was fingerprinted", _REMEDY_RACE) from None
         finally:
             os.close(parent)
@@ -1000,7 +1022,7 @@ def _ignored_rel_paths(root: Path, rel_paths: list[str]) -> set[str]:
         input=payload,
         capture_output=True,
         check=False,
-        env=_git_env(),
+        env=_fingerprint_env(),
     )
     if proc.returncode not in (0, 1):
         raise _refusal("git check-ignore failed during source checkout observation", _REMEDY_GIT)
@@ -1093,7 +1115,8 @@ def _held_gitdir(anchors: tuple[_Tree, ...], start: _Tree, target: str, label: s
                 sub = _under(candidate, key)
                 if not sub or not sub.startswith("modules/"):
                     continue
-                tree = anchor.child(sub, label)
+                tree = anchor.child(sub, label, lambda: _unverified_submodule(
+                    rel, "its git dir pointer names a directory that cannot be opened under its parent's modules"))
                 if literal is None or tree.identity() == literal:
                     return tree
                 tree.__exit__()
@@ -1135,7 +1158,8 @@ def _open_submodule(parent: _Checkout, rel: str, stack: contextlib.ExitStack, de
     if depth >= _SUBMODULE_DEPTH:
         raise _refusal("submodules nest deeper than the fingerprint follows", "flatten the submodule nesting")
     label = f"submodule {rel}"
-    sub_root = stack.enter_context(root.child(rel, label))
+    sub_root = stack.enter_context(root.child(rel, label, lambda: _refusal(
+        f"source checkout contains an unreadable entry: {label} directory", _REMEDY_UNREADABLE, _Unreadable)))
     anchors = (parent.git, parent.common)
     if dotgit.kind == "dir":
         git = stack.enter_context(sub_root.child(".git", f"{label} git dir"))

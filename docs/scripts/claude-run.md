@@ -122,7 +122,10 @@ claude-run.py validate    --input PACKET
      usual, and config supplied that way is effective config, bound in
      `config` (rev 120, overruling rev 117's allowlist). The runner's own git
      (`repo_root`, the snapshot, the review diff) uses the same function,
-     `_git_env`, so the two never see different environments. Every
+     `_git_env`, so the two never see different environments.
+     `GIT_NO_LAZY_FETCH=1` is the fingerprint's alone: the runner's diff and
+     snapshot read objects, so in a partial clone they still fetch a missing
+     blob on demand. Every
      git call is bounded by `GIT_TIMEOUT_SECONDS` (120 s, about ten times the
      slowest call measured on a loaded host) and runs in its own process
      group, killed whole on a timeout: a FIFO where git itself expects a file
