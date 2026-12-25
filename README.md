@@ -1,6 +1,6 @@
 # Claude Power Pack
 
-**v16.1.0** - Packaged Antigravity command skills for `codex` and `flow` (41 Option B packages) with Antigravity session identity in flow helpers and counter-model receipts, `/cpp:init` Antigravity install path and Copilot capability with probe-checked absent harnesses, counter-model review circuit breakers and delta-base merge guard, and fixes for `/codex:ask` stream attribution, `claude-run` `rate_limit_event` frames, empty Antigravity MCP config, and source-snapshot git timeouts, for [Claude Code](https://docs.anthropic.com/en/docs/claude-code), Codex, and Antigravity.
+**v17.0.0** - Consumer-repository import isolation for every CPP command and flow helper through the audited `scripts/cpp-python.sh` launcher, warn-and-continue on unmeasured `agy`, Claude, and `codex-cli` versions, reviewer CLI versions bound into counter-model receipts, canonical installed skill modes, and source fingerprints that no longer abort reviews on sibling-worktree activity, for [Claude Code](https://docs.anthropic.com/en/docs/claude-code), Codex, and Antigravity.
 
 ## What It Does
 
@@ -246,6 +246,30 @@ had no GitHub Release; later releases include the published
 [v13.0.0 release](https://github.com/cooneycw/claude-power-pack/releases/tag/v13.0.0).
 Further release/tag decisions remain the operator checkpoint
 tracked at [#1278](https://github.com/cooneycw/claude-power-pack/issues/1278).
+
+### v17.0.0 (2026-12-25)
+
+A major release with forty-seven merged PRs since `v16.1.0`. Default behavior
+changes, so read the upgrade notes in [CHANGELOG.md](CHANGELOG.md) before
+re-pinning; then re-run `/cpp:update`.
+
+- **Import isolation (`#2148`, `#2208`, `#2223`, `#2233`, `#2245`)**: every CPP
+  command document, topic skill, finish gate, and flow helper now runs CPP's
+  Python through `scripts/cpp-python.sh` or an isolated interpreter, so a
+  consumer repository's own `lib/` cannot intercept secrets or forge a pass.
+- **Warn instead of refuse on unmeasured CLI versions (`#2220`, `#2235`)**:
+  `agy-run`, `claude-run`, and the counter-model facts route emit one warning
+  and continue; packets and receipts record whether the version was measured.
+- **Receipts bind the reviewer CLI version (`#2230`)** and verify implementer
+  and reviewer identity on both scopes (`#2197`, `#2198`).
+- **Canonical installed modes (`#2213`)**: Codex skills and helpers install as
+  `0644`/`0755`. A legacy group-writable install stops `/cpp:update` with exit
+  4 until `python3 scripts/codex-skill-sync.py --install` is run.
+- **Source fingerprints scoped to the checkout (`#2196`, `#2211`)**: sibling
+  worktree commits and fetches no longer abort native Claude or AGY reviews.
+- **Refused**: a CPP checkout path containing `:` (`#2223`, `#2245`).
+- **Still open at the tag**: `#2227`, `#2239`, `#2246`, `#2247` (see
+  CHANGELOG.md).
 
 ### v16.1.0 (2026-12-19)
 
