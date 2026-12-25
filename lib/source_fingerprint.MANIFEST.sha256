@@ -1,4 +1,4 @@
 # sha256 of lib/source_fingerprint.py, shared by claude-run.py and agy-run.py (#2227).
 # Verified by scripts/flow-helpers-install.sh on install and --check, and by both
 # loaders before import.
-44e005113cc94a43da97f1e0676fb2f6c2ced65fc8fbe84e9e3193d5e8840bee  source_fingerprint.py
+31d4659f2c397c91398d94ca8b1594293fd9c394cfebd21e5846910fa1fe3e2d  source_fingerprint.py

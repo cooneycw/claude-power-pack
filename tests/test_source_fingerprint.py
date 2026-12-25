@@ -641,7 +641,7 @@ def test_bound_and_released_are_pinned_and_documented_for_both_runners() -> None
     }
     assert set(sf.REFUSES) == {
         "not plain", "symlinked hook", "stray .git", "submodule unverified", "submodule moved",
-        "non-canonical path", "unreadable", "git", "dirty unknown",
+        "non-canonical path", "unreadable", "git", "descriptors", "dirty unknown",
     }
     for table in (sf.BOUND, sf.RELEASED, sf.REFUSES):
         for name, reason in table.items():
@@ -2544,4 +2544,42 @@ def test_a_failed_config_enumeration_refuses(tmp_path: Path, monkeypatch) -> Non
     monkeypatch.setattr(sf, "_git_proc", failing)
     with pytest.raises(sf.Refused, match=r"git config failed \(exit 1\)"):
         sf.source_fingerprint(root)
+
+
+@pytest.mark.skipif(not hasattr(os, "fork") or not Path("/proc/self/fd").is_dir(),
+                    reason="needs a child process with its own rlimit and /proc to count descriptors")
+def test_running_out_of_descriptors_is_a_named_refusal(tmp_path: Path) -> None:
+    """Rev 124 Q2: no cap on submodules; EMFILE at any open refuses by name with its remedy,
+    never as a traceback or as "unreadable"."""
+    upstream = _repo(tmp_path / "upstream", {"lib.txt": b"lib\n"})
+    root = _repo(tmp_path / "super")
+    for i in range(12):
+        _git(root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(upstream), f"sub{i:02d}")
+    _git(root, "commit", "-qm", "add subs")
+    assert sf.source_fingerprint(root)["head"]  # precondition: it fingerprints at the normal limit
+    probe = textwrap.dedent(
+        """
+        import os, resource, sys
+        from pathlib import Path
+        sys.path.insert(0, sys.argv[1])
+        from lib import source_fingerprint as sf
+        held = len(os.listdir("/proc/self/fd"))
+        hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
+        resource.setrlimit(resource.RLIMIT_NOFILE, (held + 12, hard))
+        try:
+            sf.source_fingerprint(Path(sys.argv[2]))
+        except sf.Refused as exc:
+            print("REFUSED", exc)
+        else:
+            print("FINGERPRINTED")
+        """
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", probe, str(ROOT), str(root)], capture_output=True, text=True, timeout=120,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == (
+        "REFUSED the fingerprint ran out of file descriptors. Remedy: raise the open-file limit, or review "
+        "from a checkout with fewer initialized submodules, then re-run"
+    ), proc.stdout + proc.stderr
 

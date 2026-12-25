@@ -206,6 +206,10 @@ REFUSES: dict[str, str] = {
         "git failed, timed out, or is older than 2.31: run git status in the checkout to see why, "
         "replace any FIFO git would read, or upgrade git"
     ),
+    "descriptors": (
+        "the fingerprint ran out of file descriptors (it holds 2 to 3 per initialized submodule): raise the "
+        "open-file limit, or review from a checkout with fewer initialized submodules"
+    ),
     "dirty unknown": (
         "a filter driver the dirty check cannot disable by name (its name holds '='): rename the driver"
     ),
@@ -323,10 +327,16 @@ def _git_proc(
     ``_ignored`` takes the callers' ``capture_output``/``check``: output is
     always captured and the exit status is always the caller's to judge.
     """
-    proc = subprocess.Popen(
-        argv, stdin=subprocess.PIPE,  # closed by communicate(); DEVNULL would open a path
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, process_group=0,
-    )
+    try:
+        proc = subprocess.Popen(
+            argv, stdin=subprocess.PIPE,  # closed by communicate(); DEVNULL would open a path
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, process_group=0,
+        )
+    except OSError as exc:
+        refusal = _out_of_descriptors(exc)
+        if refusal is not None:
+            raise refusal from None
+        raise
     try:
         out, err = proc.communicate(input=input, timeout=GIT_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:
@@ -418,6 +428,24 @@ class _Peek(NamedTuple):
     mode: int = 0
 
 
+
+_REMEDY_DESCRIPTORS = (
+    "raise the open-file limit, or review from a checkout with fewer initialized submodules, then re-run"
+)
+
+
+def _out_of_descriptors(exc: OSError) -> FingerprintRefused | None:
+    """The named refusal for running out of descriptors, or None for any other error.
+
+    The fingerprint holds 2 to 3 descriptors per initialized submodule (its directory,
+    git dir and, when separate, common dir) for the whole call, plus one per walked
+    depth. No cap is imposed (rev 124 Q2); EMFILE or ENFILE at any open refuses by
+    name instead of reading as "unreadable" or a traceback.
+    """
+    if exc.errno in (errno.EMFILE, errno.ENFILE):
+        return _refusal("the fingerprint ran out of file descriptors", _REMEDY_DESCRIPTORS)
+    return None
+
 class _Tree:
     """A directory held open by descriptor: the ONE way this module reads the filesystem.
 
@@ -437,13 +465,47 @@ class _Tree:
         self.label = label
         self.keys = keys
 
+    # -- descriptors ------------------------------------------------------------
+    # Every descriptor this module opens comes through these three, so running out
+    # of descriptors is one named refusal wherever it happens (rev 124 Q2).
+
+    @staticmethod
+    def _open(*args: Any, **kwargs: Any) -> int:
+        try:
+            return os.open(*args, **kwargs)
+        except OSError as exc:
+            refusal = _out_of_descriptors(exc)
+            if refusal is not None:
+                raise refusal from None
+            raise
+
+    @staticmethod
+    def _dup(fd: int) -> int:
+        try:
+            return os.dup(fd)
+        except OSError as exc:
+            refusal = _out_of_descriptors(exc)
+            if refusal is not None:
+                raise refusal from None
+            raise
+
+    @staticmethod
+    def _scandir(fd: int) -> Any:
+        try:
+            return os.scandir(fd)
+        except OSError as exc:
+            refusal = _out_of_descriptors(exc)
+            if refusal is not None:
+                raise refusal from None
+            raise
+
     # -- opening and identity -------------------------------------------------
 
     @classmethod
     def at(cls, path: Path, label: str) -> _Tree:
         """Open a directory the run trusts by location: the checkout root, or a git dir git named."""
         try:
-            fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_CLOEXEC", 0))
+            fd = _Tree._open(path, os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_CLOEXEC", 0))
         except OSError:
             raise _refusal(f"the source checkout's {label} could not be opened", _REMEDY_UNREADABLE) from None
         return cls(fd, path, label, {os.path.normpath(str(path)), os.path.realpath(path)})
@@ -456,7 +518,7 @@ class _Tree:
                 os.close(parent)
             raise _refusal(f"the source checkout's {label} moved while it was fingerprinted", _REMEDY_RACE)
         try:
-            fd = os.open(name, _DIR_FLAGS, dir_fd=parent)
+            fd = _Tree._open(name, _DIR_FLAGS, dir_fd=parent)
         except OSError:
             raise _refusal(f"the source checkout's {label} moved while it was fingerprinted", _REMEDY_RACE) from None
         finally:
@@ -503,13 +565,13 @@ class _Tree:
         compares the result with a descriptor reached by descending only from
         a held tree (rev 123 ruling 1d).
         """
-        fd = os.dup(self.fd)
+        fd = _Tree._dup(self.fd)
         try:
             for part in os.fsencode(target).split(b"/"):
                 if part in (b"", b"."):
                     continue
                 try:
-                    nxt = os.open(part, _PATH_FLAGS, dir_fd=fd)
+                    nxt = _Tree._open(part, _PATH_FLAGS, dir_fd=fd)
                 except OSError:
                     return None
                 os.close(fd)
@@ -530,10 +592,10 @@ class _Tree:
         symlink or a non-directory and the fd is ITS parent: nothing beyond it
         is reached. On ``missing`` the fd is None. The caller closes the fd.
         """
-        fd = os.dup(self.fd)
+        fd = _Tree._dup(self.fd)
         for depth, part in enumerate(parts[:-1]):
             try:
-                nxt = os.open(part, _PATH_FLAGS, dir_fd=fd)
+                nxt = _Tree._open(part, _PATH_FLAGS, dir_fd=fd)
             except FileNotFoundError:
                 os.close(fd)
                 return None, "missing", part, depth
@@ -599,7 +661,7 @@ class _Tree:
         bytes, or with ``digest`` all of it streamed as one framed FILE field.
         None when it vanished; a swap for anything else refuses."""
         try:
-            fd = os.open(name, _FILE_FLAGS, dir_fd=dir_fd)
+            fd = _Tree._open(name, _FILE_FLAGS, dir_fd=dir_fd)
         except FileNotFoundError:
             return None
         except OSError as exc:
@@ -676,7 +738,7 @@ class _Tree:
                     return None
                 raise self._unreadable(rel)
             try:
-                dir_fd = os.open(name, _DIR_FLAGS, dir_fd=parent)
+                dir_fd = _Tree._open(name, _DIR_FLAGS, dir_fd=parent)
             except OSError as exc:
                 if lenient and (isinstance(exc, FileNotFoundError) or exc.errno in (errno.ELOOP, errno.ENOTDIR)):
                     return None
@@ -684,11 +746,11 @@ class _Tree:
             finally:
                 os.close(parent)
         else:
-            dir_fd = os.dup(self.fd)
+            dir_fd = _Tree._dup(self.fd)
         try:
             rows: list[tuple[str, str]] = []
             try:
-                for entry in sorted(os.scandir(dir_fd), key=lambda e: e.name):
+                for entry in sorted(_Tree._scandir(dir_fd), key=lambda e: e.name):
                     if entry.is_symlink():
                         kind = "L"
                     elif entry.is_dir(follow_symlinks=False):

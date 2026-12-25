@@ -152,6 +152,7 @@ claude-run.py validate    --input PACKET
      | `non-canonical path` | git names a bound path with `.` or `..` components (`core.hooksPath = tools/../hooks`) | give it a canonical path |
      | `unreadable` | a directory or file the fingerprint must read cannot be read | make it readable, or add it to `.gitignore` |
      | `git` | git failed, did not answer within 120 s, or is older than 2.31 | run `git status` in the checkout to see why, replace any FIFO git reads, or upgrade git |
+     | `descriptors` | the fingerprint ran out of file descriptors (EMFILE or ENFILE) at any open; it holds 2 to 3 per initialized submodule (its directory, git dir and, when separate, common dir) for the whole call, with no cap | raise the open-file limit, or review from a checkout with fewer initialized submodules |
      | `dirty unknown` | the pre-launch dirty check meets a filter driver it cannot disable by name | rename the driver |
 
      The known refusals, each planted by a test with its one-line remedy:
