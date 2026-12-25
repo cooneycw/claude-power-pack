@@ -1714,11 +1714,11 @@
         420
       ],
       "candidate": [
-        "b7508e634a64b7577d8d0e674b3602b38f71e2cb638363afb5698800d33c147d",
+        "08ab1791c5238a5f915708eceb6265571ec110b9325d38a77482b9ea9f4d0ef7",
         420
       ],
-      "source_commit": "16fd218713737007bb90f7b0fd3306f86e51a99f",
-      "reason": "issue #2245: isolate lib.cicd.flow Python hops with -I and update flow helper docs"
+      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
+      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
     },
     "flow-auto/lib/agy_run.py": {
       "baseline": null,
@@ -1819,11 +1819,11 @@
         420
       ],
       "candidate": [
-        "ed38408666c7ea886bedb9b4ca2819b1a8f3c5227a8a0de7031caa01c5b7b0bd",
+        "c09d359b510492888919e0c2cb6d7d8d1c87958c6456dc19f69689a2a30dd696",
         420
       ],
-      "source_commit": "77519251d75e229893fa1ef8c6ce05b1f68330f7",
-      "reason": "issue #2245: isolate lib.cicd.flow Python hops with -I in flow-ci-status, flow-pr-watch, and gh-pr-merge"
+      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
+      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -1894,11 +1894,11 @@
         493
       ],
       "candidate": [
-        "48373810deacc8070a6f3be0a541eb9de5c6b8cd3c45d1cb2492c40bb1a310b3",
+        "75be0d20752acd48dc438f12ca9077d527f169b630a88330f0ad6cf82c181046",
         493
       ],
-      "source_commit": "77519251d75e229893fa1ef8c6ce05b1f68330f7",
-      "reason": "issue #2245: isolate lib.cicd.flow Python hops with -I in flow-ci-status, flow-pr-watch, and gh-pr-merge"
+      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
+      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
     },
     "flow-auto/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -1918,11 +1918,11 @@
         493
       ],
       "candidate": [
-        "00e82f5d500600a18dab5620bfbbeaee2054fa0bd5eca75f347e544b75db4707",
+        "0c397dc60cf464edbee3e8b1839fee31883f04ff55371297d9b6cb3a72289e52",
         493
       ],
-      "source_commit": "be35cf82243bed02659403c50f480401ad0f6e47",
-      "reason": "issue #2228: refresh codex-baseline for Pass 5 after shellcheck SC2317/SC2016 directives, line-262 cleanup, and origin/main merge"
+      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
+      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
     },
     "flow-auto/scripts/flow-plan-record.py": {
       "baseline": [
@@ -1984,11 +1984,11 @@
         493
       ],
       "candidate": [
-        "8e4c6b96b9ca651673354d49be99209d888584568c741de2cac55224e828c61f",
+        "a4f54a9a9bae8965acc527110e8c2666405306c005cdd54b1399f5796ea758d0",
         493
       ],
-      "source_commit": "77519251d75e229893fa1ef8c6ce05b1f68330f7",
-      "reason": "issue #2245: isolate lib.cicd.flow Python hops with -I in flow-ci-status, flow-pr-watch, and gh-pr-merge"
+      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
+      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
     },
     "flow-check/PROVENANCE.md": {
       "baseline": [
@@ -2113,11 +2113,11 @@
         420
       ],
       "candidate": [
-        "1791b1a2f461371cfb2529e2b41fd98619134a659ef6ea2e953022979abb6466",
+        "c8b5ca24e7ec1606d54cac1377f84f3fcc36195c8fe40a7aed37bee06b575e04",
         420
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
+      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
     },
     "flow-check/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2155,11 +2155,11 @@
         493
       ],
       "candidate": [
-        "00e82f5d500600a18dab5620bfbbeaee2054fa0bd5eca75f347e544b75db4707",
+        "0c397dc60cf464edbee3e8b1839fee31883f04ff55371297d9b6cb3a72289e52",
         493
       ],
-      "source_commit": "be35cf82243bed02659403c50f480401ad0f6e47",
-      "reason": "issue #2228: refresh codex-baseline for Pass 5 after shellcheck SC2317/SC2016 directives, line-262 cleanup, and origin/main merge"
+      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
+      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
     },
     "flow-check/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2695,11 +2695,11 @@
         420
       ],
       "candidate": [
-        "fde43a0764bdc0d1f6ff7f3d808d995987ca695408589183cbc3b8c115856632",
+        "ae4af14d31a096b7802050a9012a7f9d6f997cdf0af72023bb86b25937de9b16",
         420
       ],
-      "source_commit": "59a02875129203c1c735b8cdda7194e62d458516",
-      "reason": "#2208: the flow documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher gains --existing-env; checksum rows derive from the same Make build."
+      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
+      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -2749,11 +2749,11 @@
         493
       ],
       "candidate": [
-        "00e82f5d500600a18dab5620bfbbeaee2054fa0bd5eca75f347e544b75db4707",
+        "0c397dc60cf464edbee3e8b1839fee31883f04ff55371297d9b6cb3a72289e52",
         493
       ],
-      "source_commit": "be35cf82243bed02659403c50f480401ad0f6e47",
-      "reason": "issue #2228: refresh codex-baseline for Pass 5 after shellcheck SC2317/SC2016 directives, line-262 cleanup, and origin/main merge"
+      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
+      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
     },
     "flow-finish/scripts/gate-tmp.sh": {
       "baseline": null,
@@ -2899,11 +2899,11 @@
         420
       ],
       "candidate": [
-        "1cc518cbb13fc10bccd2ea52f3cfeb539bbe690ae7dce9c10ad641c5f315164f",
+        "19df6e63c0ffbc72d724d60d7c98e19f56984e6c01579bdb6f4daff32e82c384",
         420
       ],
-      "source_commit": "77519251d75e229893fa1ef8c6ce05b1f68330f7",
-      "reason": "issue #2245: isolate lib.cicd.flow Python hops with -I in flow-ci-status, flow-pr-watch, and gh-pr-merge"
+      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
+      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
     },
     "flow-merge/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -2941,11 +2941,11 @@
         493
       ],
       "candidate": [
-        "48373810deacc8070a6f3be0a541eb9de5c6b8cd3c45d1cb2492c40bb1a310b3",
+        "75be0d20752acd48dc438f12ca9077d527f169b630a88330f0ad6cf82c181046",
         493
       ],
-      "source_commit": "77519251d75e229893fa1ef8c6ce05b1f68330f7",
-      "reason": "issue #2245: isolate lib.cicd.flow Python hops with -I in flow-ci-status, flow-pr-watch, and gh-pr-merge"
+      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
+      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
     },
     "flow-merge/scripts/flow-finish-gate.sh": {
       "baseline": [
@@ -2953,11 +2953,11 @@
         493
       ],
       "candidate": [
-        "00e82f5d500600a18dab5620bfbbeaee2054fa0bd5eca75f347e544b75db4707",
+        "0c397dc60cf464edbee3e8b1839fee31883f04ff55371297d9b6cb3a72289e52",
         493
       ],
-      "source_commit": "be35cf82243bed02659403c50f480401ad0f6e47",
-      "reason": "issue #2228: refresh codex-baseline for Pass 5 after shellcheck SC2317/SC2016 directives, line-262 cleanup, and origin/main merge"
+      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
+      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
     },
     "flow-merge/scripts/flow-worktree-claim.sh": {
       "baseline": [
@@ -2995,11 +2995,11 @@
         493
       ],
       "candidate": [
-        "8e4c6b96b9ca651673354d49be99209d888584568c741de2cac55224e828c61f",
+        "a4f54a9a9bae8965acc527110e8c2666405306c005cdd54b1399f5796ea758d0",
         493
       ],
-      "source_commit": "77519251d75e229893fa1ef8c6ce05b1f68330f7",
-      "reason": "issue #2245: isolate lib.cicd.flow Python hops with -I in flow-ci-status, flow-pr-watch, and gh-pr-merge"
+      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
+      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
     },
     "flow-register/reference.md": {
       "baseline": [
@@ -3373,11 +3373,11 @@
         420
       ],
       "candidate": [
-        "d9fa5354be901101fd11334846920ae276f218d0d0362bd9cec2b9af00de8bff",
+        "773de2816e40ea3281e806ae0e928da918daefea4dc7775b4801d587e806d9d8",
         420
       ],
-      "source_commit": "77519251d75e229893fa1ef8c6ce05b1f68330f7",
-      "reason": "issue #2245: isolate lib.cicd.flow Python hops with -I in flow-ci-status, flow-pr-watch, and gh-pr-merge"
+      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
+      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
     },
     "flow-wave/scripts/flow-driver-capability.sh": {
       "baseline": [
@@ -3397,11 +3397,11 @@
         493
       ],
       "candidate": [
-        "39cc426ff47ea901d1912410e140b3c180f43969951594c09102ae2cd9ee0177",
+        "e8ca6f1d3892bf190e2d6c988351e1032434dd5644b9051e98d9f6ff4ae56265",
         493
       ],
-      "source_commit": "77519251d75e229893fa1ef8c6ce05b1f68330f7",
-      "reason": "issue #2245: isolate lib.cicd.flow Python hops with -I in flow-ci-status, flow-pr-watch, and gh-pr-merge"
+      "source_commit": "3abe427d45c1d6a479e721f7456a5695282ca554",
+      "reason": "issue #2245: -I -S Hop 1 isolation, flow-finish-gate colon CPP_DIR refusal, and helper docs"
     },
     "flow-wave/scripts/flow-wave-mailbox.sh": {
       "baseline": [
