@@ -206,24 +206,21 @@ SOURCE_FINGERPRINT_ROW_RE='^([0-9a-f]{64})  source_fingerprint\.py$'
 # Print the recorded digest of lib/source_fingerprint.py from MANIFEST, or a
 # reason on stderr and return 1 when the manifest breaks the loaders' grammar.
 # Status 0 when FILE holds a NUL byte (which bash `read` drops and the loaders
-# keep), 1 when it holds none, 2 when the check itself could not run: a missing
-# `tr` or `cmp` is "could not ask", never "holds a NUL" (native #2227 review).
+# keep), 1 when it holds none, 2 when the check itself could not run: a failing
+# `tr` or `wc` is "could not ask", never "holds a NUL" (native #2227 review).
 _has_nul() {
-    local rc=0
-    command -v tr >/dev/null 2>&1 && command -v cmp >/dev/null 2>&1 || return 2
-    tr -d '\000' < "$1" | cmp -s - "$1" || rc=$?
-    case "$rc" in
-        0) return 1 ;;
-        1) return 0 ;;
-        *) return 2 ;;
-    esac
+    local nuls
+    nuls="$(tr -cd '\000' < "$1" | wc -c; exit "${PIPESTATUS[0]}")" || return 2
+    nuls="${nuls//[[:space:]]/}"
+    [[ "$nuls" =~ ^[0-9]+$ ]] || return 2
+    [[ "$nuls" -gt 0 ]]
 }
 
 _source_fingerprint_recorded() {
     local manifest="$1" line rows=0 recorded="" nul=0
     _has_nul "$manifest" || nul=$?
     if [[ "$nul" -eq 2 ]]; then
-        echo "could not check lib/$SOURCE_FINGERPRINT_MANIFEST for NUL bytes (tr or cmp failed)" >&2
+        echo "could not check lib/$SOURCE_FINGERPRINT_MANIFEST for NUL bytes (tr or wc failed)" >&2
         return 6
     fi
     if [[ "$nul" -eq 0 ]]; then
@@ -250,7 +247,7 @@ _source_fingerprint_recorded() {
 # Verify the pair under LIB_DIR as the loaders will: both regular files (not
 # symlinks), the manifest in the loaders' grammar, and the module's digest equal
 # to its one row. Prints the reason and returns 1 on a failure, or 6 when the
-# check itself could not run (no digest, no tr/cmp): "could not ask" is
+# check itself could not run (no digest, no tr/wc): "could not ask" is
 # unverifiable, never tampered (the contract above).
 _source_fingerprint_pair_error() {
     local lib_dir="$1" recorded actual rc=0

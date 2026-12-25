@@ -1951,19 +1951,20 @@ def test_a_plugin_sources_shared_pair_failures_are_classified_by_kind(
 def test_a_shared_pair_the_installer_cannot_check_is_unverifiable_not_tampered(
     tmp_path: Path, plugin_source: Path, mode: str
 ):
-    """Native #2227 review: a failing `cmp` read as "holds a NUL byte", so tampered (exit 5).
+    """Native #2227 review: a failing `cmp` read as "holds a NUL byte", so tampered (exit 5); the
+    check now counts NULs with `tr`, so a failing `tr` stands in for the tool that cannot run.
     "Could not ask" is unverifiable-source (exit 6) on install and unverifiable on --check."""
-    if shutil.which("cmp") is None or shutil.which("tr") is None:
-        pytest.skip("cmp and tr are required to build the shim")
+    if shutil.which("tr") is None:
+        pytest.skip("tr is required to build the shim")
     home = tmp_path / "home"
     if mode == "check":
         assert _verdict(_run(home=home, source=plugin_source)) == "installed"  # precondition
     shims = tmp_path / "shims"
     shims.mkdir()
-    (shims / "cmp").write_text("#!/bin/sh\nexit 2\n")
-    (shims / "cmp").chmod(0o755)
+    (shims / "tr").write_text("#!/bin/sh\nexit 2\n")
+    (shims / "tr").chmod(0o755)
     env_path = f"{shims}{os.pathsep}{os.environ['PATH']}"
-    assert shutil.which("cmp", path=env_path) == str(shims / "cmp")  # precondition: the shim wins
+    assert shutil.which("tr", path=env_path) == str(shims / "tr")  # precondition: the shim wins
     env = os.environ.copy()
     env.update(FLOW_HELPERS_HOME=str(home), FLOW_HELPERS_SOURCE=str(plugin_source), PATH=env_path)
     env.pop("CLAUDE_PLUGIN_ROOT", None)
