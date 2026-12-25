@@ -2440,11 +2440,11 @@
         420
       ],
       "candidate": [
-        "841d692979a0dada05559f25565c6f9ea08db4f43f8157db1a4279f3604dbd69",
+        "e0d14f79b6e46e398a38e3d6416e5171d9191292f98fde26d7a89daf2afcd8cb",
         420
       ],
-      "source_commit": "2dcc07be671f45b2f40f4001689ceec9b4f6afa2",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), the installer's could-not-ask verdicts, and the recomputed manifests"
+      "source_commit": "a3a977d6a50578ebab9faee39196ee1c3edc4496",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-doctor/scripts/agy-run.py": {
       "baseline": null,
@@ -2497,11 +2497,11 @@
         493
       ],
       "candidate": [
-        "46573896d778282e59ed626f09b61109a16e4383cb5461232de80e6a7be52e71",
+        "11accf7b019cd593e7eb23952337b31a136938f90bb35fcab2d15d1408802924",
         493
       ],
-      "source_commit": "0896673cf8395df8f4af764b30011f1bc1593c38",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), the installer's could-not-ask verdicts, and the recomputed manifests"
+      "source_commit": "a3a977d6a50578ebab9faee39196ee1c3edc4496",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-doctor/scripts/flow-preflight.py": {
       "baseline": [
@@ -3244,11 +3244,11 @@
         420
       ],
       "candidate": [
-        "b734d888701274cb80704d3c469a72016050a0a2030306aee232cfb5b4e99e3a",
+        "217b49abc68c95b8acb716f3423c847046ee8a5e79c613ad067373102ae54941",
         420
       ],
-      "source_commit": "2dcc07be671f45b2f40f4001689ceec9b4f6afa2",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), the installer's could-not-ask verdicts, and the recomputed manifests"
+      "source_commit": "a3a977d6a50578ebab9faee39196ee1c3edc4496",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-repair/scripts/agy-run.py": {
       "baseline": null,
@@ -3310,11 +3310,11 @@
         493
       ],
       "candidate": [
-        "46573896d778282e59ed626f09b61109a16e4383cb5461232de80e6a7be52e71",
+        "11accf7b019cd593e7eb23952337b31a136938f90bb35fcab2d15d1408802924",
         493
       ],
-      "source_commit": "0896673cf8395df8f4af764b30011f1bc1593c38",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan), the installer's could-not-ask verdicts, and the recomputed manifests"
+      "source_commit": "a3a977d6a50578ebab9faee39196ee1c3edc4496",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after the agy design review (one reader, plain-or-refuse metadata, pre-scan, redirect-only git env strip), the installer's could-not-ask verdicts, and the recomputed manifests"
     },
     "flow-repair/scripts/flow-preflight.py": {
       "baseline": [
