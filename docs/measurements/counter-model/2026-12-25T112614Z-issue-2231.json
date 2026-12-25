@@ -1,0 +1,114 @@
+{
+  "branch": "issue-2231-v17-0-0-release",
+  "counts": {
+    "accepted": 9,
+    "deferred": 0,
+    "rejected": 2
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 0,
+      "edge-case": 0,
+      "plan-bookkeeping": 0,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 0,
+      "unstated": 0
+    },
+    "report_record": 19,
+    "scope": "selected_report"
+  },
+  "extra_passes_reason": "Pass 2 had 0 CRITICAL/HIGH; three MEDIUM wording corrections to public release notes were applied, so a third pass bound the receipt to the exact final patch (clean).",
+  "head": "f219d080be869ab72c3033cbbbcf3ead96858ede",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-fable-5-2",
+      "claude/claude-opus-5-5"
+    ],
+    "runtime": "claude",
+    "session_id": "c3c0a7f6-2ac3-40b5-92e5-ec7df2e109fe",
+    "sources": [
+      {
+        "bytes": 38495592,
+        "path": "-home-user-Projects/c3c0a7f6-2ac3-40b5-92e5-ec7df2e109fe.jsonl",
+        "sha256": "9df2b66684329bbdfcbaecd894bd15c165e5697e159819591b3adc88b71fe1e2"
+      }
+    ],
+    "transcript": "-home-user-Projects/c3c0a7f6-2ac3-40b5-92e5-ec7df2e109fe.jsonl"
+  },
+  "implementers": [
+    "claude/claude-fable-5-2",
+    "claude/claude-opus-5-5"
+  ],
+  "issue": "2231",
+  "local_credentials": "absent",
+  "network": "unverified",
+  "passes": 3,
+  "recorded_at": "2026-12-25T11:26:14Z",
+  "red_cases": {
+    "already_covered": 0,
+    "proposed": 0
+  },
+  "required_review_skip_reason": "codex sandbox unavailable on this host (measured scope=diff-only, network=unverified); the change is release notes and version metadata only. Pass 1 (72a0aa80): 1 HIGH + 6 MEDIUM, 6 fixed; pass 2 (bea7caa4): 0 HIGH + 4 MEDIUM, HIGH confirmed resolved, 3 fixed; pass 3 (f219d080, this receipt): clean. Rejected twice: plan-record reader inventory omits /cpp:update - verified its version regex reads 17.0.0 from CLAUDE.md, and the record is append-only.",
+  "reviewed_artifact": {
+    "base_sha": "00b819a256f1b000be94e06734154b42d1fc0dd7",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "00b819a256f1b000be94e06734154b42d1fc0dd7",
+    "method": "captured-patch",
+    "patch_sha256": "a4ac1882e9f4f5189d1026feb54b350af1de77f1d8c1b4aa5666dd65ba29bf93",
+    "report_record": 19,
+    "review_delta": false,
+    "target_head": "f219d080be869ab72c3033cbbbcf3ead96858ede",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "c8b2966fa574a453ddf433ac53e7381fbcd12db020274daf5852deda58d82e2d",
+        "head": "f219d080be869ab72c3033cbbbcf3ead96858ede",
+        "paths": 6815,
+        "tree": "5aa9c950a0aee68b6221a42ba5762dbb8a0b7e92"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "c8b2966fa574a453ddf433ac53e7381fbcd12db020274daf5852deda58d82e2d",
+        "head": "f219d080be869ab72c3033cbbbcf3ead96858ede",
+        "paths": 6815,
+        "tree": "5aa9c950a0aee68b6221a42ba5762dbb8a0b7e92"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "c9f325f6ae8beed2906bb0e4d31473ce07c64aeb2da8da5d93d799be8b53cc75",
+        "network": "unverified",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "diff-only"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.gR7rPm",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/25/rollout-2026-12-25T06-25-48-01a2acf3-307c-73d0-8793-2a7e3093416d.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 520,
+        "path": "codex-review-stream.gR7rPm",
+        "sha256": "c9f325f6ae8beed2906bb0e4d31473ce07c64aeb2da8da5d93d799be8b53cc75"
+      },
+      {
+        "bytes": 190947,
+        "path": "2026/12/25/rollout-2026-12-25T06-25-48-01a2acf3-307c-73d0-8793-2a7e3093416d.jsonl",
+        "sha256": "50af46fa1f5b8377ee8a34fb1fab581126bb1da40207b19ee43c5b80eaf56b5f"
+      }
+    ],
+    "thread_id": "01a2acf3-307c-73d0-8793-2a7e3093416d"
+  },
+  "schema": 5,
+  "scope": "diff-only",
+  "status": "ran"
+}
