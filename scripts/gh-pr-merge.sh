@@ -1356,7 +1356,7 @@ if [[ -n "${GH_PR_MERGE_HOST_PREFLIGHT:-}" ]]; then
     _host_report=$("$GH_PR_MERGE_HOST_PREFLIGHT" "$_host_path")
     _host_rc=$?
 else
-    _host_report=$(python3 -I - "${BASH_SOURCE[0]}" "$_host_path" <<'PYCODE'
+    _host_report=$(python3 -I -S - "${BASH_SOURCE[0]}" "$_host_path" <<'PYCODE'
 import os, sys
 from pathlib import Path
 script = Path(sys.argv[1]).resolve()
@@ -1368,7 +1368,7 @@ candidates = [*script.parents,
 for root in candidates:
     if (root / "lib/cicd/flow.py").is_file():
         runtime = root / ".venv/bin/python"
-        if runtime.is_file() and Path(sys.prefix).resolve() != (root / ".venv").resolve():
+        if runtime.is_file():
             code = "import sys; sys.path.insert(0, sys.argv[1]); from lib.cicd.flow import host_preflight_main; raise SystemExit(host_preflight_main(sys.argv[3]))"
             os.execv(str(runtime), [str(runtime), "-I", "-c", code, str(root), str(script), *sys.argv[2:]])
         sys.path.insert(0, str(root))

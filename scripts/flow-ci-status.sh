@@ -248,7 +248,7 @@ if [[ "${CPP_FLOW_CI_WORKER:-}" != "1" && "$*" != "--help" && "$*" != "-h" ]]; t
         echo "FLOW_CI_STATUS: unknown"
         exit 2
     fi
-    exec python3 -I - "$0" "${_ci_original_args[@]}" <<'PYCODE'
+    exec python3 -I -S - "$0" "${_ci_original_args[@]}" <<'PYCODE'
 import os, sys
 from pathlib import Path
 script = Path(sys.argv[1]).resolve()
@@ -260,7 +260,7 @@ candidates = [*script.parents,
 for root in candidates:
     if (root / "lib/cicd/flow.py").is_file():
         runtime = root / ".venv/bin/python"
-        if runtime.is_file() and Path(sys.prefix).resolve() != (root / ".venv").resolve():
+        if runtime.is_file():
             code = "import sys; sys.path.insert(0, sys.argv[1]); from lib.cicd.flow import status_entry; raise SystemExit(status_entry(sys.argv[2], sys.argv[3:]))"
             os.execv(str(runtime), [str(runtime), "-I", "-c", code, str(root), str(script), *sys.argv[2:]])
         sys.path.insert(0, str(root))

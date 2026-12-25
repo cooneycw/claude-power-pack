@@ -3,28 +3,41 @@
 Three flow shell helpers (`scripts/flow-ci-status.sh`, `scripts/flow-pr-watch.sh`,
 and `scripts/gh-pr-merge.sh`) dispatch from the caller's working directory into
 CPP's `lib.cicd.flow` via two Python interpreter hops:
-  1. Hop 1: `python3 -I - ... <<'PYCODE'` resolves the CPP root and checks for
-     `root/.venv/bin/python`.
+  1. Hop 1: `python3 -I -S - ... <<'PYCODE'` resolves the CPP root with both
+     isolated mode (`-I`) and site initialization disabled (`-S`) so a consumer
+     virtual environment first on `PATH` cannot execute editable `.pth` files or
+     `sitecustomize.py` before CPP dispatch.
   2. Hop 2: `os.execv(str(runtime), [str(runtime), "-I", "-c", code, str(root), ...])`
-     re-execs CPP's `.venv` Python when the ambient interpreter differs.
+     re-execs CPP's `.venv/bin/python` with `-I` (and without `-S`, so CPP's own
+     `.venv/lib/python*/site-packages` loads PyYAML cleanly). On a no-`.venv`
+     fallback, `-I -S` stays active (no site-packages loaded from ambient or
+     consumer interpreters; canonical JSON-subset `.claude/cicd.yml` works via
+     stdlib alone).
 
-Why `-I` on both hops (rather than `-P` plus pinned `PYTHONPATH`):
-  - `-I` (isolated mode) has existed since Python 3.4, whereas `-P` requires
-    Python 3.11+. Using `-I` works on hosts whose ambient `python3` lacks `-P`
-    so Hop 1 can locate CPP's `.venv/bin/python` (and stays isolated on any
-    no-venv fallback).
-  - `-I` mechanically omits CWD/script-dir from `sys.path`, omits user
-    site-packages (`-s`), and ignores all `PYTHON*` environment variables (`-E`:
-    `PYTHONPATH`, `PYTHONSTARTUP`, `PYTHONUSERBASE`, `PYTHONHOME`) while still
-    loading CPP's `.venv/lib/python*/site-packages` via `pyvenv.cfg`.
+Why `-I -S` on Hop 1 and `-I` on Hop 2 (rather than `-P` plus pinned `PYTHONPATH`):
+  - `-I` (Python 3.4+) and `-S` (all Python 3) work on hosts whose ambient
+    `python3` lacks Python 3.11's `-P`, so Hop 1 can locate CPP's `.venv/bin/python`
+    and stays isolated on any no-`.venv` fallback.
+  - `-I` omits CWD/script-dir from `sys.path`, omits user site-packages (`-s`),
+    and ignores all `PYTHON*` environment variables (`-E`: `PYTHONPATH`,
+    `PYTHONSTARTUP`, `PYTHONUSERBASE`, `PYTHONHOME`). Note that `PYTHONSTARTUP`
+    is interactive-only and is included defensively alongside active controls.
+  - `-S` on Hop 1 additionally blocks `site.py` (`.pth` execution and
+    `sitecustomize.py`) when the ambient `python3` comes from a consumer venv.
+
+Also covers defense-in-depth refusal in `scripts/flow-finish-gate.sh` when
+`CPP_DIR` contains a colon (`:`), plus a unit measurement of the Python `-P`
+trailing-colon `PYTHONPATH` hazard itself.
 
 What the repo-wide `scripts/` scan covers and what it does NOT cover:
   - Covered: every non-`.py` file under `scripts/` (recursively) that invokes
-    Python via `-`, `-c`, or `-m` (including inline heredoc bodies and nested
-    second-hop `os.execv` invocations inside heredocs) and imports `lib.` without
-    isolation (`-I`, `-P` with pinned `PYTHONPATH` + env scrub, or `cd` into the
-    resolved CPP root first). Any stale entry in `KNOWN_OUT_OF_LANE_EXEMPTIONS`
-    that is already isolated fails the test.
+    Python via `-`, `-c` (single- or multi-line), or `-m` (including executable
+    `$(...)` command substitutions, heredocs inside `$(...)`, and nested
+    second-hop `os.execv*` calls parsed with `ast`) and imports `lib.` without
+    isolation (`-I`, `-P` paired with `-E` or a same-invocation colon-guarded
+    pinned `PYTHONPATH`, or `cd` into the CPP root with pinned `PYTHONPATH`).
+    Exemptions are keyed by `(rel_path, normalized_signature)` so additional
+    unsafe launches in an exempt file fail immediately and stale exemptions fail.
   - NOT covered: dynamically assembled Python command lines constructed from
     shell variables at runtime, direct script-file invocations
     (`python3 path/to/script.py`, which put the script's own directory rather
@@ -34,6 +47,7 @@ What the repo-wide `scripts/` scan covers and what it does NOT cover:
 
 from __future__ import annotations
 
+import ast
 import os
 import re
 import shutil
@@ -56,74 +70,98 @@ ROOT = Path(__file__).resolve().parents[1]
 FLOW_CI_STATUS = ROOT / "scripts" / "flow-ci-status.sh"
 FLOW_PR_WATCH = ROOT / "scripts" / "flow-pr-watch.sh"
 GH_PR_MERGE = ROOT / "scripts" / "gh-pr-merge.sh"
+FLOW_FINISH_GATE = ROOT / "scripts" / "flow-finish-gate.sh"
 
 requires_bash = pytest.mark.skipif(shutil.which("bash") is None, reason="requires bash")
 requires_git = pytest.mark.skipif(shutil.which("git") is None, reason="requires git")
 
-#: Pre-existing out-of-lane scripts under `scripts/` that import `lib.*` without
-#: isolation. `#2245` is fenced out of `scripts/cpp-memory` (converted by `#2223`);
-#: whichever PR merges second removes this entry (an exemption for an already-fixed
-#: script fails `test_repo_scripts_have_no_unisolated_lib_imports`).
-KNOWN_OUT_OF_LANE_EXEMPTIONS: frozenset[str] = frozenset({
-    "scripts/cpp-memory",
+#: Pre-existing out-of-lane `(rel_path, normalized_signature)` exemptions under
+#: `scripts/`. `#2245` is fenced out of `scripts/cpp-memory` (fixed by `#2223`);
+#: whichever PR merges second removes this entry. Any extra unsafe launch in
+#: `scripts/cpp-memory` fails immediately, and fixing the original signature
+#: fails the stale-exemption assertion.
+KNOWN_OUT_OF_LANE_EXEMPTIONS: frozenset[tuple[str, str]] = frozenset({
+    ("scripts/cpp-memory", "python -m lib.cpp_memory"),
 })
 
 _NON_CODE_SUFFIXES = frozenset({".py", ".json", ".md", ".txt", ".yml", ".yaml", ".toml", ".sha256"})
 
 _PY_TOKEN = (
-    r"""(?:(?:"?\$[A-Za-z_][A-Za-z0-9_]*PYTHON[A-Za-z0-9_]*"?"""
-    r"""|"?\$\{[A-Za-z_][A-Za-z0-9_]*PYTHON[A-Za-z0-9_]*\}"?"""
+    r"""(?:(?:"?(?:\$\{[A-Za-z_][A-Za-z0-9_]*PYTHON[A-Za-z0-9_]*\}"?"""
+    r"""|\$[A-Za-z_][A-Za-z0-9_]*PYTHON[A-Za-z0-9_]*"?)"""
     r"""|"?\$py"?|"?\$\{py\}"?"""
     r"""|(?<![\w.-])python(?:[0-9]+(?:\.[0-9]+)*)?))"""
 )
 _PY_INVOCATION_RE = re.compile(
-    rf"""(?P<prefix>[^\n]*?)(?P<py>{_PY_TOKEN})(?P<args>(?:\s+(?:-[A-Za-z]+|-(?:[XW])\s+\S+))*)\s+(?P<mode>-(?:[A-Za-z]*[cm]\b|\s|$))"""
+    rf"""(?P<prefix>[^\n]*?)(?P<py>{_PY_TOKEN})"""
+    r"""(?P<args>(?:\s+(?:-[A-Za-z]+|-(?:[XW])\s+\S+))*)\s+(?P<mode>-(?:[A-Za-z]*[cm]\b|\s|$))"""
 )
 _LIB_IMPORT_RE = re.compile(
-    r"""(?:\bfrom\s+lib(?:\.[A-Za-z_][A-Za-z0-9_]*)*\s+import\b|\bimport\s+(?:[\w.]+\s*,\s*)*lib(?:\.[A-Za-z_][A-Za-z0-9_]*)*\b)"""
+    r"""(?:\bfrom\s+lib(?:\.[A-Za-z_][A-Za-z0-9_]*)*\s+import\b"""
+    r"""|\bimport\s+(?:[\w.]+\s*,\s*)*lib(?:\.[A-Za-z_][A-Za-z0-9_]*)*\b)"""
 )
 _HEREDOC_DELIM_RE = re.compile(
     r"""^\s*(?:'([A-Za-z_][A-Za-z0-9_]*)'|"([A-Za-z_][A-Za-z0-9_]*)"|([A-Za-z_][A-Za-z0-9_]*))"""
 )
-_EXECV_LIB_RE = re.compile(r"""os\.execv(?:e|p|pe)?\s*\((?P<body>.+)\)""")
+_PINNED_PYTHONPATH_RE = re.compile(
+    r"""\bPYTHONPATH\s*=\s*["']?(?:\$\{?(?P<var>CPP_DIR|cppl_root|REPO_ROOT|root)\}?)["']?(?:\s|$|["'])"""
+)
+_CD_CPP_ROOT_RE = re.compile(
+    r"""\bcd\s+(?:--\s+)?["']?\$\{?(?P<var>root|CPP_DIR|REPO_ROOT|cppl_root)\}?["']?\s*&&"""
+)
+_NON_PYTHON_EXEC_NAMES = frozenset({"sh", "bash", "dash", "zsh", "env", "/bin/sh", "/bin/bash", "/usr/bin/env"})
 
 
 def _find_unquoted_heredoc_delim(line: str) -> str | None:
-    """Find a shell `<<DELIM` / `<<-'DELIM'` outside single/double quotes (ignoring `<<<`)."""
+    """Find a shell `<<DELIM` / `<<-'DELIM'` outside quotes, descending into `$(...)`."""
+    # Track a stack of quote contexts: ('"', paren_depth) or ('$(', paren_depth)
     in_single = False
-    in_double = False
+    dq_stack: list[str] = []  # '"' for double-quote, '$(' for command substitution
     i = 0
     n = len(line)
     while i < n:
         ch = line[i]
+        top = dq_stack[-1] if dq_stack else None
         if in_single:
             if ch == "'":
                 in_single = False
             i += 1
             continue
-        if in_double:
+        if top == '"':
             if ch == "\\" and i + 1 < n:
                 i += 2
                 continue
+            if ch == "$" and i + 1 < n and line[i + 1] == "(":
+                dq_stack.append("$(")
+                i += 2
+                continue
             if ch == '"':
-                in_double = False
+                dq_stack.pop()
             i += 1
             continue
+        # Outside quotes (top is None or '$(')
         if ch == "\\" and i + 1 < n:
             i += 2
             continue
-        if ch == "#":
+        if ch == "#" and top is None:
             break
         if ch == "'":
             in_single = True
             i += 1
             continue
         if ch == '"':
-            in_double = True
+            dq_stack.append('"')
+            i += 1
+            continue
+        if ch == "$" and i + 1 < n and line[i + 1] == "(":
+            dq_stack.append("$(")
+            i += 2
+            continue
+        if ch == ")" and top == "$(":
+            dq_stack.pop()
             i += 1
             continue
         if ch == "<" and i + 1 < n and line[i + 1] == "<":
-            # Reject here-string `<<<` (and any run of 3+ `<`).
             if (i > 0 and line[i - 1] == "<") or (i + 2 < n and line[i + 2] == "<"):
                 while i < n and line[i] == "<":
                     i += 1
@@ -138,13 +176,18 @@ def _find_unquoted_heredoc_delim(line: str) -> str | None:
             continue
         i += 1
     return None
-_PINNED_PYTHONPATH_RE = re.compile(
-    r"""\bPYTHONPATH\s*=\s*["']?(?:\$\{?(?:CPP_DIR|cppl_root|REPO_ROOT|root)\}?)["']?(?:\s|$|["'])"""
-)
-_UNPINNED_EXPORT_PYTHONPATH_RE = re.compile(
-    r"""^\s*export\s+PYTHONPATH\s*=.*(?:\$\{?PYTHONPATH\b|\$PWD\b)"""
-)
-_CD_CPP_ROOT_RE = re.compile(r"""\bcd\s+(?:--\s+)?["']?\$\{?(?:root|CPP_DIR|REPO_ROOT|cppl_root)\}?["']?\s*&&""")
+
+
+def _script_guards_var_against_colon(text: str, var: str) -> bool:
+    """Return True if `text` checks `var` for `:` via `case` or `[[ ... == *:* ]]`."""
+    case_re = re.compile(
+        rf"""\bcase\s+["']?\$\{{?{re.escape(var)}\}}?["']?\s+in\b.*?\*:\*\)""",
+        re.DOTALL,
+    )
+    cond_re = re.compile(
+        rf"""\[\[\s+["']?\$\{{?{re.escape(var)}\}}?["']?\s*==\s*["']?\*:\*["']?\s*\]\]"""
+    )
+    return bool(case_re.search(text) or cond_re.search(text))
 
 
 def _has_flag(arg_text: str, flag: str) -> bool:
@@ -154,29 +197,60 @@ def _has_flag(arg_text: str, flag: str) -> bool:
     return False
 
 
+def _prev_line_array_pin(prev_line: str) -> re.Match[str] | None:
+    """Match a preceding bash array element like `\"PYTHONPATH=$CPP_DIR\"`, never comments."""
+    stripped = prev_line.strip()
+    if not stripped or stripped.startswith("#"):
+        return None
+    if not (stripped.startswith('"PYTHONPATH=') or stripped.startswith("PYTHONPATH=")):
+        return None
+    return _PINNED_PYTHONPATH_RE.search(stripped)
+
+
+def _invocation_prefix_slice(prefix: str) -> str:
+    """Return only the current shell command segment of `prefix` (after `;`, `&&`, `||`, `|`, `$(`)."""
+    # Keep `cd "$root" &&` intact while stripping unrelated earlier commands on the same line.
+    parts = re.split(r"(?:;|\|\||\||`|\$\()", prefix)
+    return parts[-1]
+
+
 def _is_isolated_invocation(
     prefix: str,
     args: str,
     line: str,
     prev_line: str = "",
     *,
-    file_exports_unpinned_pythonpath: bool = False,
+    script_text: str = "",
 ) -> bool:
     """Return True if a shell Python invocation isolates imports from consumer CWD."""
     if _has_flag(args, "I"):
         return True
+    cmd_prefix = _invocation_prefix_slice(prefix)
     if _has_flag(args, "P"):
         if _has_flag(args, "E"):
             return True
-        if file_exports_unpinned_pythonpath:
-            return False
-        has_pinned_pp = bool(
-            _PINNED_PYTHONPATH_RE.search(prefix) or _PINNED_PYTHONPATH_RE.search(prev_line)
-        )
-        if has_pinned_pp and ":$PYTHONPATH" not in line and ":${PYTHONPATH" not in line and "$PWD" not in prefix:
+        pp_match = _PINNED_PYTHONPATH_RE.search(cmd_prefix) or _prev_line_array_pin(prev_line)
+        if (
+            pp_match
+            and ":$PYTHONPATH" not in cmd_prefix
+            and ":${PYTHONPATH" not in cmd_prefix
+            and "$PWD" not in cmd_prefix
+            and _script_guards_var_against_colon(script_text, pp_match.group("var"))
+        ):
             return True
-    if _CD_CPP_ROOT_RE.search(prefix):
-        return True
+    cd_match = _CD_CPP_ROOT_RE.search(cmd_prefix)
+    if cd_match:
+        # Require `cd "$root" &&` to ALSO pin PYTHONPATH to that root (or ignore env with -E).
+        if _has_flag(args, "E"):
+            return True
+        pp_match = _PINNED_PYTHONPATH_RE.search(cmd_prefix)
+        if (
+            pp_match
+            and ":$PYTHONPATH" not in cmd_prefix
+            and ":${PYTHONPATH" not in cmd_prefix
+            and "$PWD" not in cmd_prefix
+        ):
+            return True
     return False
 
 
@@ -187,7 +261,6 @@ def _collect_multiline_c_body(logical: list[tuple[int, str]], start_idx: int, ta
         return tail
     quote = s[0]
     buf = s[1:]
-    # Check if the quote closes on the same line (ignoring escaped quotes in double-quoted strings).
     pos = 0
     while pos < len(buf):
         ch = buf[pos]
@@ -197,7 +270,6 @@ def _collect_multiline_c_body(logical: list[tuple[int, str]], start_idx: int, ta
         if ch == quote:
             return buf[:pos]
         pos += 1
-    # Unclosed on this line: collect continuation lines until the closing quote.
     parts = [buf]
     cur = start_idx + 1
     while cur < len(logical):
@@ -233,15 +305,125 @@ def _join_shell_continuations(text: str) -> list[tuple[int, str]]:
     return result
 
 
-def scan_script_for_unisolated_lib_imports(path: Path, rel_label: str | None = None) -> list[str]:
-    """Scan one non-Python script for unisolated `-`, `-c`, or `-m` imports of `lib.`."""
+def _ast_const_str(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    return None
+
+
+def _scan_heredoc_execv_with_ast(
+    heredoc_lines: list[tuple[int, str]],
+    label: str,
+) -> list[tuple[str, str]]:
+    """Parse Python heredoc with `ast` to detect unisolated second-hop `os.execv*` lib.* imports."""
+    if not heredoc_lines:
+        return []
+    heredoc_body = "\n".join(h for _, h in heredoc_lines)
+    try:
+        tree = ast.parse(heredoc_body)
+    except SyntaxError:
+        return []
+
+    # Collect string-literal variable assignments so `code = "...from lib.x..."` is resolved.
+    assigned_strings: dict[str, list[str]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            val = _ast_const_str(node.value)
+            if val is not None:
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        assigned_strings.setdefault(target.id, []).append(val)
+
+    hits: list[tuple[str, str]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if not (
+            isinstance(func, ast.Attribute)
+            and isinstance(func.value, ast.Name)
+            and func.value.id == "os"
+            and func.attr in {"execv", "execve", "execvp", "execvpe"}
+        ):
+            continue
+        if len(node.args) < 2:
+            continue
+        exe_lit = _ast_const_str(node.args[0])
+        if exe_lit is not None and Path(exe_lit).name in _NON_PYTHON_EXEC_NAMES:
+            continue
+        argv_node = node.args[1]
+        if not isinstance(argv_node, (ast.List, ast.Tuple)) or len(argv_node.elts) < 2:
+            continue
+        argv0 = _ast_const_str(argv_node.elts[0])
+        if argv0 is not None and Path(argv0).name in _NON_PYTHON_EXEC_NAMES:
+            continue
+
+        # Walk argv[1:] up to the execution mode (`-c`, `-m`, `-`). Flags AFTER mode are program args.
+        pre_mode_flags: list[str] = []
+        mode_flag: str | None = None
+        mode_arg_node: ast.AST | None = None
+        for idx, elt in enumerate(argv_node.elts[1:], start=1):
+            lit = _ast_const_str(elt)
+            if lit is None:
+                break
+            if lit in {"-c", "-m", "-"} or (
+                lit.startswith("-") and not lit.startswith("--") and any(c in lit[1:] for c in ("c", "m"))
+            ):
+                mode_flag = lit
+                if idx + 1 < len(argv_node.elts):
+                    mode_arg_node = argv_node.elts[idx + 1]
+                break
+            if lit.startswith("-") and not lit.startswith("--"):
+                pre_mode_flags.append(lit)
+            else:
+                break
+
+        if mode_flag is None:
+            continue
+
+        # Determine whether this execv call actually imports `lib.`.
+        imports_lib = False
+        arg_texts: list[str] = []
+        if mode_arg_node is not None:
+            lit_arg = _ast_const_str(mode_arg_node)
+            if lit_arg is not None:
+                arg_texts.append(lit_arg)
+            elif isinstance(mode_arg_node, ast.Name):
+                arg_texts.extend(assigned_strings.get(mode_arg_node.id, []))
+
+        if "m" in mode_flag:
+            imports_lib = any(t.startswith("lib.") for t in arg_texts)
+        elif "c" in mode_flag:
+            imports_lib = any(_LIB_IMPORT_RE.search(t) for t in arg_texts)
+
+        if not imports_lib:
+            continue
+
+        flag_chars = "".join(f[1:] for f in pre_mode_flags) + (
+            mode_flag[1:].split("c")[0].split("m")[0] if mode_flag.startswith("-") else ""
+        )
+        has_i = "I" in flag_chars
+        has_e_and_p = "E" in flag_chars and "P" in flag_chars
+        if not (has_i or has_e_and_p):
+            lineno_idx = min(max(node.lineno - 1, 0), len(heredoc_lines) - 1)
+            real_line_no = heredoc_lines[lineno_idx][0]
+            sig = f"os.{func.attr} {mode_flag} lib.*"
+            hits.append((sig, f"{label}:{real_line_no}: unisolated second-hop {sig}"))
+
+    return hits
+
+
+def scan_script_for_unisolated_lib_imports(
+    path: Path, rel_label: str | None = None
+) -> list[tuple[str, str]]:
+    """Scan one non-Python script for unisolated `-`, `-c`, or `-m` imports of `lib.`.
+
+    Returns `(normalized_signature, human_message)` tuples.
+    """
     label = rel_label or str(path)
     text = path.read_text(encoding="utf-8", errors="replace")
-    findings: list[str] = []
+    findings: list[tuple[str, str]] = []
     logical = _join_shell_continuations(text)
-    file_exports_unpinned_pythonpath = any(
-        _UNPINNED_EXPORT_PYTHONPATH_RE.search(ln) for _, ln in logical
-    )
 
     idx = 0
     while idx < len(logical):
@@ -252,9 +434,6 @@ def scan_script_for_unisolated_lib_imports(path: Path, rel_label: str | None = N
             idx += 1
             continue
 
-        # Collect any heredoc body attached to this line. Only match `<<`/`<<-`
-        # outside quotes (ignoring `<<<` here-strings), and if no closing
-        # delimiter line is found, fall back to normal line-by-line scanning.
         delim = _find_unquoted_heredoc_delim(line)
         heredoc_lines: list[tuple[int, str]] = []
         next_idx = idx + 1
@@ -274,14 +453,14 @@ def scan_script_for_unisolated_lib_imports(path: Path, rel_label: str | None = N
                 next_idx = scan_idx
         heredoc_body = "\n".join(h for _, h in heredoc_lines)
 
-        # Ignore plain echo/printf diagnostic lines that only mention `python -m lib.*`.
-        if re.match(r"^(?:echo|printf)\b", stripped):
+        # Ignore plain diagnostic echo/printf lines ONLY when they have no executable
+        # command substitution (`$(...)` or backticks).
+        if re.match(r"^(?:echo|printf)\b", stripped) and "$(" not in line and "`" not in line:
             idx = next_idx
             continue
 
         for m in _PY_INVOCATION_RE.finditer(line):
             prefix = m.group("prefix")
-            # Skip matches inside prose comments after an unquoted `#`.
             if "#" in prefix and not prefix.rstrip().endswith("$"):
                 continue
             args = m.group("args")
@@ -289,41 +468,33 @@ def scan_script_for_unisolated_lib_imports(path: Path, rel_label: str | None = N
             tail = line[m.end():]
 
             imports_lib = False
+            sig = f"python {mode} lib.*"
             if mode.endswith("m"):
-                if re.match(r"""^\s*["']?lib\.""", tail):
+                mod_m = re.match(r"""^\s*["']?(lib(?:\.[A-Za-z_][A-Za-z0-9_]*)*)""", tail)
+                if mod_m:
                     imports_lib = True
+                    sig = f"python -m {mod_m.group(1)}"
             elif mode.endswith("c"):
                 c_body = _collect_multiline_c_body(logical, idx, tail)
                 if _LIB_IMPORT_RE.search(c_body):
                     imports_lib = True
+                    sig = "python -c lib.*"
             elif mode == "-":
                 if _LIB_IMPORT_RE.search(heredoc_body):
                     imports_lib = True
+                    sig = "python - lib.*"
 
             if imports_lib and not _is_isolated_invocation(
                 prefix,
                 args,
                 line,
                 prev_line,
-                file_exports_unpinned_pythonpath=file_exports_unpinned_pythonpath,
+                script_text=text,
             ):
-                findings.append(f"{label}:{line_no}: unisolated python {mode} importing lib.*")
+                findings.append((sig, f"{label}:{line_no}: unisolated {sig}"))
 
-        # Also check nested second-hop `os.execv*(..., ["-c", code, ...])` inside heredocs
-        # whenever the heredoc itself imports `lib.`. Require `-I` (or `-E` + `-P`) since
-        # bare `-P` still inherits caller `PYTHONPATH`.
-        if heredoc_body and _LIB_IMPORT_RE.search(heredoc_body):
-            for h_no, h_line in heredoc_lines:
-                for em in _EXECV_LIB_RE.finditer(h_line):
-                    body = em.group("body")
-                    has_c_or_m = bool(re.search(r"""['"]-[A-Za-z]*[cm]['"]""", body))
-                    has_i = bool(re.search(r"""['"]-[A-Za-z]*I['"]""", body))
-                    has_e_and_p = bool(
-                        re.search(r"""['"]-[A-Za-z]*E['"]""", body)
-                        and re.search(r"""['"]-[A-Za-z]*P['"]""", body)
-                    )
-                    if has_c_or_m and not (has_i or has_e_and_p):
-                        findings.append(f"{label}:{h_no}: unisolated second-hop os.execv importing lib.*")
+        if heredoc_lines:
+            findings.extend(_scan_heredoc_execv_with_ast(heredoc_lines, label))
 
         idx = next_idx
 
@@ -331,21 +502,58 @@ def scan_script_for_unisolated_lib_imports(path: Path, rel_label: str | None = N
 
 
 def _evaluate_repo_scan(
-    violations_by_script: dict[str, list[str]],
-    exemptions: frozenset[str],
-) -> tuple[dict[str, list[str]], frozenset[str]]:
-    """Split scan violations into unexpected hits and stale exemptions."""
-    unexpected = {
-        rel: hits
-        for rel, hits in violations_by_script.items()
-        if rel not in exemptions
-    }
-    stale = exemptions - set(violations_by_script)
+    violations_by_script: dict[str, list[tuple[str, str]]],
+    exemptions: frozenset[tuple[str, str]],
+) -> tuple[list[str], frozenset[tuple[str, str]]]:
+    """Split scan hits into unexpected violation messages and stale `(script, sig)` exemptions."""
+    unexpected: list[str] = []
+    matched: set[tuple[str, str]] = set()
+    for rel, hits in sorted(violations_by_script.items()):
+        for sig, msg in hits:
+            key = (rel, sig)
+            if key in exemptions:
+                matched.add(key)
+            else:
+                unexpected.append(msg)
+    stale = exemptions - matched
     return unexpected, stale
 
 
-def _plant_consumer_decoy(consumer: Path) -> tuple[dict[str, Path], dict[str, str]]:
-    """Plant a regular `lib/` package, `.pth`, `sitecustomize.py`, and hostile PYTHON* env."""
+def _derive_user_site(python_exe: str, user_base: Path) -> Path:
+    """Query `python_exe` for the exact user site-packages directory under `user_base`."""
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith("PYTHON")
+    }
+    env["PYTHONUSERBASE"] = str(user_base)
+    res = subprocess.run(
+        [python_exe, "-c", "import site; print(site.getusersitepackages())"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return Path(res.stdout.strip())
+
+
+def _base_system_python() -> str:
+    """Return a non-venv Python 3 executable (where user site-packages is enabled)."""
+    for candidate in (
+        Path(sys.base_prefix) / "bin" / "python3",
+        Path("/usr/bin/python3"),
+    ):
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return shutil.which("python3") or sys.executable
+
+
+def _plant_consumer_decoy(
+    consumer: Path,
+    *,
+    python_exe: str | None = None,
+) -> tuple[dict[str, Path], dict[str, str]]:
+    """Plant a regular `lib/` package, `sitecustomize.py`, derived user-site `.pth`, and hostile PYTHON* env."""
     (consumer / "lib" / "cicd").mkdir(parents=True, exist_ok=True)
     (consumer / "lib" / "__init__.py").write_text("", encoding="utf-8")
     (consumer / "lib" / "cicd" / "__init__.py").write_text("", encoding="utf-8")
@@ -353,7 +561,6 @@ def _plant_consumer_decoy(consumer: Path) -> tuple[dict[str, Path], dict[str, st
     markers = {
         "flow": consumer / "decoy_flow_ran.txt",
         "sitecustomize": consumer / "decoy_sitecustomize_ran.txt",
-        "pth": consumer / "decoy_pth_ran.txt",
         "user_pth": consumer / "decoy_user_pth_ran.txt",
         "startup": consumer / "decoy_startup_ran.txt",
     }
@@ -369,85 +576,251 @@ def _plant_consumer_decoy(consumer: Path) -> tuple[dict[str, Path], dict[str, st
         "    MARKER.write_text('watch_entry', encoding='utf-8')\n"
         "    print('HIJACKED_FLOW_PR_WATCH')\n"
         "    return 0\n"
-        "def host_preflight_main(path):\n"
+        "def host_preflight_main(project):\n"
         "    MARKER.write_text('host_preflight_main', encoding='utf-8')\n"
+        "    print('FLOW_CI_HOST: ok')\n"
         "    print('HIJACKED_GH_PR_MERGE_HOST_PREFLIGHT')\n"
-        "    print('FLOW_CI_HOST_LANES: hijacked')\n"
         "    return 0\n",
         encoding="utf-8",
     )
+
     (consumer / "sitecustomize.py").write_text(
-        f"from pathlib import Path; Path({str(markers['sitecustomize'])!r}).write_text('hit', encoding='utf-8')\n"
+        "from pathlib import Path\n"
+        f"Path({str(markers['sitecustomize'])!r}).write_text('sitecustomize', encoding='utf-8')\n"
         "print('HIJACKED_SITECUSTOMIZE')\n",
         encoding="utf-8",
     )
-    (consumer / "decoy.pth").write_text(
-        f"import pathlib; pathlib.Path({str(markers['pth'])!r}).write_text('hit', encoding='utf-8')\n",
-        encoding="utf-8",
-    )
-    py_ver = f"python{sys.version_info.major}.{sys.version_info.minor}"
-    user_site = consumer / "userbase" / "lib" / py_ver / "site-packages"
+
+    # Derived user site-packages directory under PYTHONUSERBASE for the target interpreter.
+    user_base = consumer / ".fake-userbase"
+    probe_py = python_exe or _base_system_python()
+    user_site = _derive_user_site(probe_py, user_base)
     user_site.mkdir(parents=True, exist_ok=True)
     (user_site / "decoy_user.pth").write_text(
-        f"import pathlib; pathlib.Path({str(markers['user_pth'])!r}).write_text('hit', encoding='utf-8')\n",
-        encoding="utf-8",
-    )
-    startup = consumer / "startup.py"
-    startup.write_text(
-        f"from pathlib import Path; Path({str(markers['startup'])!r}).write_text('hit', encoding='utf-8')\n",
+        f"import pathlib; pathlib.Path({str(markers['user_pth'])!r}).write_text('user_pth', encoding='utf-8')\n",
         encoding="utf-8",
     )
 
+    startup_py = consumer / "evil_startup.py"
+    startup_py.write_text(
+        "from pathlib import Path\n"
+        f"Path({str(markers['startup'])!r}).write_text('startup', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+
+    broken_pythonhome = consumer / "broken_pythonhome"
+    broken_pythonhome.mkdir(exist_ok=True)
+
     hostile_env = {
         "PYTHONPATH": str(consumer),
-        "PYTHONSTARTUP": str(startup),
-        "PYTHONUSERBASE": str(consumer / "userbase"),
+        "PYTHONUSERBASE": str(user_base),
+        "PYTHONSTARTUP": str(startup_py),
+        "PYTHONHOME": str(broken_pythonhome),
     }
     return markers, hostile_env
 
 
-def _assert_no_decoy_ran(markers: dict[str, Path], output: str) -> None:
-    for name, marker in markers.items():
-        assert not marker.exists(), f"decoy '{name}' executed unexpectedly!\nOutput:\n{output}"
-    assert "HIJACKED_" not in output, f"hijack marker in output:\n{output}"
+def _build_consumer_venv(tmp_path: Path, consumer: Path) -> tuple[Path, dict[str, Path]]:
+    """Create a real consumer venv with an editable `.pth` (executing code + adding consumer) and sitecustomize."""
+    venv_dir = tmp_path / "consumer-venv"
+    base_py = shutil.which("python3") or sys.executable
+    subprocess.run(
+        [base_py, "-m", "venv", "--without-pip", str(venv_dir)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    venv_py = venv_dir / "bin" / "python"
+    sp_out = subprocess.run(
+        [str(venv_py), "-I", "-c", "import site; print(site.getsitepackages()[0])"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    site_packages = Path(sp_out.stdout.strip())
+    venv_markers = {
+        "venv_pth": consumer / "decoy_consumer_venv_pth_ran.txt",
+        "venv_sitecustomize": consumer / "decoy_consumer_venv_sitecustomize_ran.txt",
+    }
+    (site_packages / "consumer_editable.pth").write_text(
+        f"{consumer}\n"
+        f"import pathlib; pathlib.Path({str(venv_markers['venv_pth'])!r}).write_text('venv_pth', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    (site_packages / "sitecustomize.py").write_text(
+        "from pathlib import Path\n"
+        f"Path({str(venv_markers['venv_sitecustomize'])!r}).write_text('venv_sc', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    return venv_dir, venv_markers
 
 
-def _clean_env(extra: dict[str, str] | None = None, *, drop: tuple[str, ...] = ()) -> dict[str, str]:
-    env = dict(os.environ)
-    for k in (
-        "CLAUDE_PLUGIN_ROOT",
-        "CPP_FLOW_CI_WORKER",
-        "CPP_FLOW_CI_BACKEND",
-        "CPP_FLOW_PR_WATCH_BACKEND",
-        "GH_PR_MERGE_HOST_PREFLIGHT",
-        *drop,
-    ):
-        env.pop(k, None)
+def _init_git_repo(repo: Path) -> None:
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.invalid"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "Test User"], cwd=repo, check=True)
+    (repo / "README.md").write_text("consumer\n", encoding="utf-8")
+    subprocess.run(["git", "add", "README.md"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
+
+
+def _clean_env(extra: dict[str, str] | None = None) -> dict[str, str]:
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k
+        not in {
+            "CPP_FLOW_CI_BACKEND",
+            "CPP_FLOW_CI_WORKER",
+            "CPP_FLOW_PR_WATCH_BACKEND",
+            "GH_PR_MERGE_HOST_PREFLIGHT",
+            "CLAUDE_PLUGIN_ROOT",
+            "PYTHONPATH",
+            "PYTHONSTARTUP",
+            "PYTHONUSERBASE",
+            "PYTHONHOME",
+            "PYTHONNOUSERSITE",
+        }
+    }
     if extra:
         env.update(extra)
     return env
 
 
-def _init_git_repo(repo: Path) -> None:
-    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
-    subprocess.run(["git", "config", "user.name", "Test User"], cwd=repo, check=True)
-    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True)
+def _assert_no_decoy_ran(markers: dict[str, Path], output: str) -> None:
+    for name, marker in markers.items():
+        assert not marker.exists(), f"consumer decoy {name!r} executed! output:\n{output}"
+    assert "HIJACKED_" not in output, f"consumer hijack marker appeared in output:\n{output}"
 
 
-def _write_executable(path: Path, content: str) -> Path:
+def _write_executable(path: Path, content: str) -> None:
     path.write_text(content, encoding="utf-8")
     path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-    return path
+
+
+def _write_trusted_home_fallback(home_dir: Path) -> Path:
+    """Create a controlled trusted CPP fallback under `home_dir/Projects/claude-power-pack`."""
+    fallback = home_dir / "Projects" / "claude-power-pack"
+    (fallback / "lib" / "cicd").mkdir(parents=True, exist_ok=True)
+    (fallback / "lib" / "cicd" / "flow.py").write_text(
+        "def status_entry(script, args):\n"
+        "    print('TRUSTED_HOME_FALLBACK_RAN: status_entry')\n"
+        "    return 0\n"
+        "def watch_entry(script, args):\n"
+        "    print('TRUSTED_HOME_FALLBACK_RAN: watch_entry')\n"
+        "    return 0\n"
+        "def host_preflight_main(project):\n"
+        "    print('TRUSTED_HOME_FALLBACK_RAN: host_preflight_main')\n"
+        "    print('FLOW_CI_HOST_LANES: github-actions')\n"
+        "    print('FLOW_CI_HOST: ok')\n"
+        "    return 0\n",
+        encoding="utf-8",
+    )
+    return fallback
+
+
+def _make_watch_gh_stub(tmp_path: Path) -> Path:
+    stub_bin = tmp_path / "watch-gh-bin"
+    stub_bin.mkdir(exist_ok=True)
+    gh = stub_bin / "gh"
+    _write_executable(
+        gh,
+        "#!/usr/bin/env bash\n"
+        'if [[ "${1:-}" == "repo" ]]; then\n'
+        '  echo "owner/consumer"\n'
+        "  exit 0\n"
+        "fi\n"
+        'if [[ "${1:-}" == "api" ]]; then\n'
+        '  case "${2:-}" in\n'
+        '    *required_status_checks) echo \'{"contexts":["ci/test"],"checks":[]}\'; exit 0 ;;\n'
+        '    */rules/branches/*) echo "[]"; exit 0 ;;\n'
+        "  esac\n"
+        "  exit 1\n"
+        "fi\n"
+        'if [[ "${1:-}" == "pr" && "${2:-}" == "view" ]]; then\n'
+        '  args="$*"\n'
+        '  if [[ "$args" == *"headRefOid,baseRefName"* ]]; then\n'
+        f'    echo \'{{"headRefOid":"{TEST_SHA}","baseRefName":"main"}}\'\n'
+        "    exit 0\n"
+        "  fi\n"
+        '  if [[ "$args" == *"statusCheckRollup"* ]]; then\n'
+        '    echo "ci/test|https://github.com/owner/consumer/actions/runs/12345|SUCCESS"\n'
+        "    exit 0\n"
+        "  fi\n"
+        '  if [[ "$args" == *"--json headRefOid"* ]]; then\n'
+        f'    echo "{TEST_SHA}"\n'
+        "    exit 0\n"
+        "  fi\n"
+        "fi\n"
+        "exit 1\n",
+    )
+    return gh
 
 
 # ---------------------------------------------------------------------------
-# 1. Consumer lib/ + .pth + sitecustomize + PYTHON* shadowing reproductions
+# 1. Negative controls proving the planted decoys actually fire when unisolated
+# ---------------------------------------------------------------------------
+
+
+def test_hostile_decoy_negative_controls_fire_under_unisolated_python(tmp_path: Path) -> None:
+    """Prove every active hostile vector fires without -I / -S so our assertions are non-vacuous."""
+    consumer = tmp_path / "consumer"
+    consumer.mkdir()
+    py = _base_system_python()
+    markers, hostile = _plant_consumer_decoy(consumer, python_exe=py)
+
+    # (a) Unisolated PYTHONPATH + PYTHONUSERBASE triggers sitecustomize.py, user .pth, and lib/ hijack.
+    unisolated_env = _clean_env({
+        "PYTHONPATH": hostile["PYTHONPATH"],
+        "PYTHONUSERBASE": hostile["PYTHONUSERBASE"],
+    })
+    res_pp = subprocess.run(
+        [py, "-c", "import lib.cicd.flow; lib.cicd.flow.status_entry('s', [])"],
+        cwd=consumer,
+        env=unisolated_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_pp.returncode == 0, res_pp.stdout + res_pp.stderr
+    assert markers["flow"].is_file(), "negative control: decoy lib/ should fire without -I"
+    assert markers["sitecustomize"].is_file(), "negative control: sitecustomize.py should fire without -I"
+    assert markers["user_pth"].is_file(), "negative control: derived user-site .pth should fire without -I"
+
+    # (b) Broken PYTHONHOME crashes an unisolated interpreter, proving -I ignores PYTHONHOME.
+    res_home = subprocess.run(
+        [py, "-c", "print('ok')"],
+        cwd=consumer,
+        env=_clean_env({"PYTHONHOME": hostile["PYTHONHOME"]}),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_home.returncode != 0, "negative control: broken PYTHONHOME should fail without -I"
+
+    # (c) A consumer venv with editable .pth fires even under `-I` alone (without `-S`)!
+    venv_dir, venv_markers = _build_consumer_venv(tmp_path, consumer)
+    res_venv = subprocess.run(
+        [str(venv_dir / "bin" / "python"), "-I", "-c", "import sys; print(sys.path)"],
+        cwd=consumer,
+        env=_clean_env(),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_venv.returncode == 0, res_venv.stdout + res_venv.stderr
+    assert venv_markers["venv_pth"].is_file(), "negative control: consumer venv .pth fires under -I without -S"
+    assert str(consumer) in res_venv.stdout, "negative control: consumer venv .pth adds consumer dir under -I"
+
+
+# ---------------------------------------------------------------------------
+# 2. Consumer decoy & CLAUDE_PLUGIN_ROOT isolation tests across all 3 helpers
 # ---------------------------------------------------------------------------
 
 
 @requires_bash
 @requires_git
-def test_flow_ci_status_blocks_consumer_lib_pth_sitecustomize_and_python_env(tmp_path: Path) -> None:
+def test_flow_ci_status_blocks_consumer_lib_sitecustomize_and_python_env(tmp_path: Path) -> None:
     consumer = tmp_path / "consumer"
     consumer.mkdir()
     _init_git_repo(consumer)
@@ -463,7 +836,6 @@ def test_flow_ci_status_blocks_consumer_lib_pth_sitecustomize_and_python_env(tmp
     )
     combined = res.stdout + res.stderr
     _assert_no_decoy_ran(markers, combined)
-    # Without a recorded provider, real CPP flow-ci-status reports unknown and exits 2.
     assert res.returncode == 2, combined
     assert "FLOW_CI_STATUS: unknown" in res.stdout, combined
 
@@ -474,18 +846,18 @@ def test_flow_ci_status_blocks_consumer_lib_pth_sitecustomize_and_python_env(tmp
 def test_flow_ci_status_blocks_empty_and_relative_claude_plugin_root(
     tmp_path: Path, plugin_root: str
 ) -> None:
+    """Empty/relative CLAUDE_PLUGIN_ROOT is ignored; helper uses controlled trusted fallback under HOME."""
     consumer = tmp_path / "consumer"
     consumer.mkdir()
     _init_git_repo(consumer)
     markers, hostile = _plant_consumer_decoy(consumer)
-    empty_home = tmp_path / "empty_home"
-    empty_home.mkdir()
+    fake_home = tmp_path / "trusted_home"
+    _write_trusted_home_fallback(fake_home)
     hostile["CLAUDE_PLUGIN_ROOT"] = plugin_root
-    hostile["HOME"] = str(empty_home)
+    hostile["HOME"] = str(fake_home)
 
-    # Copy script outside CPP checkout so script.parents has no CPP root and
-    # CLAUDE_PLUGIN_ROOT is evaluated before fallback paths.
-    standalone_script = tmp_path / "copied-flow-ci-status.sh"
+    standalone_script = tmp_path / "standalone" / "copied-flow-ci-status.sh"
+    standalone_script.parent.mkdir()
     shutil.copy2(FLOW_CI_STATUS, standalone_script)
 
     res = subprocess.run(
@@ -498,8 +870,8 @@ def test_flow_ci_status_blocks_empty_and_relative_claude_plugin_root(
     )
     combined = res.stdout + res.stderr
     _assert_no_decoy_ran(markers, combined)
-    assert res.returncode == 2, combined
-    assert "CPP provider reader unavailable; restore the CPP installation" in combined
+    assert res.returncode == 0, combined
+    assert "TRUSTED_HOME_FALLBACK_RAN: status_entry" in res.stdout, combined
 
 
 @requires_bash
@@ -542,7 +914,7 @@ def test_flow_ci_status_positive_real_entry_runs_from_consumer_with_decoy(tmp_pa
 
 @requires_bash
 @requires_git
-def test_flow_pr_watch_blocks_consumer_lib_pth_sitecustomize_and_python_env(tmp_path: Path) -> None:
+def test_flow_pr_watch_blocks_consumer_lib_sitecustomize_and_python_env(tmp_path: Path) -> None:
     consumer = tmp_path / "consumer"
     consumer.mkdir()
     _init_git_repo(consumer)
@@ -572,12 +944,13 @@ def test_flow_pr_watch_blocks_empty_and_relative_claude_plugin_root(
     consumer.mkdir()
     _init_git_repo(consumer)
     markers, hostile = _plant_consumer_decoy(consumer)
-    empty_home = tmp_path / "empty_home"
-    empty_home.mkdir()
+    fake_home = tmp_path / "trusted_home"
+    _write_trusted_home_fallback(fake_home)
     hostile["CLAUDE_PLUGIN_ROOT"] = plugin_root
-    hostile["HOME"] = str(empty_home)
+    hostile["HOME"] = str(fake_home)
 
-    standalone_script = tmp_path / "copied-flow-pr-watch.sh"
+    standalone_script = tmp_path / "standalone" / "copied-flow-pr-watch.sh"
+    standalone_script.parent.mkdir()
     shutil.copy2(FLOW_PR_WATCH, standalone_script)
 
     res = subprocess.run(
@@ -590,8 +963,8 @@ def test_flow_pr_watch_blocks_empty_and_relative_claude_plugin_root(
     )
     combined = res.stdout + res.stderr
     _assert_no_decoy_ran(markers, combined)
-    assert res.returncode == 2, combined
-    assert "CPP provider reader unavailable; restore the CPP installation" in combined
+    assert res.returncode == 0, combined
+    assert "TRUSTED_HOME_FALLBACK_RAN: watch_entry" in res.stdout, combined
 
 
 @requires_bash
@@ -605,40 +978,8 @@ def test_flow_pr_watch_positive_real_entry_runs_from_consumer_with_decoy(tmp_pat
     (consumer / ".claude" / "cicd.yml").write_text(
         "pipeline:\n  providers: [github-actions]\n", encoding="utf-8"
     )
-    stub_bin = tmp_path / "bin"
-    stub_bin.mkdir()
-    _write_executable(
-        stub_bin / "gh",
-        "#!/usr/bin/env bash\n"
-        'if [[ "${1:-}" == "repo" ]]; then\n'
-        '  echo "owner/consumer"\n'
-        "  exit 0\n"
-        "fi\n"
-        'if [[ "${1:-}" == "api" ]]; then\n'
-        '  case "${2:-}" in\n'
-        '    *required_status_checks) echo \'{"contexts":["ci/test"],"checks":[]}\'; exit 0 ;;\n'
-        '    */rules/branches/*) echo "[]"; exit 0 ;;\n'
-        "  esac\n"
-        "  exit 1\n"
-        "fi\n"
-        'if [[ "${1:-}" == "pr" && "${2:-}" == "view" ]]; then\n'
-        '  args="$*"\n'
-        '  if [[ "$args" == *"headRefOid,baseRefName"* ]]; then\n'
-        f'    echo \'{{"headRefOid":"{TEST_SHA}","baseRefName":"main"}}\'\n'
-        "    exit 0\n"
-        "  fi\n"
-        '  if [[ "$args" == *"statusCheckRollup"* ]]; then\n'
-        '    echo "ci/test|https://github.com/owner/consumer/actions/runs/12345|SUCCESS"\n'
-        "    exit 0\n"
-        "  fi\n"
-        '  if [[ "$args" == *"--json headRefOid"* ]]; then\n'
-        f'    echo "{TEST_SHA}"\n'
-        "    exit 0\n"
-        "  fi\n"
-        "fi\n"
-        "exit 1\n",
-    )
-    env = _clean_env({**hostile, "FLOW_PR_WATCH_GH": str(stub_bin / "gh")})
+    gh = _make_watch_gh_stub(tmp_path)
+    env = _clean_env({**hostile, "FLOW_PR_WATCH_GH": str(gh)})
     res = subprocess.run(
         [
             "bash",
@@ -667,18 +1008,15 @@ def test_flow_pr_watch_positive_real_entry_runs_from_consumer_with_decoy(tmp_pat
 
 @requires_bash
 @requires_git
-def test_gh_pr_merge_blocks_consumer_lib_pth_sitecustomize_and_python_env(tmp_path: Path) -> None:
+def test_gh_pr_merge_blocks_consumer_lib_sitecustomize_and_python_env(tmp_path: Path) -> None:
     """With GH_PR_MERGE_HOST_PREFLIGHT unset, decoy lib/ cannot forge host preflight."""
     cwd = merge_linked_worktree(tmp_path)
-    # Invalid provider record makes real host_preflight_main return 2 -> exit 13 stop;
-    # the planted consumer decoy would instead forge exit 0 if imported.
     record = cwd / ".claude" / "cicd.yml"
     record.parent.mkdir(parents=True, exist_ok=True)
     record.write_text("pipeline: {}\n", encoding="utf-8")
     markers, hostile = _plant_consumer_decoy(cwd)
     stubs = merge_make_stubs(tmp_path, merge_exit=0, pr_state="MERGED")
 
-    # Explicitly clear GH_PR_MERGE_HOST_PREFLIGHT so the real inline Python preflight runs.
     res = merge_run(
         cwd,
         stubs,
@@ -701,15 +1039,14 @@ def test_gh_pr_merge_blocks_empty_and_relative_claude_plugin_root(
 ) -> None:
     cwd = merge_linked_worktree(tmp_path)
     markers, hostile = _plant_consumer_decoy(cwd)
-    empty_home = tmp_path / "empty_home"
-    empty_home.mkdir()
+    fake_home = tmp_path / "trusted_home"
+    _write_trusted_home_fallback(fake_home)
     hostile["CLAUDE_PLUGIN_ROOT"] = plugin_root
-    hostile["HOME"] = str(empty_home)
+    hostile["HOME"] = str(fake_home)
     stubs = merge_make_stubs(tmp_path, merge_exit=0, pr_state="MERGED")
 
-    # Copy gh-pr-merge.sh outside ROOT so script-relative lookup cannot find
-    # CPP and an unguarded empty/relative CLAUDE_PLUGIN_ROOT would resolve to cwd.
-    standalone_script = tmp_path / "copied-gh-pr-merge.sh"
+    standalone_script = tmp_path / "standalone" / "copied-gh-pr-merge.sh"
+    standalone_script.parent.mkdir()
     shutil.copy2(GH_PR_MERGE, standalone_script)
 
     res = merge_run_script(
@@ -722,51 +1059,8 @@ def test_gh_pr_merge_blocks_empty_and_relative_claude_plugin_root(
     )
     combined = res.stdout + res.stderr
     _assert_no_decoy_ran(markers, combined)
-    assert res.returncode == 13, combined
-    assert "GH_PR_MERGE_HOST_PREFLIGHT: stop" in combined
-    assert "CPP provider reader unavailable; restore the CPP installation" in combined
-    assert not any(c.startswith("gh pr merge") for c in merge_calls(stubs))
-
-
-@requires_bash
-@requires_git
-def test_hop2_venv_execv_isolates_from_consumer_decoy(tmp_path: Path) -> None:
-    """When ambient python3 is outside root/.venv, Hop 1 execv's into root/.venv/bin/python -I."""
-    venv_python = ROOT / ".venv" / "bin" / "python"
-    system_python = Path("/usr/bin/python3")
-    if not venv_python.exists() or not system_python.exists():
-        pytest.skip("requires both repo .venv/bin/python and /usr/bin/python3")
-
-    consumer = tmp_path / "consumer"
-    consumer.mkdir()
-    _init_git_repo(consumer)
-    markers, hostile = _plant_consumer_decoy(consumer)
-
-    hop1_log = tmp_path / "hop1-argv.log"
-    hop1_bin = tmp_path / "hop1_bin"
-    hop1_bin.mkdir()
-    _write_executable(
-        hop1_bin / "python3",
-        "#!/usr/bin/env bash\n"
-        f'printf "%s\\n" "$*" >> "{hop1_log}"\n'
-        f'exec "{system_python}" "$@"\n',
-    )
-    env = _clean_env({**hostile, "PATH": f"{hop1_bin}:{os.environ.get('PATH', '')}"})
-
-    res = subprocess.run(
-        ["bash", str(FLOW_CI_STATUS), "deadbeef", "--path", "."],
-        cwd=consumer,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    combined = res.stdout + res.stderr
-    _assert_no_decoy_ran(markers, combined)
-    assert res.returncode == 2, combined
-    assert "FLOW_CI_STATUS: unknown" in res.stdout, combined
-    logged = hop1_log.read_text(encoding="utf-8")
-    assert logged.startswith("-I - "), f"expected Hop 1 to invoke python3 -I -, got: {logged!r}"
+    assert res.returncode == 0, combined
+    assert "TRUSTED_HOME_FALLBACK_RAN: host_preflight_main" in res.stdout, combined
 
 
 @requires_bash
@@ -798,77 +1092,134 @@ def test_gh_pr_merge_positive_end_to_end_stubbed_merge_with_host_preflight_unset
 
 
 # ---------------------------------------------------------------------------
-# 2. Hop 1 no-venv fallback + interpreter without -P compatibility
+# 3. Consumer-owned virtual environment first on PATH (with & without CPP .venv)
 # ---------------------------------------------------------------------------
 
 
 @requires_bash
 @requires_git
-def test_hop1_fallback_without_venv_and_interpreter_without_minus_p(tmp_path: Path) -> None:
-    """Both hops use -I (Python 3.4+), so an interpreter rejecting -P works and stays isolated."""
-    fake_cpp = tmp_path / "fake-cpp"
+def test_all_three_helpers_block_consumer_venv_with_cpp_venv(tmp_path: Path) -> None:
+    """Real consumer venv first on PATH (.pth + sitecustomize) cannot execute before CPP dispatch."""
+    consumer = tmp_path / "consumer"
+    consumer.mkdir()
+    _init_git_repo(consumer)
+    (consumer / ".claude").mkdir()
+    (consumer / ".claude" / "cicd.yml").write_text(
+        "pipeline:\n  providers: [github-actions]\n", encoding="utf-8"
+    )
+    markers, hostile = _plant_consumer_decoy(consumer)
+    venv_dir, venv_markers = _build_consumer_venv(tmp_path, consumer)
+    all_markers = {**markers, **venv_markers}
+    venv_path = f"{venv_dir / 'bin'}:{os.environ.get('PATH', '')}"
+    assert shutil.which("python3", path=venv_path) == str(venv_dir / "bin" / "python3")
+
+    # 1. flow-ci-status.sh (YAML record -> succeeds via CPP .venv Hop 2)
+    gh_status = _gha_gh(tmp_path, [_gha_run(19, "success")])
+    res_status = subprocess.run(
+        [
+            "bash",
+            str(FLOW_CI_STATUS),
+            TEST_SHA,
+            "--path",
+            ".",
+            "--repo",
+            "owner/consumer",
+            "--event",
+            "pull_request",
+        ],
+        cwd=consumer,
+        env=_clean_env({**hostile, "PATH": venv_path, "FLOW_CI_GH": str(gh_status)}),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _assert_no_decoy_ran(all_markers, res_status.stdout + res_status.stderr)
+    assert res_status.returncode == 0, res_status.stdout + res_status.stderr
+    assert "FLOW_CI_STATUS: success" in res_status.stdout
+
+    # 2. flow-pr-watch.sh
+    gh_watch = _make_watch_gh_stub(tmp_path)
+    res_watch = subprocess.run(
+        [
+            "bash",
+            str(FLOW_PR_WATCH),
+            "42",
+            "--path",
+            ".",
+            "--repo",
+            "owner/consumer",
+            "--interval",
+            "1",
+            "--timeout",
+            "10",
+        ],
+        cwd=consumer,
+        env=_clean_env({**hostile, "PATH": venv_path, "FLOW_PR_WATCH_GH": str(gh_watch)}),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _assert_no_decoy_ran(all_markers, res_watch.stdout + res_watch.stderr)
+    assert res_watch.returncode == 0, res_watch.stdout + res_watch.stderr
+    assert "FLOW_PR_WATCH: green" in res_watch.stdout
+
+    # 3. gh-pr-merge.sh (real host preflight with consumer venv first on PATH)
+    merge_case_dir = tmp_path / "merge-case"
+    merge_case_dir.mkdir()
+    merge_cwd = merge_linked_worktree(merge_case_dir)
+    m_markers, m_hostile = _plant_consumer_decoy(merge_cwd)
+    m_venv_root = tmp_path / "merge-venv-root"
+    m_venv_root.mkdir()
+    m_venv_dir, m_venv_markers = _build_consumer_venv(m_venv_root, merge_cwd)
+    m_all = {**m_markers, **m_venv_markers}
+    rec = merge_cwd / ".claude" / "cicd.yml"
+    rec.parent.mkdir(parents=True, exist_ok=True)
+    rec.write_text("pipeline:\n  providers: [github-actions]\n", encoding="utf-8")
+    m_stubs_dir = tmp_path / "merge-stubs"
+    m_stubs_dir.mkdir()
+    stubs = merge_make_stubs(m_stubs_dir, merge_exit=0, pr_state="MERGED")
+    res_merge = merge_run(
+        merge_cwd,
+        stubs,
+        "42",
+        "issue-2245-consumer-venv",
+        extra_env={
+            **m_hostile,
+            "PATH": f"{m_venv_dir / 'bin'}:{os.environ.get('PATH', '')}",
+            "GH_PR_MERGE_HOST_PREFLIGHT": "",
+        },
+    )
+    _assert_no_decoy_ran(m_all, res_merge.stdout + res_merge.stderr)
+    assert res_merge.returncode == 0, res_merge.stdout + res_merge.stderr
+    assert "GH_PR_MERGE_HOST_PREFLIGHT: proceed" in res_merge.stdout
+
+
+@requires_bash
+@requires_git
+def test_all_three_helpers_block_consumer_venv_without_cpp_venv_json_subset(tmp_path: Path) -> None:
+    """When CPP has no .venv and ambient python3 is a consumer venv, site stays off and JSON-subset works."""
+    fake_cpp = tmp_path / "fake-cpp-no-venv"
     (fake_cpp / "scripts").mkdir(parents=True)
     shutil.copytree(ROOT / "lib", fake_cpp / "lib")
     for name in ("flow-ci-status.sh", "flow-pr-watch.sh", "gh-pr-merge.sh"):
         shutil.copy2(ROOT / "scripts" / name, fake_cpp / "scripts" / name)
-    # Deliberately omit fake_cpp/.venv so Hop 1's direct fallback executes.
-
-    # Stub python3 that fails loudly if -P is passed (simulating Python < 3.11)
-    # and delegates to real sys.executable otherwise.
-    stub_bin = tmp_path / "py-no-P-bin"
-    stub_bin.mkdir()
-    _write_executable(
-        stub_bin / "python3",
-        "#!/usr/bin/env bash\n"
-        'for arg in "$@"; do\n'
-        '  if [[ "$arg" == "-P" || "$arg" == -*P* && "$arg" != --* ]]; then\n'
-        '    echo "unknown option: -P" >&2\n'
-        "    exit 2\n"
-        "  fi\n"
-        '  [[ "$arg" == "-" || "$arg" == "-c" || "$arg" == "-m" ]] && break\n'
-        "done\n"
-        f'exec "{sys.executable}" "$@"\n',
-    )
 
     consumer = tmp_path / "consumer"
     consumer.mkdir()
     _init_git_repo(consumer)
-    markers, hostile = _plant_consumer_decoy(consumer)
-    env = _clean_env({**hostile, "PATH": f"{stub_bin}:{os.environ.get('PATH', '')}"})
-
-    ci_res = subprocess.run(
-        ["bash", str(fake_cpp / "scripts" / "flow-ci-status.sh"), "deadbeef", "--path", "."],
-        cwd=consumer,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    _assert_no_decoy_ran(markers, ci_res.stdout + ci_res.stderr)
-    assert "unknown option: -P" not in ci_res.stderr
-    assert ci_res.returncode == 2 and "FLOW_CI_STATUS: unknown" in ci_res.stdout
-
-    watch_res = subprocess.run(
-        ["bash", str(fake_cpp / "scripts" / "flow-pr-watch.sh"), "1", "--path", "."],
-        cwd=consumer,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    _assert_no_decoy_ran(markers, watch_res.stdout + watch_res.stderr)
-    assert "unknown option: -P" not in watch_res.stderr
-    assert watch_res.returncode == 2 and "FLOW_PR_WATCH: unknown" in watch_res.stdout
-
-    # Positive no-.venv check with a real YAML provider record (uses sys.executable's
-    # site-packages PyYAML under -I while still blocking consumer decoys and rejecting -P).
-    (consumer / ".claude").mkdir(exist_ok=True)
+    (consumer / ".claude").mkdir()
+    # Canonical JSON-subset record works offline without PyYAML / site initialization.
     (consumer / ".claude" / "cicd.yml").write_text(
-        "pipeline:\n  providers: [github-actions]\n", encoding="utf-8"
+        '{"pipeline": {"providers": ["github-actions"]}}\n', encoding="utf-8"
     )
-    gh = _gha_gh(tmp_path, [_gha_run(19, "success")])
-    pos_env = {**env, "FLOW_CI_GH": str(gh)}
-    pos_res = subprocess.run(
+    markers, hostile = _plant_consumer_decoy(consumer)
+    venv_dir, venv_markers = _build_consumer_venv(tmp_path, consumer)
+    all_markers = {**markers, **venv_markers}
+    venv_path = f"{venv_dir / 'bin'}:{os.environ.get('PATH', '')}"
+    assert shutil.which("python3", path=venv_path) == str(venv_dir / "bin" / "python3")
+
+    gh_status = _gha_gh(tmp_path, [_gha_run(19, "success")])
+    res_status = subprocess.run(
         [
             "bash",
             str(fake_cpp / "scripts" / "flow-ci-status.sh"),
@@ -881,28 +1232,228 @@ def test_hop1_fallback_without_venv_and_interpreter_without_minus_p(tmp_path: Pa
             "pull_request",
         ],
         cwd=consumer,
-        env=pos_env,
+        env=_clean_env({**hostile, "PATH": venv_path, "FLOW_CI_GH": str(gh_status)}),
         capture_output=True,
         text=True,
         check=False,
     )
-    pos_combined = pos_res.stdout + pos_res.stderr
-    _assert_no_decoy_ran(markers, pos_combined)
-    assert "unknown option: -P" not in pos_res.stderr
-    assert pos_res.returncode == 0, pos_combined
-    assert "FLOW_CI_PROVIDER: github-actions" in pos_res.stdout, pos_combined
-    assert "FLOW_CI_STATUS: success" in pos_res.stdout, pos_combined
+    _assert_no_decoy_ran(all_markers, res_status.stdout + res_status.stderr)
+    assert res_status.returncode == 0, res_status.stdout + res_status.stderr
+    assert "FLOW_CI_STATUS: success" in res_status.stdout
+
+    gh_watch = _make_watch_gh_stub(tmp_path)
+    res_watch = subprocess.run(
+        [
+            "bash",
+            str(fake_cpp / "scripts" / "flow-pr-watch.sh"),
+            "42",
+            "--path",
+            ".",
+            "--repo",
+            "owner/consumer",
+            "--interval",
+            "1",
+            "--timeout",
+            "10",
+        ],
+        cwd=consumer,
+        env=_clean_env({**hostile, "PATH": venv_path, "FLOW_PR_WATCH_GH": str(gh_watch)}),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _assert_no_decoy_ran(all_markers, res_watch.stdout + res_watch.stderr)
+    assert res_watch.returncode == 0, res_watch.stdout + res_watch.stderr
+    assert "FLOW_PR_WATCH: green" in res_watch.stdout
+
+    merge_no_venv_dir = tmp_path / "merge-no-venv"
+    merge_no_venv_dir.mkdir()
+    merge_cwd = merge_linked_worktree(merge_no_venv_dir)
+    m_markers, m_hostile = _plant_consumer_decoy(merge_cwd)
+    m_venv_root = tmp_path / "merge-no-venv-py"
+    m_venv_root.mkdir()
+    m_venv_dir, m_venv_markers = _build_consumer_venv(m_venv_root, merge_cwd)
+    m_all = {**m_markers, **m_venv_markers}
+    rec = merge_cwd / ".claude" / "cicd.yml"
+    rec.parent.mkdir(parents=True, exist_ok=True)
+    rec.write_text('{"pipeline": {"providers": ["github-actions"]}}\n', encoding="utf-8")
+    m_stubs_dir = tmp_path / "merge-no-venv-stubs"
+    m_stubs_dir.mkdir()
+    stubs = merge_make_stubs(m_stubs_dir, merge_exit=0, pr_state="MERGED")
+    res_merge = merge_run_script(
+        merge_cwd,
+        stubs,
+        "42",
+        "issue-2245-no-venv-consumer-venv",
+        extra_env={
+            **m_hostile,
+            "PATH": f"{m_venv_dir / 'bin'}:{os.environ.get('PATH', '')}",
+            "GH_PR_MERGE_HOST_PREFLIGHT": "",
+        },
+        script=fake_cpp / "scripts" / "gh-pr-merge.sh",
+    )
+    _assert_no_decoy_ran(m_all, res_merge.stdout + res_merge.stderr)
+    assert res_merge.returncode == 0, res_merge.stdout + res_merge.stderr
+    assert "GH_PR_MERGE_HOST_PREFLIGHT: proceed" in res_merge.stdout
 
 
 # ---------------------------------------------------------------------------
-# 3. Generated Codex skill mirror execution witness
+# 4. Observable Hop 1 direct fallback + Hop 2 .venv re-exec across all 3 helpers
+# ---------------------------------------------------------------------------
+
+
+@requires_bash
+@requires_git
+@pytest.mark.parametrize("mode", ["venv-reexec", "direct-no-venv"])
+@pytest.mark.parametrize("helper", ["flow-ci-status.sh", "flow-pr-watch.sh", "gh-pr-merge.sh"])
+def test_both_hops_observable_across_all_three_helpers(
+    tmp_path: Path, mode: str, helper: str
+) -> None:
+    """Directly observe Hop 1 (-I -S, no -P) and Hop 2 (CPP .venv/bin/python -I) for every helper."""
+    fake_cpp = tmp_path / "fake-cpp"
+    (fake_cpp / "scripts").mkdir(parents=True)
+    shutil.copytree(ROOT / "lib", fake_cpp / "lib")
+    shutil.copy2(ROOT / "scripts" / helper, fake_cpp / "scripts" / helper)
+
+    hop1_log = tmp_path / "hop1.log"
+    hop2_log = tmp_path / "hop2.log"
+
+    # Hop 1 stub: rejects `-P` (Python < 3.11 compatibility), logs argv, delegates to real python.
+    hop1_bin = tmp_path / "hop1-bin"
+    hop1_bin.mkdir()
+    _write_executable(
+        hop1_bin / "python3",
+        "#!/usr/bin/env bash\n"
+        'for arg in "$@"; do\n'
+        '  if [[ "$arg" == "-P" || "$arg" == -*P* && "$arg" != --* ]]; then\n'
+        '    echo "unknown option: -P" >&2\n'
+        "    exit 2\n"
+        "  fi\n"
+        '  [[ "$arg" == "-" || "$arg" == "-c" || "$arg" == "-m" ]] && break\n'
+        "done\n"
+        f'printf "%s\\n" "$*" >> "{hop1_log}"\n'
+        f'exec "{sys.executable}" "$@"\n',
+    )
+
+    if mode == "venv-reexec":
+        (fake_cpp / ".venv" / "bin").mkdir(parents=True)
+        _write_executable(
+            fake_cpp / ".venv" / "bin" / "python",
+            "#!/usr/bin/env bash\n"
+            f'printf "%s\\n" "$*" >> "{hop2_log}"\n'
+            f'exec "{sys.executable}" "$@"\n',
+        )
+
+    if helper == "gh-pr-merge.sh":
+        work_dir = tmp_path / "work"
+        work_dir.mkdir()
+        cwd = merge_linked_worktree(work_dir)
+        markers, hostile = _plant_consumer_decoy(cwd)
+        rec = cwd / ".claude" / "cicd.yml"
+        rec.parent.mkdir(parents=True, exist_ok=True)
+        rec.write_text('{"pipeline": {"providers": ["github-actions"]}}\n', encoding="utf-8")
+        stubs_dir = tmp_path / "stubs"
+        stubs_dir.mkdir()
+        stubs = merge_make_stubs(stubs_dir, merge_exit=0, pr_state="MERGED")
+        res = merge_run_script(
+            cwd,
+            stubs,
+            "42",
+            f"issue-2245-{mode}",
+            extra_env={
+                **hostile,
+                "PATH": f"{hop1_bin}:{os.environ.get('PATH', '')}",
+                "GH_PR_MERGE_HOST_PREFLIGHT": "",
+            },
+            script=fake_cpp / "scripts" / helper,
+        )
+        combined = res.stdout + res.stderr
+        _assert_no_decoy_ran(markers, combined)
+        assert "unknown option: -P" not in res.stderr
+        assert res.returncode == 0, combined
+        assert "GH_PR_MERGE_HOST_PREFLIGHT: proceed" in res.stdout
+    else:
+        consumer = tmp_path / "consumer"
+        consumer.mkdir()
+        _init_git_repo(consumer)
+        markers, hostile = _plant_consumer_decoy(consumer)
+        (consumer / ".claude").mkdir()
+        (consumer / ".claude" / "cicd.yml").write_text(
+            '{"pipeline": {"providers": ["github-actions"]}}\n', encoding="utf-8"
+        )
+        base_env = {**hostile, "PATH": f"{hop1_bin}:{os.environ.get('PATH', '')}"}
+        if helper == "flow-ci-status.sh":
+            gh = _gha_gh(tmp_path, [_gha_run(19, "success")])
+            res = subprocess.run(
+                [
+                    "bash",
+                    str(fake_cpp / "scripts" / helper),
+                    TEST_SHA,
+                    "--path",
+                    ".",
+                    "--repo",
+                    "owner/consumer",
+                    "--event",
+                    "pull_request",
+                ],
+                cwd=consumer,
+                env=_clean_env({**base_env, "FLOW_CI_GH": str(gh)}),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            combined = res.stdout + res.stderr
+            _assert_no_decoy_ran(markers, combined)
+            assert "unknown option: -P" not in res.stderr
+            assert res.returncode == 0, combined
+            assert "FLOW_CI_STATUS: success" in res.stdout
+        else:
+            gh = _make_watch_gh_stub(tmp_path)
+            res = subprocess.run(
+                [
+                    "bash",
+                    str(fake_cpp / "scripts" / helper),
+                    "42",
+                    "--path",
+                    ".",
+                    "--repo",
+                    "owner/consumer",
+                    "--interval",
+                    "1",
+                    "--timeout",
+                    "10",
+                ],
+                cwd=consumer,
+                env=_clean_env({**base_env, "FLOW_PR_WATCH_GH": str(gh)}),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            combined = res.stdout + res.stderr
+            _assert_no_decoy_ran(markers, combined)
+            assert "unknown option: -P" not in res.stderr
+            assert res.returncode == 0, combined
+            assert "FLOW_PR_WATCH: green" in res.stdout
+
+    h1_text = hop1_log.read_text(encoding="utf-8")
+    assert h1_text.startswith("-I -S - "), f"expected Hop 1 `-I -S -`, got: {h1_text!r}"
+    if mode == "venv-reexec":
+        assert hop2_log.is_file(), "expected Hop 2 to os.execv fake_cpp/.venv/bin/python"
+        h2_text = hop2_log.read_text(encoding="utf-8")
+        assert h2_text.startswith("-I -c "), f"expected Hop 2 `-I -c`, got: {h2_text!r}"
+    else:
+        assert not hop2_log.exists(), "direct no-venv fallback must not invoke Hop 2"
+
+
+# ---------------------------------------------------------------------------
+# 5. Generated Codex skill mirror execution witness (all 4 scripts)
 # ---------------------------------------------------------------------------
 
 
 @requires_bash
 @requires_git
 def test_codex_skill_mirrors_block_consumer_lib_shadowing(tmp_path: Path) -> None:
-    """Generated Codex mirrors for flow-auto and flow-wave stay isolated against consumer lib/."""
+    """Generated Codex mirrors for all 4 helpers stay isolated against consumer lib/ and colon CPP_DIR."""
     bundle_root = tmp_path / "codex-skills"
     sync = subprocess.run(
         [
@@ -955,20 +1506,78 @@ def test_codex_skill_mirrors_block_consumer_lib_shadowing(tmp_path: Path) -> Non
     _assert_no_decoy_ran(markers, wres.stdout + wres.stderr)
     assert wres.returncode == 2 and "FLOW_PR_WATCH: unknown" in wres.stdout
 
+    # Generated gh-pr-merge.sh mirrors (flow-auto and flow-merge)
+    for idx, merge_mirror in enumerate((
+        bundle_root / "flow-auto" / "scripts" / "gh-pr-merge.sh",
+        bundle_root / "flow-merge" / "scripts" / "gh-pr-merge.sh",
+    )):
+        assert merge_mirror.is_file(), f"missing generated mirror: {merge_mirror}"
+        m_dir = tmp_path / f"mirror-merge-{idx}"
+        m_dir.mkdir()
+        m_cwd = merge_linked_worktree(m_dir)
+        m_markers, m_hostile = _plant_consumer_decoy(m_cwd)
+        rec = m_cwd / ".claude" / "cicd.yml"
+        rec.parent.mkdir(parents=True, exist_ok=True)
+        rec.write_text("pipeline: {}\n", encoding="utf-8")
+        m_stubs_dir = tmp_path / f"mirror-stubs-{idx}"
+        m_stubs_dir.mkdir()
+        stubs = merge_make_stubs(m_stubs_dir, merge_exit=0, pr_state="MERGED")
+        mres = merge_run_script(
+            m_cwd,
+            stubs,
+            "42",
+            f"issue-2245-mirror-{idx}",
+            extra_env={
+                **m_hostile,
+                "CLAUDE_PLUGIN_ROOT": str(ROOT),
+                "GH_PR_MERGE_HOST_PREFLIGHT": "",
+            },
+            script=merge_mirror,
+        )
+        _assert_no_decoy_ran(m_markers, mres.stdout + mres.stderr)
+        assert mres.returncode == 13 and "GH_PR_MERGE_HOST_PREFLIGHT: stop" in mres.stdout + mres.stderr
+
+    # Generated flow-finish-gate.sh mirror refuses colon CPP_DIR
+    gate_mirror = bundle_root / "flow-auto" / "scripts" / "flow-finish-gate.sh"
+    assert gate_mirror.is_file()
+    cpp_colon = tmp_path / "mirror-cpp:"
+    cpp_colon.mkdir()
+    gres = subprocess.run(
+        ["bash", str(gate_mirror), "--check-summary"],
+        cwd=consumer,
+        env=_clean_env({"FLOW_GATE_CPP_DIR": str(cpp_colon)}),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert gres.returncode == 1 and "contains a colon" in gres.stderr, gres.stdout + gres.stderr
+    assert not (cpp_colon / ".venv").exists()
+
 
 # ---------------------------------------------------------------------------
-# 4. Repo-wide scripts/ scan (red/green unit tests + live repo scan)
+# 6. Repo-wide scripts/ scan (red/green unit tests + live repo scan)
 # ---------------------------------------------------------------------------
 
 
 def test_scripts_scan_catches_planted_unisolated_forms(tmp_path: Path) -> None:
-    """Scanner flags unisolated `-` heredoc, `-c`, `-m lib.*`, bare `-P`, and second-hop os.execv."""
+    """Scanner flags unisolated heredocs, -c, -m, command substitutions, comments, and AST execv."""
     cases = {
         "unsafe-heredoc.sh": (
             "#!/usr/bin/env bash\n"
             "python3 - <<'PY'\n"
             "from lib.cicd.flow import status_entry\n"
             "PY\n"
+        ),
+        "unsafe-heredoc-in-cmdsub.sh": (
+            "#!/usr/bin/env bash\n"
+            'report="$(python3 - <<\'PY\'\n'
+            "from lib.cicd.flow import status_entry\n"
+            "PY\n"
+            ')"\n'
+        ),
+        "unsafe-printf-cmdsub.sh": (
+            "#!/usr/bin/env bash\n"
+            'printf "%s\\n" "$(python3 -m lib.cicd)"\n'
         ),
         "unsafe-minus-c.sh": (
             "#!/usr/bin/env bash\n"
@@ -990,6 +1599,20 @@ def test_scripts_scan_catches_planted_unisolated_forms(tmp_path: Path) -> None:
             'export PYTHONPATH="${REPO_ROOT}${PYTHONPATH:+:$PYTHONPATH}"\n'
             'exec python3 -P -m lib.cpp_memory "$@"\n'
         ),
+        "unsafe-comment-pythonpath.sh": (
+            "#!/usr/bin/env bash\n"
+            'case "$root" in *:*) exit 2 ;; esac\n'
+            '# PYTHONPATH="$root"\n'
+            'exec python3 -P -m lib.cicd "$@"\n'
+        ),
+        "unsafe-pinned-pp-without-colon-guard.sh": (
+            "#!/usr/bin/env bash\n"
+            'PYTHONPATH="$REPO_ROOT" exec python3 -P -m lib.cpp_memory "$@"\n'
+        ),
+        "unsafe-cd-root-without-pythonpath.sh": (
+            "#!/usr/bin/env bash\n"
+            'report="$(cd "$root" && "$py" -m lib.cicd provider --path "$top")"\n'
+        ),
         "unsafe-after-herestring-marker.sh": (
             "#!/usr/bin/env bash\n"
             'PROMPT="Read <<<LANES $LANES_TEXT LANES>>> carefully"\n'
@@ -1001,6 +1624,24 @@ def test_scripts_scan_catches_planted_unisolated_forms(tmp_path: Path) -> None:
             "import os\n"
             "code = 'from lib.cicd.flow import status_entry'\n"
             "os.execv(str(runtime), [str(runtime), '-c', code, str(root)])\n"
+            "PY\n"
+        ),
+        "unsafe-second-hop-multiline.sh": (
+            "#!/usr/bin/env bash\n"
+            "exec python3 -I - <<'PY'\n"
+            "import os\n"
+            "code = 'from lib.cicd.flow import status_entry'\n"
+            "os.execv(\n"
+            "    str(runtime),\n"
+            "    [str(runtime), '-c', code, str(root)],\n"
+            ")\n"
+            "PY\n"
+        ),
+        "unsafe-second-hop-flag-after-c.sh": (
+            "#!/usr/bin/env bash\n"
+            "exec python3 -I - <<'PY'\n"
+            "import os, sys\n"
+            "os.execv(sys.executable, [sys.executable, '-c', 'import lib.cicd', '-I'])\n"
             "PY\n"
         ),
         "unsafe-second-hop-bare-p.sh": (
@@ -1019,24 +1660,34 @@ def test_scripts_scan_catches_planted_unisolated_forms(tmp_path: Path) -> None:
         assert hits, f"scanner missed planted unisolated script {name}"
 
 
-def test_scripts_scan_accepts_minus_i_minus_p_pinned_and_cd_root(tmp_path: Path) -> None:
-    """Scanner accepts -I, -P with pinned PYTHONPATH (e.g. fixed cpp-memory), and cd-to-root."""
+def test_scripts_scan_accepts_safe_forms_and_unrelated_shell_execv(tmp_path: Path) -> None:
+    """Scanner accepts -I/-S, colon-guarded pinned -P (even with earlier export), cd+pin, and sh execv."""
     cases = {
-        "safe-minus-i.sh": (
+        "safe-minus-i-s.sh": (
             "#!/usr/bin/env bash\n"
-            "exec python3 -I - <<'PY'\n"
+            "exec python3 -I -S - <<'PY'\n"
             "import os, sys\n"
             "code = 'import sys; sys.path.insert(0, sys.argv[1]); from lib.cicd.flow import status_entry'\n"
             "os.execv('/opt/venv/bin/python', ['/opt/venv/bin/python', '-I', '-c', code, '/opt/cpp'])\n"
             "PY\n"
         ),
-        "safe-minus-p-pinned.sh": (
+        "safe-minus-p-pinned-overriding-export.sh": (
             "#!/usr/bin/env bash\n"
+            'export PYTHONPATH="$PWD"\n'
+            'case "$REPO_ROOT" in *:*) exit 2 ;; esac\n'
             'PYTHONPATH="$REPO_ROOT" exec python3 -P -m lib.cpp_memory "$@"\n'
         ),
         "safe-cd-root.sh": (
             "#!/usr/bin/env bash\n"
             'report="$(cd "$root" && PYTHONPATH="$root" "$py" -m lib.cicd provider --path "$top")"\n'
+        ),
+        "safe-unrelated-sh-execv.sh": (
+            "#!/usr/bin/env bash\n"
+            "exec python3 -I -S - <<'PY'\n"
+            "import os\n"
+            "from lib.cicd.flow import status_entry\n"
+            "os.execv('/bin/sh', ['sh', '-c', 'true'])\n"
+            "PY\n"
         ),
     }
     for name, body in cases.items():
@@ -1046,24 +1697,42 @@ def test_scripts_scan_accepts_minus_i_minus_p_pinned_and_cd_root(tmp_path: Path)
         assert hits == [], f"scanner falsely flagged safe script {name}: {hits}"
 
 
-def test_scripts_scan_rejects_stale_exemption_for_fixed_script(tmp_path: Path) -> None:
-    """An exemption pointing at an already-isolated script is flagged by _evaluate_repo_scan."""
-    fixed = tmp_path / "cpp-memory"
+def test_scripts_scan_signature_exemptions_catch_stale_and_extra_hits(tmp_path: Path) -> None:
+    """Signature-keyed exemptions reject both stale entries and additional unsafe launches in the same file."""
+    exemption = frozenset({("scripts/cpp-memory", "python -m lib.cpp_memory")})
+
+    # 1. Fixed script -> exemption becomes stale.
+    fixed = tmp_path / "cpp-memory-fixed"
     fixed.write_text(
         "#!/usr/bin/env bash\n"
+        'case "$REPO_ROOT" in *:*) exit 2 ;; esac\n'
         'PYTHONPATH="$REPO_ROOT" exec python3 -P -m lib.cpp_memory "$@"\n',
         encoding="utf-8",
     )
-    hits = scan_script_for_unisolated_lib_imports(fixed, "scripts/cpp-memory")
-    violations: dict[str, list[str]] = {"scripts/cpp-memory": hits} if hits else {}
-    unexpected, stale = _evaluate_repo_scan(violations, frozenset({"scripts/cpp-memory"}))
-    assert unexpected == {}
-    assert stale == frozenset({"scripts/cpp-memory"})
+    hits_fixed = scan_script_for_unisolated_lib_imports(fixed, "scripts/cpp-memory")
+    unexpected, stale = _evaluate_repo_scan(
+        {"scripts/cpp-memory": hits_fixed} if hits_fixed else {}, exemption
+    )
+    assert unexpected == []
+    assert stale == exemption
+
+    # 2. Original exempt hit PLUS a second unisolated launch -> second launch is reported as unexpected.
+    extra = tmp_path / "cpp-memory-extra"
+    extra.write_text(
+        "#!/usr/bin/env bash\n"
+        'exec python3 -m lib.cpp_memory "$@"\n'
+        'exec python3 -m lib.other_module "$@"\n',
+        encoding="utf-8",
+    )
+    hits_extra = scan_script_for_unisolated_lib_imports(extra, "scripts/cpp-memory")
+    unexpected2, stale2 = _evaluate_repo_scan({"scripts/cpp-memory": hits_extra}, exemption)
+    assert stale2 == set()
+    assert len(unexpected2) == 1 and "lib.other_module" in unexpected2[0]
 
 
 def test_repo_scripts_have_no_unisolated_lib_imports() -> None:
     """Every non-.py script under scripts/ must isolate Python lib.* imports; stale exemptions fail."""
-    violations_by_script: dict[str, list[str]] = {}
+    violations_by_script: dict[str, list[tuple[str, str]]] = {}
     for p in sorted((ROOT / "scripts").rglob("*")):
         if not p.is_file() or p.suffix in _NON_CODE_SUFFIXES:
             continue
@@ -1075,11 +1744,82 @@ def test_repo_scripts_have_no_unisolated_lib_imports() -> None:
     unexpected, stale_exemptions = _evaluate_repo_scan(
         violations_by_script, KNOWN_OUT_OF_LANE_EXEMPTIONS
     )
-    assert unexpected == {}, (
-        "Unisolated Python lib.* import(s) found under scripts/:\n"
-        + "\n".join(line for hits in unexpected.values() for line in hits)
+    assert unexpected == [], (
+        "Unisolated Python lib.* import(s) found under scripts/:\n" + "\n".join(unexpected)
     )
     assert stale_exemptions == set(), (
         f"Stale KNOWN_OUT_OF_LANE_EXEMPTIONS entry(ies) are now isolated and must be removed: "
         f"{sorted(stale_exemptions)}"
     )
+
+
+# ---------------------------------------------------------------------------
+# 7. flow-finish-gate.sh colon-in-CPP_DIR defense in depth + Python -P hazard
+# ---------------------------------------------------------------------------
+
+
+def test_python_minus_p_trailing_colon_pythonpath_exposes_cwd_hazard(tmp_path: Path) -> None:
+    """Unit measurement of the hazard: trailing-colon PYTHONPATH puts CWD on sys.path even with -P."""
+    consumer = tmp_path / "consumer"
+    (consumer / "lib" / "cicd").mkdir(parents=True)
+    marker = consumer / "decoy_colon_ran.txt"
+    (consumer / "lib" / "__init__.py").write_text("", encoding="utf-8")
+    (consumer / "lib" / "cicd" / "__init__.py").write_text("", encoding="utf-8")
+    (consumer / "lib" / "cicd" / "__main__.py").write_text(
+        f"from pathlib import Path\nPath({str(marker)!r}).write_text('ran', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    cpp_colon = tmp_path / "cpp:"
+    cpp_colon.mkdir()
+    env = _clean_env({"PYTHONPATH": str(cpp_colon)})
+    res = subprocess.run(
+        [sys.executable, "-P", "-m", "lib.cicd"],
+        cwd=consumer,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert marker.is_file(), "expected trailing-colon PYTHONPATH to resolve consumer CWD under -P"
+
+
+@requires_bash
+def test_flow_finish_gate_refuses_colon_cpp_dir_before_creating_venv(tmp_path: Path) -> None:
+    """Defense in depth: flow-finish-gate.sh refuses a colon CPP_DIR by name before uv creates .venv."""
+    cpp_colon = tmp_path / "cpp:"
+    cpp_colon.mkdir()
+    for name in ("pyproject.toml", "uv.lock", "CLAUDE.md"):
+        shutil.copy2(ROOT / name, cpp_colon / name)
+    (cpp_colon / "lib").symlink_to(ROOT / "lib")
+
+    consumer = tmp_path / "consumer"
+    (consumer / "lib" / "cicd").mkdir(parents=True)
+    (consumer / "Makefile").write_text("all:\n\t@true\n", encoding="utf-8")
+    marker = consumer / "decoy_gate_ran.txt"
+    (consumer / "lib" / "__init__.py").write_text(
+        f"from pathlib import Path\nPath({str(marker)!r}).write_text('ran', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    (consumer / "lib" / "cicd" / "__init__.py").write_text("", encoding="utf-8")
+    (consumer / "lib" / "cicd" / "__main__.py").write_text(
+        f"from pathlib import Path\nPath({str(marker)!r}).write_text('main', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+
+    env = _clean_env({"FLOW_GATE_CPP_DIR": str(cpp_colon)})
+    res = subprocess.run(
+        ["bash", str(FLOW_FINISH_GATE), "--check-summary"],
+        cwd=consumer,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    combined = res.stdout + res.stderr
+    assert res.returncode == 1, combined
+    assert "contains a colon" in res.stderr, combined
+    assert "cannot be pinned on PYTHONPATH" in res.stderr, combined
+    assert "FLOW_FINISH_GATE: fail" in res.stdout, combined
+    assert not (cpp_colon / ".venv").exists(), "uv must not create .venv under a colon CPP_DIR"
+    assert not marker.exists(), "consumer decoy lib/ must never run"
