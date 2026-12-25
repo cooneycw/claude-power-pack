@@ -1,6 +1,6 @@
 # Claude Power Pack
 
-**v17.0.0** - Consumer-repository import isolation for CPP module launches in command documents, topic skills, finish gates, and flow helpers through the audited `scripts/cpp-python.sh` launcher (`scripts/cpp-memory` and inline `python3 -c` snippets are not yet isolated: `#2246`, `#2247`), warn-and-continue on unmeasured `agy` and `codex-cli` versions and unknown Claude stream fields, reviewer CLI versions bound into counter-model receipts, canonical installed skill modes, and source fingerprints that no longer abort reviews on sibling-worktree commits and fetches, for [Claude Code](https://docs.anthropic.com/en/docs/claude-code), Codex, and Antigravity.
+**v17.0.0** - Consumer-repository import isolation for CPP module launches: command documents and topic skills go through the audited `scripts/cpp-python.sh` launcher, and finish gates and three flow helpers use isolated interpreter invocations (`scripts/cpp-memory` and inline `python3 -c` snippets are not yet isolated: `#2246`, `#2247`), warn-and-continue on unmeasured `agy` and `codex-cli` versions and unknown Claude stream fields, reviewer CLI versions bound into counter-model receipts, canonical installed skill modes, and source fingerprints that no longer abort reviews on sibling-worktree commits and fetches, for [Claude Code](https://docs.anthropic.com/en/docs/claude-code), Codex, and Antigravity.
 
 ## What It Does
 
@@ -267,8 +267,9 @@ re-pinning; then re-run `/cpp:update`.
 - **Receipts bind the reviewer CLI version (`#2230`)** and verify implementer
   and reviewer identity on both scopes (`#2197`, `#2198`).
 - **Canonical installed modes (`#2213`)**: Codex skills and helpers install as
-  `0644`/`0755`. A legacy group-writable install stops `/cpp:update` with exit
-  4 until `python3 scripts/codex-skill-sync.py --install` is run.
+  `0644`/`0755`. A legacy group-writable install can stop `/cpp:update` (exit
+  4 when only modes differ); run `python3 scripts/codex-skill-sync.py --install`
+  from the updated checkout, then `/cpp:update` again.
 - **Source fingerprints scoped to the checkout (`#2196`, `#2211`)**: sibling
   worktree commits and fetches no longer abort native Claude or AGY reviews.
   A concurrent sibling `rebase`, `pull --rebase`, or `am` still aborts.
