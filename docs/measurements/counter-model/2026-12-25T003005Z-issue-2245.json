@@ -1,0 +1,109 @@
+{
+  "branch": "issue-2245-security-flow-ci-status-flow-pr-watch-and-gh-pr-me",
+  "counts": {
+    "accepted": 14,
+    "deferred": 12,
+    "rejected": 4
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 0,
+      "edge-case": 0,
+      "plan-bookkeeping": 3,
+      "security": 2,
+      "simplification": 0,
+      "test-adequacy": 9,
+      "unstated": 0
+    },
+    "report_record": 87,
+    "scope": "selected_report"
+  },
+  "head": "bcf62894d48fbc7da48886c46de0c8a72bd0a143",
+  "implementer": "agy/gemini-4-neon-high",
+  "implementer_evidence": {
+    "agy_conversation_id": "7da6e691-e7cf-4cd9-a927-f49be375f124",
+    "kind": "agy_conversation_id",
+    "models": [
+      "agy/gemini-4-neon-high"
+    ],
+    "runtime": "agy",
+    "sources": [
+      {
+        "bytes": 15330600,
+        "path": "7da6e691-e7cf-4cd9-a927-f49be375f124/.system_generated/logs/transcript_full.jsonl",
+        "sha256": "6b00573bdb185c7f14499a5b4c60ea636630911909474de468cc7257e81db085"
+      }
+    ],
+    "transcript": "7da6e691-e7cf-4cd9-a927-f49be375f124/.system_generated/logs/transcript_full.jsonl"
+  },
+  "issue": "2245",
+  "local_credentials": "absent",
+  "network": "unverified",
+  "passes": 2,
+  "recorded_at": "2026-12-25T00:30:05Z",
+  "red_cases": {
+    "already_covered": 15,
+    "proposed": 17
+  },
+  "required_review_skip_reason": "codex sandbox unavailable on host (bwrap loopback RTM_NEWADDR Operation not permitted; measured scope=diff-only, network=unverified). Native Claude review (claude/claude-fable-5-2, 3df6239e, session 05bd6500-1339-43c3-9cda-0a8359382c24): 3 MEDIUM + 1 LOW, all fixed. Codex Pass 1 (6da2928e): 1 HIGH + 10 MEDIUM + 1 LOW; HIGH and 9 MEDIUM fixed before Pass 2. Codex Pass 2 (bcf62894, this receipt): prior Pass 1 HIGH resolved; 1 HIGH (first-hop executable selection trusts PATH) rejected as outside #2245 threat model and ratified by orchestrator (outbox-worker-04.md rev 91): the three helpers already invoke git, gh, curl, jq, sed, awk, grep, and date from PATH before the Python hop, Codex notes the finding requires control of the selected executable beyond supplying a lib package, #2245 claims and proves isolation from consumer lib/, .pth, sitecustomize, PYTHON* env vars, and an ordinary consumer venv first on PATH (matches #2233 trusted out-of-tree PATH boundary), and Option B direct bash .venv exec is recorded in Nit Store #1957 (issuecomment-8050851647); 12 MEDIUM (9 test-adequacy with 3 scanner blind spots in #1957 comments 8050851945/8050852227/8050852499, 3 plan-bookkeeping) deferred in PR body; 1 LOW (copied helper consumer ancestor) noted in PR body limits.",
+  "reviewed_artifact": {
+    "base_sha": "d1a38ae57f69598cc33194add095bbc0fcd49425",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "67684b33ff1ff52c16a0104768d91b4bd1b20e40",
+    "method": "captured-patch",
+    "patch_sha256": "3be235ce36c2609ef8787e2ef19e552246ff0d0c69bf021e9afbd46fc82533b9",
+    "report_record": 87,
+    "review_delta": false,
+    "target_head": "bcf62894d48fbc7da48886c46de0c8a72bd0a143",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "7176caa7ec3a013dbbd05fb564ec42b882a0e851074cd122aeb8cbf1cd084450",
+        "head": "bcf62894d48fbc7da48886c46de0c8a72bd0a143",
+        "paths": 6794,
+        "tree": "13e0e98fda565dec8bc1957d2da52193fd668257"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "7176caa7ec3a013dbbd05fb564ec42b882a0e851074cd122aeb8cbf1cd084450",
+        "head": "bcf62894d48fbc7da48886c46de0c8a72bd0a143",
+        "paths": 6794,
+        "tree": "13e0e98fda565dec8bc1957d2da52193fd668257"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "7b212183abad4864569891000df95e39c077b9fe7c3397249a56a64f3170b787",
+        "network": "unverified",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "diff-only"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.HvEvK5",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2026/12/24/rollout-2026-12-24T19-21-46-01a2aa93-3f3f-71a1-95f9-ec9db34cdca4.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 17976,
+        "path": "codex-review-stream.HvEvK5",
+        "sha256": "7b212183abad4864569891000df95e39c077b9fe7c3397249a56a64f3170b787"
+      },
+      {
+        "bytes": 737069,
+        "path": "2026/12/24/rollout-2026-12-24T19-21-46-01a2aa93-3f3f-71a1-95f9-ec9db34cdca4.jsonl",
+        "sha256": "b0b5db3d53ab65c84cc66ed2ce8b660c59b6fc7db3f66e7cb4e835e04f4cef8f"
+      }
+    ],
+    "thread_id": "01a2aa93-3f3f-71a1-95f9-ec9db34cdca4"
+  },
+  "schema": 5,
+  "scope": "diff-only",
+  "status": "ran"
+}

@@ -350,3 +350,13 @@ released at once. `--enrolment-only` creates nothing. `KEEP_BASETEMP=1` keeps
 the root at this gate's exit and names it; a later gate's sweep may remove it. The root's lines are on stdout with the prefix
 `FLOW_FINISH_GATE_TMP`, and the exit line stays last on stderr. Design, knobs
 and limitations: [gate-tmp](gate-tmp.md).
+
+## Colon-in-path refusal for `CPP_DIR` (#2245)
+
+`CPP_RUN` pins `PYTHONPATH=$CPP_DIR` for `python -P -m lib.cicd`. Because
+`PYTHONPATH` is colon-separated, a checkout path ending in `:` leaves an empty
+entry that Python reads as the working directory even with `-P`. Defense in
+depth (not exploitable through the gate with `uv 0.13.15` as measured, because
+`uv` aborts on `:` while constructing `PATH` after creating `$CPP_DIR/.venv`):
+`flow-finish-gate.sh` now refuses any `CPP_DIR` containing `:` by name before
+`uv` runs, creating no `.venv` under that path.
