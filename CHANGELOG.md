@@ -2,26 +2,101 @@
 
 ## [Unreleased]
 
-### Fixed
+## [17.0.0] - 2026-12-25
 
-- Coordinated merges now use a short private socket directory when the
-  temporary path is too long. Directory and bind failures explain why the
-  merge stopped before it requested a lease (#2209).
-- CPP finish gates now reserve 40 GiB and 6,000,000 inodes by default.
-  Consumer defaults and explicit overrides are unchanged. Cleanup warns
-  when measured usage exceeds either reservation (#2192).
+Forty-seven merged PRs since v16.1.0 (`v16.1.0..00b819a2`). This is a major
+release because default behavior changes: unmeasured `agy` and `codex-cli`
+versions, and unknown Claude stream fields, now warn and continue where they
+refused before (#2220, #2235), installed Codex skill modes are normalized (#2213), and a CPP checkout
+path containing a colon is refused (#2223, #2245). Read the upgrade notes
+below before re-pinning.
 
-### Changed
+### Security
 
-- **Antigravity runner trusts an explicit set of live-measured versions** (#2188).
-  Replaces the single `AGY_PINNED_VERSION` constant in `lib/agy_run.py` with
-  one canonical ordered tuple `AGY_MEASURED_VERSIONS` (`("1.6.2",)`, newest
-  last), backed by a repo consistency test requiring a committed non-empty
-  regular `docs/measurements/agy-run/*-live-<version>.md` log for every member.
-  `agy-run.py status --json` (`agy-run-status/1`) stays additive: keeps
-  `cli.pinned_version` (newest measured version) and `cli.version_matches_pin`
-  (in-set boolean) and adds `cli.measured_versions`. `lib/host_update/probe_native.py`
-  and `scripts/cpp-harness-probe.py` read the same measured set.
+- **Also security-relevant, detailed below:** installed Codex skill and helper modes are normalized to `0644`/`0755`, removing group-writable bits (#2213, under Behavior changes), and `claude_run`/`agy_run` source fingerprints are rescoped to checkout-owned state (#2211, #2196, under Fixes; unbound inputs are listed under Known limits).
+- **Route all remaining command documents and topic skills through `scripts/cpp-python.sh`** - convert the remaining 38 fenced launches and 13 inline prose launches across 18 command documents (`cicd/*`, `cpp/{init,status}`, `project/init`, `security/{deep,explain,scan}`, `self-improvement/deployment`) and 2 topic skills (`cicd-verification`, `secrets`) to the audited launcher (keeping uv's cache/lock settings with `--uv-env` for `/cpp:init` host-ci, `--system` for its four inline code blocks, and pointing `self-improvement/memory.md` at the `cpp-memory` wrapper); widen `tests/test_command_launcher_doc_scan.py` repo-wide with exact fenced and prose counts and zero exemptions; harden `scripts/cpp-python.sh` TOML root recognition to skip multiline strings and declare its `HOST-SURFACE` entry (PR #2249, #2223).
+- **Isolate Python dispatch in `flow-ci-status`, `flow-pr-watch`, and `gh-pr-merge`** - run Hop 1 with `python3 -I -S -` (disabling site initialization so a consumer virtual environment first on `PATH` cannot execute editable `.pth` files or `sitecustomize.py` before CPP dispatch), unconditionally re-exec CPP's `.venv/bin/python -I` on Hop 2 when present, ignore empty/relative `CLAUDE_PLUGIN_ROOT`, and add a repo-wide `scripts/` import-isolation scan (PR #2248, #2245).
+- **Audited CPP Python module launcher (`scripts/cpp-python.sh`)** - run CPP modules with `python -P`, pinned `PYTHONPATH`, scrubbed launcher/venv variables, and in-tree `PATH` entries stripped; converts all nine `/secrets:*` commands and `/security:quick` so a consumer `lib/creds.py` or `lib/security.py` cannot intercept secrets or forge a scan pass (PR #2240, #2233).
+- **Route all six flow commands through `scripts/cpp-python.sh` (plus `--existing-env`)** - convert all 17 CPP module launches across `/flow:{auto,check,deploy,doctor,finish,merge}` to the audited launcher so a consumer `lib/security.py` or `lib/cicd.py` cannot forge a security pass or `FLOW_CI_HOST: ready`; add `--existing-env` so `/flow:doctor` runs CPP's existing `.venv` without creating or syncing it, and extend the launcher doc scan to `.claude/commands/flow` and inline code spans in prose (PR #2243, #2208).
+- **Isolate CPP Python imports in finish gates and CI/CD security steps** - enforce `python -P`, pinned `PYTHONPATH`, and the seven-variable env scrub in `scripts/flow-finish-gate.sh` and `lib/cicd` security/bootstrap steps, auto-upgrading pre-#2148 consumer `.claude/cicd_tasks.yml` security steps on load (PR #2222, #2148).
+- **Verify every counter-model receipt identity on both scopes** - enforce implementer and reviewer identity validation across both scopes so unverified or mismatched identities cannot slip through (PR #2210, #2197, #2198).
+- **Close schema-1 partial receipt bypass and pin receipt-path traversal** - block partial schema-1 bypasses and symlink/path-traversal escapes when loading counter-model receipts (PR #2201, #2170).
+- **Scrub Antigravity session credentials before `/codex:ask` runs `codex exec`** - strip ambient Antigravity credentials in `scripts/codex-child-env.sh` and narrow `/codex:ask` `allowed-tools` (PR #2187, #2187).
+- **Enforce checkout containment and `O_NOFOLLOW` writes for `baseline_file`** - prevent symlink escape or out-of-checkout writes in `lib/cicd` (PR #2180, #2149).
+- **Harden `delegated-run-check.sh` sealing and isolate `lane-serveability-check.sh`** - add generation-scoped Codex snapshot binding, `flock` serialization, streaming stderr checks, crash-safe staging, and `python3 -I` isolation (PR #2169, #2138).
+
+### Behavior changes
+
+- **Refuse colon-containing CPP checkout paths in `scripts/cpp-python.sh` (#2223)** - a CPP checkout whose path contains `:` is now refused by the launcher (`cpp-python: refused - the CPP checkout path contains a colon ...`, exit 64), because `PYTHONPATH` is colon-separated and a trailing colon left an empty entry that Python reads as the current working directory.
+- **Refuse colon-containing `CPP_DIR` in `scripts/flow-finish-gate.sh` (defense in depth, #2245)** - `flow-finish-gate.sh` now refuses any `CPP_DIR` containing `:` by name before `uv` runs, creating no `.venv` under that path (not exploitable through the gate with `uv 0.13.15` as measured because `uv` aborts on `:` while building `PATH` after creating `.venv`; closes that accidental tool-version dependency since Python `-P` with a trailing-colon `PYTHONPATH` puts consumer CWD on `sys.path`).
+- **No-`.venv` installs use JSON-subset `.claude/cicd.yml` under `-I -S` (#2245)** - hosts without CPP's `.venv` that previously relied on `pip install --user` (or ambient) PyYAML for YAML `.claude/cicd.yml` records now require the canonical JSON-subset `.claude/cicd.yml` form or CPP's `.venv` (`uv sync` / `/cpp:init`), because `flow-ci-status`, `flow-pr-watch`, and `gh-pr-merge` keep `-I -S` active on the no-`.venv` fallback.
+- **Warn instead of refusing on unmeasured `codex-cli` versions in the counter-model facts route** - replace the exact `0.167.1` pin in `scripts/counter-model-receipt.py` with `FACTS_MEASURED_CLI_VERSIONS`, record sibling `cli_version` and non-forgeable `cli_version_measured` fields on 8-key `implementer_evidence` while keeping pre-`#2235` 6-key compatibility strictly for `0.167.1`, emit a single sanitized `COUNTER_MODEL_FACTS_WARNING:` line on stderr after receipt write succeeds, append `; unmeasured codex cli_version=<version>` in `render --required`, and relax the live `real_codex` fixture in `tests/test_codex_review_run.py` to accept any `codex` on `PATH` while keeping all reader/format/provenance and sealed model-projection refusals intact (PR #2244, #2235).
+- **Warn instead of refusing on unmeasured `agy` CLI versions and unknown Claude stream fields** - `agy-run` and `claude-run` now emit a single stderr warning (`AGY_RUN_WARNING` / `CLAUDE_RUN_WARNING`) and continue rather than blocking; every `agy-run` packet requires `agy_version` and boolean `agy_version_measured`, and `agy-run.py status` adds `cli.version_measured` while staying `ready` for well-formed unmeasured versions (read-only boundary refusals remain enforced) (PR #2234, #2220).
+- **Normalize installed Codex skill and helper permissions to `0644`/`0755`** - `scripts/codex-skill-sync.py` and `lib/host_update/` strip group-writable bits under ambient `umask 0002` so generated and installed skills carry canonical modes (PR #2237, #2213).
+- **Bind reviewer CLI version and AGY measured flag into schema-5 counter-model receipts** - add `--reviewer-agy-packet`, `--implementer-agy-packet`, and `--reviewer-claude-packet` to `scripts/counter-model-receipt.py` (`write` and live `validate`), recording `run_packet`, `cli_version`, and AGY `cli_version_measured` with packet/patch verification and `Reviewer CLI:` rendering while keeping all 665+ existing receipts valid (PR #2242, #2230).
+- **Bound signal-triggered finish-gate temp cleanup and eliminate CI timeout flakes** - add `CPP_GATE_TMP_CLEANUP_TIMEOUT_SECONDS` (default `600`, range `1..3600`) to `scripts/flow-finish-gate.sh` to prevent double-`SIGTERM` cleanup aborts, replace quadratic AST walks in `check-negative-fixture-preconditions.py`, and use interruptible polling in `gh-pr-merge-coordination.py` (PR #2241, #2228).
+- **Trust an explicit set of live-measured Antigravity CLI versions** - replace single-version `AGY_PINNED_VERSION` with `AGY_MEASURED_VERSIONS` (re-pinned to `1.6.2` after live re-measurement) and expose `cli.measured_versions` in `agy-run.py status --json` (PR #2177, #2175; PR #2214, #2188).
+- **Package `/flow:wave` and `/flow:register` for Antigravity** - support both multi-terminal and single-process `--subagents` AGY workers with mailbox peek/ack and lane checks (PR #2168, #2145).
+- **Add deterministic pre-review gate (`flow-finish-gate.sh --pre-review`)** - run full deterministic quality gates in `/flow:auto` before spending counter-model review passes (PR #2164, #2164).
+- **Cap non-defect review findings and require an independent referee on disputed ratings** - tighten review triage discipline in `/flow:auto` and review docs (PR #2174, #2167).
+- **Capture validated fix provenance on closing issues** - record structured provenance when closing issues through `/flow:auto` (PR #2171, #1877).
+
+### Fixes
+
+- **Scope `claude_run` and `agy_run` source fingerprints to checkout-owned state** - concurrent sibling worktree commits, fetches, pushes, or `gc` in a shared `.git` common dir no longer falsely abort native Claude or AGY reviews (PR #2226, #2211; PR #2238, #2196).
+- **Preserve live unregistered sibling worktree claims on shared server PIDs** - match AGY and Codex claims by exact conversation/thread ID in `scripts/flow-wave-registry.sh` instead of collapsing them by shared host PID (PR #2232, #2163).
+- **Fall back to short private temp roots for merge-coordination Unix sockets** - prevent `AF_UNIX` path-length bind failures under long `$TMPDIR` paths and explain bind failures before lease acquisition (PR #2236, #2209).
+- **Size CPP finish-gate scratch reservations from measured peaks and isolate gate Python** - raise CPP defaults to 40 GiB / 6M inodes (consumer defaults unchanged) and run the gate's checkout-identity probe under `python3 -I` (PR #2221, #2192, #2206).
+- **Batch `fsync` barriers in `lib/host_update`** - keep staged file descriptors in bounded batches with strict POSIX ordering to eliminate host-update timeouts under CI disk contention (PR #2218, #2052).
+- **Suppress false absent-AGY drift in `/cpp:status`** - keep shared-`HOME` ownership checks active without reporting spurious drift when AGY is not installed (PR #2229, #2124).
+- **Accept Claude `2.1.356` `rate_limit_event` fields strictly** - keep `claude-run` compatible with Claude CLI `2.1.356` stream frames (PR #2219, #2205).
+- **Check Codex login before `ci-shape` qualification** - fail fast on missing Codex login before running the ~10-minute `ci-shape` gate in `scripts/codex-review-run.sh` (PR #2217, #2194).
+- **Report final exit status after lease release in merge coordination** - stop masking merge exit codes during lease cleanup (PR #2193, #2051).
+- **Fetch default branch ref in generated Woodpecker enrolment jobs** - fix detached PR checkouts that lacked `origin/<default>` metadata (PR #2183, #2183).
+- **Preserve `--path` before security subcommands and reject conflicting paths** - fix CLI option ordering and duplicate-path ambiguity in `lib/security` (PR #2184, #1930).
+- **Allowlist `counter-model-codex-projection.json` in `ClaudeLinks`** - stop `/cpp:update` from flagging the helper projection file as unmanaged (PR #2182, #2113).
+- **Forbid cross-process AGY `send_message` in multi-terminal wave mode** - enforce mailbox-only delivery across distinct AGY server PIDs to prevent conversation split-brain (PR #2181, #2176).
+- **Tolerate pure-Python `__pycache__` in managed host-update packages** - stop bytecode caches from triggering false drift errors (PR #2179, #2173).
+- **Correct counter-model scope and review disposition telemetry** - fix inaccurate scope/disposition reporting in receipt telemetry (PR #2172, #2166).
+
+### Internal and tests
+
+- **Single-source trusted AGY versions in `lib/agy_run.py`** - prevent stale hardcoded AGY version literals across scripts, tests, and `lib/counter_model/` (PR #2224, #2189).
+- **Test and control isolation fixes** - isolate `os.environ` in `lib.cicd` tests (PR #2225, #2212), isolate `gh-pr-merge-coordination` negative control from host state (PR #2216, #2133), create private finish-gate parents under `umask 0002` (PR #2215, #2191), handle disappearing `/proc` entries during cleanup (PR #2199, #2195), replace fixed sleeps with event-driven merge-renewal waits (PR #2203, #2200), isolate deploy-verify timing fixtures (PR #2207, #2204), poll `/proc/<pid>/stat` in copilot exec group-kill tests (PR #2185, #2122), size `Case.git` timeouts from measurement (PR #2178, #2165), and isolate `host_update` fixtures from inherited `GIT_*`/`SECOND_OPINION_URL` (PR #2186, #2186).
+
+
+### Upgrade notes
+
+1. **Repair pre-existing group-writable `~/.codex/skills` installs (#2213):**
+   - **Step 1 (reports only, does not mutate or auto-adopt):** On a host whose legacy `~/.codex/skills` was installed under `umask 0002` (`0664`/`0775`), running `/cpp:update` (or `make host-update-refresh`) stops with **exit 4** (`legacy packages require explicit reviewed migration`) and reports a mode-only mismatch: `unverified legacy permissions/modes differ from the current build (file bytes match); review permissions before adoption` along with the remedy `file bytes match, file or directory permissions differ ... (or re-run scripts/codex-skill-sync.py --install to normalize permissions, then refresh)`.
+   - **If file contents also differ:** the exit-4 wording above is the mode-only case. An install made from `v16.1.0` also differs in content, because `v17.0.0` changes several skill bundles (see note 3), so `/cpp:update` may report stale or unverified legacy packages instead. The diagnostic for that mixed case was not measured separately; Step 2 builds the skills from the updated checkout's sources in a private tree, checks that tree, and publishes it, so it does not depend on a previously generated tree.
+   - **Step 2 (repairs in place):** Run `python3 scripts/codex-skill-sync.py --install` from the updated CPP checkout to normalize all managed files and directories to canonical `0644`/`0755` inside private `0700` staging before atomic publication (restrictive `0600`/`0700` unmanaged user skills are preserved).
+   - **Step 3 (adopts and verifies):** Re-run `/cpp:update` (or `make host-update-refresh`) to adopt the normalized install and confirm the host reports current.
+2. **Verify 24 commands with updated `allowed-tools` entries do not trigger a new permission prompt:** After `/cpp:update`, spot-check every command that gained or updated an `allowed-tools` entry in `v17.0.0` (the launcher entries are prefix wildcards, and the launcher's `-c` runs arbitrary Python in CPP's environment - see Known limits - so treat them as a new grant to review, not as unchanged authorization; how the harness matches quoted launcher entries is not measured by tests):
+   - **22 commands gained `scripts/cpp-python.sh` entries:**
+     - `#2233` (3, `"${HOME}/Projects/claude-power-pack/scripts/cpp-python.sh":*`): `/secrets:get`, `/secrets:validate`, `/security:quick`
+     - `#2208` (2, `"$CPP_DIR/scripts/cpp-python.sh":*`): `/flow:check`, `/flow:doctor`
+     - `#2223` (17, launcher path invoked by each command): `/cicd:check`, `/cicd:container`, `/cicd:health`, `/cicd:infra-discover`, `/cicd:infra-init`, `/cicd:infra-pipeline`, `/cicd:init`, `/cicd:pipeline`, `/cicd:smoke`, `/cicd:verify`, `/cicd:woodpecker`, `/cpp:init`, `/cpp:status`, `/project:init`, `/security:deep`, `/security:explain`, `/security:scan`
+   - **2 additional commands updated `allowed-tools` outside the launcher:**
+     - `#2187` (narrowed to `codex --version` plus `~/.claude/scripts/codex-child-env.sh --exec-ask:*`): `/codex:ask`
+     - `#2230` (gained `python3 ~/.claude/scripts/counter-model-receipt.py:*`): `/agy:code_review`
+3. **Codex skill bundle size growth (#2230):** Five Codex skills (`flow-auto`, `flow-check`, `flow-finish`, `flow-merge`, `monthly-create`) now bundle `lib/agy_run.py` (140,742 bytes) and `lib/claude_run.py` (111,544 bytes) - **252,286 bytes (~246 KB)** per skill (~1.20 MB across the five skills; `flow-doctor` and `flow-repair` already carried both) so receipt validation imports the runners' packet validators and measured-version constants directly rather than duplicating them.
+4. **Caller `PYTHONPATH` in finish gates (#2148):** `scripts/flow-finish-gate.sh` no longer forwards caller `PYTHONPATH` into CPP's own runner. Existing consumer `.claude/cicd_tasks.yml` security/bootstrap steps are transparently upgraded to `-P` on load without requiring manual regeneration.
+
+### Known limits
+
+- **Flow helper isolation boundaries (#2245):** Out-of-tree `PATH` executables remain trusted (consistent with `#2233`; direct bash `.venv` exec hardening tracked in Nit Store #1957); standalone copies of the three helpers placed inside a consumer checkout containing `lib/cicd/flow.py` match `script.parents` before `CLAUDE_PLUGIN_ROOT` (supported installs use `~/.claude/scripts/` symlinks or Codex-bundled mirrors).
+- **Submodule repositories in `agy_run` (#2196; tracked on #2227):** (1) linked sibling worktree submodule gitdirs (`common_dir/worktrees/<B>/modules/`) are not scanned; (2) populated gitlink `.git` file redirection (`vendor/sub/.git`) is not bound; (3) submodule git queries in `_bind_submodule_gitdirs()` do not yet carry a subprocess timeout against a child-planted FIFO.
+- **Git reftable backend and sibling history-rewriting operations (#2211; tracked on #2227):** Host verification ran on Git 2.43 (`files` ref backend only), so the reftable root-ref branch is unexercised and root refs outside the fixed list (`BISECT_EXPECTED_REV`, `NOTES_MERGE_PARTIAL`) are not bound under reftable. Concurrent sibling `rebase`, `pull --rebase`, `am`, Git LFS store writes, or shallow-clone deepening remain fail-closed.
+- **Counter-model packet loader `O_PATH` and symlinked temp dirs (#2230):** Component-by-component `O_NOFOLLOW` traversal uses `O_PATH | O_DIRECTORY | O_NOFOLLOW` on Linux (allowing readable packets under owner-search-only `0100` ancestors), falls back to `O_RDONLY | O_DIRECTORY | O_NOFOLLOW` where `O_PATH` is absent, and fails closed without `O_NOFOLLOW`. On macOS where `/tmp` symlinks to `/private/tmp`, packet paths passed to `counter-model-receipt.py` must use a physical directory spelling (tracked in Nit Store #1957).
+- **Module launcher (`scripts/cpp-python.sh`, #2233/#2208/#2223) and command edges:** `-c` runs arbitrary Python in CPP's isolated environment without inspecting the code (`-m` is restricted to `lib.<name>`); `HOME` and out-of-tree `PATH` entries are trusted; requires `/bin/bash`; colon-containing CPP checkout paths are refused (`exit 64`). TOML root recognition follows multiline strings only at a key's first value (not later array elements or inline tables), `/cpp:init`'s rule checks insert `$CPP_DIR` ahead of the pinned root, and Codex-mirror/`allowed-tools` checks do not read the prose launch inventory (all Nit Store #1957). Antigravity packaged flow skills still emit the older inline isolated form rather than calling `scripts/cpp-python.sh` (still isolated; Nit Store #1957); on a host whose first discovered CPP checkout predates `scripts/cpp-python.sh`, `/flow:finish` and `/flow:deploy` stop with exit 127 instead of running unisolated; at `/flow:auto` Step 7b, any non-1 exit (including launcher refusal `64`) still reads as proceed/review.
+
+### Still open at the tag
+
+- **#2227** *(v17.0.1, fingerprint rework)* - Today: submodule edge cases and reftable/sibling history-rewriting operations in `claude_run`/`agy_run` fingerprints are either refused (false refusals), not bound into the fingerprint, or unexercised, as listed under Known limits; a change to an unbound input is not detected by the fingerprint (shared-module rework planned for `v17.0.1`).
+- **#2246** *(`scripts/cpp-memory`)* - Today: invoking `scripts/cpp-memory` from a consumer repository with its own `lib/cpp_memory.py` or hostile `uv`/Python config can still execute consumer code (temporarily exempted in `tests/test_flow_scripts_import_isolation.py` until `#2246` lands).
+- **#2247** *(inline `python3 -c` in command documents)* - Today: inline `python3 -c` snippets in command docs (22 lines across 7 documents, including `cpp/status.md:364`) run without `-P`/`-I`, so a consumer file named after a standard-library module (e.g. `json.py` or `pathlib.py` in cwd) can shadow the standard library.
+- **#2239** *(unblocked upstream, re-seal pending; planned for `v17.0.1`)* - Today: the counter-model facts route's sealed Codex model projection still stops at `gpt-6.2-sol`, so `gpt-6.3-astra` facts remain refused until the projection is re-sealed from the updated upstream catalog.
 
 ## [16.1.0] - 2026-12-19
 
