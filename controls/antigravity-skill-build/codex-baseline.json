@@ -1792,11 +1792,11 @@
     "flow-auto/lib/source_fingerprint.py": {
       "baseline": null,
       "candidate": [
-        "44e005113cc94a43da97f1e0676fb2f6c2ced65fc8fbe84e9e3193d5e8840bee",
+        "31d4659f2c397c91398d94ca8b1594293fd9c394cfebd21e5846910fa1fe3e2d",
         420
       ],
-      "source_commit": "e2bba12b379952e1a683ed97e2ec71169f5b500f",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after agy's second design read (walker, metadata-only git, one .git rule, descriptor-established submodules, pre-launch dirty check), and the recomputed manifests"
+      "source_commit": "cf81a96648b156d2a28665aebce0bc634c87c245",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after agy's second design read (walker, metadata-only git, one .git rule, descriptor-established submodules, pre-launch dirty check, named descriptor exhaustion), and the recomputed manifests"
     },
     "flow-auto/reference.md": {
       "baseline": [
@@ -2083,11 +2083,11 @@
     "flow-check/lib/source_fingerprint.py": {
       "baseline": null,
       "candidate": [
-        "44e005113cc94a43da97f1e0676fb2f6c2ced65fc8fbe84e9e3193d5e8840bee",
+        "31d4659f2c397c91398d94ca8b1594293fd9c394cfebd21e5846910fa1fe3e2d",
         420
       ],
-      "source_commit": "e2bba12b379952e1a683ed97e2ec71169f5b500f",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after agy's second design read (walker, metadata-only git, one .git rule, descriptor-established submodules, pre-launch dirty check), and the recomputed manifests"
+      "source_commit": "cf81a96648b156d2a28665aebce0bc634c87c245",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after agy's second design read (walker, metadata-only git, one .git rule, descriptor-established submodules, pre-launch dirty check, named descriptor exhaustion), and the recomputed manifests"
     },
     "flow-check/reference.md": {
       "baseline": [
@@ -2407,20 +2407,20 @@
     "flow-doctor/lib/source_fingerprint.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "472448c7edd6ff0d86e8510141df5273d3855dfc0e173e83a8a09c322da0971c",
+        "6ba950f6a13f266e33693fc3397c50dd7e53aa715950d2a04775d99d2de2487f",
         420
       ],
-      "source_commit": "e2bba12b379952e1a683ed97e2ec71169f5b500f",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after agy's second design read (walker, metadata-only git, one .git rule, descriptor-established submodules, pre-launch dirty check), and the recomputed manifests"
+      "source_commit": "cf81a96648b156d2a28665aebce0bc634c87c245",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after agy's second design read (walker, metadata-only git, one .git rule, descriptor-established submodules, pre-launch dirty check, named descriptor exhaustion), and the recomputed manifests"
     },
     "flow-doctor/lib/source_fingerprint.py": {
       "baseline": null,
       "candidate": [
-        "44e005113cc94a43da97f1e0676fb2f6c2ced65fc8fbe84e9e3193d5e8840bee",
+        "31d4659f2c397c91398d94ca8b1594293fd9c394cfebd21e5846910fa1fe3e2d",
         420
       ],
-      "source_commit": "e2bba12b379952e1a683ed97e2ec71169f5b500f",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after agy's second design read (walker, metadata-only git, one .git rule, descriptor-established submodules, pre-launch dirty check), and the recomputed manifests"
+      "source_commit": "cf81a96648b156d2a28665aebce0bc634c87c245",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after agy's second design read (walker, metadata-only git, one .git rule, descriptor-established submodules, pre-launch dirty check, named descriptor exhaustion), and the recomputed manifests"
     },
     "flow-doctor/reference.md": {
       "baseline": [
@@ -2692,11 +2692,11 @@
     "flow-finish/lib/source_fingerprint.py": {
       "baseline": null,
       "candidate": [
-        "44e005113cc94a43da97f1e0676fb2f6c2ced65fc8fbe84e9e3193d5e8840bee",
+        "31d4659f2c397c91398d94ca8b1594293fd9c394cfebd21e5846910fa1fe3e2d",
         420
       ],
-      "source_commit": "e2bba12b379952e1a683ed97e2ec71169f5b500f",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after agy's second design read (walker, metadata-only git, one .git rule, descriptor-established submodules, pre-launch dirty check), and the recomputed manifests"
+      "source_commit": "cf81a96648b156d2a28665aebce0bc634c87c245",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after agy's second design read (walker, metadata-only git, one .git rule, descriptor-established submodules, pre-launch dirty check, named descriptor exhaustion), and the recomputed manifests"
     },
     "flow-finish/reference.md": {
       "baseline": [
@@ -2905,11 +2905,11 @@
     "flow-merge/lib/source_fingerprint.py": {
       "baseline": null,
       "candidate": [
-        "44e005113cc94a43da97f1e0676fb2f6c2ced65fc8fbe84e9e3193d5e8840bee",
+        "31d4659f2c397c91398d94ca8b1594293fd9c394cfebd21e5846910fa1fe3e2d",
         420
       ],
-      "source_commit": "e2bba12b379952e1a683ed97e2ec71169f5b500f",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after agy's second design read (walker, metadata-only git, one .git rule, descriptor-established submodules, pre-launch dirty check), and the recomputed manifests"
+      "source_commit": "cf81a96648b156d2a28665aebce0bc634c87c245",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after agy's second design read (walker, metadata-only git, one .git rule, descriptor-established submodules, pre-launch dirty check, named descriptor exhaustion), and the recomputed manifests"
     },
     "flow-merge/reference.md": {
       "baseline": [
@@ -3211,20 +3211,20 @@
     "flow-repair/lib/source_fingerprint.MANIFEST.sha256": {
       "baseline": null,
       "candidate": [
-        "472448c7edd6ff0d86e8510141df5273d3855dfc0e173e83a8a09c322da0971c",
+        "6ba950f6a13f266e33693fc3397c50dd7e53aa715950d2a04775d99d2de2487f",
         420
       ],
-      "source_commit": "e2bba12b379952e1a683ed97e2ec71169f5b500f",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after agy's second design read (walker, metadata-only git, one .git rule, descriptor-established submodules, pre-launch dirty check), and the recomputed manifests"
+      "source_commit": "cf81a96648b156d2a28665aebce0bc634c87c245",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after agy's second design read (walker, metadata-only git, one .git rule, descriptor-established submodules, pre-launch dirty check, named descriptor exhaustion), and the recomputed manifests"
     },
     "flow-repair/lib/source_fingerprint.py": {
       "baseline": null,
       "candidate": [
-        "44e005113cc94a43da97f1e0676fb2f6c2ced65fc8fbe84e9e3193d5e8840bee",
+        "31d4659f2c397c91398d94ca8b1594293fd9c394cfebd21e5846910fa1fe3e2d",
         420
       ],
-      "source_commit": "e2bba12b379952e1a683ed97e2ec71169f5b500f",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after agy's second design read (walker, metadata-only git, one .git rule, descriptor-established submodules, pre-launch dirty check), and the recomputed manifests"
+      "source_commit": "cf81a96648b156d2a28665aebce0bc634c87c245",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after agy's second design read (walker, metadata-only git, one .git rule, descriptor-established submodules, pre-launch dirty check, named descriptor exhaustion), and the recomputed manifests"
     },
     "flow-repair/reference.md": {
       "baseline": [
@@ -3631,11 +3631,11 @@
     "monthly-create/lib/source_fingerprint.py": {
       "baseline": null,
       "candidate": [
-        "44e005113cc94a43da97f1e0676fb2f6c2ced65fc8fbe84e9e3193d5e8840bee",
+        "31d4659f2c397c91398d94ca8b1594293fd9c394cfebd21e5846910fa1fe3e2d",
         420
       ],
-      "source_commit": "e2bba12b379952e1a683ed97e2ec71169f5b500f",
-      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after agy's second design read (walker, metadata-only git, one .git rule, descriptor-established submodules, pre-launch dirty check), and the recomputed manifests"
+      "source_commit": "cf81a96648b156d2a28665aebce0bc634c87c245",
+      "reason": "#2227: one shared source fingerprint (lib/source_fingerprint.py, design B) for claude_run and agy_run, restructured after agy's second design read (walker, metadata-only git, one .git rule, descriptor-established submodules, pre-launch dirty check, named descriptor exhaustion), and the recomputed manifests"
     },
     "monthly-create/scripts/SHA256SUMS": {
       "baseline": [
