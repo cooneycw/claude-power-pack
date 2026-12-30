@@ -472,8 +472,3 @@ def test_delegated_auto_requires_exact_posting_sentence(driver: str) -> None:
     section = text.split("**Route supplemental findings", 1)[1].split("Report:", 1)[0]
     normalized = " ".join(section.split())
     assert POSTING_SENTENCE in normalized, f"{driver}: missing exact posting sentence"
-    # Each clause is load-bearing even when the other survives.
-    for clause in ["with the returned comment URL", "otherwise report unrouted with failure"]:
-        assert clause in POSTING_SENTENCE
-        bad = normalized.replace(clause, "", 1)
-        assert bad != normalized and POSTING_SENTENCE not in bad

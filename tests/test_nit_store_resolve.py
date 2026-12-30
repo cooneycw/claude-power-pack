@@ -116,11 +116,13 @@ def test_a_closed_mapped_target_is_none_never_the_number(tmp_path: Path) -> None
     rc, out = _run(tmp_path, {KYLE: {"3569": {"state": "CLOSED", "title": "Nit Store"}}}, "--repo", KYLE)
     assert rc == 1 and "NIT_STORE_STATUS: none" in out and "normal issue" in out, out
     assert "NIT_STORE=3569" not in out
+    assert "NIT_STORE_FULL=" not in out
 
 
 def test_a_retitled_mapped_target_is_refused(tmp_path: Path) -> None:
     rc, out = _run(tmp_path, {KYLE: {"3569": {"state": "OPEN", "title": "Release checklist"}}}, "--repo", KYLE)
     assert rc == 1 and "not 'Nit Store'" in out and "NIT_STORE=3569" not in out, out
+    assert "NIT_STORE_FULL=" not in out, out
 
 
 def test_an_unreadable_mapped_target_is_unknown_not_none(tmp_path: Path) -> None:
@@ -141,6 +143,7 @@ def test_an_unmapped_repo_with_no_store_is_none(tmp_path: Path) -> None:
     """codex-power-pack today: unmapped, and no open issue titled 'Nit Store'."""
     rc, out = _run(tmp_path, {CXPP: {"227": {"state": "CLOSED", "title": "Nit Store"}}}, "--repo", CXPP)
     assert rc == 1 and "NIT_STORE_STATUS: none" in out, out
+    assert "NIT_STORE_FULL=" not in out, out
 
 
 def test_two_exact_stores_is_unknown(tmp_path: Path) -> None:
@@ -290,9 +293,11 @@ def test_comment_capacity_boundary(tmp_path: Path, repo: str, number: str, comme
     assert rc == expected, out
     if expected == 0:
         assert f"NIT_STORE={number}\n" in out and "NIT_STORE_STATUS: ok" in out, out
+        assert "NIT_STORE_FULL=" not in out, out
     else:
         assert "NIT_STORE_STATUS: none" in out and "comment limit is 2500" in out, out
         assert f"NIT_STORE={number}\n" not in out and "normal issue" in out, out
+        assert f"NIT_STORE_FULL={number}\n" in out, out
 
 
 @pytest.mark.parametrize("repo,number", [("cooneycw/skillc", "20"), (OTHER, "7")])
@@ -310,3 +315,28 @@ def test_a_failed_comment_count_read_is_unknown(tmp_path: Path, repo: str, numbe
     rc, out = _run(tmp_path, {repo: {number: OPEN_STORE}}, "--repo", repo, comment_fail=True)
     assert rc == 3 and "could not read the comment count" in out, out
     assert f"NIT_STORE={number}\n" not in out, out
+
+
+@pytest.mark.parametrize("repo,number", [(KYLE, "3569"), (OTHER, "7")], ids=["mapped", "searched"])
+def test_full_store_marker_drives_monthly_rollover(tmp_path: Path, repo: str, number: str) -> None:
+    from datetime import date
+
+    import lib.monthly_review as monthly
+
+    issue = {**OPEN_STORE, "comments": 2500}
+    assert issue["comments"] == 2500 and issue["state"] == "OPEN"
+    code, out = _run(tmp_path, {repo: {number: issue}}, "--repo", repo)
+    assert code == 1 and f"NIT_STORE={number}\n" not in out, out
+    assert f"NIT_STORE_FULL={number}\n" in out, out
+    assert out.index(f"NIT_STORE_FULL={number}\n") < out.index("NIT_STORE_STATUS: none"), out
+    calls = []
+
+    def runner(command):
+        calls.append(list(command))
+        assert command == ["bash", str(SCRIPT)], command
+        return code, out
+
+    items, store = monthly.scan_nit_store(runner, SCRIPT, date(2026, 12, 30))
+    assert store == int(number) and [item.state for item in items] == ["due"], items
+    assert f"#{number}" in items[0].text and "comment limit reached" in items[0].text
+    assert len(calls) == 1

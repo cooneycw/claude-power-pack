@@ -137,6 +137,18 @@ def test_no_nit_store_is_clear_not_an_error() -> None:
     assert store is None and items[0].state == "clear" and "no open Nit Store" in items[0].text
 
 
+def test_full_nit_store_is_due_and_skipped_by_the_evergreen_scan() -> None:
+    output = "NIT_STORE_FULL=77\nNIT_STORE_STATUS: none - comment limit is 2500\n"
+    assert "NIT_STORE=77\n" not in output and "NIT_STORE_FULL=77\n" in output
+    runner = Runner({"nit-store-resolve": (1, output), "--label evergreen":
+                     (0, json.dumps([{"number": 77, "title": "Nit Store"}]))})
+    items, store = mr.scan_nit_store(runner, RESOLVER, TODAY)
+    assert store == 77 and [item.state for item in items] == ["due"]
+    assert "#77" in items[0].text and "comment limit reached" in items[0].text
+    combined = mr.scan(runner, RESOLVER, None, TODAY)
+    assert not any("Standing item #77" in item.text for item in combined)
+
+
 @pytest.mark.parametrize("rules", [
     {"nit-store-resolve": (3, "NIT_STORE_STATUS: unknown - gh could not list\n")},
     {"nit-store-resolve": (127, "")},

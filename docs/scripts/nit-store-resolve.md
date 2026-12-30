@@ -10,3 +10,13 @@ Per-script history, indexed from [the scripts inventory](../scripts.md).
 - A RECORD KEPT AS AN ISSUE OR NIT STORE COMMENT IS CORRECTED BY POSTING A NEW COMMENT, NEVER BY EDITING THE OLD ONE IN PLACE (Nit Store #864, absorbed into #1499). `gh` exposes no reliable, repository-local signal that a comment was edited after the fact (GitHub's own `updated_at != created_at` is upstream API behaviour, not something this repository's tooling reads or surfaces anywhere), so an amended record is indistinguishable from an original one to anything that later reads it - including a resolver or a session relying on "what the comment says" as ground truth. If a decision or disposition needs correcting, post the correction as its own new comment naming what it supersedes; optionally strike through the superseded text in the original with Markdown (`~~like this~~`) so a reader scrolling the thread sees both the original and the correction without needing GitHub's edit history. A reader or tool surfacing an `(edited)` marker is a nice-to-have, not required by this rule - add it only where doing so is cheap for the surface already reading the comment.
 
 - FULL STORES ARE NOT WRITABLE (#2251). Kyle maps to #3569, replacing the full #1004. Both mapped and searched candidates must also have fewer than 2500 comments. The resolver reads REST issue metadata's total `comments` field with `gh api repos/OWNER/NAME/issues/N --jq .comments`, never the length of a bounded comments page. An open, exactly titled store at or above 2500 is `none` (exit 1), and an unreadable count is `unknown` (exit 3); neither prints a store number. Committed boundary cases in `test_comment_capacity_boundary` distinguish 2499 (`ok`) from 2500 (`none`) on both paths. The count is a snapshot, not a reservation: the posting instructions count a finding as recorded only after the post succeeds and returns a comment URL. A failed post or missing URL leaves the finding unrouted and carried in the closing report. The prompt tests establish that instruction's presence, not an agent's obedience.
+
+- FULL STORES REMAIN DUE FOR ROLLOVER (#2252). Only a full open exact-title
+  store emits `NIT_STORE_FULL=<number>` before `NIT_STORE_STATUS: none` (exit 1).
+  It never emits `NIT_STORE=<number>` for that full store. Posting callers keep
+  their existing `none` behavior. The monthly reader uses the separate full
+  marker to report "due: Roll over #N; comment limit reached" and returns its
+  number so the evergreen scan skips it. Ordinary `none` stays clear. Mapped
+  and searched real-resolver outputs feed the monthly reader in committed
+  tests. The resolver's `--help` reads to the header's end, including additions,
+  rather than a fixed line range.

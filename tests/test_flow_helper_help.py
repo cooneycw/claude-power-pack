@@ -23,15 +23,16 @@ pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="requires b
 # changed here; it is recorded with the other scripts that share the pattern.
 CASES = [
     ("scripts/flow-start-resolve.sh", ["bash"]),
+    ("scripts/nit-store-resolve.sh", ["bash"]),
     # issue #1726: `sed -n '2,36p'` of a 100-line header cut off before Usage.
     ("scripts/flow-worktree-guard.sh", ["bash"]),
 ]
 
 
 def _header(script: Path) -> list[str]:
-    """The header comment: from line 2 to the line before the first blank line."""
+    """The initial comment block, including scripts with no following blank line."""
     lines = script.read_text(encoding="utf-8").splitlines()
-    end = next(i for i, line in enumerate(lines[1:], 1) if line == "")
+    end = next(i for i, line in enumerate(lines[1:], 1) if not line.startswith("#"))
     return lines[1:end]
 
 
@@ -45,7 +46,7 @@ def _help(script: Path, shell: list[str]) -> str:
 def test_help_reaches_the_last_line_of_the_header(rel, shell):
     script = ROOT / rel
     header = _header(script)
-    assert len(header) > 40, f"precondition: {rel} has a long header ({len(header)} lines)"
+    assert len(header) > 30, f"precondition: {rel} has a long header ({len(header)} lines)"
     out = _help(script, shell)
     last = header[-1].lstrip("#").strip()
     assert last and last in out, f"--help of {rel} stops before the header's last line: {last!r}"
@@ -57,7 +58,7 @@ def test_help_follows_the_header_when_it_grows(rel, shell, tmp_path):
     """The red case for a line range: add a header line and it must be printed."""
     script = ROOT / rel
     lines = script.read_text(encoding="utf-8").splitlines(keepends=True)
-    end = next(i for i, line in enumerate(lines[1:], 1) if line.strip() == "")
+    end = next(i for i, line in enumerate(lines[1:], 1) if not line.startswith("#"))
     marker = "# A-NEW-HEADER-LINE-ADDED-AT-THE-END\n"
     copy = tmp_path / script.name
     copy.write_text("".join(lines[:end] + [marker] + lines[end:]), encoding="utf-8")

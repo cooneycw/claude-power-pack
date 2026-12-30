@@ -21,11 +21,13 @@
 #   NIT_STORE_STATUS: ok                                     exit 0
 #   NIT_STORE_STATUS: none - <reason>; file the finding as a normal issue
 #                                                            exit 1
+#   NIT_STORE_FULL=<n> only before `none` for a full open store;
+#     rollover readers may use it, posting readers must not.
 #   NIT_STORE_STATUS: unknown - <reason>                     exit 3
 #   usage error                                              exit 2
 #
 # `none` and `unknown` are different answers and must stay different: `none`
-# means GitHub was asked and there is no open Nit Store (file a normal issue);
+# means GitHub was asked and no writable open store was found (file normally);
 # `unknown` means GitHub could not be asked, or the answer was ambiguous, so
 # NOTHING is established - never post on it, and never read it as `none`.
 # A mapped number that is closed or retitled is `none`, never the number: a
@@ -43,7 +45,7 @@ while [ "$#" -gt 0 ]; do
         --repo)
             [ "$#" -ge 2 ] || { echo "nit-store-resolve: --repo needs OWNER/NAME" >&2; exit 2; }
             REPO="$2"; shift 2 ;;
-        -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,/^[^#]/{ /^[^#]/d; s/^# \{0,1\}//; p; }' "$0"; exit 0 ;;
         *) echo "nit-store-resolve: unknown argument: $1" >&2; exit 2 ;;
     esac
 done
@@ -63,7 +65,10 @@ require_comment_room() {
     case "$comments" in
         ''|*[!0-9]*) unknown "gh returned no readable comment count for $REPO#$number" ;;
     esac
-    [ "$comments" -lt 2500 ] || none "$REPO#$number has $comments comments; the comment limit is 2500"
+    if ! [ "$comments" -lt 2500 ]; then
+        echo "NIT_STORE_FULL=$number"
+        none "$REPO#$number has $comments comments; the comment limit is 2500"
+    fi
 }
 
 if [ -z "$REPO" ]; then

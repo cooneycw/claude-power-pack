@@ -239,6 +239,10 @@ def scan_nit_store(runner: Runner, resolver: Path, today: date) -> tuple[list[It
     if status is None:
         return [Item(source, "unread", f"the Nit Store resolver gave no status (exit {code})")], None
     if status.group(1) == "none":
+        full = re.search(r"^NIT_STORE_FULL=(\d+)$", out or "", re.M)
+        if full is not None:
+            store = int(full.group(1))
+            return [Item(source, "due", f"Roll over the Nit Store #{store}; comment limit reached")], store
         return [Item(source, "clear", "this repository has no open Nit Store")], None
     if status.group(1) != "ok" or number is None:
         why = status.group(2) or status.group(1)
