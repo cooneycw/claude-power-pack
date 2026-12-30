@@ -2332,11 +2332,11 @@
         420
       ],
       "candidate": [
-        "a60db1af7c1e09213bc2ee82e00cb0c5885b4c7de54b08ea9c1573a6092a5f7d",
+        "a098a629f7e2a34320b186d4806ee2d90f421dda5c46870fb4c294947761991c",
         420
       ],
-      "source_commit": "83fb677615efe842382f5e31f5db65248b854f28",
-      "reason": "Approved #2251 Nit Store capacity guard and exact posting-evidence sentence; output and checksum rows derived from the same Make build."
+      "source_commit": "4346ab47a7e102b08783c4887c8ccb34d7da5561",
+      "reason": "Approved #2252 F1-F3 full-store monthly rollover marker and complete resolver help; output and checksum rows derive from the same Make build."
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -2509,11 +2509,11 @@
         493
       ],
       "candidate": [
-        "e099a571b9955dca941c8c9f14a8e2b874d7012d10a4d95865bb305b866afed0",
+        "4f3e3c900a34e27c99a5bb6dac6ea8b71094d79618dfe9ec41419269a8403532",
         493
       ],
-      "source_commit": "83fb677615efe842382f5e31f5db65248b854f28",
-      "reason": "Approved #2251 Nit Store capacity guard and exact posting-evidence sentence; output and checksum rows derived from the same Make build."
+      "source_commit": "4346ab47a7e102b08783c4887c8ccb34d7da5561",
+      "reason": "Approved #2252 F1-F3 full-store monthly rollover marker and complete resolver help; output and checksum rows derive from the same Make build."
     },
     "flow-check/PROVENANCE.md": {
       "baseline": [
@@ -3220,11 +3220,11 @@
         420
       ],
       "candidate": [
-        "6882281971b04fd877588182ecd5859ba38510ba5c9337dcd5a44ee1d45a80de",
+        "3b5a5d5027cd0b56cfbe2db55d26b0e11cb01ab92a48c289f134fd8d97c801a3",
         420
       ],
-      "source_commit": "83fb677615efe842382f5e31f5db65248b854f28",
-      "reason": "Approved #2251 Nit Store capacity guard and exact posting-evidence sentence; output and checksum rows derived from the same Make build."
+      "source_commit": "4346ab47a7e102b08783c4887c8ccb34d7da5561",
+      "reason": "Approved #2252 F1-F3 full-store monthly rollover marker and complete resolver help; output and checksum rows derive from the same Make build."
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -3295,11 +3295,11 @@
         493
       ],
       "candidate": [
-        "e099a571b9955dca941c8c9f14a8e2b874d7012d10a4d95865bb305b866afed0",
+        "4f3e3c900a34e27c99a5bb6dac6ea8b71094d79618dfe9ec41419269a8403532",
         493
       ],
-      "source_commit": "83fb677615efe842382f5e31f5db65248b854f28",
-      "reason": "Approved #2251 Nit Store capacity guard and exact posting-evidence sentence; output and checksum rows derived from the same Make build."
+      "source_commit": "4346ab47a7e102b08783c4887c8ccb34d7da5561",
+      "reason": "Approved #2252 F1-F3 full-store monthly rollover marker and complete resolver help; output and checksum rows derive from the same Make build."
     },
     "flow-merge/PROVENANCE.md": {
       "baseline": [
@@ -4141,17 +4141,29 @@
       "source_commit": "2ad81ca8b263098a33aff472dd26cd3a1315d6cb",
       "reason": "Issue #1886: bundle lib/counter_model/agy.py runtime-evidence adapter and updated MANIFEST.sha256"
     },
+    "monthly-create/lib/monthly_review/__init__.py": {
+      "baseline": [
+        "a3207d421dd7705baca02f3c2f69b1448768c2270a8e9e3803a0d5431222a5d9",
+        420
+      ],
+      "candidate": [
+        "77d10b18fc80d4432b92915fedb3da930037daa18e335e4c62f5090342730481",
+        420
+      ],
+      "source_commit": "4346ab47a7e102b08783c4887c8ccb34d7da5561",
+      "reason": "Approved #2252 F1-F3 full-store monthly rollover marker and complete resolver help; output and checksum rows derive from the same Make build."
+    },
     "monthly-create/scripts/SHA256SUMS": {
       "baseline": [
         "e132557d0e8aec70f6c1cc84d804e5f9c805ea63ceedbfa46992df3adee3bb26",
         420
       ],
       "candidate": [
-        "ab86b80ad1b296614277e4ecd26942dbd2fa7759df571c9dc4a2e867e4952962",
+        "4449b62e17327402212557d62e7e289d65b4aef0800149173f7e186014962500",
         420
       ],
-      "source_commit": "83fb677615efe842382f5e31f5db65248b854f28",
-      "reason": "Approved #2251 Nit Store capacity guard and exact posting-evidence sentence; output and checksum rows derived from the same Make build."
+      "source_commit": "4346ab47a7e102b08783c4887c8ccb34d7da5561",
+      "reason": "Approved #2252 F1-F3 full-store monthly rollover marker and complete resolver help; output and checksum rows derive from the same Make build."
     },
     "monthly-create/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -4177,11 +4189,11 @@
         493
       ],
       "candidate": [
-        "e099a571b9955dca941c8c9f14a8e2b874d7012d10a4d95865bb305b866afed0",
+        "4f3e3c900a34e27c99a5bb6dac6ea8b71094d79618dfe9ec41419269a8403532",
         493
       ],
-      "source_commit": "83fb677615efe842382f5e31f5db65248b854f28",
-      "reason": "Approved #2251 Nit Store capacity guard and exact posting-evidence sentence; output and checksum rows derived from the same Make build."
+      "source_commit": "4346ab47a7e102b08783c4887c8ccb34d7da5561",
+      "reason": "Approved #2252 F1-F3 full-store monthly rollover marker and complete resolver help; output and checksum rows derive from the same Make build."
     },
     "monthly-create/scripts/review-yield-report.py": {
       "baseline": [
@@ -4195,17 +4207,29 @@
       "source_commit": "cfebc6116ea55207565b2b67997c8610f9def5dd",
       "reason": "Issue #2166 updates receipt diagnostics, disposition checks and AGY yield selection. Checksums follow the same Make build."
     },
+    "monthly-review/lib/monthly_review/__init__.py": {
+      "baseline": [
+        "a3207d421dd7705baca02f3c2f69b1448768c2270a8e9e3803a0d5431222a5d9",
+        420
+      ],
+      "candidate": [
+        "77d10b18fc80d4432b92915fedb3da930037daa18e335e4c62f5090342730481",
+        420
+      ],
+      "source_commit": "4346ab47a7e102b08783c4887c8ccb34d7da5561",
+      "reason": "Approved #2252 F1-F3 full-store monthly rollover marker and complete resolver help; output and checksum rows derive from the same Make build."
+    },
     "monthly-review/scripts/SHA256SUMS": {
       "baseline": [
         "368e432d4c5b72f60c3a0f0245b84737ebebe033f6bb3e9b1d7cbf2bf41229ab",
         420
       ],
       "candidate": [
-        "ccd65dc76d97ac1affd49ebf8bf3191893f9bdcdaaa3a92bc9e55481b385f069",
+        "a92ebd8e821c7c964e3016c622f502142e31b9855b73f670a00e25ad0c4e992a",
         420
       ],
-      "source_commit": "83fb677615efe842382f5e31f5db65248b854f28",
-      "reason": "Approved #2251 Nit Store capacity guard and exact posting-evidence sentence; output and checksum rows derived from the same Make build."
+      "source_commit": "4346ab47a7e102b08783c4887c8ccb34d7da5561",
+      "reason": "Approved #2252 F1-F3 full-store monthly rollover marker and complete resolver help; output and checksum rows derive from the same Make build."
     },
     "monthly-review/scripts/nit-store-resolve.sh": {
       "baseline": [
@@ -4213,11 +4237,11 @@
         493
       ],
       "candidate": [
-        "e099a571b9955dca941c8c9f14a8e2b874d7012d10a4d95865bb305b866afed0",
+        "4f3e3c900a34e27c99a5bb6dac6ea8b71094d79618dfe9ec41419269a8403532",
         493
       ],
-      "source_commit": "83fb677615efe842382f5e31f5db65248b854f28",
-      "reason": "Approved #2251 Nit Store capacity guard and exact posting-evidence sentence; output and checksum rows derived from the same Make build."
+      "source_commit": "4346ab47a7e102b08783c4887c8ccb34d7da5561",
+      "reason": "Approved #2252 F1-F3 full-store monthly rollover marker and complete resolver help; output and checksum rows derive from the same Make build."
     },
     "project-init/PROVENANCE.md": {
       "baseline": [
@@ -4263,6 +4287,18 @@
       ],
       "source_commit": "ddf39030e4f8bb0949f796381e58654dd1c43f19",
       "reason": "#2223: the remaining command documents call scripts/cpp-python.sh, which the generator bundles with its checksum and provenance records, and the launcher's root recognition changed; checksum rows derive from the same Make build."
+    },
+    "project-next/lib/monthly_review/__init__.py": {
+      "baseline": [
+        "a3207d421dd7705baca02f3c2f69b1448768c2270a8e9e3803a0d5431222a5d9",
+        420
+      ],
+      "candidate": [
+        "77d10b18fc80d4432b92915fedb3da930037daa18e335e4c62f5090342730481",
+        420
+      ],
+      "source_commit": "4346ab47a7e102b08783c4887c8ccb34d7da5561",
+      "reason": "Approved #2252 F1-F3 full-store monthly rollover marker and complete resolver help; output and checksum rows derive from the same Make build."
     },
     "project-next/scripts/SHA256SUMS": {
       "baseline": [
