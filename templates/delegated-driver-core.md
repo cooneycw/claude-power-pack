@@ -887,6 +887,7 @@ Follow [Fix PR capture](../../../docs/agents/closing-report-contract.md).
    Act on `NIT_STORE_STATUS`: `ok` means post one finding per comment to the
    returned store in its returned repository:
    `gh issue comment <NIT_STORE> --repo <NIT_STORE_REPO> --body "<one finding>"`.
+   Recorded only with the returned comment URL; otherwise report unrouted with failure.
    `none` (exit 1) means file other findings as a normal issue, with explicit
    `--repo`; carry a review MEDIUM unrouted in the closing report.
    `unknown` (exit 3), or a missing helper: post nowhere; report the finding as

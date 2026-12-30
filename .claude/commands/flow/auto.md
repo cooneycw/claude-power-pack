@@ -917,6 +917,7 @@ exactly "Nit Store" (#1272, #1273). Act on `NIT_STORE_STATUS`:
 - `ok` - post to the number it printed as `NIT_STORE=`, IN the repository it
   printed as `NIT_STORE_REPO=`:
   `gh issue comment <NIT_STORE> --repo <NIT_STORE_REPO> --body "<one finding>"`.
+  Recorded only with the returned comment URL; otherwise report unrouted with failure.
   The `--repo` is not optional. When `NIT_STORE_SOURCE=search` (an unmapped
   repository, resolved by exact title), say so in the closing report.
 - `none` (exit 1) - no open Nit Store: file other findings as a normal issue; carry a review MEDIUM unrouted in the closing report.

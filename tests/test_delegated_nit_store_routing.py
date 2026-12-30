@@ -87,6 +87,7 @@ def routing_contract(text: str) -> bool:
         "closing report names each finding with its comment/issue link",
         "NIT_STORE_SOURCE=search", "Nothing to store is ordinary",
         "GitHub writes belong to the parent, never the child",
+        "Recorded only with the returned comment URL; otherwise report unrouted with failure.",
     )
     if not all(part in review for part in required_review):
         return False
@@ -147,10 +148,15 @@ data = json.loads(state.read_text())
 args = sys.argv[1:]
 data["calls"].append(args)
 state.write_text(json.dumps(data))
-assert args[:2] in (["issue", "view"], ["issue", "list"]), args
-assert "--repo" in args, args
 if data["mode"] == "transport":
     sys.exit(1)
+if args[:1] == ["api"]:
+    number = 3569 if data["mode"] == "mapped" else 77
+    assert args == ["api", f"repos/{data['repo']}/issues/{number}", "--jq", ".comments"], args
+    print({"full": "2500", "count-unreadable": "null"}.get(data["mode"], "0"))
+    sys.exit(0)
+assert args[:2] in (["issue", "view"], ["issue", "list"]), args
+assert "--repo" in args and args[args.index("--repo") + 1] == data["repo"], args
 if args[:2] == ["issue", "list"]:
     print({"none": "TOTAL 0", "ambiguous": "TOTAL 2\\n77\\n78"}.get(data["mode"], "TOTAL 1\\n77"))
 else:
@@ -163,7 +169,9 @@ else:
 @pytest.mark.parametrize("driver", DRIVERS)
 @pytest.mark.parametrize("layout", ("main", "linked"))
 @pytest.mark.parametrize("restricted", (False, True), ids=("host-path", "no-python-path"))
-@pytest.mark.parametrize("mode", ("mapped", "searched", "none", "transport", "ambiguous", "missing"))
+@pytest.mark.parametrize(
+    "mode", ("mapped", "searched", "none", "transport", "ambiguous", "missing", "full", "count-unreadable"),
+)
 def test_actual_published_resolver_verdict(tmp_path, driver, layout, restricted, mode):
     root = tmp_path / "project"
     root.mkdir()
@@ -195,7 +203,7 @@ def test_actual_published_resolver_verdict(tmp_path, driver, layout, restricted,
     gh.write_text(f"#!{sys.executable}\n" + GH_STUB)
     gh.chmod(0o755)
     state = tmp_path / "state.json"
-    state.write_text(json.dumps({"mode": mode, "calls": []}))
+    state.write_text(json.dumps({"mode": mode, "repo": repo, "calls": []}))
     env = {**os.environ, "HOME": str(home), "NIT_TEST_STATE": str(state)}
     if restricted:
         env["PATH"] = str(bindir)
@@ -207,7 +215,8 @@ def test_actual_published_resolver_verdict(tmp_path, driver, layout, restricted,
     result = subprocess.run(["bash", "-c", resolver_block(document(driver))], cwd=caller, env=env,
                             capture_output=True, text=True, check=False, timeout=15)
     expected = {"mapped": (0, "ok"), "searched": (0, "ok"), "none": (1, "none"),
-                "transport": (3, "unknown"), "ambiguous": (3, "unknown")}
+                "transport": (3, "unknown"), "ambiguous": (3, "unknown"),
+                "full": (1, "none"), "count-unreadable": (3, "unknown")}
     calls = json.loads(state.read_text())["calls"]
     if mode == "missing":
         assert result.returncode == 127
@@ -217,9 +226,15 @@ def test_actual_published_resolver_verdict(tmp_path, driver, layout, restricted,
         assert result.returncode == code, result.stdout + result.stderr
         assert f"NIT_STORE_STATUS: {verdict}" in result.stdout
         assert calls
-        assert all(call[call.index("--repo") + 1] == repo for call in calls)
+        for call in calls:
+            if call[:1] == ["api"]:
+                assert call[1].startswith(f"repos/{repo}/issues/")
+            else:
+                assert call[call.index("--repo") + 1] == repo
         if verdict == "ok":
-            assert f"NIT_STORE={1004 if mode == 'mapped' else 77}\n" in result.stdout
-            assert calls[-1][:2] == ["issue", "view"], "verify the returned store directly"
+            number = 3569 if mode == "mapped" else 77
+            assert f"NIT_STORE={number}\n" in result.stdout
+            assert calls[-2][:3] == ["issue", "view", str(number)], "read the candidate directly"
+            assert calls[-1] == ["api", f"repos/{repo}/issues/{number}", "--jq", ".comments"]
         else:
             assert "NIT_STORE=" not in result.stdout

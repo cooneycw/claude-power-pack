@@ -228,6 +228,7 @@ Act on `NIT_STORE_STATUS`:
 - `ok` - post to the number it printed as `NIT_STORE=`, IN the repository it
   printed as `NIT_STORE_REPO=`:
   `gh issue comment <NIT_STORE> --repo <NIT_STORE_REPO> --body "<one finding>"`.
+  Recorded only with the returned comment URL; otherwise report unrouted with failure.
   The `--repo` is not optional: without it gh picks its own default (a fork's
   upstream, or `GH_REPO`), and the verified number would be posted somewhere
   that was never checked. When

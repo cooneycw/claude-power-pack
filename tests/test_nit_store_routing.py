@@ -1,6 +1,6 @@
 """Pin: the closing lifecycle surfaces route a supplemental finding to the nit store (issue #865).
 
-The nit stores exist (kyle #1004, skillc #20, and claude-power-pack's, found by search since #1673;
+The nit stores exist (kyle #3569, skillc #20, and claude-power-pack's, found by search since #1673;
 the map now lives once, in scripts/nit-store-resolve.sh - #1272/#1273),
 but before #865 no command document told a worker to use one. A finding noticed
 while closing an issue had nowhere to go: too small to widen the change for, too
@@ -84,6 +84,10 @@ PROBES = (
     (
         "posts into the repository it verified",
         re.compile(r"gh issue comment <NIT_STORE> --repo <NIT_STORE_REPO>"),
+    ),
+    (
+        "requires the exact returned-URL and unrouted-failure sentence",
+        re.compile(r"Recorded only with the returned comment URL; otherwise report unrouted with failure\."),
     ),
     ("unknown is not none", re.compile(r"`unknown` is not `none`")),
     (
@@ -269,9 +273,19 @@ data.setdefault("calls", []).append(argv)
 state.write_text(json.dumps(data))
 
 # The resolver must always name the repository it is asking about.
-if argv[:2] != ["repo", "view"] and "--repo" not in argv:
+if argv[:2] != ["repo", "view"] and argv[:1] != ["api"] and "--repo" not in argv:
     sys.exit(1)
-if argv[:2] == ["repo", "view"]:
+if argv[:1] == ["api"]:
+    parts = argv[1].split("/")
+    expected_repo = data["api_repo"]
+    # The endpoint, rather than --repo, scopes a REST request.
+    if len(parts) != 5 or "/".join(parts[1:3]) != expected_repo or parts[3] != "issues":
+        sys.exit(1)
+    issue = data.get("issues", {}).get(parts[4])
+    if issue is None or argv[2:] != ["--jq", ".comments"]:
+        sys.exit(1)
+    print(json.dumps(issue.get("comments", 0)))
+elif argv[:2] == ["repo", "view"]:
     out = data.get("repo_view", "")
     if not out:
         sys.exit(1)
@@ -330,7 +344,8 @@ def _run_resolver(
     gh.chmod(0o755)
 
     state = tmp_path / "state.json"
-    state.write_text(json.dumps({"repo_view": repo_view, "issues": issues or {}}))
+    api_repo = repo_view or (origin or "").removesuffix(".git").split("github.com", 1)[-1].lstrip("/:")
+    state.write_text(json.dumps({"repo_view": repo_view, "api_repo": api_repo, "issues": issues or {}}))
 
     env = {**os.environ, "HOME": str(home), "PATH": f"{bindir}:{os.environ['PATH']}",
            "GH_STUB_STATE": str(state)}
@@ -353,9 +368,9 @@ def test_resolver_matches_from_a_per_issue_worktree(tmp_path: Path, surface: Pat
     """
     code, output, calls = _run_resolver(
         tmp_path, surface, origin="https://github.com/cooneycw/kyle.git",
-        issues={"1004": OPEN_STORE},
+        issues={"3569": OPEN_STORE},
     )
-    assert code == 0 and "NIT_STORE=1004" in output, output
+    assert code == 0 and "NIT_STORE=3569" in output, output
     assert not [c for c in calls if c[:2] == ["issue", "list"]], (
         f"fell through to the search despite a known remote: {calls}"
     )
@@ -377,9 +392,9 @@ def test_this_repository_resolves_to_a_rolled_over_store(tmp_path: Path, surface
 @pytest.mark.parametrize("surface", SURFACES, ids=lambda p: p.name)
 def test_resolver_handles_an_ssh_remote(tmp_path: Path, surface: Path) -> None:
     code, output, _ = _run_resolver(
-        tmp_path, surface, origin="git@github.com:cooneycw/kyle.git", issues={"1004": OPEN_STORE}
+        tmp_path, surface, origin="git@github.com:cooneycw/kyle.git", issues={"3569": OPEN_STORE}
     )
-    assert code == 0 and "NIT_STORE=1004" in output, output
+    assert code == 0 and "NIT_STORE=3569" in output, output
 
 
 @requires_shell
@@ -397,9 +412,9 @@ def test_a_closed_mapped_store_is_never_answered(tmp_path: Path, surface: Path) 
     """The #227 shape (#1273): the map pointed at a CLOSED issue and nothing checked."""
     code, output, _ = _run_resolver(
         tmp_path, surface, origin="https://github.com/cooneycw/kyle.git",
-        issues={"1004": {"state": "CLOSED", "title": "Nit Store"}},
+        issues={"3569": {"state": "CLOSED", "title": "Nit Store"}},
     )
-    assert code == 1 and "NIT_STORE=1004" not in output and "normal issue" in output, output
+    assert code == 1 and "NIT_STORE=3569" not in output and "normal issue" in output, output
 
 
 @requires_shell
@@ -434,3 +449,26 @@ def test_deferred_review_medium_is_reconsidered_at_rollover() -> None:
     assert "at most one issue per file or subsystem" in rules
     assert "issue-contract.md" in rules
     assert "every disposition" in owner and "declined MEDIUM" in owner
+
+
+@pytest.mark.parametrize("surface", SURFACES, ids=lambda p: p.name)
+@requires_shell
+def test_published_resolver_refuses_a_full_store(tmp_path: Path, surface: Path) -> None:
+    issue = {**OPEN_STORE, "comments": 2500}
+    assert issue["state"] == "OPEN" and issue["title"] == "Nit Store" and issue["comments"] == 2500
+    code, output, calls = _run_resolver(
+        tmp_path, surface, origin="https://github.com/cooneycw/kyle.git", issues={"3569": issue},
+    )
+    assert code == 1 and "comment limit is 2500" in output and "NIT_STORE=3569\n" not in output, output
+    assert ["api", "repos/cooneycw/kyle/issues/3569", "--jq", ".comments"] in calls
+
+
+POSTING_SENTENCE = "Recorded only with the returned comment URL; otherwise report unrouted with failure."
+
+
+@pytest.mark.parametrize("driver", ["codex", "qwen", "gemma", "copilot"])
+def test_delegated_auto_requires_exact_posting_sentence(driver: str) -> None:
+    text = (COMMANDS / driver / "auto.md").read_text()
+    section = text.split("**Route supplemental findings", 1)[1].split("Report:", 1)[0]
+    normalized = " ".join(section.split())
+    assert POSTING_SENTENCE in normalized, f"{driver}: missing exact posting sentence"
