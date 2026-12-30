@@ -86,8 +86,8 @@ PROBES = (
         re.compile(r"gh issue comment <NIT_STORE> --repo <NIT_STORE_REPO>"),
     ),
     (
-        "requires a returned comment URL before claiming recorded",
-        re.compile(r"Count a finding as recorded only when the post succeeds and returns a comment URL"),
+        "requires the exact returned-URL and unrouted-failure sentence",
+        re.compile(r"Recorded only with the returned comment URL; otherwise report unrouted with failure\."),
     ),
     ("unknown is not none", re.compile(r"`unknown` is not `none`")),
     (
@@ -463,12 +463,17 @@ def test_published_resolver_refuses_a_full_store(tmp_path: Path, surface: Path) 
     assert ["api", "repos/cooneycw/kyle/issues/3569", "--jq", ".comments"] in calls
 
 
+POSTING_SENTENCE = "Recorded only with the returned comment URL; otherwise report unrouted with failure."
+
+
 @pytest.mark.parametrize("driver", ["codex", "qwen", "gemma", "copilot"])
-def test_delegated_auto_requires_a_comment_url_before_claiming_recorded(driver: str) -> None:
+def test_delegated_auto_requires_exact_posting_sentence(driver: str) -> None:
     text = (COMMANDS / driver / "auto.md").read_text()
     section = text.split("**Route supplemental findings", 1)[1].split("Report:", 1)[0]
-    required = "Count a finding as recorded only when the post succeeds and returns a comment URL"
-    assert required in " ".join(section.split())
-    # The bad document differs in this instruction alone.
-    bad = section.replace("Count a finding as recorded", "Attempt to record a finding")
-    assert bad != section and required not in " ".join(bad.split())
+    normalized = " ".join(section.split())
+    assert POSTING_SENTENCE in normalized, f"{driver}: missing exact posting sentence"
+    # Each clause is load-bearing even when the other survives.
+    for clause in ["with the returned comment URL", "otherwise report unrouted with failure"]:
+        assert clause in POSTING_SENTENCE
+        bad = normalized.replace(clause, "", 1)
+        assert bad != normalized and POSTING_SENTENCE not in bad

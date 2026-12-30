@@ -1488,19 +1488,18 @@ Follow [Fix PR capture](../../../docs/agents/closing-report-contract.md).
    Act on `NIT_STORE_STATUS`: `ok` means post one finding per comment to the
    returned store in its returned repository:
    `gh issue comment <NIT_STORE> --repo <NIT_STORE_REPO> --body "<one finding>"`.
-   Count a finding as recorded only when the post succeeds and returns a comment URL.
-   Otherwise report it unrouted with the failure.
+   Recorded only with the returned comment URL; otherwise report unrouted with failure.
    `none` (exit 1) means file other findings as a normal issue, with explicit
    `--repo`; carry a review MEDIUM unrouted in the closing report.
    `unknown` (exit 3), or a missing helper: post nowhere; report the finding as
    unrouted and carry it verbatim in the closing report. `unknown` is not `none`.
-   Each standalone record states file:line or command, defect, why it matters,
-   and source issue or PR. A review HIGH, or a live correctness, security,
+   Each record states file:line or command, defect, why it matters, and source
+   issue or PR; it must stand alone. A review HIGH, or a live correctness, security,
    or data-loss defect found outside review, gets an issue - one per file or
    subsystem, bundled, after a duplicate check. A review MEDIUM never does. The store is an inbox; recording is disposition,
    not a fix. The closing report names each finding with its comment/issue link,
    and discloses `NIT_STORE_SOURCE=search`. Nothing to store is ordinary; say so.
-   Only the parent writes GitHub.
+   GitHub writes belong to the parent, never the child.
 
 Report: `Step 7/8: Finish complete - PR #{N} created`
 

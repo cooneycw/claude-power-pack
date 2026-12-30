@@ -168,7 +168,7 @@ test:
 
 ## verify-coverage: utility test-nit-store - scoped resolver and posting-instruction regressions; full test owns the gate
 .PHONY: test-nit-store
-NIT_STORE_TESTS ?= tests/test_nit_store_resolve.py tests/test_nit_store_routing.py tests/test_maintain_loop_indicator.py
+NIT_STORE_TESTS ?= tests/test_nit_store_resolve.py tests/test_nit_store_routing.py tests/test_maintain_loop_indicator.py tests/test_delegated_nit_store_routing.py
 test-nit-store:
 	uv run --extra dev pytest -q $(NIT_STORE_TESTS) $(PYTEST_ARGS)
 

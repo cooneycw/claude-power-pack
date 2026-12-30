@@ -7,5 +7,7 @@
   {"name": "missing-call", "mode": "replace", "old": "~/.claude/scripts/nit-store-resolve.sh", "new": "# resolver omitted", "good": false},
   {"name": "child-retention", "mode": "child-retention", "good": false},
   {"name": "child-routing", "mode": "child-routing", "good": false},
-  {"name": "late-routing", "mode": "late-routing", "good": false}
+  {"name": "late-routing", "mode": "late-routing", "good": false},
+  {"name": "missing-post-url", "mode": "replace", "old": "with the returned comment URL", "new": "after attempting the post", "good": false},
+  {"name": "missing-post-failure", "mode": "replace", "old": "otherwise report unrouted with failure", "new": "otherwise consider the finding recorded", "good": false}
 ]
