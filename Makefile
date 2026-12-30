@@ -166,6 +166,12 @@ test:
 	@set -e; workers="$$(sh scripts/pytest-workers.sh)"; \
 		uv run --extra dev pytest -n "$$workers"
 
+## verify-coverage: utility test-nit-store - scoped resolver and posting-instruction regressions; full test owns the gate
+.PHONY: test-nit-store
+NIT_STORE_TESTS ?= tests/test_nit_store_resolve.py tests/test_nit_store_routing.py tests/test_maintain_loop_indicator.py
+test-nit-store:
+	uv run --extra dev pytest -q $(NIT_STORE_TESTS) $(PYTEST_ARGS)
+
 ## verify-coverage: utility test-gh-pr-merge - scoped fake merge/lease regressions; full test owns the gate
 .PHONY: test-gh-pr-merge
 test-gh-pr-merge:

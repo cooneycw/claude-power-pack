@@ -470,25 +470,24 @@ Resolve the repository's nit store with the shared resolver, bare:
 ~/.claude/scripts/nit-store-resolve.sh
 ```
 
-It is the ONLY copy of the repository-to-issue map (#1272, #1273). It reads the
-repository from `origin`, never from the directory name, because this step runs
-from a per-issue worktree whose basename is not the repository. It answers a
-number only after GitHub confirms that issue is OPEN and titled exactly "Nit Store".
+The resolver owns the only map (#1272, #1273), reading `origin` rather than
+worktree names. It requires OPEN, exact title "Nit Store", and fewer than 2500 comments.
 Act on `NIT_STORE_STATUS`:
 
 - `ok` - post to the number it printed as `NIT_STORE=`, IN the repository it
   printed as `NIT_STORE_REPO=`:
   `gh issue comment <NIT_STORE> --repo <NIT_STORE_REPO> --body "<one finding>"`.
-  The `--repo` is not optional: without it gh picks its own default (a fork's
-  upstream, or `GH_REPO`), and the verified number would be posted somewhere
-  that was never checked. When
+  Count a finding as recorded only when the post succeeds and returns a comment URL.
+  Otherwise carry it unrouted in the closing report with the failure.
+  Capacity can change before posting.
+  The `--repo` is required: gh's default could target an unverified repository. When
   `NIT_STORE_SOURCE=search` (an unmapped repository, resolved by exact title),
   say so in the closing report.
 - `none` (exit 1) - GitHub was asked and there is no open Nit Store, or the
-  mapped one is closed or retitled. If the repository has no nit store, file the finding as a normal issue instead.
-- `unknown` (exit 3) - GitHub could not be asked, or the answer was ambiguous.
-  Post nowhere. Say in the closing report that the finding is unrouted and
-  carry it there verbatim, because `unknown` is not `none`.
+  mapped one is closed, retitled or full (2500 comments). If the repository has no nit store, file the finding as a normal issue instead.
+- `unknown` (exit 3) - unreadable lookup/count or ambiguous answer.
+  Post nowhere; carry the finding verbatim and unrouted in the closing report:
+  `unknown` is not `none`.
 
 On exit 127 the helper is not installed: fall back to `scripts/nit-store-resolve.sh`
 in the CPP checkout (it may prompt once), and tell the user to run

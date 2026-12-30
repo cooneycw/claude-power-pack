@@ -477,6 +477,7 @@ def test_resolve_nit_store_drives_the_real_resolver_across_a_rollover(
         'case "$1 $2" in\n'
         '  "issue list") printf "TOTAL %s\\n" "${STUB_TOTAL}"; printf "%s" "${STUB_FOUND}" ;;\n'
         '  "issue view") printf "OPEN\\tNit Store\\n" ;;\n'
+        '  "api repos/cooneycw/claude-power-pack/issues/1700") printf "%s\\n" "${STUB_COMMENTS:-0}" ;;\n'
         "  *) exit 1 ;;\n"
         "esac\n"
     )
@@ -486,6 +487,16 @@ def test_resolve_nit_store_drives_the_real_resolver_across_a_rollover(
     monkeypatch.setenv("STUB_TOTAL", "1")
     monkeypatch.setenv("STUB_FOUND", "1700\n")
     assert indicator.resolve_nit_store() == (1700, "")
+
+    monkeypatch.setenv("STUB_COMMENTS", "2499")
+    assert indicator.resolve_nit_store() == (1700, "")
+    monkeypatch.setenv("STUB_COMMENTS", "2500")
+    assert __import__('os').environ["STUB_COMMENTS"] == "2500"
+    number, why = indicator.resolve_nit_store()
+    assert number is None and why.startswith("none") and "comment limit is 2500" in why, why
+    monkeypatch.setenv("STUB_COMMENTS", "null")
+    number, why = indicator.resolve_nit_store()
+    assert number is None and why.startswith("unknown") and "comment count" in why, why
 
     monkeypatch.setenv("STUB_TOTAL", "2")
     monkeypatch.setenv("STUB_FOUND", "864\n1700\n")

@@ -911,18 +911,21 @@ Resolve the repository's nit store with the shared resolver, bare:
 ~/.claude/scripts/nit-store-resolve.sh
 ```
 
-It answers a number only after GitHub confirms that issue is OPEN and titled
+It answers a number only after GitHub confirms that issue is OPEN, below 2500 comments, and titled
 exactly "Nit Store" (#1272, #1273). Act on `NIT_STORE_STATUS`:
 
 - `ok` - post to the number it printed as `NIT_STORE=`, IN the repository it
   printed as `NIT_STORE_REPO=`:
   `gh issue comment <NIT_STORE> --repo <NIT_STORE_REPO> --body "<one finding>"`.
+  Count a finding as recorded only when the post succeeds and returns a comment URL.
+  Otherwise carry it unrouted in the closing report with the failure.
+  Capacity may change.
   The `--repo` is not optional. When `NIT_STORE_SOURCE=search` (an unmapped
   repository, resolved by exact title), say so in the closing report.
-- `none` (exit 1) - no open Nit Store: file other findings as a normal issue; carry a review MEDIUM unrouted in the closing report.
-- `unknown` (exit 3) - GitHub could not be asked, or the answer was ambiguous.
-  Post nowhere. Say in the closing report that the finding is unrouted and
-  carry it there verbatim, because `unknown` is not `none`.
+- `none` (exit 1) - no usable Nit Store (including a full one): file other findings as a normal issue; carry a review MEDIUM unrouted in the closing report.
+- `unknown` (exit 3) - unreadable lookup/count or ambiguous answer.
+  Post nowhere; carry the finding verbatim and unrouted in the closing report:
+  `unknown` is not `none`.
 
 Missing helper: handle it as `unknown`.
 
