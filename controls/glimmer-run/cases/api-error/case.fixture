@@ -1,0 +1,1 @@
+{"behaviour": {"api_error": {"message": "Unsupported reasoning_effort: max.", "status": 400}}, "case": "api-error", "refusal": "api-error"}

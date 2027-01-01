@@ -1,0 +1,42 @@
+---
+description: Ask the self-hosted Glimmer model a read-only question through Claude Code, with honest local-endpoint provenance
+allowed-tools: Bash(python3 scripts/glimmer-run.py:*), Read
+---
+
+# Ask Glimmer
+
+Send the user's question to Glimmer, the model the owner hosts, through
+`glimmer-run.py`, and relay the answer verbatim with its provenance.
+
+**Until #2259 this runs from a CPP checkout only.** The runner is not installed
+under `~/.claude/scripts/`. Run it from the root of the Claude Power Pack
+checkout and point `--root` at the repository the question is about.
+
+Never call `claude` directly. The runner reads the endpoint from
+`GLIMMER_BASE_URL` (normally the local end of an SSH forward) and never from
+the session's `ANTHROPIC_BASE_URL`. It refuses an address that is not loopback.
+Do not pass `--allow-non-loopback` unless the user asks for it by name: it sends
+the prompt and the source to whatever answers at that address.
+
+Take the question from the command arguments; ask for one if missing. Choose a
+new output path outside the repository and pass the question on stdin:
+
+```bash
+python3 scripts/glimmer-run.py ask --root REPOSITORY --output /tmp/glimmer-ask-UNIQUE.json
+```
+
+`--effort` takes `low`, `medium`, `high` or `xhigh`. Leave it out unless asked.
+
+Glimmer works inside a private read-only snapshot of COMMITTED files, with only
+Read, Grep and Glob. No web access, no shell, no subagents.
+
+On exit 0, read the packet's `answer`, `model.requested` and
+`claude_code_version`, and relay the answer verbatim, attributed to that model
+on a `local endpoint, unattested`. The served model id is self-reported by an
+endpoint the operator controls; say no more than that. If `attempted_refused`
+is not empty, say the model tried those tools and was refused.
+
+On exit 3, report the `GLIMMER_RUN: refused (...)` line verbatim and claim no
+answer. `unreachable` usually means the forward is closed. `not-ready` means
+the endpoint answered without a usable model list. See
+`docs/scripts/glimmer-run.md`.

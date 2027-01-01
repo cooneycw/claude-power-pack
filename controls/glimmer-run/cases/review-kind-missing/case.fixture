@@ -1,0 +1,1 @@
+{"behaviour": {"answer": "## Findings\n\n### [HIGH] total multiplies\n- File: pricing.py:2\n- Problem: wrong operator.\n- Fix: restore addition.\n"}, "case": "review-kind-missing", "command": "code-review", "refusal": "review-malformed"}

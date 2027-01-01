@@ -3402,6 +3402,7 @@ FAMILY_UNAVAILABLE.update({
     "codex": "Delegated Codex execution/status/help commands remain Claude-side; only codex/ask and "
              "codex/code_review are packaged on AGY.",
     "copilot": "Claude-side Copilot orchestration; not an AGY workflow.",
+    "glimmer": "Claude-supervised self-hosted model lane (#2255); not an AGY workflow.",
     "qwen": "Claude-supervised local-model lane; not an AGY workflow.",
     "gemma": "Claude-supervised local-model lane; not an AGY workflow.",
 })

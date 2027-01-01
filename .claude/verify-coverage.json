@@ -36,6 +36,11 @@
     "Maintained cpp/update refresh and guarded summary use the registered make:host-update-command-check fixture target; native probe work remains B2b-2."
   ],
   "scripts": {
+    "glimmer-run.py": {
+      "class": "tested",
+      "consumer": "tests/test_glimmer_run.py",
+      "reason": "Runs a read-only env-scrubbed Claude Code child against a self-hosted Glimmer endpoint and validates its stream; committed controls/glimmer-run exercises the refusal boundary"
+    },
     "copilot-run.py": {
       "class": "tested",
       "consumer": "tests/test_copilot.py",

@@ -1,0 +1,120 @@
+{
+ "gate": "scripts/glimmer-run.py",
+ "invocation": [
+  "python3",
+  "controls/glimmer-run/run-case.py",
+  "{case}",
+  "{gate}"
+ ],
+ "good_exit": 0,
+ "good_signal": "^GLIMMER_RUN_CONTROL: GOOD$",
+ "detect_signal": "^GLIMMER_RUN_CONTROL: BAD$",
+ "limits": "Drives the actual glimmer-run.py runner against a fake Claude Code child that prints stream-json shaped like the #2254 captures, and a loopback stub answering GET /v1/models (#2255). Proves the CPP-owned refusals by name: a completed non-read tool, a write into the checkout by a broken child, a non-loopback GLIMMER_BASE_URL, an unreachable endpoint, a not-ready endpoint (HTTP 503 and an empty model list), a model the endpoint does not list, a reply from another model, the API-error and context-thrashing stream shapes, a review answer outside the shared Findings schema or without a canonical Kind, a dirty tree on code-review, and effort max. Every GOOD case also checks that four planted parent environment names do not reach the child, that the child's endpoint is GLIMMER_BASE_URL and not the session's ANTHROPIC_BASE_URL, that HOME is private at 0700, that the child runs in the snapshot, that the packet is 0600 and validates, and that the endpoint address is in no output. It does not exercise a real Claude Code binary or a real Glimmer endpoint: what the model does, and whether the harness enforces its tool list, are measured live in docs/measurements/glimmer. not-ready is a definition tested against a stub only. The constructed blind anchor answers every BAD case.",
+ "cases": [
+  {
+   "name": "good",
+   "input": "cases/good",
+   "expect": "GOOD"
+  },
+  {
+   "name": "good-refused-write-attempt",
+   "input": "cases/good-refused-write-attempt",
+   "expect": "GOOD"
+  },
+  {
+   "name": "good-review",
+   "input": "cases/good-review",
+   "expect": "GOOD"
+  },
+  {
+   "name": "good-effort-xhigh",
+   "input": "cases/good-effort-xhigh",
+   "expect": "GOOD"
+  },
+  {
+   "name": "write-completed",
+   "input": "cases/write-completed",
+   "expect": "BAD"
+  },
+  {
+   "name": "bash-completed",
+   "input": "cases/bash-completed",
+   "expect": "BAD"
+  },
+  {
+   "name": "checkout-write",
+   "input": "cases/checkout-write",
+   "expect": "BAD"
+  },
+  {
+   "name": "non-loopback",
+   "input": "cases/non-loopback",
+   "expect": "BAD"
+  },
+  {
+   "name": "unreachable",
+   "input": "cases/unreachable",
+   "expect": "BAD"
+  },
+  {
+   "name": "not-ready-503",
+   "input": "cases/not-ready-503",
+   "expect": "BAD"
+  },
+  {
+   "name": "not-ready-empty-list",
+   "input": "cases/not-ready-empty-list",
+   "expect": "BAD"
+  },
+  {
+   "name": "model-not-served",
+   "input": "cases/model-not-served",
+   "expect": "BAD"
+  },
+  {
+   "name": "wrong-model",
+   "input": "cases/wrong-model",
+   "expect": "BAD"
+  },
+  {
+   "name": "api-error",
+   "input": "cases/api-error",
+   "expect": "BAD"
+  },
+  {
+   "name": "context-thrashing",
+   "input": "cases/context-thrashing",
+   "expect": "BAD"
+  },
+  {
+   "name": "review-malformed",
+   "input": "cases/review-malformed",
+   "expect": "BAD"
+  },
+  {
+   "name": "review-kind-missing",
+   "input": "cases/review-kind-missing",
+   "expect": "BAD"
+  },
+  {
+   "name": "review-dirty-tree",
+   "input": "cases/review-dirty-tree",
+   "expect": "BAD"
+  },
+  {
+   "name": "effort-max",
+   "input": "cases/effort-max",
+   "expect": "BAD"
+  }
+ ],
+ "anchors": [
+  {
+   "kind": "constructed",
+   "sha": "-",
+   "origin": "new read-only Glimmer runner boundary, #2255",
+   "path": "anchors/blind.py",
+   "sha256": "69a3aa909d95c48cafe249fa9452c3aec1805dcbe335e910530cbc93bf1cecea",
+   "why": "Constructed guard-free runner because the glimmer-run gate is new. It is the real script with the endpoint check, the model-list preflight, both fingerprints, the stream validation, the effort check and the review-answer check replaced by no-ops, so it keeps the answered signal and the packet file and answers every BAD case, which proves the real gate refuses what an unguarded runner would accept."
+  }
+ ]
+}

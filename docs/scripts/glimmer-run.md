@@ -1,0 +1,180 @@
+# glimmer-run.py
+
+Read-only second opinions from Glimmer, the model the owner hosts, for
+`/glimmer:ask` and `/glimmer:code_review` (#2255, epic #2253). It starts Claude
+Code as a child against the Glimmer endpoint and returns a `glimmer-run/1`
+packet only when it can show that nothing was written and that the answer came
+from the model that was asked for.
+
+```
+glimmer-run.py ask         --output PACKET [--root DIR] [--effort LEVEL] < question
+glimmer-run.py code-review --output PACKET [--root DIR] [--base REF] [--effort LEVEL] < context
+glimmer-run.py validate    --input PACKET
+```
+
+Exit 0: answered, packet written outside the checkout at mode 0600. Exit 3:
+refused, first line `GLIMMER_RUN: refused (<name>: <detail>)`, nothing written.
+Exit 2: usage error. The last line on stderr is `GLIMMER_RUN_EXIT=<n>`.
+
+The measurements behind every choice here are in
+[the qualification](../measurements/glimmer/2027-01-01-qualification.md) and
+[the runner's live evidence](../measurements/glimmer/2027-01-01-runner-live.md).
+
+## It runs from a CPP checkout only
+
+The script imports `lib/glimmer_run.py`, which imports the shared machinery
+from `lib/claude_run.py` in the same bundle: the snapshot, both fingerprints,
+the safe temporary directory, the prompt and patch construction, the packet
+writer and the findings check. Nothing in `lib/claude_run.py` was changed, and
+nothing Claude-specific is taken from it - the stream parser, the version
+check and the child process runner are Glimmer's own.
+`tests/test_glimmer_run.py` names every imported function and fails if one
+disappears or changes its parameters.
+
+Installing the script under `~/.claude/scripts/`, with an integrity check that
+covers both library files, is #2259. Until then the command documents run it
+from the checkout.
+
+## The endpoint
+
+- It comes from `GLIMMER_BASE_URL`. The session's `ANTHROPIC_BASE_URL` is never
+  read: `/copilot:*` uses that variable for its own gateway, and a session may
+  itself be running on Glimmer.
+- It must be a loopback address. With a placeholder credential, a wrong URL
+  would send the prompt and the source to whoever answers. `--allow-non-loopback`
+  overrides this. It is a flag only - there is no environment variable for it -
+  and a packet made under it records `non_loopback_override: true`.
+- The address never appears in a message or a packet. The packet's label is
+  `GLIMMER_BASE_URL (value withheld)`.
+- `GLIMMER_MODEL` names the model; the default is `glimmer`.
+
+## Preflight
+
+One `GET /v1/models` under one deadline (`--preflight-timeout`, default 5
+seconds), with three distinct refusals:
+
+| Refusal | Meaning | How it was tested |
+|---|---|---|
+| `unreachable` | no connection, or no answer before the deadline | stub, and live: the GET fails at once when the forward is closed |
+| `not-ready` | the endpoint answered, but not with a usable model list: HTTP 503 or any other non-200, an unreadable body, or an empty list | stub only |
+| `model-not-served` | a list that does not contain the model id | stub only |
+
+`not-ready` is a definition. That such an endpoint is a model still loading is
+an inference: producing the real state means restarting the model, which was
+not done.
+
+## What the child is given
+
+- **Argv:** the read-only shape qualified in #2254. Only Read, Grep and Glob
+  are offered; Edit, MultiEdit, Write, NotebookEdit, Bash, WebFetch, WebSearch
+  and Task are removed; no MCP servers, hooks or slash commands; the prompt on
+  stdin.
+- **Environment:** built from empty. Only `PATH` comes from the caller. `HOME`
+  and `CLAUDE_CONFIG_DIR` are a fresh private directory. The Anthropic
+  variables are set for the child alone. `CLAUDE_CODE_MAX_CONTEXT_TOKENS` is
+  pinned to 262144, because without it the harness assumes 1,000,000.
+  `MAX_THINKING_TOKENS` is never set.
+- **Credential:** a random value made for each run, not a fixed word. The run
+  refuses (`credential-echo`) if it appears in the child's output, and an
+  ordinary word would refuse honest runs.
+- **Effort:** `--effort` takes `low`, `medium`, `high` or `xhigh` and is checked
+  before launch. Glimmer rejects `max`, and the harness silently turns an
+  unknown value into `high`, so nothing downstream would catch a mistake.
+- **Claude Code:** 2.1.358 or later, the only version with a captured run.
+
+## Read-only: two layers, neither a sandbox
+
+1. The child has no tool that writes, runs a shell, reaches the web or starts
+   a subagent.
+2. Committed HEAD is materialised read-only outside the checkout, and the
+   checkout and that snapshot are fingerprinted before and after the run. A
+   change to either refuses (`source-changed`, `snapshot-changed`).
+
+A write outside the checkout and the snapshot, by a tool the argv did not
+remove, would not be seen by the fingerprints. The packet says so. No sandbox
+is available on the hosts this was measured on.
+
+`code-review` refuses a dirty tree, because it reviews committed content.
+`ask` allows one and records `source.dirty`. Committed symlinks and submodules
+are not copied into the snapshot; the packet lists them under `source.omitted`.
+
+## Stream validation
+
+The run is accepted only if the stream is one conversation, started on the
+requested session and model, ending in exactly one `result`.
+
+- **Error shapes are recognised first.** An HTTP error from the endpoint
+  (`api-error`) and auto-compact thrashing (`context-thrashing`) each carry the
+  server's or the harness's own message. They are checked before the model id,
+  because an API error's assistant record names the model `<synthetic>` and its
+  usage is empty. The runner does not retry a 400 and does not strip fields:
+  the harness has already sent a rejected request four times by then.
+- **A tool is judged by its result, not by the attempt.** The model may ask for
+  a tool the argv removed; the harness answers with an error and nothing
+  happens. Those are recorded in the packet as `attempted_refused` and the run
+  is answered. A tool outside Read, Grep and Glob whose result is not an error
+  refuses the run (`non-read-tool-completed`), whatever its name.
+- Every tool call must have exactly one result (`unpaired-tool`). A subagent
+  refuses (`subagent`). A reply from any other model refuses
+  (`model-mismatch`).
+
+## Code review
+
+The prompt carries the committed diff against `--base` and the shared review
+policy and output shape. The answer is checked with the shared parser in
+`counter-model-receipt.py`: it must be a `## Findings` section that is either
+clean or a list of `### [SEVERITY] title` blocks, each with a `Kind` from the
+canonical vocabulary. Anything else refuses (`review-malformed`); a malformed
+answer is never passed through. The runner does not rely on `response_format`
+or a forced tool choice.
+
+The check is of shape. It does not establish that any finding is true. The
+review is advisory and writes no counter-model receipt (#2258).
+
+## The packet
+
+`glimmer-run/1`, a new file at mode 0600 outside the checkout:
+
+- `answer`, `command`, `session_id`, `effort`, `claude_code_version`
+- `model`: the requested id, the ids the endpoint listed, and the id in the
+  stream
+- `endpoint`: the withheld label, `loopback`, `non_loopback_override`
+- `network`: `local endpoint, unattested`
+- `provenance`: the served id is self-reported by an endpoint the operator
+  controls, and a loopback address can be the local end of a forward to any
+  machine. Nothing is attested.
+- `tools` and `attempted_refused`
+- `read_only_proof`: the statement above, the tools offered and removed, the
+  snapshot digest, `sandbox: false`
+- `source`: HEAD, `dirty`, `omitted`; for a review also the base and the
+  patch digest
+
+`validate` re-checks a packet's shape and refuses one whose labels were
+altered or that records a completed tool outside the read-only set.
+
+## Refusals
+
+`endpoint-unset`, `endpoint-invalid`, `endpoint-not-loopback`, `unreachable`,
+`not-ready`, `model-not-served`, `model-invalid`, `effort-invalid`,
+`timeout-invalid`, `claude-absent`, `claude-too-old`, `dirty-tree`, `timeout`,
+`output-too-large`, `child-exited-early`, `credential-echo`, `stream-malformed`,
+`stream-incomplete`, `api-error`, `context-thrashing`, `run-failed`,
+`session-mismatch`, `model-mismatch`, `tools-not-read-only`, `subagent`,
+`unpaired-tool`, `non-read-tool-completed`, `no-answer`, `snapshot-changed`,
+`source-changed`, `review-malformed`, `packet-invalid`.
+
+## Negative control
+
+`controls/glimmer-run` drives the real script against a fake Claude Code child
+and a loopback stub for `/v1/models`: 4 cases that must be answered and 15
+that must be refused by name. Its blind anchor is the same script with every
+guard replaced by a no-op; it answers all 15, which is what shows the control
+can fail. The control does not exercise a real Claude Code binary or a real
+endpoint.
+
+## Accepted limitations
+
+- Loopback is not proof of a local model, and the served id is not attested.
+- The fingerprints cannot see a write outside the checkout and the snapshot.
+- `not-ready` and `model-not-served` were tested against a stub only.
+- Only Claude Code 2.1.358 has been run against Glimmer.

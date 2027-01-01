@@ -1,0 +1,1 @@
+{"behaviour": {"answer": "OK", "mutate": "@root@/planted-by-child.txt"}, "case": "checkout-write", "refusal": "source-changed"}

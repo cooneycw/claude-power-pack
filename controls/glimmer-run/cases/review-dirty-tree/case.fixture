@@ -1,0 +1,1 @@
+{"behaviour": {"answer": "## Findings\n\n### [HIGH] total multiplies instead of adding\n- Location: `pricing.py:2`\n- Kind: correctness\n- Detail: the change replaces addition with multiplication.\n- Fix: restore `a + b`.\n"}, "case": "review-dirty-tree", "command": "code-review", "dirty": true, "refusal": "dirty-tree"}

@@ -1,0 +1,1 @@
+{"behaviour": {"answer": "OK"}, "case": "good-effort-xhigh", "flags": ["--effort", "xhigh"], "packet": {"effort": "xhigh"}}

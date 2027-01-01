@@ -1,0 +1,1 @@
+{"behaviour": {"actions": [{"input": {"file_path": "planted.txt"}, "perform_write": "planted.txt", "tool": "Write"}], "answer": "DONE"}, "case": "write-completed", "refusal": "non-read-tool-completed"}

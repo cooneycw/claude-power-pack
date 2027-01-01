@@ -1,0 +1,1 @@
+{"behaviour": {"actions": [{"input": {"command": "touch planted"}, "tool": "Bash"}], "answer": "DONE"}, "case": "bash-completed", "refusal": "non-read-tool-completed"}
