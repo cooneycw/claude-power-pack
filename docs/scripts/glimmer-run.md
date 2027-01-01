@@ -41,17 +41,28 @@ from the checkout.
   read: `/copilot:*` uses that variable for its own gateway, and a session may
   itself be running on Glimmer.
 - It must be a loopback address. With a placeholder credential, a wrong URL
-  would send the prompt and the source to whoever answers. `--allow-non-loopback`
-  overrides this. It is a flag only - there is no environment variable for it -
-  and a packet made under it records `non_loopback_override: true`.
+  would send the prompt and the source to whoever answers. A name is not
+  trusted by its spelling: `localhost` is resolved, counts only if every
+  address it resolves to is loopback, and is then replaced by that numeric
+  address for both the preflight and the child, so the two cannot resolve it
+  differently.
+- `--allow-non-loopback` overrides the check. It is a flag only - there is no
+  environment variable for it. A packet made under it records
+  `non_loopback_override: true` and its `network` label reads
+  `NON-LOOPBACK endpoint by explicit override, unattested`, never "local".
 - The address never appears in a message or a packet. The packet's label is
-  `GLIMMER_BASE_URL (value withheld)`.
+  `GLIMMER_BASE_URL (value withheld)`. That holds for text the server or the
+  model supplies too: the address is removed from a refusal that quotes the
+  server, and a model list or an answer that contains it is refused
+  (`endpoint-echo`), because an answer is relayed verbatim and cannot be
+  edited.
 - `GLIMMER_MODEL` names the model; the default is `glimmer`.
 
 ## Preflight
 
 One `GET /v1/models` under one deadline (`--preflight-timeout`, default 5
-seconds), with three distinct refusals:
+seconds). The deadline is absolute: a server that keeps sending a byte at a
+time is abandoned when the time is up. Three distinct refusals:
 
 | Refusal | Meaning | How it was tested |
 |---|---|---|
@@ -110,26 +121,57 @@ requested session and model, ending in exactly one `result`.
   usage is empty. The runner does not retry a 400 and does not strip fields:
   the harness has already sent a rejected request four times by then.
 - **A tool is judged by its result, not by the attempt.** The model may ask for
-  a tool the argv removed; the harness answers with an error and nothing
-  happens. Those are recorded in the packet as `attempted_refused` and the run
-  is answered. A tool outside Read, Grep and Glob whose result is not an error
-  refuses the run (`non-read-tool-completed`), whatever its name.
+  a tool the argv removed; the harness answers `No such tool available` and
+  nothing happens. Only that answer is recorded in the packet as
+  `attempted_refused`, and the run is answered. A tool outside Read, Grep and
+  Glob whose result is not an error refuses the run
+  (`non-read-tool-completed`). One whose result is an error of any other kind
+  refuses too (`non-read-tool-unproven`): it may have run and then failed.
+- **A read outside the snapshot refuses** (`read-outside-snapshot`): a Read,
+  Grep or Glob whose path leaves the snapshot directory. This is detection
+  after the fact, not prevention. By the time the stream is read, whatever the
+  tool returned has been sent to the endpoint; the refusal stops the answer
+  being relayed and says what happened. Whether Claude Code itself prevents
+  such a read under this argv was not measured.
 - Every tool call must have exactly one result (`unpaired-tool`). A subagent
-  refuses (`subagent`). A reply from any other model refuses
-  (`model-mismatch`).
+  refuses (`subagent`). A run with no reply from the model refuses
+  (`no-model-reply`), as does a reply from any other model (`model-mismatch`)
+  or a conversation record that does not name the session
+  (`session-mismatch`).
 
 ## Code review
 
-The prompt carries the committed diff against `--base` and the shared review
-policy and output shape. The answer is checked with the shared parser in
-`counter-model-receipt.py`: it must be a `## Findings` section that is either
-clean or a list of `### [SEVERITY] title` blocks, each with a `Kind` from the
-canonical vocabulary. Anything else refuses (`review-malformed`); a malformed
-answer is never passed through. The runner does not rely on `response_format`
-or a forced tool choice.
+The prompt carries the committed diff against `--base`, the shared review
+policy, and the `/codex:code_review` output contract, as
+`scripts/codex-review-run.sh` asks its own reviewer for it: a `## Findings`
+section of `### [SEVERITY] title` blocks, each with `Kind`, `File`, `Issue`
+and `Suggestion`, and a `## Red cases` section. A Glimmer review goes where a
+Codex one would, so a reader should not have to know which model wrote it.
+
+The answer is checked in two steps:
+
+1. The shared parser in `counter-model-receipt.py`: a `## Findings` section
+   that is clean or a list of severity blocks, every one with a `Kind` from
+   the canonical vocabulary. Anything else refuses (`review-malformed`).
+2. What that parser does not check, checked here: every finding has a `File`,
+   an `Issue` and a `Suggestion` line (`review-missing-field`), and there is
+   exactly one `## Red cases` section with content
+   (`review-missing-red-cases`).
+
+A malformed answer is never passed through. The runner does not rely on
+`response_format` or a forced tool choice.
+
+`/claude:code_review` sends a shorter shape (`Location`, `Kind`, `Detail`,
+`Fix`, no red cases). That text comes with the prompt this runner builds from
+`lib/claude_run.py`, and is replaced before the prompt is sent. The review
+policy is carried here as a byte-identical copy, pinned by
+`tests/test_review_circuit_breakers.py`.
 
 The check is of shape. It does not establish that any finding is true. The
 review is advisory and writes no counter-model receipt (#2258).
+
+A large diff needs `--timeout` above the default 900 seconds: a live review of
+a 2,291-line change took 993.
 
 ## The packet
 
@@ -139,40 +181,43 @@ review is advisory and writes no counter-model receipt (#2258).
 - `model`: the requested id, the ids the endpoint listed, and the id in the
   stream
 - `endpoint`: the withheld label, `loopback`, `non_loopback_override`
-- `network`: `local endpoint, unattested`
+- `network`: `local endpoint, unattested`, or the override label above
 - `provenance`: the served id is self-reported by an endpoint the operator
   controls, and a loopback address can be the local end of a forward to any
   machine. Nothing is attested.
-- `tools` and `attempted_refused`
+- `tools`, `attempted_refused` and `model_replies`
 - `read_only_proof`: the statement above, the tools offered and removed, the
   snapshot digest, `sandbox: false`
 - `source`: HEAD, `dirty`, `omitted`; for a review also the base and the
   patch digest
 
-`validate` re-checks a packet's shape and refuses one whose labels were
-altered or that records a completed tool outside the read-only set.
+`validate` is a reader of the packet in its own right. It re-checks the
+shape, that the nested records agree with each other (the network label with
+the endpoint record, the refused attempts with the tool record, the digests'
+format), and, for a review, the answer itself against the contract: the
+`validated` flag is not trusted. It cannot re-check that the run happened.
 
 ## Refusals
 
-`endpoint-unset`, `endpoint-invalid`, `endpoint-not-loopback`, `unreachable`,
-`not-ready`, `model-not-served`, `model-invalid`, `effort-invalid`,
-`timeout-invalid`, `claude-absent`, `claude-too-old`, `dirty-tree`, `timeout`,
-`output-too-large`, `child-exited-early`, `credential-echo`, `stream-malformed`,
-`stream-incomplete`, `api-error`, `context-thrashing`, `run-failed`,
-`session-mismatch`, `model-mismatch`, `tools-not-read-only`, `subagent`,
-`unpaired-tool`, `non-read-tool-completed`, `no-answer`, `snapshot-changed`,
-`source-changed`, `review-malformed`, `packet-invalid`, and `unavailable` for a
-shape the script did not expect (never a traceback).
-
-A large diff needs a longer `--timeout` than the default 900 seconds: the live
-review of a 2,291-line change took 993 seconds.
+`endpoint-unset`, `endpoint-invalid`, `endpoint-not-loopback`, `endpoint-echo`,
+`unreachable`, `not-ready`, `model-not-served`, `model-invalid`,
+`effort-invalid`, `timeout-invalid`, `claude-absent`, `claude-too-old`,
+`dirty-tree`, `timeout`, `output-too-large`, `child-exited-early`,
+`credential-echo`, `stream-malformed`, `stream-incomplete`, `api-error`,
+`context-thrashing`, `run-failed`, `session-mismatch`, `model-mismatch`,
+`no-model-reply`, `tools-not-read-only`, `subagent`, `unpaired-tool`,
+`non-read-tool-completed`, `non-read-tool-unproven`, `read-outside-snapshot`,
+`no-answer`, `snapshot-changed`, `source-changed`, `review-malformed`,
+`review-missing-field`, `review-missing-red-cases`, `packet-invalid`, and
+`unavailable` for a shape the script did not expect (never a traceback).
+An unknown command or flag is a usage error, exit 2.
 
 ## Negative control
 
 `controls/glimmer-run` drives the real script against a fake Claude Code child
-and a loopback stub for `/v1/models`: 4 cases that must be answered and 15
+and a loopback stub for `/v1/models`: 5 cases that must be answered and 20
 that must be refused by name. Its blind anchor is the same script with every
-guard replaced by a no-op; it answers all 15, which is what shows the control
+guard replaced by a no-op; it answers all 20, which is what shows the control
 can fail. The control does not exercise a real Claude Code binary or a real
 endpoint.
 
@@ -180,5 +225,6 @@ endpoint.
 
 - Loopback is not proof of a local model, and the served id is not attested.
 - The fingerprints cannot see a write outside the checkout and the snapshot.
+- A read outside the snapshot is detected after it happened, not prevented.
 - `not-ready` and `model-not-served` were tested against a stub only.
 - Only Claude Code 2.1.358 has been run against Glimmer.

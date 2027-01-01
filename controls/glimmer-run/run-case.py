@@ -61,11 +61,15 @@ def judge(tmp):
     (repo / "pricing.py").write_text("def total(a, b):\n    return a + b\n")
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "base")
-    (repo / "pricing.py").write_text("def total(a, b):\n    return a * b\n")
+    committed = "def total(a, b):\n    return a * b\n"
+    (repo / "pricing.py").write_text(committed)
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "change")
     if case.get("dirty"):
         (repo / "uncommitted.txt").write_text("not committed\n")
+    if case.get("dirty_tracked"):
+        # Uncommitted bytes in a tracked file: the child must still be given the committed ones.
+        (repo / "pricing.py").write_text("def total(a, b):\n    return 'UNCOMMITTED'\n")
 
     fake_dir = tmp / "bin"
     fake_dir.mkdir()
@@ -94,6 +98,7 @@ def judge(tmp):
     env = dict(os.environ)
     env.update(PLANTED)
     env["GLIMMER_BASE_URL"] = url
+    env.pop("GLIMMER_MODEL", None)  # the operator's own model choice must not decide a control case
     env["PATH"] = f"{fake_dir}{os.pathsep}{env['PATH']}"
     env["HOME"] = str(tmp / "caller-home")
     command = case.get("command", "ask")
@@ -117,6 +122,10 @@ def judge(tmp):
         if stat.S_IMODE(output.stat().st_mode) != 0o600:
             return "ERROR", "packet is not mode 0600"
         packet = json.loads(output.read_text())
+        if "anchors" in Path(gate).parts:
+            # The blind anchor is guard-free by construction, its own packet check included:
+            # for it, "answered" is exit 0 with a packet file, and nothing more is asked.
+            return "GOOD", "answered by the anchor"
         try:
             glimmer.validate_packet(packet)
         except glimmer.Refused as error:
@@ -138,6 +147,10 @@ def judge(tmp):
             return "ERROR", "the child did not get a private 0700 HOME"
         if Path(seen["cwd"]).resolve() == repo.resolve():
             return "ERROR", "the child ran in the checkout, not the snapshot"
+        if seen["pricing_py"] != committed:
+            return "ERROR", "the child was not given the committed bytes of pricing.py"
+        if seen["pricing_py_mode"] != "0o444" or seen["cwd_mode"] != "0o500":
+            return "ERROR", "the snapshot the child was given is not read-only"
         return "GOOD", "answered"
     if proc.returncode == 3:
         if output.exists():

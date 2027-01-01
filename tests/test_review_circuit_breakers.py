@@ -46,6 +46,7 @@ PYTHON_COPIES = {
     "agy_run": REPO / "lib" / "agy_run.py",
     "qwen_run": REPO / "lib" / "qwen_run.py",
     "copilot-run": REPO / "scripts" / "copilot-run.py",
+    "glimmer_run": REPO / "lib" / "glimmer_run.py",
 }
 
 #: Clauses the shared block must carry. The first two are the preserve-clause:

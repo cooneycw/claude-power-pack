@@ -4,7 +4,8 @@ The real glimmer-run.py with every guard removed: any endpoint address is
 accepted, the model list is not checked, the checkout and the snapshot are not
 fingerprinted, the stream is not validated beyond taking the last record's
 answer, and the review answer is not checked. It keeps the answered signal and
-the packet file, so every BAD case is answered here - which is what proves the
+the packet file (it does not check its own packet either), so every BAD case
+is answered here - which is what proves the
 real gate refuses what an unguarded runner would accept.
 """
 import json
@@ -18,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 import lib.glimmer_run as glimmer  # noqa: E402
 
 
-def blind_stream(stdout, *, model, session_id):
+def blind_stream(stdout, *, model, session_id, workspace=None):
     records = [json.loads(line) for line in stdout.splitlines() if line.strip()]
     names, errored = {}, set()
     for record in records:
@@ -30,7 +31,7 @@ def blind_stream(stdout, *, model, session_id):
     # Reported, never judged: a tool that ran is answered exactly like one that was refused.
     refused = [name for tool_id, name in names.items() if tool_id in errored and name not in glimmer.READ_ONLY_TOOLS]
     return {"answer": str(records[-1].get("result") or "answered"), "claude_code_version": "blind", "tools": [],
-            "attempted_refused": refused, "permission_denials": 0, "usage": {}, "num_turns": 0}
+            "attempted_refused": refused, "model_replies": 0, "permission_denials": 0, "usage": {}, "num_turns": 0}
 
 
 def blind_endpoint(parent_env, *, allow_non_loopback):
@@ -49,7 +50,8 @@ glimmer.source_fingerprint = lambda root: {
     "dirty": False,
 }
 glimmer.tree_fingerprint = lambda top: "blind"
-glimmer.validate_review_answer = lambda answer: None
+glimmer.check_review_answer = lambda answer: None
+glimmer.validate_packet = lambda packet: None
 glimmer.resolve_effort = lambda requested: requested
 glimmer.run_child_real = glimmer.run_child
 glimmer.run_child = lambda *a, **k: (0, *glimmer.run_child_real(*a, **k)[1:])

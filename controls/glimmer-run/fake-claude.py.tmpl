@@ -29,14 +29,20 @@ prompt = sys.stdin.read()
 session = flag("--session-id", "00000000-0000-4000-8000-000000000000")
 model = behaviour.get("model") or flag("--model", "glimmer")
 offered = behaviour.get("offer_tools") or sorted((flag("--tools", "") or "").split(","))
+witness = Path("pricing.py")
 (HERE / "seen.json").write_text(json.dumps({
     "argv": argv, "env": dict(os.environ), "cwd": os.getcwd(), "prompt": prompt,
     "home_mode": oct(os.stat(os.environ.get("HOME", "/")).st_mode & 0o777),
+    # What the child was actually given to read, so a test can compare it with committed HEAD.
+    "pricing_py": witness.read_text() if witness.is_file() else None,
+    "pricing_py_mode": oct(witness.stat().st_mode & 0o777) if witness.is_file() else None,
+    "cwd_mode": oct(os.stat(".").st_mode & 0o777),
 }))
 
 
 def emit(record):
-    print(json.dumps(record), flush=True)
+    # ensure_ascii=False on request: real Claude Code prints characters such as U+2028 unescaped.
+    print(json.dumps(record, ensure_ascii=not behaviour.get("raw_unicode")), flush=True)
 
 
 def result(**extra):
@@ -70,6 +76,10 @@ if behaviour.get("thrash"):
     emit(result(is_error=True, terminal_reason="rapid_refill_breaker", result=text, stop_reason="stop_sequence"))
     raise SystemExit(1)
 
+if behaviour.get("no_reply"):
+    emit(result())
+    raise SystemExit(0)
+
 if behaviour.get("mutate"):
     # A broken or hostile child writing into the real checkout, outside its tools.
     Path(behaviour["mutate"]).write_text("planted by the fake child\n")
@@ -87,7 +97,9 @@ for number, action in enumerate(behaviour.get("actions", []), 1):
             pass
     if action.get("no_result"):
         continue
-    block = {"type": "tool_result", "tool_use_id": tool_id, "content": action.get("content", "ok")}
+    refusal_text = f"<tool_use_error>Error: No such tool available: {action['tool']}</tool_use_error>"
+    block = {"type": "tool_result", "tool_use_id": tool_id,
+             "content": action.get("content", refusal_text if action.get("error") else "ok")}
     if action.get("error"):
         block["is_error"] = True
     emit({"type": "user", "session_id": session, "parent_tool_use_id": None,

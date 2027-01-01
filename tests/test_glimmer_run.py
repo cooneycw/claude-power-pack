@@ -8,14 +8,17 @@ docs/measurements/glimmer.
 """
 from __future__ import annotations
 
+import ast
 import inspect
 import json
 import os
 import shutil
+import socket
 import stat
 import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -34,9 +37,12 @@ requires_git = pytest.mark.skipif(shutil.which("git") is None, reason="git is no
 pytestmark = requires_git
 
 REVIEW_OK = (
-    "## Findings\n\n### [HIGH] total multiplies instead of adding\n- Location: `pricing.py:2`\n"
-    "- Kind: correctness\n- Detail: the change replaces addition with multiplication.\n- Fix: restore `a + b`.\n"
+    "## Findings\n\n### [HIGH] total multiplies instead of adding\n- Kind: correctness\n- File: pricing.py:2\n"
+    "- Issue: the change replaces addition with multiplication, so total(2, 3) is 6.\n"
+    "- Suggestion: restore `a + b`.\n\n## Red cases\n\nNone - no instrument changed.\n"
 )
+REVIEW_CLEAN = "## Findings\n\nNone - no defects found.\n\n## Red cases\n\nNone - no instrument changed.\n"
+COMMITTED = "def total(a, b):\n    return a * b\n"
 PLANTED = {
     "ANTHROPIC_API_KEY": "PLANTED-ANTHROPIC-API-KEY",
     "ANTHROPIC_BASE_URL": "http://planted.invalid:1",
@@ -60,7 +66,24 @@ class _Models(BaseHTTPRequestHandler):
         if mode == "hang":
             self.server.release.wait(10)  # type: ignore[attr-defined]
             return
-        ids = {"ok": ["glimmer"], "empty": [], "other": ["some-other-model"]}.get(mode, [])
+        if mode == "drip":
+            # A valid list, delivered one byte at a time: every read succeeds, so only an
+            # absolute deadline can stop it.
+            data = json.dumps({"object": "list", "data": [{"id": "glimmer"}]}).encode()
+            self.send_response(200)
+            self.send_header("content-length", str(len(data)))
+            self.end_headers()
+            try:
+                for index in range(len(data)):
+                    self.wfile.write(data[index:index + 1])
+                    self.wfile.flush()
+                    if self.server.release.wait(0.2):  # type: ignore[attr-defined]
+                        return
+            except OSError:
+                return
+            return
+        ids = {"ok": ["glimmer"], "empty": [], "other": ["some-other-model"], "custom": ["custom-model"],
+               "echo": ["glimmer", f"http://127.0.0.1:{self.server.server_port}"]}.get(mode, [])
         data = b"not json" if mode == "garbage" else json.dumps(
             {"object": "list", "data": [{"id": name} for name in ids]}).encode()
         self.send_response(503 if mode == "503" else 200)
@@ -99,7 +122,7 @@ def repo(tmp_path: Path) -> Path:
     (path / "pricing.py").write_text("def total(a, b):\n    return a + b\n")
     git(path, "add", "-A")
     git(path, "commit", "-q", "-m", "base")
-    (path / "pricing.py").write_text("def total(a, b):\n    return a * b\n")
+    (path / "pricing.py").write_text(COMMITTED)
     git(path, "add", "-A")
     git(path, "commit", "-q", "-m", "change")
     return path
@@ -155,26 +178,51 @@ EXPECTED_SIGNATURES = {
     "validate_review_answer": ["answer"],
     "write_packet": ["packet", "output", "root"],
 }
+APPROVED_NON_FUNCTIONS = {"READ_ONLY_TOOLS", "REVIEW_SCHEMA", "Plan", "Refused"}
+# Names in lib/claude_run.py that assume Claude as the model or its login; never to be imported.
+CLAUDE_SPECIFIC = {"parse_stream", "check_login", "check_version", "child_env", "_run_claude_process",
+                   "_is_valid_claude_model", "run", "_judge", "_launch_and_judge", "resolve_claude"}
 
 
-def test_every_name_imported_from_claude_run_still_exists_with_the_same_signature():
-    imported = set(glimmer_run.IMPORTED_FROM_CLAUDE_RUN)
-    assert set(EXPECTED_SIGNATURES) | {"READ_ONLY_TOOLS", "Plan", "Refused"} == imported
-    for name in glimmer_run.IMPORTED_FROM_CLAUDE_RUN:
+def _names_imported_from_claude_run(source: str) -> set[str]:
+    """Every name the module takes from lib.claude_run, read from its syntax tree, not from its own list."""
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.ImportFrom) and node.module == "lib.claude_run":
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.Import):
+            assert not any(alias.name == "lib.claude_run" for alias in node.names), "import the names, not the module"
+        elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "claude_run":
+            names.add(node.attr)
+    return names
+
+
+def test_every_name_imported_from_claude_run_is_approved_and_still_has_its_signature():
+    imported = _names_imported_from_claude_run((ROOT / "lib" / "glimmer_run.py").read_text())
+    assert imported == set(EXPECTED_SIGNATURES) | APPROVED_NON_FUNCTIONS
+    assert imported == set(glimmer_run.IMPORTED_FROM_CLAUDE_RUN)
+    assert not imported & CLAUDE_SPECIFIC
+    for name in imported:
         assert hasattr(claude_run, name), f"lib/claude_run.py no longer provides {name}; glimmer_run imports it"
         assert getattr(glimmer_run, name) is getattr(claude_run, name)
     for name, parameters in EXPECTED_SIGNATURES.items():
         assert list(inspect.signature(getattr(claude_run, name)).parameters) == parameters, name
     assert claude_run.READ_ONLY_TOOLS == frozenset({"Read", "Grep", "Glob"})
     assert issubclass(claude_run.Refused, Exception)
-    fields = claude_run.Plan.__dataclass_fields__
-    assert {"command", "root", "prompt_text", "base"} <= set(fields)
+    assert {"command", "root", "prompt_text", "base"} <= set(claude_run.Plan.__dataclass_fields__)
+    assert claude_run.REVIEW_SCHEMA.startswith(claude_run.REVIEW_POLICY)
 
 
-def test_nothing_claude_specific_is_imported():
-    for name in ("parse_stream", "check_login", "_run_claude_process", "check_version", "child_env"):
-        assert name not in glimmer_run.IMPORTED_FROM_CLAUDE_RUN
-    assert glimmer_run.parse_stream is not claude_run.parse_stream
+def test_the_import_reader_sees_an_undeclared_dependency():
+    source = "from lib.claude_run import Refused, check_login\n"
+    assert _names_imported_from_claude_run(source) & CLAUDE_SPECIFIC == {"check_login"}
+
+
+def test_the_review_policy_carried_here_is_the_shared_one():
+    assert glimmer_run.REVIEW_POLICY == claude_run.REVIEW_POLICY
+    assert glimmer_run.REVIEW_CONTRACT.startswith(glimmer_run.REVIEW_POLICY)
+    for heading in ("## Findings", "## Red cases", "- Kind:", "- File:", "- Issue:", "- Suggestion:"):
+        assert heading in glimmer_run.REVIEW_CONTRACT
 
 
 # --- the endpoint -------------------------------------------------------------------------
@@ -184,7 +232,7 @@ def test_the_endpoint_comes_from_glimmer_base_url_and_never_from_the_session():
         glimmer_run.resolve_endpoint({"ANTHROPIC_BASE_URL": "http://127.0.0.1:9"}, allow_non_loopback=False)
 
 
-@pytest.mark.parametrize("url", ["http://127.0.0.1:8000", "http://localhost:8000/", "http://[::1]:8000", "http://127.9.9.9:1"])
+@pytest.mark.parametrize("url", ["http://127.0.0.1:8000", "http://[::1]:8000", "http://127.9.9.9:1"])
 def test_loopback_addresses_are_accepted(url: str):
     assert glimmer_run.resolve_endpoint({"GLIMMER_BASE_URL": url}, allow_non_loopback=False).loopback is True
 
@@ -195,6 +243,20 @@ def test_a_non_loopback_address_is_refused_and_never_echoed(url: str):
         glimmer_run.resolve_endpoint({"GLIMMER_BASE_URL": url}, allow_non_loopback=False)
     assert str(caught.value).startswith("endpoint-not-loopback: ")
     assert url not in str(caught.value) and url.split("//")[1].split(":")[0] not in str(caught.value)
+
+
+def test_a_name_counts_as_loopback_only_if_every_address_it_resolves_to_is(monkeypatch):
+    def resolver(addresses):
+        return lambda host, port, **kw: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (a, 0)) for a in addresses]
+
+    monkeypatch.setattr(socket, "getaddrinfo", resolver(["127.0.0.1"]))
+    pinned = glimmer_run.resolve_endpoint({"GLIMMER_BASE_URL": "http://localhost:8000"}, allow_non_loopback=False)
+    # The name is replaced by the address it resolved to, so the preflight and the child cannot differ.
+    assert pinned.loopback is True and pinned.host == "127.0.0.1" and pinned.base_url == "http://127.0.0.1:8000"
+    for addresses in (["192.0.2.7"], ["127.0.0.1", "192.0.2.7"], []):
+        monkeypatch.setattr(socket, "getaddrinfo", resolver(addresses))
+        with refused("endpoint-not-loopback"):
+            glimmer_run.resolve_endpoint({"GLIMMER_BASE_URL": "http://localhost:8000"}, allow_non_loopback=False)
 
 
 def test_the_override_is_a_flag_not_an_environment_variable():
@@ -244,6 +306,21 @@ def test_preflight_unreachable_when_nothing_listens():
 def test_preflight_unreachable_when_the_deadline_passes(endpoint):
     with refused("unreachable"):
         glimmer_run.preflight(_endpoint(endpoint("hang")), "glimmer", 0.5)
+
+
+def test_preflight_deadline_is_absolute_against_a_server_that_drips_bytes(endpoint):
+    url = endpoint("drip")  # a valid list that takes about eight seconds to arrive
+    started = time.monotonic()
+    with refused("unreachable"):
+        glimmer_run.preflight(_endpoint(url), "glimmer", 1.0)
+    assert time.monotonic() - started < 3.0
+
+
+def test_a_model_list_that_contains_the_endpoint_address_is_refused(endpoint):
+    url = endpoint("echo")
+    with pytest.raises(glimmer_run.Refused) as caught:
+        glimmer_run.preflight(_endpoint(url), "glimmer", 3.0)
+    assert str(caught.value).startswith("endpoint-echo: ") and url not in str(caught.value)
 
 
 @pytest.mark.parametrize("mode", ["503", "empty", "garbage"])
@@ -372,6 +449,106 @@ def test_a_write_the_harness_refused_is_recorded_and_the_run_is_answered(repo, f
     assert packet["attempted_refused"] == ["Write"]
 
 
+@pytest.mark.parametrize("content", ["command exited with status 1", "Permission denied", ""])
+def test_a_non_read_tool_that_errored_for_another_reason_may_have_run_and_refuses(repo, fake, endpoint, content):
+    fake_dir = fake(actions=[{"tool": "Bash", "error": True, "content": content}], answer="It failed.")
+    with refused("non-read-tool-unproven"):
+        run(repo, parent_env(fake_dir, endpoint("ok")))
+
+
+@pytest.mark.parametrize("arguments", [{"file_path": "/etc/hostname"}, {"file_path": "../../outside.txt"},
+                                       {"path": "/"}, {"pattern": "/etc/*"}])
+def test_a_read_outside_the_snapshot_refuses(repo, fake, endpoint, arguments):
+    fake_dir = fake(actions=[{"tool": "Read" if "file_path" in arguments else "Glob", "input": arguments}])
+    with refused("read-outside-snapshot"):
+        run(repo, parent_env(fake_dir, endpoint("ok")))
+
+
+def test_a_read_inside_the_snapshot_is_accepted(repo, fake, endpoint):
+    fake_dir = fake(actions=[{"tool": "Read", "input": {"file_path": "pricing.py"}},
+                             {"tool": "Glob", "input": {"pattern": "**/*.py"}}], answer="OK")
+    assert len(run(repo, parent_env(fake_dir, endpoint("ok")))["tools"]) == 2
+
+
+def test_the_child_is_given_the_committed_bytes_even_when_the_checkout_differs(repo, fake, endpoint):
+    (repo / "pricing.py").write_text("def total(a, b):\n    return 'UNCOMMITTED'\n")
+    fake_dir = fake(answer="OK")
+    assert run(repo, parent_env(fake_dir, endpoint("ok")))["source"]["dirty"] is True
+    seen = json.loads((fake_dir / "seen.json").read_text())
+    assert seen["pricing_py"] == COMMITTED
+    assert seen["pricing_py_mode"] == "0o444" and seen["cwd_mode"] == "0o500"
+
+
+def test_an_answer_with_unicode_line_separators_is_one_record(repo, fake, endpoint):
+    answer = "first\u2028second\u2029third"
+    fake_dir = fake(answer=answer, raw_unicode=True)
+    assert run(repo, parent_env(fake_dir, endpoint("ok")))["answer"] == answer
+
+
+def test_a_run_needs_a_staged_claude_and_nothing_else_on_path(repo, fake, endpoint):
+    fake_dir = fake(answer="OK")
+    env = {"PATH": str(fake_dir), "GLIMMER_BASE_URL": endpoint("ok")}
+    assert shutil.which("claude", path=env["PATH"]) == str(fake_dir / "claude")
+    assert run(repo, env)["answer"] == "OK"
+    assert json.loads((fake_dir / "seen.json").read_text())["env"]["PATH"] == str(fake_dir)
+
+
+def test_a_relative_claude_path_still_works_after_the_runner_changes_directory(repo, fake, endpoint, monkeypatch):
+    fake_dir = fake(answer="OK")
+    monkeypatch.chdir(fake_dir)
+    env = {"PATH": os.environ["PATH"], "GLIMMER_BASE_URL": endpoint("ok")}
+    assert run(repo, env, claude="./claude")["answer"] == "OK"
+
+
+def test_the_model_can_be_chosen_and_must_be_served(repo, fake, endpoint):
+    fake_dir = fake(answer="OK")
+    packet = run(repo, parent_env(fake_dir, endpoint("custom"), GLIMMER_MODEL="custom-model"))
+    assert packet["model"]["requested"] == "custom-model"
+    with refused("model-not-served"):
+        run(repo, parent_env(fake_dir, endpoint("custom")))
+
+
+def test_an_answer_containing_the_endpoint_address_is_refused(repo, fake, endpoint):
+    url = endpoint("ok")
+    fake_dir = fake(answer=f"The endpoint is {url}")
+    with pytest.raises(glimmer_run.Refused) as caught:
+        run(repo, parent_env(fake_dir, url))
+    assert str(caught.value).startswith("endpoint-echo: ") and url not in str(caught.value)
+
+
+def test_a_servers_error_message_never_carries_the_endpoint_address_out(repo, fake, endpoint):
+    url = endpoint("ok")
+    fake_dir = fake(api_error={"status": 400, "message": f"bad request to {url}/v1/messages"})
+    with pytest.raises(glimmer_run.Refused) as caught:
+        run(repo, parent_env(fake_dir, url))
+    assert str(caught.value).startswith("api-error: ") and "[endpoint withheld]" in str(caught.value)
+    assert url not in str(caught.value) and url.split("//")[1] not in str(caught.value)
+
+
+def test_the_whole_process_group_is_stopped_not_only_the_leader(tmp_path):
+    marker = tmp_path / "descendant.pid"
+    script = tmp_path / "leader.py"
+    script.write_text(
+        "import subprocess, sys\n"
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+        f"open({str(marker)!r}, 'w').write(str(child.pid))\n"
+        "print('leader exits; the descendant keeps the pipes open', flush=True)\n"
+    )
+    with refused("timeout"):
+        glimmer_run.run_child([sys.executable, str(script)], cwd=tmp_path, env={"PATH": os.environ["PATH"]},
+                              stdin_bytes=b"", timeout=2.0)
+    pid = int(marker.read_text())
+    for _ in range(50):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.1)
+    else:
+        os.kill(pid, 9)
+        pytest.fail("a descendant of the child outlived the refusal")
+
+
 @pytest.mark.parametrize("tool", ["Write", "Edit", "Bash", "NotebookEdit", "SomeUnknownTool"])
 def test_a_completed_non_read_tool_refuses_the_run(repo, fake, endpoint, tool: str):
     fake_dir = fake(actions=[{"tool": tool}], answer="DONE")
@@ -404,6 +581,7 @@ def test_the_snapshot_is_read_only_to_the_child(repo, fake, endpoint):
     ({"drop_result": True}, "stream-incomplete"),
     ({"echo_token": True}, "credential-echo"),
     ({"offer_tools": ["Read", "Write"]}, "tools-not-read-only"),
+    ({"no_reply": True}, "no-model-reply"),
     ({"actions": [{"tool": "Read", "no_result": True}]}, "unpaired-tool"),
     ({"version": "2.1.352"}, "claude-too-old"),
     ({"exit": 7}, "run-failed"),
@@ -434,25 +612,38 @@ def test_claude_absent_is_refused_by_name(repo, endpoint, tmp_path):
 def test_code_review_validates_against_the_shared_schema(repo, fake, endpoint):
     fake_dir = fake(actions=[{"tool": "Read"}], answer=REVIEW_OK)
     packet = run(repo, parent_env(fake_dir, endpoint("ok")), "code-review")
-    assert packet["review"] == {"schema": "shared ## Findings", "validated": True}
+    assert packet["review"] == {"schema": glimmer_run.REVIEW_CONTRACT_NAME, "validated": True}
     assert packet["source"]["base"] == "HEAD~1" and len(packet["source"]["patch_sha256"]) == 64
     prompt = json.loads((fake_dir / "seen.json").read_text())["prompt"]
-    assert "return a * b" in prompt and "## Findings" in prompt and "Kind:" in prompt
+    assert "return a * b" in prompt and prompt.rstrip().endswith("None - no instrument changed.")
+    # The /codex:code_review contract, and not the shorter one lib/claude_run.py sends for Claude.
+    for expected in ("## Findings", "## Red cases", "- Kind:", "- File:", "- Issue:", "- Suggestion:"):
+        assert expected in prompt
+    assert "- Location:" not in prompt and "- Detail:" not in prompt
 
 
-@pytest.mark.parametrize("answer", [
-    "Looks fine to me, ship it.",
-    "## Findings\n\n### [HIGH] total multiplies\n- File: pricing.py:2\n- Problem: wrong operator.\n- Fix: undo.\n",
-    "## Findings\n\n### [HIGH] total multiplies\n- Kind: vibes\n- Detail: wrong operator.\n",
+@pytest.mark.parametrize("answer, name", [
+    ("Looks fine to me, ship it.", "review-malformed"),
+    (REVIEW_OK.replace("- Kind: correctness\n", ""), "review-malformed"),
+    (REVIEW_OK.replace("- Kind: correctness", "- Kind: vibes"), "review-malformed"),
+    (REVIEW_OK.split("## Red cases")[0], "review-missing-red-cases"),
+    (REVIEW_OK.replace("None - no instrument changed.\n", ""), "review-missing-red-cases"),
+    (REVIEW_OK + "\n## Red cases\n\nAgain.\n", "review-missing-red-cases"),
+    (REVIEW_OK.replace("- File: pricing.py:2\n", ""), "review-missing-field"),
+    (REVIEW_OK.replace("- Issue: the change", "- Problem: the change"), "review-missing-field"),
+    (REVIEW_OK.replace("- Suggestion: restore `a + b`.", "- Suggestion:"), "review-missing-field"),
+    # The shorter shape /claude:code_review asks for is not this contract.
+    ("## Findings\n\n### [HIGH] total multiplies\n- Location: `pricing.py:2`\n- Kind: correctness\n"
+     "- Detail: wrong operator.\n- Fix: undo.\n", "review-missing-red-cases"),
 ])
-def test_a_malformed_review_answer_refuses_instead_of_passing_through(repo, fake, endpoint, answer: str):
+def test_a_review_answer_outside_the_contract_refuses_by_name(repo, fake, endpoint, answer: str, name: str):
     fake_dir = fake(answer=answer)
-    with refused("review-malformed"):
+    with refused(name):
         run(repo, parent_env(fake_dir, endpoint("ok")), "code-review")
 
 
 def test_a_clean_review_is_accepted(repo, fake, endpoint):
-    fake_dir = fake(answer="## Findings\n\nNone - no defects found.\n")
+    fake_dir = fake(answer=REVIEW_CLEAN)
     assert run(repo, parent_env(fake_dir, endpoint("ok")), "code-review")["review"]["validated"] is True
 
 
@@ -467,23 +658,51 @@ def test_code_review_refuses_a_dirty_tree_and_ask_does_not(repo, fake, endpoint)
 # --- the packet ----------------------------------------------------------------------------------
 
 def test_validate_packet_refuses_a_packet_that_claims_more(repo, fake, endpoint):
-    packet = run(repo, parent_env(fake(answer="OK"), endpoint("ok")))
+    packet = run(repo, parent_env(fake(actions=[{"tool": "Write", "error": True}], answer="OK"), endpoint("ok")))
+    glimmer_run.validate_packet(packet)
     for mutate in (
         lambda p: p.__setitem__("network", "verified local model"),
+        lambda p: p.__setitem__("network", glimmer_run.NETWORK_LABEL_OVERRIDE),
         lambda p: p["read_only_proof"].__setitem__("sandbox", True),
+        lambda p: p["read_only_proof"].pop("snapshot_sha256"),
+        lambda p: p["read_only_proof"].__setitem__("snapshot_sha256", "abc"),
+        lambda p: p["read_only_proof"].__setitem__("tools_offered", ["Read", "Write"]),
+        lambda p: p["read_only_proof"].__setitem__("tools_removed", []),
         lambda p: p["tools"].append({"name": "Write", "error": False}),
+        lambda p: p["tools"].append({"name": ["Read"], "error": False}),
+        lambda p: p.__setitem__("attempted_refused", []),
         lambda p: p["model"].__setitem__("in_stream", "some-other-model"),
+        lambda p: p["model"].__setitem__("served_ids", "not-glimmer-but-contains-glimmer"),
         lambda p: p["endpoint"].__setitem__("non_loopback_override", True),
+        lambda p: p.__setitem__("source", {}),
+        lambda p: p["source"].__setitem__("head", "not-a-commit"),
+        lambda p: p.__setitem__("model_replies", 0),
         lambda p: p.__setitem__("answer", "  "),
     ):
         tampered = json.loads(json.dumps(packet))
         mutate(tampered)
         with refused("packet-invalid"):
             glimmer_run.validate_packet(tampered)
+
+
+def test_validate_packet_rechecks_a_review_answer_and_its_digest(repo, fake, endpoint):
+    packet = run(repo, parent_env(fake(answer=REVIEW_OK), endpoint("ok")), "code-review")
     glimmer_run.validate_packet(packet)
+    for mutate in (
+        lambda p: p.__setitem__("answer", "Looks fine, ship it."),       # the validated flag is not trusted
+        lambda p: p.__setitem__("answer", REVIEW_OK.split("## Red cases")[0]),
+        lambda p: p["source"].__setitem__("patch_sha256", ""),
+        lambda p: p["source"].__setitem__("patch_sha256", "z" * 64),
+        lambda p: p["source"].pop("base"),
+        lambda p: p["review"].__setitem__("schema", "something else"),
+    ):
+        tampered = json.loads(json.dumps(packet))
+        mutate(tampered)
+        with refused("packet-invalid"):
+            glimmer_run.validate_packet(tampered)
 
 
-def test_a_non_loopback_override_is_recorded_in_the_packet(repo, fake, monkeypatch):
+def test_a_non_loopback_override_is_recorded_and_the_packet_stops_calling_itself_local(repo, fake, monkeypatch):
     # TEST-NET-1 is never routed, so the model-list check is the one thing stubbed out; the fake
     # child never contacts its endpoint. Everything else is the real run.
     monkeypatch.setattr(glimmer_run, "preflight", lambda endpoint, model, timeout: [model])
@@ -494,6 +713,7 @@ def test_a_non_loopback_override_is_recorded_in_the_packet(repo, fake, monkeypat
     packet = run(repo, parent_env(fake_dir, url), allow_non_loopback=True)
     assert packet["endpoint"] == {"label": glimmer_run.ENDPOINT_LABEL, "loopback": False,
                                   "non_loopback_override": True}
+    assert packet["network"] == glimmer_run.NETWORK_LABEL_OVERRIDE and "local endpoint" not in packet["network"]
     glimmer_run.validate_packet(packet)
     assert json.loads((fake_dir / "seen.json").read_text())["env"]["ANTHROPIC_BASE_URL"] == url
     assert "192.0.2.1" not in json.dumps(packet)
@@ -511,11 +731,16 @@ def test_an_init_record_with_unusable_tool_entries_is_a_named_refusal(tools):
         glimmer_run.parse_stream("\n".join(lines), model="glimmer", session_id=session)
 
 
-def test_a_packet_with_an_unusable_tool_name_is_a_named_refusal(repo, fake, endpoint):
-    packet = run(repo, parent_env(fake(answer="OK"), endpoint("ok")))
-    packet["tools"].append({"name": ["Read"], "error": False})
-    with refused("packet-invalid"):
-        glimmer_run.validate_packet(packet)
+@pytest.mark.parametrize("kind", ["assistant", "user", "result"])
+def test_a_conversation_record_without_the_session_is_refused(kind: str):
+    text, session = _captured("stub.readonly")
+    lines = text.splitlines()
+    index = next(i for i, line in enumerate(lines) if json.loads(line)["type"] == kind)
+    record = json.loads(lines[index])
+    del record["session_id"]
+    lines[index] = json.dumps(record)
+    with refused("session-mismatch"):
+        glimmer_run.parse_stream("\n".join(lines), model="glimmer", session_id=session)
 
 
 # --- the command-line script, from two checkout shapes and two run locations -------------------------
@@ -527,6 +752,7 @@ def cli(args: list[str], *, cwd: Path, env: dict[str, str], stdin: str = "What d
 
 def _cli_env(fake_dir: Path, url: str) -> dict[str, str]:
     env = dict(os.environ)
+    env.pop("GLIMMER_MODEL", None)  # the operator's own model choice must not decide a test
     env.update(PLANTED)
     env["PATH"] = f"{fake_dir}{os.pathsep}{env['PATH']}"
     env["GLIMMER_BASE_URL"] = url
@@ -545,6 +771,13 @@ def test_the_script_answers_from_the_cpp_root_and_from_another_directory(repo, f
     assert url not in proc.stdout + proc.stderr + output.read_text()
     check = cli(["validate", "--input", str(output)], cwd=tmp_path, env=dict(os.environ))
     assert check.returncode == 0 and check.stdout.startswith("GLIMMER_RUN: valid (ask, model glimmer)")
+    # The standalone validator is a reader of the packet: it must refuse one that was altered.
+    packet = json.loads(output.read_text())
+    packet["tools"].append({"name": "Write", "error": False})
+    altered = tmp_path / f"altered-{where}.json"
+    altered.write_text(json.dumps(packet))
+    check = cli(["validate", "--input", str(altered)], cwd=tmp_path, env=dict(os.environ))
+    assert check.returncode == 3 and check.stdout.startswith("GLIMMER_RUN: refused (packet-invalid: ")
 
 
 def test_the_script_reviews_a_linked_worktree(repo, fake, endpoint, tmp_path):

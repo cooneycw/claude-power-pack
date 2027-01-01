@@ -1,0 +1,1 @@
+{"behaviour": {"actions": [{"tool": "Read"}], "answer": "It returns a * b."}, "case": "good-dirty-ask-sees-committed-bytes", "dirty_tracked": true}
