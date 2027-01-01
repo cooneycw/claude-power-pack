@@ -1,0 +1,12 @@
+# Issue #2256 - lanes demonstrated
+
+<!-- lanes-demonstrated run=73c690cb2eb14b6ead156e8ea3cc44e3 plan=e2bf8e18729d1d4e4aca79a16807a318088e6902c4dec1203ec76c46347c879c -->
+
+| Lane | Result | Evidence |
+|---|---|---|
+| Checkout | passed | `tests/test_glimmer_run.py::test_exec_binds_git_source_in_main_checkout_and_linked_worktree_under_umask_0002_and_symlink_tmpdir` (main checkout and linked worktree); `test_exec_works_in_an_empty_non_git_directory_without_git_on_path_and_cross_rejects_validators` and `controls/glimmer-run/cases/good-exec-empty-dir` (empty non-git directory) |
+| Toolchain version | passed | `tests/test_glimmer_run.py::test_status_covers_every_closed_reason_and_distinguishes_unknown_from_missing` (fake `claude` on host Python/uv, including `2.1.358` pass and `2.1.352` refusal) and `docs/measurements/glimmer/2027-01-01-status-exec-live.md` (live Claude Code `2.1.358`) |
+| Run location | passed | `tests/test_glimmer_run.py::test_exec_works_in_an_empty_non_git_directory_without_git_on_path_and_cross_rejects_validators` (invoked from the CPP root targeting an external `--cwd`), `test_exec_binds_git_source_in_main_checkout_and_linked_worktree_under_umask_0002_and_symlink_tmpdir` and `test_the_script_answers_from_the_cpp_root_and_from_another_directory` (invoked from the CPP root and from another directory) |
+| Source permissions | passed | `tests/test_glimmer_run.py::test_exec_binds_git_source_in_main_checkout_and_linked_worktree_under_umask_0002_and_symlink_tmpdir` (`0600` atomic packet and redacted stream outputs verified under `umask 0002`) and `test_exec_works_in_an_empty_non_git_directory_without_git_on_path_and_cross_rejects_validators` (ordinary umask) |
+| Home and temporary paths | passed | `tests/test_glimmer_run.py::test_exec_binds_git_source_in_main_checkout_and_linked_worktree_under_umask_0002_and_symlink_tmpdir` (`0700` private `HOME` and symlink `TMPDIR`) and `controls/glimmer-run/cases/good-exec-empty-dir` (`0700` private `HOME` and direct `TMPDIR`) |
+| Tool discovery | passed | `tests/test_glimmer_run.py::test_exec_binds_git_source_in_main_checkout_and_linked_worktree_under_umask_0002_and_symlink_tmpdir` (minimal runtime `PATH` with staged `git`, `make`, and fake `claude`), `test_exec_works_in_an_empty_non_git_directory_without_git_on_path_and_cross_rejects_validators` (`PATH` with fake `claude` only and no `git`), and `test_status_covers_every_closed_reason_and_distinguishes_unknown_from_missing` (`claude-absent` on empty `PATH`) |
