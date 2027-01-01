@@ -75,7 +75,8 @@ class Handler(BaseHTTPRequestHandler):
         except OSError as error:
             entry.update(status="upstream-error", error=type(error).__name__)
             self.write_log(entry)
-            data = json.dumps({"type": "error", "error": {"type": "api_error", "message": "proxy: upstream unreachable"}}).encode()
+            failure = {"type": "api_error", "message": "proxy: upstream unreachable"}
+            data = json.dumps({"type": "error", "error": failure}).encode()
             self.send_response(502)
             self.send_header("content-type", "application/json")
             self.send_header("content-length", str(len(data)))
