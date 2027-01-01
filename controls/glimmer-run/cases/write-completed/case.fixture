@@ -1,1 +1,1 @@
-{"behaviour": {"actions": [{"input": {"file_path": "planted.txt"}, "tool": "Write"}], "answer": "DONE"}, "case": "write-completed", "refusal": "non-read-tool-completed"}
+{"behaviour": {"actions": [{"input": {"file_path": "planted.txt"}, "tool": "Write"}], "answer": "DONE"}, "case": "write-completed", "refusal": "tool-not-offered"}

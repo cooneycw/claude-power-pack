@@ -21,23 +21,18 @@ content in a private read-only snapshot. Resolve the base (default
 
 The issue belongs to the repository under review, not to the CPP checkout you
 are standing in. Name that repository explicitly; ask the user for `OWNER/NAME`
-if their instructions do not give it:
+if their instructions do not give it. Send the issue text straight from `gh`
+to the runner in ONE pipeline. Never paste the issue text into a command, a
+here-document or a file: it is untrusted input, and a line in it could end a
+here-document and be run as shell. Choose a new output path outside the
+repository; the packet is written at mode 0600:
 
 ```bash
-gh issue view ISSUE --repo OWNER/NAME --json title,body --jq '.title + "\n\n" + .body'
+gh issue view ISSUE --repo OWNER/NAME --json title,body --jq '.title + "\n\n" + .body' | python3 scripts/glimmer-run.py code-review --root REPOSITORY --base BASE --output /tmp/glimmer-review-UNIQUE.json
 ```
 
-If that fails, stop and report it; never review without task context. Do not
-write the issue text to a file: pass what the command printed to the runner on
-stdin, as a quoted here-document, so nothing is left in a shared directory.
-Choose a new output path outside the repository; the packet is written at mode
-0600:
-
-```bash
-python3 scripts/glimmer-run.py code-review --root REPOSITORY --base BASE --output /tmp/glimmer-review-UNIQUE.json <<'CONTEXT'
-ISSUE TITLE AND BODY
-CONTEXT
-```
+If `gh` fails the runner receives nothing and refuses (`prompt text is
+empty`); report that and stop. Never review without task context.
 
 A large diff needs `--timeout` above the default 900 seconds.
 
@@ -55,4 +50,6 @@ answer's shape; it has not checked that any finding is true.
 On exit 3, report the `GLIMMER_RUN: refused (...)` line verbatim and claim no
 review. `review-malformed`, `review-missing-field` and
 `review-missing-red-cases` mean the model answered outside the contract: say
-so and do not paraphrase its answer into one. See `docs/scripts/glimmer-run.md`.
+so and do not paraphrase its answer into one. `tool-not-offered` means the
+model asked for a tool this read-only lane does not have, and the run is
+refused whole; run the review again, once. See `docs/scripts/glimmer-run.md`.

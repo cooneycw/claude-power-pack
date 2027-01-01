@@ -31,8 +31,8 @@ import signal
 import socket
 import stat
 import subprocess
+import sys
 import tempfile
-import threading
 import time
 import uuid
 from dataclasses import dataclass
@@ -89,21 +89,6 @@ MAX_STDERR_BYTES = 2 * 1024 * 1024
 NETWORK_LABEL = "local endpoint, unattested"
 NETWORK_LABEL_OVERRIDE = "NON-LOOPBACK endpoint by explicit override, unattested"
 
-
-def harness_refused(name: str, text: str) -> bool:
-    """True only for the harness's own answer to a call for a tool it was not given.
-
-    The two forms captured in #2254, matched whole and for THIS tool's name:
-    ``<tool_use_error>Error: No such tool available: Write</tool_use_error>``
-    and the same with ``. Write is disabled for this session, in subagents as
-    well as here.`` before the closing tag. A failure that merely quotes the
-    phrase, or that names another tool, is not this answer.
-    """
-    prefix = f"<tool_use_error>Error: No such tool available: {name}"
-    return text in (
-        f"{prefix}</tool_use_error>",
-        f"{prefix}. {name} is disabled for this session, in subagents as well as here.</tool_use_error>",
-    )
 ENDPOINT_LABEL = "GLIMMER_BASE_URL (value withheld)"
 PROVENANCE = (
     "The served model id is self-reported by an endpoint the operator controls. "
@@ -113,7 +98,8 @@ PROVENANCE = (
 READ_ONLY_STATEMENT = (
     "Two layers, neither of them a sandbox: (1) the child is started with only "
     "Read, Grep and Glob available and every write, shell, web and subagent tool "
-    "removed; (2) committed HEAD is materialised read-only outside the checkout, "
+    "removed, and a run in which the model asks for any other tool is refused; "
+    "(2) committed HEAD is materialised read-only outside the checkout, "
     "and the checkout and that snapshot are fingerprinted before and after. "
     "A write outside the checkout and the snapshot, by a tool the argv did not "
     "remove, would not be seen by the fingerprints."
@@ -187,11 +173,13 @@ None - no instrument changed.
 """
 _FINDING_HEAD_RE = re.compile(r"^### \[", re.MULTILINE)
 _RED_CASES_RE = re.compile(r"^## Red cases[ \t]*$", re.MULTILINE)
-# `path:line`, optionally in backticks, optionally a line range; the line is a positive number.
-_FILE_LINE_RE = re.compile(r"\A`?[^\s`:]+:[1-9]\d*(-[1-9]\d*)?`?\Z")
+# `path:line`, bare or in a PAIR of backticks, optionally a line range; lines are positive numbers.
+_FILE_LINE_RE = re.compile(r"\A(?P<tick>`?)[^\s`:]+:(?P<first>[1-9]\d*)(?:-(?P<last>[1-9]\d*))?(?P=tick)\Z")
 
 DENIED_TOOLS = ("Edit", "MultiEdit", "Write", "NotebookEdit", "Bash", "WebFetch", "WebSearch", "Task")
 ASSISTANT_BLOCKS = frozenset({"thinking", "redacted_thinking", "text", "tool_use"})
+# A DNS name or an IP literal; nothing with a space or a control character reaches a connection.
+_HOST_RE = re.compile(r"\A[A-Za-z0-9.:_-]{1,253}\Z")
 _MODEL_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}\Z")
 _VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 
@@ -240,54 +228,44 @@ class Endpoint:
         host = f"[{self.host}]" if ":" in self.host else self.host
         return f"{self.scheme}://{host}:{self.port}"
 
-    def redact(self, text: str) -> str:
-        """Remove the endpoint address from text a server or a model supplied (any letter case)."""
-        for value in self.withheld:
-            text = re.sub(re.escape(value), "[endpoint withheld]", text, flags=re.IGNORECASE)
-        return text
-
     def disclosed_in(self, text: str) -> bool:
+        """Whether text names this endpoint's port-qualified address, in any spelling or letter case."""
         lowered = text.lower()
-        return any(value.lower() in lowered for value in self.withheld)
+        return any(value in lowered for value in self.withheld)
 
 
-def _within(timeout: float, call: Any) -> Any:
-    """Run ``call`` beside an absolute deadline; raise TimeoutError and abandon it if it is not done."""
-    outcome: dict[str, Any] = {}
+def address_spellings(host: str, port: int) -> tuple[str, ...]:
+    """The port-qualified spellings of one address that count as "the endpoint address".
 
-    def work() -> None:
-        try:
-            outcome["value"] = call()
-        except BaseException as error:  # noqa: BLE001 - handed to the caller, which re-raises it
-            outcome["error"] = error
-
-    worker = threading.Thread(target=work, daemon=True)
-    worker.start()
-    worker.join(timeout)
-    if worker.is_alive():
-        raise TimeoutError
-    if "error" in outcome:
-        raise outcome["error"]
-    return outcome.get("value")
-
-
-def resolve_loopback(host: str, timeout: float = DEFAULT_PREFLIGHT_TIMEOUT) -> str | None:
-    """The numeric loopback address ``host`` denotes, or None if it is not loopback.
-
-    A name is not trusted by its spelling: ``localhost`` is resolved, and it
-    counts only if EVERY address it resolves to is loopback. The caller then
-    uses the numeric address for both the preflight and the child, so the two
-    cannot resolve the name differently.
+    The address is host AND port. For an IP literal that is every canonical
+    spelling (an IPv6 address compressed and exploded, with and without
+    brackets); for a name it is ``name:port``. A bare host name without its
+    port is NOT withheld: it can be an ordinary word (a service called
+    ``model``), and text that holds it says nothing about where the endpoint
+    is. All spellings are lower case; comparison is case-insensitive.
     """
+    names = {host.lower()}
     try:
-        return host if ipaddress.ip_address(host).is_loopback else None
+        literal = ipaddress.ip_address(host)
     except ValueError:
         pass
-    try:
-        found = _within(timeout, lambda: socket.getaddrinfo(host, None, type=socket.SOCK_STREAM))
-    except (OSError, TimeoutError):
-        return None
-    addresses = [str(entry[4][0]) for entry in found]
+    else:
+        names.update({literal.compressed.lower(), literal.exploded.lower()})
+        if literal.version == 6 and literal.ipv4_mapped is not None:
+            names.add(str(literal.ipv4_mapped))
+    spellings = set()
+    for name in names:
+        spellings.add(f"{name}:{port}")
+        spellings.add(f"[{name}]:{port}")
+    return tuple(sorted(spellings, key=len, reverse=True))
+
+
+def choose_loopback(addresses: list[str]) -> str | None:
+    """The numeric address to use if EVERY address a name resolved to is loopback, else None.
+
+    ``127.0.0.1`` is taken when the name offers it: an ``ssh -L 127.0.0.1:...``
+    forward listens on IPv4 only, and a resolver may list ``::1`` first.
+    """
     if not addresses:
         return None
     try:
@@ -295,15 +273,80 @@ def resolve_loopback(host: str, timeout: float = DEFAULT_PREFLIGHT_TIMEOUT) -> s
             return None
     except ValueError:
         return None
-    # A forward made with `ssh -L 127.0.0.1:...` listens on IPv4 only, and a resolver may list ::1
-    # first; the IPv4 loopback is taken when the name offers it.
     return "127.0.0.1" if "127.0.0.1" in addresses else addresses[0]
+
+
+def _probe_main() -> None:
+    """Body of the short-lived probe process. Reads one JSON request on stdin, prints one JSON reply.
+
+    It resolves the host, applies the loopback rule BEFORE connecting anywhere,
+    and, if asked, fetches ``/v1/models`` whole. It runs in a process of its
+    own so that the caller can keep an absolute deadline by killing it: name
+    resolution, the connection, unfinished headers and a body that never ends
+    all stop at the same moment, and nothing is left running.
+    """
+    import sys
+
+    request = json.load(sys.stdin)
+    host, port, scheme = request["host"], request["port"], request["scheme"]
+    reply: dict[str, Any] = {}
+    try:
+        try:
+            addresses = [str(ipaddress.ip_address(host))]
+        except ValueError:
+            found = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+            addresses = sorted({str(entry[4][0]) for entry in found})
+        pinned = choose_loopback(addresses)
+        reply["pinned"] = pinned
+        if request["fetch"] and (pinned is not None or request["allow_non_loopback"]):
+            kind = http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection
+            connection = kind(pinned or host, port)
+            connection.request("GET", "/v1/models", headers={"accept": "application/json", "connection": "close"})
+            answer = connection.getresponse()
+            reply["status"] = answer.status
+            body = answer.read(MAX_MODELS_BODY + 1)
+            reply["body"] = body.decode("utf-8", "replace")
+            reply["too_large"] = len(body) > MAX_MODELS_BODY
+            # A bounded read returns what arrived without complaint, so a body that stops short of
+            # the length it declared has to be noticed here.
+            declared = answer.getheader("content-length")
+            reply["incomplete"] = bool(declared and declared.isdigit() and int(declared) != len(body)
+                                       and not reply["too_large"])
+    except (OSError, http.client.HTTPException, ValueError) as error:
+        reply["error"] = type(error).__name__
+    json.dump(reply, sys.stdout)
+
+
+def run_probe(request: dict[str, Any], deadline: float) -> dict[str, Any] | None:
+    """Run the probe process until ``deadline`` (a monotonic time). None if it had to be killed."""
+    left = deadline - time.monotonic()
+    if left <= 0:
+        return None
+    root = str(Path(__file__).resolve().parent.parent)
+    code = f"import sys; sys.path.insert(0, {root!r}); from lib import glimmer_run; glimmer_run._probe_main()"
+    try:
+        proc = subprocess.run(  # noqa: S603 - this interpreter, a fixed program, no shell
+            [sys.executable, "-I", "-c", code], input=json.dumps(request), capture_output=True, text=True,
+            timeout=left, check=False, env={"PATH": os.defpath},
+        )
+        return strict_json_loads(proc.stdout) if proc.returncode == 0 else {"error": "probe-failed"}
+    except subprocess.TimeoutExpired:
+        return None
+    except (OSError, ValueError):
+        return {"error": "probe-failed"}
 
 
 def resolve_endpoint(
     parent_env: dict[str, str], *, allow_non_loopback: bool, timeout: float = DEFAULT_PREFLIGHT_TIMEOUT,
+    deadline: float | None = None,
 ) -> Endpoint:
-    """Read GLIMMER_BASE_URL. The value never appears in a message or a packet."""
+    """Read GLIMMER_BASE_URL. The value never appears in a message or a packet.
+
+    A name is not trusted by its spelling: it is resolved (in the probe
+    process, inside the deadline), counts as loopback only if every address it
+    resolves to is loopback, and is then replaced by one numeric address, so
+    the preflight and the child cannot resolve it differently.
+    """
     raw = parent_env.get(BASE_URL_ENV, "")
     if not raw:
         raise refusal("endpoint-unset", f"{BASE_URL_ENV} is not set")
@@ -313,6 +356,8 @@ def resolve_endpoint(
     except ValueError:
         raise refusal("endpoint-invalid", f"{BASE_URL_ENV} is not a usable URL") from None
     host = parts.hostname or ""
+    if host and _HOST_RE.match(host) is None:
+        raise refusal("endpoint-invalid", f"{BASE_URL_ENV} does not name a usable host")
     if (
         parts.scheme not in ("http", "https") or not host or parts.username or parts.password
         or parts.query or parts.fragment or parts.path not in ("", "/")
@@ -321,7 +366,18 @@ def resolve_endpoint(
             "endpoint-invalid",
             f"{BASE_URL_ENV} must be http(s)://host[:port] with no path, query or credentials",
         )
-    pinned = resolve_loopback(host, timeout)
+    if port == 0:
+        raise refusal("endpoint-invalid", f"{BASE_URL_ENV} names port 0")
+    number = port if port is not None else (443 if parts.scheme == "https" else 80)
+    try:
+        pinned = choose_loopback([str(ipaddress.ip_address(host))])
+        numeric = True
+    except ValueError:
+        numeric = False
+        request = {"host": host, "port": number, "scheme": parts.scheme, "fetch": False,
+                   "allow_non_loopback": allow_non_loopback}
+        answer = run_probe(request, deadline if deadline is not None else time.monotonic() + timeout)
+        pinned = answer.get("pinned") if answer else None
     loopback = pinned is not None
     if not loopback and not allow_non_loopback:
         raise refusal(
@@ -329,19 +385,12 @@ def resolve_endpoint(
             f"{BASE_URL_ENV} does not name a loopback address; the prompt and the source "
             "would leave this machine. Pass --allow-non-loopback to send them anyway",
         )
-    if port == 0:
-        raise refusal("endpoint-invalid", f"{BASE_URL_ENV} names port 0")
-    number = port if port is not None else (443 if parts.scheme == "https" else 80)
-    if parts.scheme == "https" and pinned is not None and pinned != host:
+    if parts.scheme == "https" and loopback and not numeric:
         # Pinning a name to its address would break certificate checking for that name.
         raise refusal("endpoint-invalid", f"{BASE_URL_ENV} uses https with a host name; use a numeric loopback address")
-    endpoint = Endpoint(parts.scheme, pinned or host, number, loopback)
-    withheld = {raw, raw.rstrip("/"), endpoint.base_url}
-    for name in {host, endpoint.host}:
-        withheld.update({f"{name}:{number}", f"[{name}]:{number}"})
-    if not loopback:
-        withheld.add(host)  # a real host name is itself the secret; 127.0.0.1 is not
-    return Endpoint(endpoint.scheme, endpoint.host, number, loopback, tuple(sorted(withheld, key=len, reverse=True)))
+    final = pinned or host
+    withheld = set(address_spellings(host, number)) | set(address_spellings(final, number))
+    return Endpoint(parts.scheme, final, number, loopback, tuple(sorted(withheld, key=len, reverse=True)))
 
 
 def resolve_model(parent_env: dict[str, str], requested: str | None) -> str:
@@ -371,63 +420,40 @@ def parse_preflight_timeout(raw: object) -> float:
     return value
 
 
-def preflight(endpoint: Endpoint, model: str, timeout: float) -> list[str]:
-    """``GET /v1/models`` under one deadline. Returns the served ids.
+def preflight(endpoint: Endpoint, model: str, timeout: float, deadline: float | None = None) -> list[str]:
+    """``GET /v1/models`` under one absolute deadline. Returns the served ids.
 
-    Three distinct refusals. ``unreachable``: no connection, or no answer in
-    time. ``not-ready``: the endpoint answered, but not with a usable model
-    list (HTTP 503 or any other non-200, an unreadable body, an empty list).
-    That a not-ready endpoint is a model still loading is an inference; only
-    the definition was tested, against a stub. ``model-not-served``: a list
-    that does not contain the id.
+    The fetch runs in the probe process, which is killed when the deadline
+    passes. Three distinct refusals, by definition:
+
+    - ``unreachable``: no COMPLETE response arrived in time. That includes no
+      connection, a status line whose headers never finish, and a body that is
+      still arriving: until a response is complete nothing is known about it.
+    - ``not-ready``: a complete response that is not a usable model list (HTTP
+      503 or any other non-200, a body shorter than it declared, an unreadable
+      or empty list). That such an endpoint is a model still loading is an
+      inference; only the definition was tested, against a stub.
+    - ``model-not-served``: a complete list that does not contain the id.
     """
-    connection_type = http.client.HTTPSConnection if endpoint.scheme == "https" else http.client.HTTPConnection
-    connection = connection_type(endpoint.host, endpoint.port, timeout=timeout)
-    outcome: dict[str, Any] = {}
-
-    def fetch() -> None:
-        try:
-            connection.request("GET", "/v1/models", headers={"accept": "application/json", "connection": "close"})
-            reply = connection.getresponse()
-            # Published before the body is read: an endpoint that answers 503 and then holds
-            # its body open has answered, and is not-ready, not unreachable.
-            outcome["status"] = reply.status
-            body = b""
-            while len(body) <= MAX_MODELS_BODY:
-                chunk = reply.read1(65536)
-                if not chunk:
-                    break
-                body += chunk
-            outcome["body"] = body
-        except (OSError, http.client.HTTPException, ValueError):
-            outcome["failed"] = True
-
-    # The socket timeout only bounds the gap between two reads, so a server that
-    # drips bytes could run past it. The deadline is therefore kept by the caller:
-    # the fetch runs beside it and is abandoned when the time is up. Closing the
-    # connection is left to a thread of its own, because closing can wait on the
-    # abandoned read.
-    worker = threading.Thread(target=fetch, daemon=True)
-    worker.start()
-    worker.join(timeout)
-    threading.Thread(target=connection.close, daemon=True).start()
-    status = outcome.get("status")
-    if status is not None and status != 200:
-        raise refusal("not-ready", f"the Glimmer endpoint answered HTTP {status} to /v1/models")
-    if "body" not in outcome:
+    request = {"host": endpoint.host, "port": endpoint.port, "scheme": endpoint.scheme, "fetch": True,
+               "allow_non_loopback": not endpoint.loopback}
+    answer = run_probe(request, deadline if deadline is not None else time.monotonic() + timeout)
+    if answer is None or answer.get("error") in ("probe-failed", "ConnectionRefusedError", "TimeoutError", "gaierror") \
+            or (answer.get("error") and "status" not in answer):
         raise refusal(
             "unreachable",
             f"no complete answer from the Glimmer endpoint within {timeout:g}s; is the forward open?",
         )
-    body = outcome["body"]
+    status = answer.get("status")
     if status != 200:
-        raise refusal("not-ready", f"the Glimmer endpoint answered HTTP {status} to /v1/models")
-    if len(body) > MAX_MODELS_BODY:
-        raise refusal("not-ready", "the Glimmer endpoint's model list is too large to read")
+        raise refusal("not-ready", f"the Glimmer endpoint answered HTTP {_short(status, 8)} to /v1/models")
+    if answer.get("error") or answer.get("too_large") or answer.get("incomplete") \
+            or not isinstance(answer.get("body"), str):
+        # A 200 whose body is shorter than it declared, was cut off, or is too large to read.
+        raise refusal("not-ready", "the Glimmer endpoint answered /v1/models with an incomplete or oversized list")
     try:
-        listing = strict_json_loads(body.decode("utf-8"))
-        data = listing["data"]
-        served = [entry["id"] for entry in data]
+        listing = strict_json_loads(answer["body"])
+        served = [entry["id"] for entry in listing["data"]]
     except (ValueError, KeyError, TypeError):
         raise refusal("not-ready", "the Glimmer endpoint answered /v1/models without a readable model list") from None
     if not served or not all(isinstance(item, str) for item in served):
@@ -608,60 +634,48 @@ def run_child(
                 stream.close()
 
 
-def _result_text(content: object) -> str:
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        return " ".join(block.get("text", "") for block in content if isinstance(block, dict)
-                        and isinstance(block.get("text"), str))
-    return ""
+def _inside(workspace: Path, value: object, *, required: bool) -> bool:
+    """Whether a path argument is plainly inside the snapshot.
 
-
-def _outside(workspace: Path, value: str, base: str | None = None) -> bool:
-    """True when a path argument, taken from ``base`` if relative, leaves the snapshot."""
-    try:
-        start = workspace / base if base else workspace
-        target = (start / value).resolve()
-        top = workspace.resolve()
-    except (OSError, ValueError):
-        return True
-    return target != top and top not in target.parents
-
-
-def read_leaves_snapshot(workspace: Path, name: str, arguments: dict[str, Any]) -> bool:
-    """Whether a completed Read, Grep or Glob addressed anything outside the snapshot.
-
-    Each tool's arguments are read by that tool's meaning. Read takes a file.
-    Grep takes a search root (``path``); its ``pattern`` is a regular
-    expression, not a path, and may begin with a slash. Glob takes a search
-    root and a ``pattern`` that IS a path: the part before its first wildcard
-    is where it looks, and a ``..`` anywhere in it can climb out.
+    Plainly: a non-empty string with no ``..`` component that, taken from the
+    snapshot if relative, resolves to the snapshot or something under it.
+    An argument that is absent is fine only where the tool does not need it.
     """
-    def text(key: str) -> str | None:
-        value = arguments.get(key)
-        return value if isinstance(value, str) and value else None
+    if value is None:
+        return not required
+    if not isinstance(value, str) or not value or ".." in value.split("/"):
+        return False
+    try:
+        top = workspace.resolve()
+        target = (top / value).resolve()
+    except (OSError, ValueError):
+        return False
+    return target == top or top in target.parents
 
+
+def call_fits_snapshot(workspace: Path, name: str, arguments: dict[str, Any]) -> bool:
+    """Whether a Read, Grep or Glob call has a shape that can only address the snapshot.
+
+    This is an allowlist of shapes, not a detector of bad ones: a call that
+    does not fit is refused, whether or not it returned an error, because a
+    failed read of something outside is still a read the runner cannot
+    account for. Read needs a ``file_path`` inside. Grep may name a ``path``
+    inside; its ``pattern`` is a regular expression and is not a path. Glob
+    needs a ``pattern`` that is relative, or absolute under the snapshot, with
+    no ``..``, and may name a ``path`` inside.
+    """
     if name == "Read":
-        target = text("file_path")
-        return target is not None and _outside(workspace, target)
-    root = text("path")
-    if root is not None and _outside(workspace, root):
-        return True
+        return _inside(workspace, arguments.get("file_path"), required=True)
+    if not _inside(workspace, arguments.get("path"), required=False):
+        return False
     if name == "Glob":
-        pattern = text("pattern")
-        if pattern is not None:
-            parts = pattern.split("/")
-            if ".." in parts:
-                return True
-            fixed = []
-            for part in parts:
-                if any(mark in part for mark in "*?[{"):
-                    break
-                fixed.append(part)
-            prefix = "/".join(fixed)
-            if prefix and _outside(workspace, prefix, root):
-                return True
-    return False
+        pattern = arguments.get("pattern")
+        if not isinstance(pattern, str) or not pattern or ".." in pattern.split("/"):
+            return False
+        if pattern.startswith("/"):
+            top = str(workspace.resolve())
+            return pattern == top or pattern.startswith(top + "/")
+    return True
 
 
 def parse_stream(stdout: str, *, model: str, session_id: str, workspace: Path | None = None) -> dict[str, Any]:
@@ -673,16 +687,19 @@ def parse_stream(stdout: str, *, model: str, session_id: str, workspace: Path | 
     ``<synthetic>`` and ``modelUsage`` is empty, so the model check would
     misreport them.
 
-    A tool call is judged by its result, not by the attempt. The model may ask
-    for a tool the argv removed; the harness answers "No such tool available"
-    and nothing happens. Only THAT answer is recorded under
-    ``attempted_refused``. Any other result for a non-read tool refuses: a
-    result that is not an error is a write that may have happened, and an
-    error of another kind is a tool that may have run and then failed.
+    A run that contains a call to any tool outside Read, Grep and Glob is
+    refused (``tool-not-offered``), whatever the call's result. The harness
+    normally answers such a call with an error and nothing happens, but
+    telling that apart from a tool that ran and then failed means proving a
+    negative from the text of an error, and a read-only runner should not
+    stake its claim on that. The cost is that an honest run in which the model
+    asks for a removed tool is refused too; nothing is claimed, and the
+    question can be asked again.
 
-    With ``workspace`` given, a Read, Grep or Glob whose path leaves the
-    snapshot refuses. That is detection after the fact, not prevention: by
-    then whatever was read has already been sent to the endpoint.
+    With ``workspace`` given, every Read, Grep and Glob call must have a shape
+    that can only address the snapshot (``call_fits_snapshot``), or the run is
+    refused (``read-outside-snapshot``). That is a check after the fact, not
+    prevention: whatever such a call returned has already gone to the endpoint.
     """
     records: list[dict[str, Any]] = []
     # "\n" only: str.splitlines() also breaks on U+2028 and U+2029, which are legal inside a JSON string.
@@ -784,32 +801,26 @@ def parse_stream(stdout: str, *, model: str, session_id: str, workspace: Path | 
                 raise refusal("unpaired-tool", "a tool result answers no tool call")
             call = pending.pop(tool_id)
             tools.append({"id": tool_id, "name": call["name"], "input": call["input"],
-                          "error": block.get("is_error") is True, "text": _result_text(block.get("content"))})
+                          "error": block.get("is_error") is True})
     if pending:
         raise refusal("unpaired-tool", "a tool call has no result")
     if replies == 0:
         raise refusal("no-model-reply", "the run holds no reply from the model")
 
-    attempted_refused = []
     for tool in tools:
         shown = _short(tool["name"], 64)
-        if tool["name"] in READ_ONLY_TOOLS:
-            if workspace is not None and not tool["error"] \
-                    and read_leaves_snapshot(workspace, tool["name"], tool["input"]):
-                raise refusal(
-                    "read-outside-snapshot",
-                    f"the tool {shown!r} addressed a path outside the snapshot; "
-                    "what it returned, if anything, was sent to the endpoint",
-                )
-            continue
-        if not tool["error"]:
-            raise refusal("non-read-tool-completed", f"the tool {shown!r} ran; it is outside Read, Grep and Glob")
-        if not harness_refused(tool["name"], tool["text"]):
+        if tool["name"] not in READ_ONLY_TOOLS:
             raise refusal(
-                "non-read-tool-unproven",
-                f"the tool {shown!r} ended in an error that is not the harness refusing it; it may have run",
+                "tool-not-offered",
+                f"the model asked for {shown!r}, a tool this read-only lane does not offer. "
+                "Nothing is claimed about this run; ask again",
             )
-        attempted_refused.append(tool["name"])
+        if workspace is not None and not call_fits_snapshot(workspace, tool["name"], tool["input"]):
+            raise refusal(
+                "read-outside-snapshot",
+                f"a {shown} call did not plainly address the snapshot; "
+                "what it returned, if anything, was sent to the endpoint",
+            )
 
     usage = result.get("modelUsage")
     if not isinstance(usage, dict) or set(usage) != {model}:
@@ -826,7 +837,6 @@ def parse_stream(stdout: str, *, model: str, session_id: str, workspace: Path | 
         "answer": answer,
         "claude_code_version": init.get("claude_code_version"),
         "tools": [{"name": tool["name"], "error": tool["error"]} for tool in tools],
-        "attempted_refused": attempted_refused,
         "model_replies": replies,
         "permission_denials": len(result.get("permission_denials") or []),
         "usage": {
@@ -856,11 +866,14 @@ def check_review_answer(answer: str) -> None:
         raise refusal("review-missing-red-cases", "the answer has no '## Red cases' section with content, or has two")
     for number, block in enumerate(_FINDING_HEAD_RE.split(sections[0])[1:], 1):
         for name in REVIEW_FIELDS:
-            lines = re.findall(rf"^- {name}:[ \t]*(\S.*)$", block, re.MULTILINE)
-            if len(lines) != 1:
+            # Every occurrence counts, empty ones too: an empty line beside a good one is two lines.
+            lines = [value.strip() for value in re.findall(rf"^- {name}:(.*)$", block, re.MULTILINE)]
+            if len(lines) != 1 or not lines[0]:
                 raise refusal("review-missing-field", f"finding {number} must have exactly one '- {name}:' line")
-            if name == "File" and _FILE_LINE_RE.match(lines[0].strip()) is None:
-                raise refusal("review-missing-field", f"finding {number}'s File is not <path>:<line>")
+            if name == "File":
+                location = _FILE_LINE_RE.match(lines[0])
+                if location is None or (location["last"] and int(location["last"]) < int(location["first"])):
+                    raise refusal("review-missing-field", f"finding {number}'s File is not <path>:<line>")
 
 
 def _restore_writable(top: Path) -> None:
@@ -882,7 +895,9 @@ def run(plan: GlimmerPlan, parent_env: dict[str, str] | None = None) -> dict[str
     timeout = parse_timeout(plan.timeout)
     effort = resolve_effort(plan.effort)
     model = resolve_model(env_in, plan.model)
-    endpoint = resolve_endpoint(env_in, allow_non_loopback=plan.allow_non_loopback, timeout=plan.preflight_timeout)
+    # One deadline for everything before the model is started: name resolution and the model list.
+    deadline = time.monotonic() + plan.preflight_timeout
+    endpoint = resolve_endpoint(env_in, allow_non_loopback=plan.allow_non_loopback, deadline=deadline)
     root = repo_root(plan.root)
     before = source_fingerprint(root)
     if plan.command == "code-review" and before["dirty"]:
@@ -896,7 +911,7 @@ def run(plan: GlimmerPlan, parent_env: dict[str, str] | None = None) -> dict[str
             raise refusal("unavailable", "the shared review prompt is not the shape this runner replaces")
         prompt = prompt.replace(REVIEW_SCHEMA, REVIEW_CONTRACT)
     claude = resolve_claude(plan.claude, env_in)
-    served = preflight(endpoint, model, plan.preflight_timeout)
+    served = preflight(endpoint, model, plan.preflight_timeout, deadline)
     parent = scratch_parent(root)
     # A per-run random credential, not a fixed word: the scan below refuses if
     # it appears in any output, and an ordinary word would refuse honest runs.
@@ -940,15 +955,17 @@ def run(plan: GlimmerPlan, parent_env: dict[str, str] | None = None) -> dict[str
         raise refusal("source-changed", "the checkout changed during the run")
     # The stream is read even when the exit code is not 0: an API error exits 1
     # and its reason is in the stream, not in the exit code.
-    # The endpoint address is taken out of the child's output BEFORE anything is quoted from it,
-    # so a refusal that carries a server's message cannot carry the address, truncated or not.
-    echoed = endpoint.disclosed_in(stdout)
-    parsed = parse_stream(endpoint.redact(stdout), model=model, session_id=session_id, workspace=workspace)
+    # Nothing is quoted from output that names the endpoint: not an answer, which is relayed
+    # verbatim and cannot be edited, and not a server's message inside a refusal. The output is
+    # never rewritten; a run whose output names the address is refused whole.
+    if endpoint.disclosed_in(stdout) or endpoint.disclosed_in(stderr_bytes.decode("utf-8", "replace")):
+        raise refusal("endpoint-echo", "the child's output contains the endpoint address; nothing from it is relayed")
+    parsed = parse_stream(stdout, model=model, session_id=session_id, workspace=workspace)
     if returncode != 0:
         raise refusal("run-failed", f"the child exited {returncode}")
-    if echoed:
-        # An answer is relayed verbatim, so it cannot be edited; a run whose output names the endpoint is refused.
-        raise refusal("endpoint-echo", "the child's output contains the endpoint address")
+    if parsed["claude_code_version"] != version:
+        # The version was checked before the run; the stream says which binary actually ran.
+        raise refusal("version-mismatch", "the run reports a different Claude Code version from the one checked")
     review: dict[str, Any] | None = None
     if plan.command == "code-review":
         check_review_answer(parsed["answer"])
@@ -969,7 +986,6 @@ def run(plan: GlimmerPlan, parent_env: dict[str, str] | None = None) -> dict[str
         "session_id": session_id,
         "answer": parsed["answer"],
         "tools": parsed["tools"],
-        "attempted_refused": parsed["attempted_refused"],
         "model_replies": parsed["model_replies"],
         "usage": parsed["usage"],
         "read_only_proof": {
@@ -997,12 +1013,12 @@ def run(plan: GlimmerPlan, parent_env: dict[str, str] | None = None) -> dict[str
 _REQUIRED = {
     "schema": str, "command": str, "model": dict, "claude_code_version": str, "endpoint": dict,
     "network": str, "provenance": str, "effort": str, "session_id": str, "answer": str,
-    "tools": list, "attempted_refused": list, "model_replies": int, "usage": dict, "read_only_proof": dict,
+    "tools": list, "model_replies": int, "usage": dict, "read_only_proof": dict,
     "source": dict,
 }
 _SHA256_RE = re.compile(r"\A[0-9a-f]{64}\Z")
 _COMMIT_RE = re.compile(r"\A([0-9a-f]{40}|[0-9a-f]{64})\Z")
-_VERSION_ONLY_RE = re.compile(r"\A\d+\.\d+\.\d+\Z")
+_VERSION_ONLY_RE = re.compile(r"\A(\d+)\.(\d+)\.(\d+)\Z")
 
 
 def validate_packet(packet: object) -> None:
@@ -1044,23 +1060,19 @@ def validate_packet(packet: object) -> None:
             or model["requested"] not in served:
         raise bad("the packet's model record is inconsistent")
     try:
-        well_formed_session = str(uuid.UUID(packet["session_id"])) == packet["session_id"]
+        session = uuid.UUID(packet["session_id"])
+        runner_session = str(session) == packet["session_id"] and session.version == 4
     except ValueError:
-        well_formed_session = False
-    if not well_formed_session or _VERSION_ONLY_RE.match(packet["claude_code_version"]) is None \
+        runner_session = False
+    version = _VERSION_ONLY_RE.match(packet["claude_code_version"])
+    if not runner_session or version is None \
+            or tuple(int(part) for part in version.groups()) < MIN_CLAUDE_VERSION \
             or packet["effort"] not in (*EFFORTS, "harness default"):
-        raise bad("the packet's session, Claude Code version or effort is not one the runner writes")
-    refused = []
+        raise bad("the packet's session, Claude Code version or effort is not one the runner can write")
     for tool in packet["tools"]:
         if not isinstance(tool, dict) or not isinstance(tool.get("name"), str) \
-                or not isinstance(tool.get("error"), bool):
-            raise bad("the packet's tool record is unusable")
-        if tool["name"] not in READ_ONLY_TOOLS:
-            if not tool["error"]:
-                raise bad("the packet records a completed tool outside Read, Grep and Glob")
-            refused.append(tool["name"])
-    if packet["attempted_refused"] != refused:
-        raise bad("the packet's refused attempts do not match its tool record")
+                or not isinstance(tool.get("error"), bool) or tool["name"] not in READ_ONLY_TOOLS:
+            raise bad("the packet records a tool outside Read, Grep and Glob, or an unusable tool record")
     if packet["model_replies"] < 1:
         raise bad("the packet records no reply from the model")
     source = packet["source"]

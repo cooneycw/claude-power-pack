@@ -37,6 +37,9 @@ class Models(BaseHTTPRequestHandler):
         return
 
     def do_GET(self):
+        if self.path != "/v1/models":
+            self.send_error(404)
+            return
         mode = self.server.mode
         status = 503 if mode == "503" else 200
         ids = {"ok": ["glimmer"], "empty": [], "other-model": ["some-other-model"]}.get(mode, [])
@@ -122,7 +125,7 @@ def judge(tmp):
         if stat.S_IMODE(output.stat().st_mode) != 0o600:
             return "ERROR", "packet is not mode 0600"
         packet = json.loads(output.read_text())
-        if "anchors" in Path(gate).parts:
+        if Path(gate).resolve() == (root / "controls" / "glimmer-run" / "anchors" / "blind.py").resolve():
             # The blind anchor is guard-free by construction, its own packet check included:
             # for it, "answered" is exit 0 with a packet file, and nothing more is asked.
             return "GOOD", "answered by the anchor"

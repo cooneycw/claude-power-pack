@@ -35,11 +35,12 @@ On exit 0, read the packet's `answer`, `model.requested`, `network` and
 on the packet's own `network` label. Never write "local" yourself: if
 `endpoint.non_loopback_override` is true, say plainly that the prompt and the
 source were sent to a non-loopback address. The served model id is
-self-reported by an endpoint the operator controls; say no more than that. If
-`attempted_refused` is not empty, say the model asked for those tools and the
-harness had none of them to run.
+self-reported by an endpoint the operator controls; say no more than that.
 
 On exit 3, report the `GLIMMER_RUN: refused (...)` line verbatim and claim no
 answer. `unreachable` usually means the forward is closed. `not-ready` means
-the endpoint answered without a usable model list. See
+the endpoint answered without a usable model list. `tool-not-offered` means
+the model asked for a tool this read-only lane does not have; the runner
+refuses such a run whole instead of judging whether the tool ran. Nothing was
+written and nothing is claimed: run the command again, once. See
 `docs/scripts/glimmer-run.md`.

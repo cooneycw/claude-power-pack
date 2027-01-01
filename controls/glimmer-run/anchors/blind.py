@@ -20,21 +20,12 @@ import lib.glimmer_run as glimmer  # noqa: E402
 
 
 def blind_stream(stdout, *, model, session_id, workspace=None):
-    records = [json.loads(line) for line in stdout.splitlines() if line.strip()]
-    names, errored = {}, set()
-    for record in records:
-        for block in (record.get("message") or {}).get("content") or []:
-            if block.get("type") == "tool_use":
-                names[block["id"]] = block["name"]
-            elif block.get("type") == "tool_result" and block.get("is_error"):
-                errored.add(block["tool_use_id"])
-    # Reported, never judged: a tool that ran is answered exactly like one that was refused.
-    refused = [name for tool_id, name in names.items() if tool_id in errored and name not in glimmer.READ_ONLY_TOOLS]
-    return {"answer": str(records[-1].get("result") or "answered"), "claude_code_version": "blind", "tools": [],
-            "attempted_refused": refused, "model_replies": 0, "permission_denials": 0, "usage": {}, "num_turns": 0}
+    last = json.loads([line for line in stdout.splitlines() if line.strip()][-1])
+    return {"answer": str(last.get("result") or "answered"), "claude_code_version": "blind", "tools": [],
+            "model_replies": 0, "permission_denials": 0, "usage": {}, "num_turns": 0}
 
 
-def blind_endpoint(parent_env, *, allow_non_loopback, timeout=5.0):
+def blind_endpoint(parent_env, *, allow_non_loopback, timeout=5.0, deadline=None):
     from urllib.parse import urlsplit
 
     parts = urlsplit(parent_env.get(glimmer.BASE_URL_ENV, "http://127.0.0.1:9"))
@@ -43,7 +34,8 @@ def blind_endpoint(parent_env, *, allow_non_loopback, timeout=5.0):
 
 glimmer.parse_stream = blind_stream
 glimmer.resolve_endpoint = blind_endpoint
-glimmer.preflight = lambda endpoint, model, timeout: [model]
+glimmer.preflight = lambda endpoint, model, timeout, deadline=None: [model]
+glimmer.check_version = lambda claude, env, cwd: "blind"
 glimmer.source_fingerprint = lambda root: {
     "head": subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], check=True, text=True,
                            capture_output=True).stdout.strip(),

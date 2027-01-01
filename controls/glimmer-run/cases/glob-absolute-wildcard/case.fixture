@@ -1,0 +1,1 @@
+{"behaviour": {"actions": [{"input": {"pattern": "/**/*.py"}, "tool": "Glob"}], "answer": "OK"}, "case": "glob-absolute-wildcard", "refusal": "read-outside-snapshot"}

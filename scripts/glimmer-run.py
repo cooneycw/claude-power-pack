@@ -19,7 +19,6 @@ from beside itself. Installing it elsewhere is #2259.
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -99,9 +98,14 @@ def main(argv: list[str] | None = None) -> int:
     except glimmer.Refused as error:
         print(f"GLIMMER_RUN: refused ({error})")
         return 3
-    except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as error:
-        # A shape this script did not expect is a refusal, never a traceback: nothing is claimed.
-        print(f"GLIMMER_RUN: refused (unavailable: {type(error).__name__}: {error})")
+    except OSError as error:
+        reason = error.strerror or "input or output failed"
+        print(f"GLIMMER_RUN: refused (unavailable: {type(error).__name__}: {reason})")
+        return 3
+    except Exception as error:  # noqa: BLE001 - nothing is claimed, and nothing of the error is echoed
+        # A shape this script did not expect is a refusal, never a traceback. Only the error's
+        # type is printed: its text could quote a value this script withholds.
+        print(f"GLIMMER_RUN: refused (unavailable: {type(error).__name__})")
         return 3
     print(f"GLIMMER_RUN: ok ({written})")
     return 0

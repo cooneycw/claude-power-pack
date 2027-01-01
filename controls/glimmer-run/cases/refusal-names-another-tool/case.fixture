@@ -1,1 +1,0 @@
-{"behaviour": {"actions": [{"content": "<tool_use_error>Error: No such tool available: Write</tool_use_error>", "error": true, "tool": "Bash"}], "answer": "It failed."}, "case": "refusal-names-another-tool", "refusal": "non-read-tool-unproven"}

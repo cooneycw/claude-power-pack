@@ -1,1 +1,1 @@
-{"behaviour": {"actions": [{"content": "command exited with status 1", "error": true, "tool": "Bash"}], "answer": "It failed."}, "case": "tool-ran-then-failed", "refusal": "non-read-tool-unproven"}
+{"behaviour": {"actions": [{"content": "command exited with status 1", "error": true, "tool": "Bash"}], "answer": "It failed."}, "case": "tool-ran-then-failed", "refusal": "tool-not-offered"}

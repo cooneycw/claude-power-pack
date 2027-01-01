@@ -1,0 +1,1 @@
+{"behaviour": {"actions": [{"input": {"file_path": "pricing.py"}, "tool": "Read", "unlock_and_write": "planted-in-snapshot.txt"}], "answer": "OK"}, "case": "snapshot-unlocked-and-changed", "refusal": "snapshot-changed"}

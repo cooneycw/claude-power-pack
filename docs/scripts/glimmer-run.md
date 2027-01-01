@@ -42,39 +42,48 @@ from the checkout.
   itself be running on Glimmer.
 - It must be a loopback address. With a placeholder credential, a wrong URL
   would send the prompt and the source to whoever answers. A name is not
-  trusted by its spelling: `localhost` is resolved (inside the preflight
-  deadline), counts only if every address it resolves to is loopback, and is
-  then replaced by a numeric address for both the preflight and the child, so
-  the two cannot resolve it differently. `127.0.0.1` is taken when the name
-  offers it, because an `ssh -L 127.0.0.1:...` forward listens on IPv4 only.
-  Port 0 is refused, and so is `https` with a host name (pinning the name to
-  its address would break certificate checking): use a numeric address.
+  trusted by its spelling: `localhost` is resolved, counts only if every
+  address it resolves to is loopback, and is then replaced by one numeric
+  address for both the preflight and the child, so the two cannot resolve it
+  differently. `127.0.0.1` is taken when the name offers it, because an
+  `ssh -L 127.0.0.1:...` forward listens on IPv4 only. Port 0 is refused, and
+  so is `https` with a host name (pinning the name to its address would break
+  certificate checking): use a numeric address.
 - `--allow-non-loopback` overrides the check. It is a flag only - there is no
   environment variable for it. A packet made under it records
   `non_loopback_override: true` and its `network` label reads
   `NON-LOOPBACK endpoint by explicit override, unattested`, never "local".
 - The address never appears in a message or a packet. The packet's label is
-  `GLIMMER_BASE_URL (value withheld)`. That holds for text the server or the
-  model supplies too: the address is removed from a refusal that quotes the
-  server, and a model list or an answer that contains it is refused
-  (`endpoint-echo`), because an answer is relayed verbatim and cannot be
-  edited. The address is recognised in any letter case and in bracketed
-  IPv6 form.
+  `GLIMMER_BASE_URL (value withheld)`. "The address" is the host WITH its
+  port, in every equivalent spelling: an IPv6 address compressed or written
+  out, with or without brackets, in any letter case. A bare host name without
+  its port is not withheld: it can be an ordinary word (a service called
+  `model`), and text containing it says nothing about where the endpoint is.
+- Text the server or the model supplies is never edited to remove the
+  address. If the child's output names it anywhere, the run is refused whole
+  (`endpoint-echo`) and nothing from that output is relayed, not an answer and
+  not a server's error message. A model list that names it is refused too.
 - `GLIMMER_MODEL` names the model; the default is `glimmer`.
 
 ## Preflight
 
 One `GET /v1/models` under one deadline (`--preflight-timeout`, default 5
-seconds). The deadline is absolute: a server that keeps sending a byte at a
-time is abandoned when the time is up. An endpoint that answers with a
-non-200 status is `not-ready` from the moment its status line arrives, even if
-it never finishes its body. Three distinct refusals:
+seconds), which also covers resolving a host name. The whole of it runs in a
+short-lived process of its own, and that process is killed when the time is
+up: resolution, the connection, headers that never finish and a body that
+never ends all stop at the same moment, and nothing is left running.
+
+Three distinct refusals, by definition:
 
 | Refusal | Meaning | How it was tested |
 |---|---|---|
-| `unreachable` | no connection, or no answer before the deadline | stub, and live: the GET fails at once when the forward is closed |
-| `not-ready` | the endpoint answered, but not with a usable model list: HTTP 503 or any other non-200, an unreadable body, or an empty list | stub only |
-| `model-not-served` | a list that does not contain the model id | stub only |
+| `unreachable` | no COMPLETE response arrived in time: no connection, a status line whose headers never finish, or a body still arriving | stub, and live: the GET fails at once when the forward is closed |
+| `not-ready` | a complete response that is not a usable model list: HTTP 503 or any other non-200, a body shorter than it declared, an unreadable or empty list | stub only |
+| `model-not-served` | a complete list that does not contain the model id | stub only |
+
+A server that sends `503` and then never finishes its response is
+`unreachable`, not `not-ready`: until a response is complete, nothing is known
+about it.
 
 `not-ready` is a definition. That such an endpoint is a model still loading is
 an inference: producing the real state means restarting the model, which was
@@ -104,7 +113,7 @@ not done.
 ## Read-only: two layers, neither a sandbox
 
 1. The child has no tool that writes, runs a shell, reaches the web or starts
-   a subagent.
+   a subagent, and a run in which the model asks for one is refused.
 2. Committed HEAD is materialised read-only outside the checkout, and the
    checkout and that snapshot are fingerprinted before and after the run. A
    change to either refuses (`source-changed`, `snapshot-changed`).
@@ -133,30 +142,39 @@ requested session and model, ending in exactly one `result`.
 - **The answer must be the model's last reply.** In every captured run the
   terminal record repeats the model's last text block. An answer that is not
   that text refuses (`answer-not-from-model`).
-- **A tool is judged by its result, not by the attempt.** The model may ask for
-  a tool the argv removed; the harness answers
-  `<tool_use_error>Error: No such tool available: NAME</tool_use_error>`
-  (sometimes followed by "NAME is disabled for this session...") and nothing
-  happens. Only that answer, matched whole and for that tool's own name, is
-  recorded in the packet as `attempted_refused`, and the run is answered. A
-  failure that merely quotes the phrase, or names another tool, is not it. A tool outside Read, Grep and
-  Glob whose result is not an error refuses the run
-  (`non-read-tool-completed`). One whose result is an error of any other kind
-  refuses too (`non-read-tool-unproven`): it may have run and then failed.
-- **A read outside the snapshot refuses** (`read-outside-snapshot`). Each
-  tool's arguments are read by that tool's meaning: Read's file, Grep's search
-  root (its pattern is a regular expression, not a path), and Glob's search
-  root and pattern, where a `..` anywhere or a fixed prefix outside the
-  snapshot counts. This is detection
-  after the fact, not prevention. By the time the stream is read, whatever the
-  tool returned has been sent to the endpoint; the refusal stops the answer
-  being relayed and says what happened. Whether Claude Code itself prevents
-  such a read under this argv was not measured.
+- **Any call to a tool outside the three refuses the run**
+  (`tool-not-offered`), whatever the call's result. The harness normally
+  answers such a call with "No such tool available" and nothing happens. But
+  telling that apart from a tool that ran and then failed means proving a
+  negative from the text of an error, and three review passes each found
+  another way to get that wrong. So the runner does not try. The cost is real
+  and stated: an honest run in which the model merely asks for a removed tool
+  is refused too. Nothing is claimed about such a run; ask again. How often it
+  happens is measured in the runner's live evidence.
+- **Every Read, Grep and Glob call must plainly address the snapshot**, or the
+  run refuses (`read-outside-snapshot`). This is an allowlist of shapes, not a
+  detector of bad ones, and it applies whether or not the call returned an
+  error: Read needs a `file_path` inside the snapshot; Grep may name a `path`
+  inside it (its pattern is a regular expression, not a path); Glob needs a
+  `pattern` that is relative, or absolute under the snapshot, and may name a
+  `path` inside it. No `..` anywhere. This is a check after the fact, not
+  prevention: whatever such a call returned has already gone to the endpoint,
+  and the refusal stops the answer being relayed and says so. Whether Claude
+  Code itself prevents such a read under this argv was not measured.
 - Every tool call must have exactly one result (`unpaired-tool`). A subagent
   refuses (`subagent`). A run with no reply from the model refuses
   (`no-model-reply`), as does a reply from any other model (`model-mismatch`)
   or a conversation record that does not name the session
   (`session-mismatch`).
+- **A run must end with exactly one result record** (`stream-incomplete`).
+  Several result records in one run have been seen with background subagents;
+  the runner refuses such a run and never picks one of them.
+- **The version that ran must be the version that was checked**
+  (`version-mismatch`): the stream's own version against `claude --version`.
+- **A slow server is its own refusal.** A child that does not finish within
+  `--timeout` (default 900 seconds) is `timeout`, distinct from `unreachable`
+  and `not-ready`. On a shared server a long context elsewhere can slow every
+  other request; raise `--timeout` for large work.
 
 ## Code review
 
@@ -205,7 +223,7 @@ a 2,291-line change took 993.
 - `provenance`: the served id is self-reported by an endpoint the operator
   controls, and a loopback address can be the local end of a forward to any
   machine. Nothing is attested.
-- `tools`, `attempted_refused` and `model_replies`
+- `tools` (read tools only) and `model_replies`
 - `read_only_proof`: the statement above, the tools offered and removed, the
   snapshot digest, `sandbox: false`
 - `source`: HEAD, `dirty`, `omitted`; for a review also the base and the
@@ -224,22 +242,23 @@ trusted. It prints one line. It cannot re-check that the run happened.
 `endpoint-unset`, `endpoint-invalid`, `endpoint-not-loopback`, `endpoint-echo`,
 `unreachable`, `not-ready`, `model-not-served`, `model-invalid`,
 `effort-invalid`, `timeout-invalid`, `claude-absent`, `claude-too-old`,
-`dirty-tree`, `timeout`, `output-too-large`, `child-exited-early`,
-`credential-echo`, `stream-malformed`, `stream-incomplete`, `api-error`,
-`context-thrashing`, `run-failed`, `session-mismatch`, `model-mismatch`,
-`no-model-reply`, `tools-not-read-only`, `subagent`, `unpaired-tool`,
-`non-read-tool-completed`, `non-read-tool-unproven`, `read-outside-snapshot`,
-`no-answer`, `answer-not-from-model`, `snapshot-changed`, `source-changed`, `review-malformed`,
-`review-missing-field`, `review-missing-red-cases`, `packet-invalid`, and
-`unavailable` for a shape the script did not expect (never a traceback).
+`version-mismatch`, `dirty-tree`, `timeout`, `output-too-large`,
+`child-exited-early`, `credential-echo`, `stream-malformed`,
+`stream-incomplete`, `api-error`, `context-thrashing`, `run-failed`,
+`session-mismatch`, `model-mismatch`, `no-model-reply`, `tools-not-read-only`,
+`subagent`, `unpaired-tool`, `tool-not-offered`, `read-outside-snapshot`,
+`no-answer`, `answer-not-from-model`, `snapshot-changed`, `source-changed`,
+`review-malformed`, `review-missing-field`, `review-missing-red-cases`,
+`packet-invalid`, and `unavailable` for a shape the script did not expect
+(never a traceback, and only the error's type is printed).
 An unknown command or flag is a usage error, exit 2.
 
 ## Negative control
 
 `controls/glimmer-run` drives the real script against a fake Claude Code child
-and a loopback stub for `/v1/models`: 6 cases that must be answered and 26
+and a loopback stub for `/v1/models`: 5 cases that must be answered and 32
 that must be refused by name. Its blind anchor is the same script with every
-guard replaced by a no-op; it answers all 26, which is what shows the control
+guard replaced by a no-op; it answers all 32, which is what shows the control
 can fail. The control does not exercise a real Claude Code binary or a real
 endpoint.
 
@@ -247,6 +266,8 @@ endpoint.
 
 - Loopback is not proof of a local model, and the served id is not attested.
 - The fingerprints cannot see a write outside the checkout and the snapshot.
-- A read outside the snapshot is detected after it happened, not prevented.
+- A read outside the snapshot is refused after it happened, not prevented.
+- An honest run in which the model asks for a tool outside the three is
+  refused; the user has to ask again.
 - `not-ready` and `model-not-served` were tested against a stub only.
 - Only Claude Code 2.1.358 has been run against Glimmer.
