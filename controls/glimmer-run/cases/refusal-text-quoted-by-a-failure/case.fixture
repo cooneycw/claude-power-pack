@@ -1,0 +1,1 @@
+{"behaviour": {"actions": [{"content": "command failed after running: No such tool available", "error": true, "tool": "Bash"}], "answer": "It failed."}, "case": "refusal-text-quoted-by-a-failure", "refusal": "non-read-tool-unproven"}

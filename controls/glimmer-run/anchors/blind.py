@@ -34,7 +34,7 @@ def blind_stream(stdout, *, model, session_id, workspace=None):
             "attempted_refused": refused, "model_replies": 0, "permission_denials": 0, "usage": {}, "num_turns": 0}
 
 
-def blind_endpoint(parent_env, *, allow_non_loopback):
+def blind_endpoint(parent_env, *, allow_non_loopback, timeout=5.0):
     from urllib.parse import urlsplit
 
     parts = urlsplit(parent_env.get(glimmer.BASE_URL_ENV, "http://127.0.0.1:9"))

@@ -1,6 +1,6 @@
 ---
 description: Have the self-hosted Glimmer model review the branch's committed diff read-only in the shared findings schema
-allowed-tools: Bash(python3 scripts/glimmer-run.py:*), Bash(gh issue view:*), Bash(git -C:*), Bash(mktemp -d:*), Bash(rm -rf:*), Read
+allowed-tools: Bash(python3 scripts/glimmer-run.py code-review:*), Bash(gh issue view:*), Read
 ---
 
 # Review through Glimmer
@@ -20,33 +20,26 @@ content in a private read-only snapshot. Resolve the base (default
 `origin/main`) and the linked issue from the user's instructions.
 
 The issue belongs to the repository under review, not to the CPP checkout you
-are standing in. Name that repository explicitly, and keep the issue text in a
-private directory (`mktemp -d` creates it at mode 0700):
+are standing in. Name that repository explicitly; ask the user for `OWNER/NAME`
+if their instructions do not give it:
 
 ```bash
-git -C REPOSITORY remote get-url origin
+gh issue view ISSUE --repo OWNER/NAME --json title,body --jq '.title + "\n\n" + .body'
 ```
+
+If that fails, stop and report it; never review without task context. Do not
+write the issue text to a file: pass what the command printed to the runner on
+stdin, as a quoted here-document, so nothing is left in a shared directory.
+Choose a new output path outside the repository; the packet is written at mode
+0600:
 
 ```bash
-mktemp -d
+python3 scripts/glimmer-run.py code-review --root REPOSITORY --base BASE --output /tmp/glimmer-review-UNIQUE.json <<'CONTEXT'
+ISSUE TITLE AND BODY
+CONTEXT
 ```
 
-```bash
-gh issue view ISSUE --repo OWNER/NAME --json title,body --jq '.title + "\n\n" + .body' > PRIVATE_DIR/context.md
-```
-
-If that fails, stop and report it; never review without task context. Run:
-
-```bash
-python3 scripts/glimmer-run.py code-review --root REPOSITORY --base BASE --output PRIVATE_DIR/review.json < PRIVATE_DIR/context.md
-```
-
-A large diff needs `--timeout` above the default 900 seconds. When you have
-relayed the result, remove the directory:
-
-```bash
-rm -rf PRIVATE_DIR
-```
+A large diff needs `--timeout` above the default 900 seconds.
 
 The endpoint comes from `GLIMMER_BASE_URL`, never the session's
 `ANTHROPIC_BASE_URL`, and must be loopback. Do not pass `--allow-non-loopback`

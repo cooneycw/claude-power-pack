@@ -42,10 +42,13 @@ from the checkout.
   itself be running on Glimmer.
 - It must be a loopback address. With a placeholder credential, a wrong URL
   would send the prompt and the source to whoever answers. A name is not
-  trusted by its spelling: `localhost` is resolved, counts only if every
-  address it resolves to is loopback, and is then replaced by that numeric
-  address for both the preflight and the child, so the two cannot resolve it
-  differently.
+  trusted by its spelling: `localhost` is resolved (inside the preflight
+  deadline), counts only if every address it resolves to is loopback, and is
+  then replaced by a numeric address for both the preflight and the child, so
+  the two cannot resolve it differently. `127.0.0.1` is taken when the name
+  offers it, because an `ssh -L 127.0.0.1:...` forward listens on IPv4 only.
+  Port 0 is refused, and so is `https` with a host name (pinning the name to
+  its address would break certificate checking): use a numeric address.
 - `--allow-non-loopback` overrides the check. It is a flag only - there is no
   environment variable for it. A packet made under it records
   `non_loopback_override: true` and its `network` label reads
@@ -55,14 +58,17 @@ from the checkout.
   model supplies too: the address is removed from a refusal that quotes the
   server, and a model list or an answer that contains it is refused
   (`endpoint-echo`), because an answer is relayed verbatim and cannot be
-  edited.
+  edited. The address is recognised in any letter case and in bracketed
+  IPv6 form.
 - `GLIMMER_MODEL` names the model; the default is `glimmer`.
 
 ## Preflight
 
 One `GET /v1/models` under one deadline (`--preflight-timeout`, default 5
 seconds). The deadline is absolute: a server that keeps sending a byte at a
-time is abandoned when the time is up. Three distinct refusals:
+time is abandoned when the time is up. An endpoint that answers with a
+non-200 status is `not-ready` from the moment its status line arrives, even if
+it never finishes its body. Three distinct refusals:
 
 | Refusal | Meaning | How it was tested |
 |---|---|---|
@@ -91,7 +97,9 @@ not done.
 - **Effort:** `--effort` takes `low`, `medium`, `high` or `xhigh` and is checked
   before launch. Glimmer rejects `max`, and the harness silently turns an
   unknown value into `high`, so nothing downstream would catch a mistake.
-- **Claude Code:** 2.1.358 or later, the only version with a captured run.
+- **Claude Code:** 2.1.358 or later, the only version with a captured run. It
+  is the `claude` found on the caller's `PATH`; the script has no flag to name
+  another executable.
 
 ## Read-only: two layers, neither a sandbox
 
@@ -120,15 +128,26 @@ requested session and model, ending in exactly one `result`.
   because an API error's assistant record names the model `<synthetic>` and its
   usage is empty. The runner does not retry a 400 and does not strip fields:
   the harness has already sent a rejected request four times by then.
+- **The child must have been offered exactly Read, Grep and Glob.** A shorter
+  or longer list refuses (`tools-not-read-only`).
+- **The answer must be the model's last reply.** In every captured run the
+  terminal record repeats the model's last text block. An answer that is not
+  that text refuses (`answer-not-from-model`).
 - **A tool is judged by its result, not by the attempt.** The model may ask for
-  a tool the argv removed; the harness answers `No such tool available` and
-  nothing happens. Only that answer is recorded in the packet as
-  `attempted_refused`, and the run is answered. A tool outside Read, Grep and
+  a tool the argv removed; the harness answers
+  `<tool_use_error>Error: No such tool available: NAME</tool_use_error>`
+  (sometimes followed by "NAME is disabled for this session...") and nothing
+  happens. Only that answer, matched whole and for that tool's own name, is
+  recorded in the packet as `attempted_refused`, and the run is answered. A
+  failure that merely quotes the phrase, or names another tool, is not it. A tool outside Read, Grep and
   Glob whose result is not an error refuses the run
   (`non-read-tool-completed`). One whose result is an error of any other kind
   refuses too (`non-read-tool-unproven`): it may have run and then failed.
-- **A read outside the snapshot refuses** (`read-outside-snapshot`): a Read,
-  Grep or Glob whose path leaves the snapshot directory. This is detection
+- **A read outside the snapshot refuses** (`read-outside-snapshot`). Each
+  tool's arguments are read by that tool's meaning: Read's file, Grep's search
+  root (its pattern is a regular expression, not a path), and Glob's search
+  root and pattern, where a `..` anywhere or a fixed prefix outside the
+  snapshot counts. This is detection
   after the fact, not prevention. By the time the stream is read, whatever the
   tool returned has been sent to the endpoint; the refusal stops the answer
   being relayed and says what happened. Whether Claude Code itself prevents
@@ -153,10 +172,11 @@ The answer is checked in two steps:
 1. The shared parser in `counter-model-receipt.py`: a `## Findings` section
    that is clean or a list of severity blocks, every one with a `Kind` from
    the canonical vocabulary. Anything else refuses (`review-malformed`).
-2. What that parser does not check, checked here: every finding has a `File`,
-   an `Issue` and a `Suggestion` line (`review-missing-field`), and there is
-   exactly one `## Red cases` section with content
-   (`review-missing-red-cases`).
+2. What that parser does not check, checked here: every finding has exactly
+   one `Kind`, `File`, `Issue` and `Suggestion` line, and its `File` is
+   `<path>:<line>` with a positive line number, optionally quoted or a range
+   (`review-missing-field`); and there is exactly one `## Red cases` section
+   with content (`review-missing-red-cases`).
 
 A malformed answer is never passed through. The runner does not rely on
 `response_format` or a forced tool choice.
@@ -194,8 +214,10 @@ a 2,291-line change took 993.
 `validate` is a reader of the packet in its own right. It re-checks the
 shape, that the nested records agree with each other (the network label with
 the endpoint record, the refused attempts with the tool record, the digests'
-format), and, for a review, the answer itself against the contract: the
-`validated` flag is not trusted. It cannot re-check that the run happened.
+format, the model id's plain-identifier shape, a well-formed session id, a
+version number, an effort the runner can write, a full commit id), and, for a
+review, the answer itself against the contract: the `validated` flag is not
+trusted. It prints one line. It cannot re-check that the run happened.
 
 ## Refusals
 
@@ -207,7 +229,7 @@ format), and, for a review, the answer itself against the contract: the
 `context-thrashing`, `run-failed`, `session-mismatch`, `model-mismatch`,
 `no-model-reply`, `tools-not-read-only`, `subagent`, `unpaired-tool`,
 `non-read-tool-completed`, `non-read-tool-unproven`, `read-outside-snapshot`,
-`no-answer`, `snapshot-changed`, `source-changed`, `review-malformed`,
+`no-answer`, `answer-not-from-model`, `snapshot-changed`, `source-changed`, `review-malformed`,
 `review-missing-field`, `review-missing-red-cases`, `packet-invalid`, and
 `unavailable` for a shape the script did not expect (never a traceback).
 An unknown command or flag is a usage error, exit 2.
@@ -215,9 +237,9 @@ An unknown command or flag is a usage error, exit 2.
 ## Negative control
 
 `controls/glimmer-run` drives the real script against a fake Claude Code child
-and a loopback stub for `/v1/models`: 5 cases that must be answered and 20
+and a loopback stub for `/v1/models`: 6 cases that must be answered and 26
 that must be refused by name. Its blind anchor is the same script with every
-guard replaced by a no-op; it answers all 20, which is what shows the control
+guard replaced by a no-op; it answers all 26, which is what shows the control
 can fail. The control does not exercise a real Claude Code binary or a real
 endpoint.
 

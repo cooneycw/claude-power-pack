@@ -88,9 +88,22 @@ MAX_STDOUT_BYTES = 64 * 1024 * 1024
 MAX_STDERR_BYTES = 2 * 1024 * 1024
 NETWORK_LABEL = "local endpoint, unattested"
 NETWORK_LABEL_OVERRIDE = "NON-LOOPBACK endpoint by explicit override, unattested"
-# The harness's own answer to a call for a tool it was not given. Only this is
-# taken as proof that a non-read tool did not run (#2254 captures).
-HARNESS_REFUSAL_MARKER = "No such tool available"
+
+
+def harness_refused(name: str, text: str) -> bool:
+    """True only for the harness's own answer to a call for a tool it was not given.
+
+    The two forms captured in #2254, matched whole and for THIS tool's name:
+    ``<tool_use_error>Error: No such tool available: Write</tool_use_error>``
+    and the same with ``. Write is disabled for this session, in subagents as
+    well as here.`` before the closing tag. A failure that merely quotes the
+    phrase, or that names another tool, is not this answer.
+    """
+    prefix = f"<tool_use_error>Error: No such tool available: {name}"
+    return text in (
+        f"{prefix}</tool_use_error>",
+        f"{prefix}. {name} is disabled for this session, in subagents as well as here.</tool_use_error>",
+    )
 ENDPOINT_LABEL = "GLIMMER_BASE_URL (value withheld)"
 PROVENANCE = (
     "The served model id is self-reported by an endpoint the operator controls. "
@@ -174,6 +187,8 @@ None - no instrument changed.
 """
 _FINDING_HEAD_RE = re.compile(r"^### \[", re.MULTILINE)
 _RED_CASES_RE = re.compile(r"^## Red cases[ \t]*$", re.MULTILINE)
+# `path:line`, optionally in backticks, optionally a line range; the line is a positive number.
+_FILE_LINE_RE = re.compile(r"\A`?[^\s`:]+:[1-9]\d*(-[1-9]\d*)?`?\Z")
 
 DENIED_TOOLS = ("Edit", "MultiEdit", "Write", "NotebookEdit", "Bash", "WebFetch", "WebSearch", "Task")
 ASSISTANT_BLOCKS = frozenset({"thinking", "redacted_thinking", "text", "tool_use"})
@@ -226,16 +241,37 @@ class Endpoint:
         return f"{self.scheme}://{host}:{self.port}"
 
     def redact(self, text: str) -> str:
-        """Remove the endpoint address from text a server or a model supplied."""
+        """Remove the endpoint address from text a server or a model supplied (any letter case)."""
         for value in self.withheld:
-            text = text.replace(value, "[endpoint withheld]")
+            text = re.sub(re.escape(value), "[endpoint withheld]", text, flags=re.IGNORECASE)
         return text
 
     def disclosed_in(self, text: str) -> bool:
-        return any(value in text for value in self.withheld)
+        lowered = text.lower()
+        return any(value.lower() in lowered for value in self.withheld)
 
 
-def resolve_loopback(host: str) -> str | None:
+def _within(timeout: float, call: Any) -> Any:
+    """Run ``call`` beside an absolute deadline; raise TimeoutError and abandon it if it is not done."""
+    outcome: dict[str, Any] = {}
+
+    def work() -> None:
+        try:
+            outcome["value"] = call()
+        except BaseException as error:  # noqa: BLE001 - handed to the caller, which re-raises it
+            outcome["error"] = error
+
+    worker = threading.Thread(target=work, daemon=True)
+    worker.start()
+    worker.join(timeout)
+    if worker.is_alive():
+        raise TimeoutError
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome.get("value")
+
+
+def resolve_loopback(host: str, timeout: float = DEFAULT_PREFLIGHT_TIMEOUT) -> str | None:
     """The numeric loopback address ``host`` denotes, or None if it is not loopback.
 
     A name is not trusted by its spelling: ``localhost`` is resolved, and it
@@ -248,8 +284,8 @@ def resolve_loopback(host: str) -> str | None:
     except ValueError:
         pass
     try:
-        found = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
-    except OSError:
+        found = _within(timeout, lambda: socket.getaddrinfo(host, None, type=socket.SOCK_STREAM))
+    except (OSError, TimeoutError):
         return None
     addresses = [str(entry[4][0]) for entry in found]
     if not addresses:
@@ -259,10 +295,14 @@ def resolve_loopback(host: str) -> str | None:
             return None
     except ValueError:
         return None
-    return addresses[0]
+    # A forward made with `ssh -L 127.0.0.1:...` listens on IPv4 only, and a resolver may list ::1
+    # first; the IPv4 loopback is taken when the name offers it.
+    return "127.0.0.1" if "127.0.0.1" in addresses else addresses[0]
 
 
-def resolve_endpoint(parent_env: dict[str, str], *, allow_non_loopback: bool) -> Endpoint:
+def resolve_endpoint(
+    parent_env: dict[str, str], *, allow_non_loopback: bool, timeout: float = DEFAULT_PREFLIGHT_TIMEOUT,
+) -> Endpoint:
     """Read GLIMMER_BASE_URL. The value never appears in a message or a packet."""
     raw = parent_env.get(BASE_URL_ENV, "")
     if not raw:
@@ -281,7 +321,7 @@ def resolve_endpoint(parent_env: dict[str, str], *, allow_non_loopback: bool) ->
             "endpoint-invalid",
             f"{BASE_URL_ENV} must be http(s)://host[:port] with no path, query or credentials",
         )
-    pinned = resolve_loopback(host)
+    pinned = resolve_loopback(host, timeout)
     loopback = pinned is not None
     if not loopback and not allow_non_loopback:
         raise refusal(
@@ -289,9 +329,16 @@ def resolve_endpoint(parent_env: dict[str, str], *, allow_non_loopback: bool) ->
             f"{BASE_URL_ENV} does not name a loopback address; the prompt and the source "
             "would leave this machine. Pass --allow-non-loopback to send them anyway",
         )
-    number = port or (443 if parts.scheme == "https" else 80)
+    if port == 0:
+        raise refusal("endpoint-invalid", f"{BASE_URL_ENV} names port 0")
+    number = port if port is not None else (443 if parts.scheme == "https" else 80)
+    if parts.scheme == "https" and pinned is not None and pinned != host:
+        # Pinning a name to its address would break certificate checking for that name.
+        raise refusal("endpoint-invalid", f"{BASE_URL_ENV} uses https with a host name; use a numeric loopback address")
     endpoint = Endpoint(parts.scheme, pinned or host, number, loopback)
-    withheld = {raw, raw.rstrip("/"), endpoint.base_url, f"{host}:{number}", f"{endpoint.host}:{number}"}
+    withheld = {raw, raw.rstrip("/"), endpoint.base_url}
+    for name in {host, endpoint.host}:
+        withheld.update({f"{name}:{number}", f"[{name}]:{number}"})
     if not loopback:
         withheld.add(host)  # a real host name is itself the secret; 127.0.0.1 is not
     return Endpoint(endpoint.scheme, endpoint.host, number, loopback, tuple(sorted(withheld, key=len, reverse=True)))
@@ -342,31 +389,37 @@ def preflight(endpoint: Endpoint, model: str, timeout: float) -> list[str]:
         try:
             connection.request("GET", "/v1/models", headers={"accept": "application/json", "connection": "close"})
             reply = connection.getresponse()
+            # Published before the body is read: an endpoint that answers 503 and then holds
+            # its body open has answered, and is not-ready, not unreachable.
+            outcome["status"] = reply.status
             body = b""
             while len(body) <= MAX_MODELS_BODY:
                 chunk = reply.read1(65536)
                 if not chunk:
                     break
                 body += chunk
-            outcome.update(status=reply.status, body=body)
+            outcome["body"] = body
         except (OSError, http.client.HTTPException, ValueError):
             outcome["failed"] = True
 
     # The socket timeout only bounds the gap between two reads, so a server that
     # drips bytes could run past it. The deadline is therefore kept by the caller:
-    # the fetch runs beside it and is abandoned, and its connection closed, when
-    # the time is up - whatever it has read by then is not used.
+    # the fetch runs beside it and is abandoned when the time is up. Closing the
+    # connection is left to a thread of its own, because closing can wait on the
+    # abandoned read.
     worker = threading.Thread(target=fetch, daemon=True)
     worker.start()
     worker.join(timeout)
-    late = worker.is_alive()
-    connection.close()
-    if late or "status" not in outcome:
+    threading.Thread(target=connection.close, daemon=True).start()
+    status = outcome.get("status")
+    if status is not None and status != 200:
+        raise refusal("not-ready", f"the Glimmer endpoint answered HTTP {status} to /v1/models")
+    if "body" not in outcome:
         raise refusal(
             "unreachable",
-            f"no answer from the Glimmer endpoint within {timeout:g}s; is the forward open?",
+            f"no complete answer from the Glimmer endpoint within {timeout:g}s; is the forward open?",
         )
-    status, body = outcome["status"], outcome["body"]
+    body = outcome["body"]
     if status != 200:
         raise refusal("not-ready", f"the Glimmer endpoint answered HTTP {status} to /v1/models")
     if len(body) > MAX_MODELS_BODY:
@@ -564,14 +617,51 @@ def _result_text(content: object) -> str:
     return ""
 
 
-def _outside(workspace: Path, value: str) -> bool:
-    """True when a tool's path argument does not stay inside the snapshot."""
+def _outside(workspace: Path, value: str, base: str | None = None) -> bool:
+    """True when a path argument, taken from ``base`` if relative, leaves the snapshot."""
     try:
-        target = (workspace / value).resolve()
+        start = workspace / base if base else workspace
+        target = (start / value).resolve()
         top = workspace.resolve()
     except (OSError, ValueError):
         return True
     return target != top and top not in target.parents
+
+
+def read_leaves_snapshot(workspace: Path, name: str, arguments: dict[str, Any]) -> bool:
+    """Whether a completed Read, Grep or Glob addressed anything outside the snapshot.
+
+    Each tool's arguments are read by that tool's meaning. Read takes a file.
+    Grep takes a search root (``path``); its ``pattern`` is a regular
+    expression, not a path, and may begin with a slash. Glob takes a search
+    root and a ``pattern`` that IS a path: the part before its first wildcard
+    is where it looks, and a ``..`` anywhere in it can climb out.
+    """
+    def text(key: str) -> str | None:
+        value = arguments.get(key)
+        return value if isinstance(value, str) and value else None
+
+    if name == "Read":
+        target = text("file_path")
+        return target is not None and _outside(workspace, target)
+    root = text("path")
+    if root is not None and _outside(workspace, root):
+        return True
+    if name == "Glob":
+        pattern = text("pattern")
+        if pattern is not None:
+            parts = pattern.split("/")
+            if ".." in parts:
+                return True
+            fixed = []
+            for part in parts:
+                if any(mark in part for mark in "*?[{"):
+                    break
+                fixed.append(part)
+            prefix = "/".join(fixed)
+            if prefix and _outside(workspace, prefix, root):
+                return True
+    return False
 
 
 def parse_stream(stdout: str, *, model: str, session_id: str, workspace: Path | None = None) -> dict[str, Any]:
@@ -639,14 +729,15 @@ def parse_stream(stdout: str, *, model: str, session_id: str, workspace: Path | 
         raise refusal("model-mismatch", f"the run started on {_short(init.get('model'), 64)!r}, not {model!r}")
     offered = init.get("tools")
     if not isinstance(offered, list) or not all(isinstance(name, str) for name in offered) \
-            or not set(offered) <= READ_ONLY_TOOLS:
-        raise refusal("tools-not-read-only", "the child was offered a tool outside Read, Grep and Glob")
+            or sorted(offered) != sorted(READ_ONLY_TOOLS):
+        raise refusal("tools-not-read-only", "the child was not offered exactly Read, Grep and Glob")
     if init.get("mcp_servers") not in ([], None):
         raise refusal("tools-not-read-only", "the child started with an MCP server")
 
     pending: dict[str, dict[str, Any]] = {}
     tools: list[dict[str, Any]] = []
     replies = 0
+    last_text: str | None = None
     for record in records:
         kind = record["type"]
         if kind not in ("system", "assistant", "user", "result"):  # kind is a str: checked as each line was read
@@ -675,6 +766,8 @@ def parse_stream(stdout: str, *, model: str, session_id: str, workspace: Path | 
                 block_type = block.get("type") if isinstance(block, dict) else None
                 if block_type not in ASSISTANT_BLOCKS:
                     raise refusal("stream-malformed", f"unexpected reply block {_short(block_type, 40)!r}")
+                if block_type == "text" and isinstance(block.get("text"), str):
+                    last_text = block["text"]
                 if block_type == "tool_use":
                     tool_id, name = block.get("id"), block.get("name")
                     if not isinstance(tool_id, str) or not isinstance(name, str) or tool_id in pending \
@@ -701,19 +794,17 @@ def parse_stream(stdout: str, *, model: str, session_id: str, workspace: Path | 
     for tool in tools:
         shown = _short(tool["name"], 64)
         if tool["name"] in READ_ONLY_TOOLS:
-            if workspace is not None and not tool["error"]:
-                for key in ("file_path", "path", "pattern"):
-                    value = tool["input"].get(key)
-                    if isinstance(value, str) and (key != "pattern" or value.startswith("/")) \
-                            and _outside(workspace, value):
-                        raise refusal(
-                            "read-outside-snapshot",
-                            f"the tool {shown!r} read outside the snapshot; what it read was sent to the endpoint",
-                        )
+            if workspace is not None and not tool["error"] \
+                    and read_leaves_snapshot(workspace, tool["name"], tool["input"]):
+                raise refusal(
+                    "read-outside-snapshot",
+                    f"the tool {shown!r} addressed a path outside the snapshot; "
+                    "what it returned, if anything, was sent to the endpoint",
+                )
             continue
         if not tool["error"]:
             raise refusal("non-read-tool-completed", f"the tool {shown!r} ran; it is outside Read, Grep and Glob")
-        if HARNESS_REFUSAL_MARKER not in tool["text"]:
+        if not harness_refused(tool["name"], tool["text"]):
             raise refusal(
                 "non-read-tool-unproven",
                 f"the tool {shown!r} ended in an error that is not the harness refusing it; it may have run",
@@ -726,6 +817,10 @@ def parse_stream(stdout: str, *, model: str, session_id: str, workspace: Path | 
     answer = result.get("result")
     if not isinstance(answer, str) or not answer.strip():
         raise refusal("no-answer", "the run produced no answer")
+    # In every captured run the result repeats the model's last text block. An answer that is
+    # not that text is not shown to be the model's, whatever model the records name.
+    if last_text is None or last_text != answer:
+        raise refusal("answer-not-from-model", "the run's answer is not the model's last reply")
     model_usage = usage[model] if isinstance(usage[model], dict) else {}
     return {
         "answer": answer,
@@ -761,8 +856,11 @@ def check_review_answer(answer: str) -> None:
         raise refusal("review-missing-red-cases", "the answer has no '## Red cases' section with content, or has two")
     for number, block in enumerate(_FINDING_HEAD_RE.split(sections[0])[1:], 1):
         for name in REVIEW_FIELDS:
-            if re.search(rf"^- {name}: *\S", block, re.MULTILINE) is None:
-                raise refusal("review-missing-field", f"finding {number} has no '- {name}:' line")
+            lines = re.findall(rf"^- {name}:[ \t]*(\S.*)$", block, re.MULTILINE)
+            if len(lines) != 1:
+                raise refusal("review-missing-field", f"finding {number} must have exactly one '- {name}:' line")
+            if name == "File" and _FILE_LINE_RE.match(lines[0].strip()) is None:
+                raise refusal("review-missing-field", f"finding {number}'s File is not <path>:<line>")
 
 
 def _restore_writable(top: Path) -> None:
@@ -784,7 +882,7 @@ def run(plan: GlimmerPlan, parent_env: dict[str, str] | None = None) -> dict[str
     timeout = parse_timeout(plan.timeout)
     effort = resolve_effort(plan.effort)
     model = resolve_model(env_in, plan.model)
-    endpoint = resolve_endpoint(env_in, allow_non_loopback=plan.allow_non_loopback)
+    endpoint = resolve_endpoint(env_in, allow_non_loopback=plan.allow_non_loopback, timeout=plan.preflight_timeout)
     root = repo_root(plan.root)
     before = source_fingerprint(root)
     if plan.command == "code-review" and before["dirty"]:
@@ -842,17 +940,15 @@ def run(plan: GlimmerPlan, parent_env: dict[str, str] | None = None) -> dict[str
         raise refusal("source-changed", "the checkout changed during the run")
     # The stream is read even when the exit code is not 0: an API error exits 1
     # and its reason is in the stream, not in the exit code.
-    try:
-        parsed = parse_stream(stdout, model=model, session_id=session_id, workspace=workspace)
-    except Refused as error:
-        # A refusal may quote the server (an API error's message). The endpoint address never goes out.
-        raise refusal(getattr(error, "refusal", "stream-malformed"),
-                      endpoint.redact(str(error).split(": ", 1)[-1])) from None
+    # The endpoint address is taken out of the child's output BEFORE anything is quoted from it,
+    # so a refusal that carries a server's message cannot carry the address, truncated or not.
+    echoed = endpoint.disclosed_in(stdout)
+    parsed = parse_stream(endpoint.redact(stdout), model=model, session_id=session_id, workspace=workspace)
     if returncode != 0:
         raise refusal("run-failed", f"the child exited {returncode}")
-    if endpoint.disclosed_in(parsed["answer"]):
-        # The answer is relayed verbatim, so it cannot be redacted; it is refused.
-        raise refusal("endpoint-echo", "the answer contains the endpoint address")
+    if echoed:
+        # An answer is relayed verbatim, so it cannot be edited; a run whose output names the endpoint is refused.
+        raise refusal("endpoint-echo", "the child's output contains the endpoint address")
     review: dict[str, Any] | None = None
     if plan.command == "code-review":
         check_review_answer(parsed["answer"])
@@ -861,7 +957,7 @@ def run(plan: GlimmerPlan, parent_env: dict[str, str] | None = None) -> dict[str
         "schema": SCHEMA,
         "command": plan.command,
         "model": {"requested": model, "served_ids": served, "in_stream": model},
-        "claude_code_version": parsed["claude_code_version"] or version,
+        "claude_code_version": version,
         "endpoint": {
             "label": ENDPOINT_LABEL,
             "loopback": endpoint.loopback,
@@ -905,7 +1001,8 @@ _REQUIRED = {
     "source": dict,
 }
 _SHA256_RE = re.compile(r"\A[0-9a-f]{64}\Z")
-_COMMIT_RE = re.compile(r"\A[0-9a-f]{40,64}\Z")
+_COMMIT_RE = re.compile(r"\A([0-9a-f]{40}|[0-9a-f]{64})\Z")
+_VERSION_ONLY_RE = re.compile(r"\A\d+\.\d+\.\d+\Z")
 
 
 def validate_packet(packet: object) -> None:
@@ -941,10 +1038,18 @@ def validate_packet(packet: object) -> None:
         raise bad("the packet's read-only proof is incomplete")
     model = packet["model"]
     served = model.get("served_ids")
-    if not isinstance(model.get("requested"), str) or model.get("in_stream") != model["requested"] \
+    if not isinstance(model.get("requested"), str) or not _MODEL_RE.match(model["requested"]) \
+            or model.get("in_stream") != model["requested"] \
             or not isinstance(served, list) or not all(isinstance(item, str) for item in served) \
             or model["requested"] not in served:
         raise bad("the packet's model record is inconsistent")
+    try:
+        well_formed_session = str(uuid.UUID(packet["session_id"])) == packet["session_id"]
+    except ValueError:
+        well_formed_session = False
+    if not well_formed_session or _VERSION_ONLY_RE.match(packet["claude_code_version"]) is None \
+            or packet["effort"] not in (*EFFORTS, "harness default"):
+        raise bad("the packet's session, Claude Code version or effort is not one the runner writes")
     refused = []
     for tool in packet["tools"]:
         if not isinstance(tool, dict) or not isinstance(tool.get("name"), str) \

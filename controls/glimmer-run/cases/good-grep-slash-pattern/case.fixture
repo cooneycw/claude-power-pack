@@ -1,0 +1,1 @@
+{"behaviour": {"actions": [{"input": {"path": ".", "pattern": "/v1/models"}, "tool": "Grep"}], "answer": "Found."}, "case": "good-grep-slash-pattern"}

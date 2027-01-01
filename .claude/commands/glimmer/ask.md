@@ -1,6 +1,6 @@
 ---
 description: Ask the self-hosted Glimmer model a read-only question through Claude Code, with honest local-endpoint provenance
-allowed-tools: Bash(python3 scripts/glimmer-run.py:*), Read
+allowed-tools: Bash(python3 scripts/glimmer-run.py ask:*), Read
 ---
 
 # Ask Glimmer

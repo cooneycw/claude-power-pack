@@ -49,7 +49,6 @@ def build_parser() -> argparse.ArgumentParser:
         run.add_argument("--effort", default=None, help="low, medium, high or xhigh (default: the harness's)")
         run.add_argument("--timeout", default="900", help="seconds the child may run")
         run.add_argument("--preflight-timeout", default="5", help="seconds for the /v1/models check")
-        run.add_argument("--claude", default=None, help="Claude Code binary (default: claude on PATH)")
         run.add_argument("--allow-non-loopback", action="store_true",
                          help="send the prompt and source to a non-loopback GLIMMER_BASE_URL")
         if verb == "code-review":
@@ -77,6 +76,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "validate":
             packet = glimmer.strict_json_loads(Path(args.input).read_text(encoding="utf-8"))
             glimmer.validate_packet(packet)
+            # Both values were just checked against a closed vocabulary and a plain-identifier pattern.
             print(f"GLIMMER_RUN: valid ({packet['command']}, model {packet['model']['requested']})")
             return 0
         root = Path(args.root)
@@ -86,7 +86,6 @@ def main(argv: list[str] | None = None) -> int:
             root=root,
             prompt_text=_read_prompt(),
             base=getattr(args, "base", None),
-            claude=args.claude,
             model=args.model,
             effort=args.effort,
             timeout=glimmer.parse_timeout(args.timeout),

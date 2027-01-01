@@ -142,7 +142,14 @@ Runs 1 to 11 were made at `5ac44e77`. The four fixes from Glimmer's review and
 the fixes from the first Codex review came after them; runs 12 to 15 were made
 at `f7abf218`, which has all of those. The review verb changed contract
 between the two, so runs 2 to 4 and 8 do not speak for the verb that ships;
-runs 13 to 15 do. Changes after `f7abf218` are listed in the pull request.
+runs 13 to 15 do. The fixes from the second Codex review came after
+`f7abf218` and have no live run behind them: they tighten what the runner
+refuses (an exact match on the harness's refusal text, per-tool path checks,
+the answer being the model's last reply, an exact offered-tool list, a
+`path:line` shape for `File`). Each was checked offline against the real
+streams recorded in #2254 and in these windows' packets: every one of the six
+review answers recorded here has `File` lines of that shape, and in all 14
+recorded streams the terminal answer is the model's last text block.
 
 ## Scrub
 
