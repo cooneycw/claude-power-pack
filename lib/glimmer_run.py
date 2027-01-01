@@ -494,7 +494,8 @@ def parse_stream(stdout: str, *, model: str, session_id: str) -> dict[str, Any]:
     if init.get("model") != model:
         raise refusal("model-mismatch", f"the run started on {_short(init.get('model'), 64)!r}, not {model!r}")
     offered = init.get("tools")
-    if not isinstance(offered, list) or not set(offered) <= READ_ONLY_TOOLS:
+    if not isinstance(offered, list) or not all(isinstance(name, str) for name in offered) \
+            or not set(offered) <= READ_ONLY_TOOLS:
         raise refusal("tools-not-read-only", "the child was offered a tool outside Read, Grep and Glob")
     if init.get("mcp_servers") not in ([], None):
         raise refusal("tools-not-read-only", "the child started with an MCP server")
@@ -503,7 +504,7 @@ def parse_stream(stdout: str, *, model: str, session_id: str) -> dict[str, Any]:
     tools: list[dict[str, Any]] = []
     for record in records:
         kind = record["type"]
-        if kind not in ("system", "assistant", "user", "result"):
+        if kind not in ("system", "assistant", "user", "result"):  # kind is a str: checked as each line was read
             raise refusal("stream-malformed", f"unexpected record type {_short(kind, 40)!r}")
         if "session_id" in record and record["session_id"] != session_id:
             raise refusal("session-mismatch", "the output holds more than one conversation")
@@ -731,7 +732,8 @@ def validate_packet(packet: object) -> None:
             or model["requested"] not in (model.get("served_ids") or []):
         raise refusal("packet-invalid", "the packet's model record is inconsistent")
     for tool in packet["tools"]:
-        if not isinstance(tool, dict) or (tool.get("name") not in READ_ONLY_TOOLS and tool.get("error") is not True):
+        if not isinstance(tool, dict) or not isinstance(tool.get("name"), str) \
+                or (tool["name"] not in READ_ONLY_TOOLS and tool.get("error") is not True):
             raise refusal("packet-invalid", "the packet records a completed tool outside Read, Grep and Glob")
     if not packet["answer"].strip():
         raise refusal("packet-invalid", "the packet has no answer")

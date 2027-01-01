@@ -483,9 +483,39 @@ def test_validate_packet_refuses_a_packet_that_claims_more(repo, fake, endpoint)
     glimmer_run.validate_packet(packet)
 
 
-def test_a_non_loopback_override_is_recorded_in_the_packet_record():
-    packet_endpoint = {"label": glimmer_run.ENDPOINT_LABEL, "loopback": False, "non_loopback_override": True}
-    assert packet_endpoint["non_loopback_override"] is (not packet_endpoint["loopback"])
+def test_a_non_loopback_override_is_recorded_in_the_packet(repo, fake, monkeypatch):
+    # TEST-NET-1 is never routed, so the model-list check is the one thing stubbed out; the fake
+    # child never contacts its endpoint. Everything else is the real run.
+    monkeypatch.setattr(glimmer_run, "preflight", lambda endpoint, model, timeout: [model])
+    url = "http://192.0.2.1:8000"
+    fake_dir = fake(answer="OK")
+    with refused("endpoint-not-loopback"):
+        run(repo, parent_env(fake_dir, url))
+    packet = run(repo, parent_env(fake_dir, url), allow_non_loopback=True)
+    assert packet["endpoint"] == {"label": glimmer_run.ENDPOINT_LABEL, "loopback": False,
+                                  "non_loopback_override": True}
+    glimmer_run.validate_packet(packet)
+    assert json.loads((fake_dir / "seen.json").read_text())["env"]["ANTHROPIC_BASE_URL"] == url
+    assert "192.0.2.1" not in json.dumps(packet)
+
+
+@pytest.mark.parametrize("tools", [[["Read"]], [{"name": "Read"}], "Read"])
+def test_an_init_record_with_unusable_tool_entries_is_a_named_refusal(tools):
+    text, session = _captured("stub.readonly")
+    lines = text.splitlines()
+    init = json.loads(lines[1])
+    assert init["subtype"] == "init"
+    init["tools"] = tools
+    lines[1] = json.dumps(init)
+    with refused("tools-not-read-only"):
+        glimmer_run.parse_stream("\n".join(lines), model="glimmer", session_id=session)
+
+
+def test_a_packet_with_an_unusable_tool_name_is_a_named_refusal(repo, fake, endpoint):
+    packet = run(repo, parent_env(fake(answer="OK"), endpoint("ok")))
+    packet["tools"].append({"name": ["Read"], "error": False})
+    with refused("packet-invalid"):
+        glimmer_run.validate_packet(packet)
 
 
 # --- the command-line script, from two checkout shapes and two run locations -------------------------

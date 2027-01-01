@@ -161,7 +161,11 @@ altered or that records a completed tool outside the read-only set.
 `stream-incomplete`, `api-error`, `context-thrashing`, `run-failed`,
 `session-mismatch`, `model-mismatch`, `tools-not-read-only`, `subagent`,
 `unpaired-tool`, `non-read-tool-completed`, `no-answer`, `snapshot-changed`,
-`source-changed`, `review-malformed`, `packet-invalid`.
+`source-changed`, `review-malformed`, `packet-invalid`, and `unavailable` for a
+shape the script did not expect (never a traceback).
+
+A large diff needs a longer `--timeout` than the default 900 seconds: the live
+review of a 2,291-line change took 993 seconds.
 
 ## Negative control
 
