@@ -1,0 +1,115 @@
+{
+  "branch": "issue-2254-glimmer-qualify-the-headless-harness-claude-code-o",
+  "counts": {
+    "accepted": 25,
+    "deferred": 16,
+    "rejected": 6
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 4,
+      "edge-case": 0,
+      "plan-bookkeeping": 1,
+      "security": 1,
+      "simplification": 0,
+      "test-adequacy": 6,
+      "unstated": 0
+    },
+    "report_record": 79,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 4,
+    "reference": "wave mailbox claude-power-pack, orchestrator to worker-00, rev 10, 2027-01-01T01:23:59-05:00 (RATIFY #2254 option A)",
+    "ruled_by": "wave orchestrator (claude-power-pack wave, authority model orchestrator-only); not the owner"
+  },
+  "extra_passes_reason": "Passes 1 and 2 each led to code fixes in the two loopback helpers; pass 3 showed three inaccurate sentences in the measurement document, corrected in a doc-only commit; pass 4 binds the receipt to that final tree.",
+  "head": "57fa4933c4a564b5fd66e9d431866ffcf1f57146",
+  "implementer": "claude/claude-fable-5-2",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-fable-5-2"
+    ],
+    "runtime": "claude",
+    "session_id": "5c30b1b4-9ca5-4fb5-ba84-c5fe4a05e6a1",
+    "sources": [
+      {
+        "bytes": 4082057,
+        "path": "-home-user-Projects/5c30b1b4-9ca5-4fb5-ba84-c5fe4a05e6a1.jsonl",
+        "sha256": "13829a685c84333605b66af512730ce1026804f5cea80d990d541e34e292031a"
+      }
+    ],
+    "transcript": "-home-user-Projects/5c30b1b4-9ca5-4fb5-ba84-c5fe4a05e6a1.jsonl"
+  },
+  "issue": "2254",
+  "local_credentials": "absent",
+  "network": "unverified",
+  "passes": 4,
+  "recorded_at": "2027-01-01T07:28:59Z",
+  "red_cases": {
+    "already_covered": 0,
+    "proposed": 25
+  },
+  "required_review_skip_reason": "The review runner measured scope=diff-only and network=unverified on this host: the reviewer saw the diff and not the surrounding repository, and the sandbox network probe could not run because bubblewrap cannot create a user namespace here. All four passes ran under that same limit; the full-scope review policy was therefore not met, and this receipt does not claim it was.",
+  "reviewed_artifact": {
+    "base_sha": "be074bf4bbb5d4d57104e902feb66130de61d38f",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "be074bf4bbb5d4d57104e902feb66130de61d38f",
+    "method": "captured-patch",
+    "patch_sha256": "947244662bddb478aad6a203a03893cc1fbba8fe636d15ab0d713ab2caa7614b",
+    "report_record": 79,
+    "review_delta": false,
+    "target_head": "57fa4933c4a564b5fd66e9d431866ffcf1f57146",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "89c242f369d642294ba61d85c53c68b3448bafbe5fe05b39d015e91a92fd5c52",
+        "head": "57fa4933c4a564b5fd66e9d431866ffcf1f57146",
+        "paths": 6840,
+        "tree": "44dc4e704986bd967ef2dd0b550be6bbbe4a178a"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "89c242f369d642294ba61d85c53c68b3448bafbe5fe05b39d015e91a92fd5c52",
+        "head": "57fa4933c4a564b5fd66e9d431866ffcf1f57146",
+        "paths": 6840,
+        "tree": "44dc4e704986bd967ef2dd0b550be6bbbe4a178a"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "1add158552b851a2f483c4fdcaa002bf33f6825004f5b549a8d7616172db508d",
+        "network": "unverified",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "diff-only"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.zb2864",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2027/01/01/rollout-2027-01-01T02-22-51-01a2d021-4496-7d51-901d-1415ca9d875c.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 16145,
+        "path": "codex-review-stream.zb2864",
+        "sha256": "1add158552b851a2f483c4fdcaa002bf33f6825004f5b549a8d7616172db508d"
+      },
+      {
+        "bytes": 2401223,
+        "path": "2027/01/01/rollout-2027-01-01T02-22-51-01a2d021-4496-7d51-901d-1415ca9d875c.jsonl",
+        "sha256": "bf99fbaa402a09552b6f1cfd390ca126273169871269bd39346aab6eb14508cd"
+      }
+    ],
+    "thread_id": "01a2d021-4496-7d51-901d-1415ca9d875c"
+  },
+  "schema": 5,
+  "scope": "diff-only",
+  "status": "ran"
+}
