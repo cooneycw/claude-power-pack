@@ -61,8 +61,12 @@ def result(**extra):
 
 emit({"type": "system", "subtype": "ui_invalidate", "session_id": session})
 emit({"type": "system", "subtype": "init", "session_id": behaviour.get("session") or session, "model": model,
-      "tools": offered, "mcp_servers": [], "permissionMode": "default", "claude_code_version": "2.1.358",
-      "cwd": behaviour.get("init_cwd", os.getcwd()), "apiKeySource": "none"})
+      "tools": offered, "mcp_servers": [], "permissionMode": behaviour.get("permission_mode", "default"),
+      "claude_code_version": "2.1.358", "cwd": behaviour.get("init_cwd", os.getcwd()),
+      "apiKeySource": behaviour.get("api_key_source", "none"),
+      "served_by_anthropic": behaviour.get("served_by_anthropic", False)})
+for record in behaviour.get("extra_records", []):
+    emit(dict(record, session_id=session))
 
 if behaviour.get("api_error"):
     error = behaviour["api_error"]

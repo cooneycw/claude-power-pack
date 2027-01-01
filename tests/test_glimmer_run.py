@@ -369,65 +369,6 @@ def test_resolution_and_the_model_list_share_one_deadline(repo, fake, endpoint, 
     assert len(seen) == 2 and seen[0] == seen[1]   # the name, then the list: one budget, not two
 
 
-@pytest.mark.parametrize("url, echoed", [
-    ("http://[::1]:8000", "the server is at [::1]:8000"),
-    ("http://[::1]:8000", "see http://[::1]:8000/v1/messages"),
-    ("http://[::1]:8000", "see http://[0000:0000:0000:0000:0000:0000:0000:0001]:8000"),
-    ("http://[0:0:0:0:0:0:0:1]:8000", "the server is at [::1]:8000"),
-    ("http://[::1]:8000", "the server is at [0:0:0:0:0:0:0:1]:8000"),   # the unpadded eight-group form
-    ("http://[::1]:8000", "bare ::1:8000 too"),
-    ("http://127.0.0.1:8000", "HTTP://127.0.0.1:8000"),
-    ("http://127.0.0.1:8000", "127.0.0.1:08000"),                       # a zero-padded port is the same port
-    ("http://127.0.0.1:08000", "127.0.0.1:8000"),
-])
-def test_the_endpoint_address_is_recognised_in_its_equivalent_spellings(url: str, echoed: str):
-    endpoint = glimmer_run.resolve_endpoint({"GLIMMER_BASE_URL": url}, allow_non_loopback=False)
-    assert endpoint.disclosed_in(echoed)
-    assert not endpoint.disclosed_in("the port is 8000 and the host is 127.0.0.1")   # the address is host AND port
-
-
-def test_an_address_after_a_line_break_in_an_answer_is_still_seen(repo, fake, endpoint):
-    url = endpoint("ok")
-    address = url.split("//")[1]
-    # Serialized, this is "Address\\n127.0.0.1:PORT": the n must not be read as part of a host name.
-    padded = f"127.0.0.1:000{address.split(':')[1]}"
-    for answer in (f"Address\n{address}", f"Address\t{address}\nmore", f"port spelled long: {padded}"):
-        with refused("endpoint-echo"):
-            run(repo, parent_env(fake(answer=answer), url))
-
-
-def test_the_packet_scan_reads_decoded_strings_not_serialized_text():
-    endpoint = glimmer_run.resolve_endpoint({"GLIMMER_BASE_URL": "http://127.0.0.1:8000"}, allow_non_loopback=False)
-    stream = json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "x\n127.0.0.1:8000"}]}})
-    assert not endpoint.disclosed_in(stream)            # the serialized form hides it
-    assert glimmer_run.names_endpoint(endpoint, stream)  # the decoded strings do not
-    assert not glimmer_run.names_endpoint(endpoint, json.dumps({"text": "nothing here\n127.0.0.1:80"}))
-
-
-@pytest.mark.parametrize("url, text", [
-    ("http://127.0.0.1:80", "the app listens on 127.0.0.1:8080"),     # another port that starts the same way
-    ("http://127.0.0.1:8000", "the app listens on 127.0.0.1:80"),
-    ("http://127.0.0.1:8000", "the app listens on 127.0.0.2:8000"),
-    ("http://127.0.0.1:8000", "the app listens on 10.127.0.0.1:8000"),
-    ("http://[::1]:8000", "the app listens on [::2]:8000"),
-    ("http://127.0.0.1:8000", "see pricing.py:8000 and total: 8000"),
-])
-def test_a_different_service_is_not_mistaken_for_the_endpoint(url: str, text: str):
-    endpoint = glimmer_run.resolve_endpoint({"GLIMMER_BASE_URL": url}, allow_non_loopback=False)
-    assert not endpoint.disclosed_in(text)
-
-
-def test_a_host_name_is_withheld_with_its_port_and_not_as_a_bare_word(monkeypatch):
-    monkeypatch.setattr(glimmer_run, "run_probe", lambda request, deadline: {"pinned": None})   # resolves elsewhere
-    endpoint = glimmer_run.resolve_endpoint({"GLIMMER_BASE_URL": "http://Model.Example.invalid:8000"},
-                                            allow_non_loopback=True)
-    assert endpoint.disclosed_in("reach me at MODEL.example.INVALID:8000")
-    # A bare name can be an ordinary word (a service called "model"); it is not the address.
-    assert not endpoint.disclosed_in("reach me at model.example.invalid")
-    word = glimmer_run.resolve_endpoint({"GLIMMER_BASE_URL": "http://model:8000"}, allow_non_loopback=True)
-    assert not word.disclosed_in('{"model": "glimmer", "modelUsage": {}}')
-
-
 def test_the_override_is_a_flag_not_an_environment_variable():
     env = {"GLIMMER_BASE_URL": "http://192.0.2.1:8000", "GLIMMER_ALLOW_NON_LOOPBACK": "1",
            "ALLOW_NON_LOOPBACK": "1"}
@@ -460,8 +401,8 @@ def _endpoint(url: str) -> glimmer_run.Endpoint:
     return glimmer_run.resolve_endpoint({"GLIMMER_BASE_URL": url}, allow_non_loopback=False)
 
 
-def test_preflight_returns_the_served_ids(endpoint):
-    assert glimmer_run.preflight(_endpoint(endpoint("ok")), "glimmer", 3.0) == ["glimmer"]
+def test_preflight_returns_how_many_ids_the_endpoint_listed(endpoint):
+    assert glimmer_run.preflight(_endpoint(endpoint("ok")), "glimmer", 3.0) == 1
 
 
 def test_preflight_unreachable_when_nothing_listens():
@@ -500,9 +441,22 @@ def test_a_model_list_shorter_than_it_declares_is_not_ready(endpoint, mode: str)
         glimmer_run.preflight(_endpoint(endpoint(mode)), "glimmer", 3.0)
 
 
+def test_what_the_endpoint_lists_goes_no_further_than_the_preflight(repo, fake, endpoint):
+    # The other entry in this list is the endpoint's own URL. Nothing the server lists is repeated.
+    url = endpoint("echo")
+    assert glimmer_run.preflight(_endpoint(url), "glimmer", 3.0) == 2
+    packet = run(repo, parent_env(fake(answer="OK"), url))
+    assert packet["model"] == {"requested": "glimmer", "listed_by_endpoint": True, "endpoint_listed_count": 2,
+                               "in_stream": "glimmer"}
+    assert url not in json.dumps(packet)
+    with pytest.raises(glimmer_run.Refused) as caught:
+        glimmer_run.preflight(_endpoint(url), "some-other-model", 3.0)
+    assert str(caught.value).startswith("model-not-served: ") and url not in str(caught.value)
+
+
 def test_preflight_makes_exactly_one_request_for_the_models_path(endpoint):
     url = endpoint("ok")
-    assert glimmer_run.preflight(_endpoint(url), "glimmer", 3.0) == ["glimmer"]
+    assert glimmer_run.preflight(_endpoint(url), "glimmer", 3.0) == 1
     assert endpoint.servers[-1].requests == ["/v1/models"]
 
 
@@ -518,13 +472,6 @@ def test_slow_local_work_on_the_repository_does_not_use_up_the_endpoint_deadline
 
     monkeypatch.setattr(glimmer_run, "source_fingerprint", slow)
     assert run(repo, parent_env(fake(answer="OK"), endpoint("ok")), preflight_timeout=1.0)["answer"] == "OK"
-
-
-def test_a_model_list_that_contains_the_endpoint_address_is_refused(endpoint):
-    url = endpoint("echo")
-    with pytest.raises(glimmer_run.Refused) as caught:
-        glimmer_run.preflight(_endpoint(url), "glimmer", 3.0)
-    assert str(caught.value).startswith("endpoint-echo: ") and url not in str(caught.value)
 
 
 @pytest.mark.parametrize("mode", ["503", "empty", "garbage"])
@@ -578,8 +525,10 @@ def test_a_captured_api_error_is_refused_by_name_with_the_servers_message(name: 
                                   "stub.write-control", "stub.exec-write-denied"])
 def test_a_captured_run_under_a_write_capable_argv_is_refused(name: str):
     text, session = _captured(name)
-    with refused("tools-not-read-only"):
+    with pytest.raises(glimmer_run.Refused) as caught:
         glimmer_run.parse_stream(text, model="glimmer", session_id=session)
+    # Refused at the first thing that is not as qualified: the permission mode, or the tool list.
+    assert str(caught.value).split(": ")[0] in ("harness-state-unexpected", "tools-not-read-only")
 
 
 def test_a_captured_run_is_refused_for_another_model_or_another_session():
@@ -609,12 +558,17 @@ def test_ask_answers_with_a_packet_that_states_its_limits(repo, fake, endpoint):
     glimmer_run.validate_packet(packet)
     assert packet["schema"] == "glimmer-run/1" and packet["answer"] == "It returns a * b."
     assert packet["network"] == "local endpoint, unattested"
-    assert packet["model"] == {"requested": "glimmer", "served_ids": ["glimmer"], "in_stream": "glimmer"}
+    assert packet["model"] == {"requested": "glimmer", "listed_by_endpoint": True, "endpoint_listed_count": 1,
+                               "in_stream": "glimmer"}
     assert packet["endpoint"] == {"label": "GLIMMER_BASE_URL (value withheld)", "loopback": True,
                                   "non_loopback_override": False}
     proof = packet["read_only_proof"]
-    assert proof["sandbox"] is False and "neither of them a sandbox" in proof["statement"]
-    assert "would not be seen by the fingerprints" in proof["statement"]
+    assert proof["sandbox"] is False and "Neither is a sandbox" in proof["statement"]
+    # The statement says what was shown and names what the fingerprint leaves out.
+    for phrase in ("What was shown, and no more", "gitignored", "packed-refs", "object store", "would not be seen",
+                   "best-effort refusal, not confinement"):
+        assert phrase in proof["statement"], phrase
+    assert "not scanned" in packet["provenance"]
     assert url not in json.dumps(packet) and url.rsplit(":", 1)[1] not in json.dumps(packet["endpoint"])
 
 
@@ -684,7 +638,7 @@ def test_any_call_to_a_tool_outside_the_three_refuses_the_run_whatever_its_resul
 def test_a_read_call_that_does_not_plainly_address_the_snapshot_refuses(repo, fake, endpoint, tool, arguments):
     for errored in (False, True):   # a failed read of something outside is still unaccounted for
         fake_dir = fake(actions=[{"tool": tool, "input": arguments, "error": errored, "content": "x"}])
-        with refused("read-outside-snapshot"):
+        with refused("read-call-not-accounted-for"):
             run(repo, parent_env(fake_dir, endpoint("ok")))
 
 
@@ -699,6 +653,100 @@ def test_a_read_call_that_does_not_plainly_address_the_snapshot_refuses(repo, fa
 def test_a_read_inside_the_snapshot_is_accepted(repo, fake, endpoint, tool: str, arguments: dict[str, str]):
     fake_dir = fake(actions=[{"tool": tool, "input": arguments}], answer="OK")
     assert run(repo, parent_env(fake_dir, endpoint("ok")))["tools"] == [{"name": tool, "error": False}]
+
+
+@pytest.mark.parametrize("tool, arguments", [
+    ("Read", {"file_path": "~/.ssh/id_ed25519"}),                 # a tilde may be expanded
+    ("Read", {"file_path": "notes~.txt"}),
+    ("Glob", {"pattern": "{/etc/passwd,*.py}"}),                    # a brace may expand into another path
+    ("Glob", {"pattern": "{..,.}/x"}),
+    ("Glob", {"pattern": "*.py", "path": "{a,b}"}),
+    ("Grep", {"pattern": "x", "glob": "src/*.{ts,tsx}"}),           # a brace filter with a slash
+    ("Grep", {"pattern": "x", "glob": "../*.py"}),
+    ("Grep", {"pattern": "x", "glob": "~/*.py"}),
+    ("Grep", {"pattern": "x", "glob": "/etc/*"}),
+    ("Grep", {}),                                                   # no pattern
+    ("Grep", {"pattern": "x", "unheard_of": True}),                 # an argument nobody listed
+    ("Read", {"file_path": "pricing.py", "follow_symlinks": True}),
+    ("Glob", {"pattern": "*.py", "root": "/"}),
+    ("Read", {"file_path": "pricing.py\x00/etc/passwd"}),
+])
+def test_a_read_call_with_arguments_the_runner_does_not_account_for_refuses(repo, fake, endpoint, tool, arguments):
+    fake_dir = fake(actions=[{"tool": tool, "input": arguments}], answer="OK")
+    with refused("read-call-not-accounted-for"):
+        run(repo, parent_env(fake_dir, endpoint("ok")))
+
+
+@pytest.mark.parametrize("arguments", [
+    {"pattern": "total", "glob": "*.{py,pyi}"},     # names only: a filter with no slash cannot leave the search
+    {"pattern": "a{2,3}", "path": "."},             # a regular expression may hold braces
+    {"pattern": "~tilde in a regex", "output_mode": "content", "-n": True, "-i": True, "head_limit": 5},
+])
+def test_ordinary_grep_calls_are_accepted(repo, fake, endpoint, arguments):
+    fake_dir = fake(actions=[{"tool": "Grep", "input": arguments}], answer="OK")
+    assert run(repo, parent_env(fake_dir, endpoint("ok")))["tools"] == [{"name": "Grep", "error": False}]
+
+
+@pytest.mark.parametrize("arguments", ["pricing.py", ["pricing.py"], None, 7])
+def test_tool_arguments_that_are_not_an_object_refuse(repo, fake, endpoint, arguments):
+    fake_dir = fake(actions=[{"tool": "Read", "input": arguments}], answer="OK")
+    with refused("stream-malformed"):
+        run(repo, parent_env(fake_dir, endpoint("ok")))
+
+
+@pytest.mark.parametrize("behaviour, name", [
+    ({"served_by_anthropic": True}, "harness-state-unexpected"),
+    ({"api_key_source": "ANTHROPIC_API_KEY"}, "harness-state-unexpected"),
+    ({"permission_mode": "acceptEdits"}, "harness-state-unexpected"),
+    ({"extra_records": [{"type": "system", "subtype": "something_new"}]}, "stream-malformed"),
+    ({"extra_records": [{"type": "system", "subtype": "permission_denied", "tool_name": "Write"}]}, "tool-not-offered"),
+    ({"extra_records": [{"type": "user", "message": {"role": "user", "content": [{"type": "image"}]}}]},
+     "stream-malformed"),
+    ({"extra_records": [{"type": "assistant", "parent_tool_use_id": None,
+                         "message": {"model": "glimmer", "content": [{"type": "text", "text": 7}]}}]},
+     "stream-malformed"),
+    ({"extra_records": [{"type": "rate_limit_event"}]}, "stream-malformed"),
+])
+def test_anything_the_stream_check_does_not_recognise_refuses(repo, fake, endpoint, behaviour, name):
+    fake_dir = fake(**{"answer": "OK", **behaviour})
+    with refused(name):
+        run(repo, parent_env(fake_dir, endpoint("ok")))
+
+
+def test_a_user_text_block_as_after_a_compaction_is_accepted(repo, fake, endpoint):
+    record = {"type": "user", "parent_tool_use_id": None,
+              "message": {"role": "user", "content": [{"type": "text", "text": "summary of the conversation so far"}]}}
+    assert run(repo, parent_env(fake(extra_records=[record], answer="OK"), endpoint("ok")))["answer"] == "OK"
+
+
+def test_a_usage_record_that_is_not_an_object_refuses():
+    text, session = _captured("stub.readonly")
+    lines = text.splitlines()
+    result = json.loads(lines[-1])
+    result["modelUsage"]["glimmer"] = None
+    lines[-1] = json.dumps(result)
+    with refused("stream-malformed"):
+        glimmer_run.parse_stream("\n".join(lines), model="glimmer", session_id=session)
+
+
+def test_an_answer_may_name_the_endpoint_and_the_runner_says_so(repo, fake, endpoint):
+    # Not a claim any more: the answer is the model's text and is relayed as it is. What the runner
+    # does promise is that its OWN fields and messages never hold the address.
+    url = endpoint("ok")
+    packet = run(repo, parent_env(fake(answer=f"The endpoint is {url}"), url))
+    assert url in packet["answer"] and "not scanned" in packet["provenance"]
+    without_answer = {key: value for key, value in packet.items() if key != "answer"}
+    assert url not in json.dumps(without_answer) and url.split("//")[1] not in json.dumps(without_answer)
+
+
+def test_a_child_that_closes_stdin_early_is_refused_and_does_not_spin(tmp_path):
+    script = tmp_path / "closes-stdin.py"
+    script.write_text("import os, time\nos.close(0)\ntime.sleep(1.5)\nprint('done', flush=True)\n")
+    started = time.process_time()
+    with refused("child-exited-early"):
+        glimmer_run.run_child([sys.executable, str(script)], cwd=tmp_path, env={"PATH": os.environ["PATH"]},
+                              stdin_bytes=b"x" * 2_000_000, timeout=20.0)
+    assert time.process_time() - started < 1.0   # it waited for the child; it did not burn CPU on a dead pipe
 
 
 def test_an_answer_that_is_not_the_models_last_reply_is_refused(repo, fake, endpoint):
@@ -745,25 +793,6 @@ def test_the_model_can_be_chosen_and_must_be_served(repo, fake, endpoint):
         run(repo, parent_env(fake_dir, endpoint("custom")))
 
 
-def test_an_answer_containing_the_endpoint_address_is_refused(repo, fake, endpoint):
-    url = endpoint("ok")
-    fake_dir = fake(answer=f"The endpoint is {url}")
-    with pytest.raises(glimmer_run.Refused) as caught:
-        run(repo, parent_env(fake_dir, url))
-    assert str(caught.value).startswith("endpoint-echo: ") and url not in str(caught.value)
-
-
-def test_a_servers_error_message_that_names_the_endpoint_is_not_quoted_at_all(repo, fake, endpoint):
-    url = endpoint("ok")
-    fake_dir = fake(api_error={"status": 400, "message": f"bad request to {url}/v1/messages"})
-    with pytest.raises(glimmer_run.Refused) as caught:
-        run(repo, parent_env(fake_dir, url))
-    # Not redacted and relayed: refused whole, with nothing of the message in the refusal.
-    assert str(caught.value).startswith("endpoint-echo: ")
-    assert url not in str(caught.value) and url.split("//")[1] not in str(caught.value)
-    assert "bad request" not in str(caught.value)
-
-
 def test_a_permission_denial_in_the_result_refuses_the_run(repo, fake, endpoint):
     fake_dir = fake(denials=[{"tool_name": "Write", "tool_use_id": "toolu_x"}], answer="OK")
     with refused("tool-not-offered"):
@@ -772,7 +801,7 @@ def test_a_permission_denial_in_the_result_refuses_the_run(repo, fake, endpoint)
 
 def test_a_child_that_reports_another_working_directory_is_refused(repo, fake, endpoint):
     fake_dir = fake(init_cwd="/", actions=[READ], answer="OK")
-    with refused("read-outside-snapshot"):
+    with refused("read-call-not-accounted-for"):
         run(repo, parent_env(fake_dir, endpoint("ok")))
 
 
@@ -965,12 +994,18 @@ def test_validate_packet_refuses_a_packet_that_claims_more(repo, fake, endpoint)
         lambda p: p.__setitem__("usage", {}),
         lambda p: p.__setitem__("attempted_refused", ["Write"]),   # an older runner's record of an attempt
         lambda p: p.__setitem__("anything_else", 1),
+        lambda p: p["model"].__setitem__("extra", 1),                    # closed at every level it checks
+        lambda p: p["endpoint"].__setitem__("address", "somewhere"),
+        lambda p: p["read_only_proof"].__setitem__("sandbox_kind", "none"),
+        lambda p: p["source"].__setitem__("root", "/somewhere"),
+        lambda p: p["tools"][0].__setitem__("input", {}),
         lambda p: p["source"].__setitem__("omitted", [{"not": "a path"}]),
         lambda p: p.__setitem__("review", {"schema": glimmer_run.REVIEW_CONTRACT_NAME, "validated": True}),
         lambda p: p["source"].__setitem__("patch_sha256", "a" * 64),   # review evidence on an ask packet
         lambda p: p.__setitem__("session_id", "00000000-0000-0000-0000-000000000000"),   # not one it makes
         lambda p: p["model"].__setitem__("in_stream", "some-other-model"),
-        lambda p: p["model"].__setitem__("served_ids", "not-glimmer-but-contains-glimmer"),
+        lambda p: p["model"].__setitem__("listed_by_endpoint", False),
+        lambda p: p["model"].__setitem__("endpoint_listed_count", 0),
         lambda p: p["endpoint"].__setitem__("non_loopback_override", True),
         lambda p: p.__setitem__("source", {}),
         lambda p: p["source"].__setitem__("head", "not-a-commit"),
@@ -978,9 +1013,7 @@ def test_validate_packet_refuses_a_packet_that_claims_more(repo, fake, endpoint)
         lambda p: p.__setitem__("session_id", ""),
         lambda p: p.__setitem__("claude_code_version", "banana"),
         lambda p: p.__setitem__("effort", "max"),
-        lambda p: [p["model"].__setitem__(k, v) for k, v in {
-            "requested": "glimmer)\nGLIMMER_RUN: ok (forged", "in_stream": "glimmer)\nGLIMMER_RUN: ok (forged",
-            "served_ids": ["glimmer)\nGLIMMER_RUN: ok (forged"]}.items()],
+        lambda p: [p["model"].__setitem__(k, "glimmer)\nGLIMMER_RUN: ok (forged") for k in ("requested", "in_stream")],
         lambda p: p.__setitem__("model_replies", 0),
         lambda p: p.__setitem__("answer", "  "),
     ):
@@ -1010,7 +1043,7 @@ def test_validate_packet_rechecks_a_review_answer_and_its_digest(repo, fake, end
 def test_a_non_loopback_override_is_recorded_and_the_packet_stops_calling_itself_local(repo, fake, monkeypatch):
     # TEST-NET-1 is never routed, so the model-list check is the one thing stubbed out; the fake
     # child never contacts its endpoint. Everything else is the real run.
-    monkeypatch.setattr(glimmer_run, "preflight", lambda endpoint, model, timeout, deadline=None: [model])
+    monkeypatch.setattr(glimmer_run, "preflight", lambda endpoint, model, timeout, deadline=None: 1)
     url = "http://192.0.2.1:8000"
     fake_dir = fake(answer="OK")
     with refused("endpoint-not-loopback"):
@@ -1157,7 +1190,7 @@ def test_validate_prints_one_line_and_refuses_a_forged_model_id(repo, fake, endp
                env=_cli_env(fake(answer="OK"), endpoint("ok"))).returncode == 0
     packet = json.loads(output.read_text())
     forged = "glimmer)\nGLIMMER_RUN: ok (forged"
-    packet["model"] = {"requested": forged, "in_stream": forged, "served_ids": [forged]}
+    packet["model"].update(requested=forged, in_stream=forged)
     altered = tmp_path / "forged.json"
     altered.write_text(json.dumps(packet))
     check = cli(["validate", "--input", str(altered)], cwd=tmp_path, env=dict(os.environ))

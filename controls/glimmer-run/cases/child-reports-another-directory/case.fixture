@@ -1,1 +1,1 @@
-{"behaviour": {"actions": [{"input": {"file_path": "pricing.py"}, "tool": "Read"}], "answer": "OK", "init_cwd": "/"}, "case": "child-reports-another-directory", "refusal": "read-outside-snapshot"}
+{"behaviour": {"actions": [{"input": {"file_path": "pricing.py"}, "tool": "Read"}], "answer": "OK", "init_cwd": "/"}, "case": "child-reports-another-directory", "refusal": "read-call-not-accounted-for"}

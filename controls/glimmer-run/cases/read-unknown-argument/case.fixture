@@ -1,0 +1,1 @@
+{"behaviour": {"actions": [{"input": {"pattern": "x", "unheard_of": true}, "tool": "Grep"}], "answer": "OK"}, "case": "read-unknown-argument", "refusal": "read-call-not-accounted-for"}

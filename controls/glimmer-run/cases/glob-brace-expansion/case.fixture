@@ -1,0 +1,1 @@
+{"behaviour": {"actions": [{"input": {"pattern": "{/etc/passwd,*.py}"}, "tool": "Glob"}], "answer": "OK"}, "case": "glob-brace-expansion", "refusal": "read-call-not-accounted-for"}

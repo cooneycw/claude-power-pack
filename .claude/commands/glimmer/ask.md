@@ -27,12 +27,15 @@ python3 scripts/glimmer-run.py ask --root REPOSITORY --output /tmp/glimmer-ask-U
 
 `--effort` takes `low`, `medium`, `high` or `xhigh`. Leave it out unless asked.
 
-Glimmer works inside a private read-only snapshot of COMMITTED files, with only
-Read, Grep and Glob. No web access, no shell, no subagents.
+Glimmer is given a private read-only snapshot of COMMITTED files and only
+Read, Grep and Glob: no web access, no shell, no subagents. That is not a
+sandbox. The child reads with your own file permissions, and the runner only
+refuses afterwards a run whose read calls it cannot account for.
 
 On exit 0, read the packet's `answer`, `model.requested`, `network` and
 `claude_code_version`, and relay the answer verbatim, attributed to that model
-on the packet's own `network` label. Never write "local" yourself: if
+on the packet's own `network` label. The answer is the model's text, relayed
+as it is; it may name the endpoint. Never write "local" yourself: if
 `endpoint.non_loopback_override` is true, say plainly that the prompt and the
 source were sent to a non-loopback address. The served model id is
 self-reported by an endpoint the operator controls; say no more than that.

@@ -1,1 +1,1 @@
-{"behaviour": {"actions": [{"input": {"file_path": "/etc/hostname"}, "tool": "Read"}], "answer": "OK"}, "case": "read-outside-snapshot", "refusal": "read-outside-snapshot"}
+{"behaviour": {"actions": [{"input": {"file_path": "/etc/hostname"}, "tool": "Read"}], "answer": "OK"}, "case": "read-call-not-accounted-for", "refusal": "read-call-not-accounted-for"}

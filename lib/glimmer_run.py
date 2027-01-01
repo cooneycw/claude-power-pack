@@ -93,16 +93,21 @@ ENDPOINT_LABEL = "GLIMMER_BASE_URL (value withheld)"
 PROVENANCE = (
     "The served model id is self-reported by an endpoint the operator controls. "
     "A loopback address can be the local end of a forward to any machine, so "
-    "loopback does not prove where the model runs. Nothing here is attested."
+    "loopback does not prove where the model runs. Nothing here is attested. "
+    "The runner's own fields and messages never contain the endpoint address, but "
+    "the answer is the model's text and is not scanned for it."
 )
 READ_ONLY_STATEMENT = (
-    "Two layers, neither of them a sandbox: (1) the child is started with only "
-    "Read, Grep and Glob available and every write, shell, web and subagent tool "
-    "removed, and a run in which the model asks for any other tool is refused; "
-    "(2) committed HEAD is materialised read-only outside the checkout, "
-    "and the checkout and that snapshot are fingerprinted before and after. "
-    "A write outside the checkout and the snapshot, by a tool the argv did not "
-    "remove, would not be seen by the fingerprints."
+    "What was shown, and no more. (1) The child was offered exactly Read, Grep and "
+    "Glob, and the run contains no call to any other tool. (2) Committed HEAD was "
+    "materialised read-only outside the checkout, and the fingerprints of the "
+    "checkout and of that snapshot were the same after the run as before. "
+    "Neither is a sandbox. The checkout fingerprint does not cover gitignored "
+    "files, or the repository's shared refs (other than this branch and "
+    "refs/replace), packed-refs, reflogs or object store; a write there, or "
+    "anywhere outside the checkout and the snapshot, would not be seen. The child "
+    "reads with the caller's own file permissions: the checks on its read calls "
+    "are a best-effort refusal, not confinement."
 )
 # The shared review policy (#2136): byte-identical in scripts/codex-review-run.sh
 # and every review runner, guarded by tests/test_review_circuit_breakers.py.
@@ -195,7 +200,17 @@ def _outside_fences(text: str) -> str:
             kept.append(line)
     return "\n".join(kept)
 
-DENIED_TOOLS = ("Edit", "MultiEdit", "Write", "NotebookEdit", "Bash", "WebFetch", "WebSearch", "Task")
+DENIED_TOOLS = ("Edit", "MultiEdit", "Write", "NotebookEdit", "Bash", "WebFetch", "WebSearch", "Task", "Agent")
+# System records a read-only run is known to contain. Anything else refuses instead of being skipped.
+KNOWN_SYSTEM_RECORDS = frozenset({"init", "ui_invalidate", "thinking_tokens", "status", "compact_boundary"})
+# Every argument each read tool takes (from the recorded streams and the tools' schemas). A call
+# carrying any other key is refused: an argument nobody listed is an argument nobody checked.
+ARGUMENT_KEYS = {
+    "Read": frozenset({"file_path", "offset", "limit", "pages"}),
+    "Grep": frozenset({"pattern", "path", "glob", "output_mode", "-A", "-B", "-C", "-n", "-i", "context",
+                       "type", "head_limit", "offset", "multiline"}),
+    "Glob": frozenset({"pattern", "path"}),
+}
 ASSISTANT_BLOCKS = frozenset({"thinking", "redacted_thinking", "text", "tool_use"})
 # A DNS name or an IP literal; nothing with a space or a control character reaches a connection.
 _HOST_RE = re.compile(r"\A[A-Za-z0-9.:_-]{1,253}\Z")
@@ -240,87 +255,11 @@ class Endpoint:
     host: str
     port: int
     loopback: bool
-    # Every host this endpoint is known by: the configured one and the numeric one it was pinned to.
-    hosts: tuple[str, ...] = ()
 
     @property
     def base_url(self) -> str:
         host = f"[{self.host}]" if ":" in self.host else self.host
         return f"{self.scheme}://{host}:{self.port}"
-
-    def disclosed_in(self, text: str) -> bool:
-        """Whether text names this endpoint's address: one of its hosts WITH its port.
-
-        Host and port are compared as values, not as strings. Every
-        ``host:port`` in the text is read (a bracketed or bare IPv6 address, an
-        IPv4 address or a name, then a port), the host is compared as an IP
-        address if it is one and as a lower-case name otherwise, and the port
-        as a number. So ``[0:0:0:0:0:0:0:1]:08000`` is ``[::1]:8000``, and
-        ``127.0.0.1:8080`` is not ``127.0.0.1:80``.
-
-        A bare host name without its port is NOT the address: it can be an
-        ordinary word (a service called ``model``), and text that holds it
-        says nothing about where the endpoint is.
-        """
-        mine = {_host_key(host) for host in self.hosts}
-        for host, port in _HOST_PORT_RE.findall(text):
-            if int(port) == self.port and _host_key(host.strip("[]")) in mine:
-                return True
-        return False
-
-
-# host:port, where host is a bracketed IPv6 address, a bare IPv6 address, or an IPv4 address or name.
-# The port is the whole run of digits, so :8080 is never read as :80 followed by 80.
-_HOST_PORT_RE = re.compile(
-    r"(\[[0-9A-Fa-f:.]+\]|(?<![0-9A-Fa-f:.])[0-9A-Fa-f]*:[0-9A-Fa-f:.]*(?=:\d)|(?<![\w.-])[A-Za-z0-9][A-Za-z0-9.-]*)"
-    r":(\d+)"
-)
-
-
-def _strings(value: object):
-    """Every string inside a decoded JSON value, keys included."""
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict):
-        for key, item in value.items():
-            yield from _strings(key)
-            yield from _strings(item)
-    elif isinstance(value, list):
-        for item in value:
-            yield from _strings(item)
-
-
-def names_endpoint(endpoint: "Endpoint", output: str) -> bool:
-    """Whether a child's output names the endpoint, read as the text a person would see.
-
-    Each line is decoded and its strings are scanned one by one. Scanning the
-    serialized line instead would miss an address that follows a line break:
-    there the break is the two characters backslash and ``n``, and the ``n``
-    reads as the start of a host name. A line that is not JSON is scanned as
-    it stands.
-    """
-    for line in output.split("\n"):
-        if not line.strip():
-            continue
-        try:
-            texts = list(_strings(strict_json_loads(line)))
-        except ValueError:
-            texts = [line]
-        if any(endpoint.disclosed_in(text) for text in texts):
-            return True
-    return False
-
-
-
-def _host_key(host: str) -> str:
-    """A host as a comparable value: an IP address in one canonical form, or a lower-case name."""
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        return "name:" + host.lower().rstrip(".")
-    if address.version == 6 and address.ipv4_mapped is not None:
-        address = address.ipv4_mapped
-    return "ip:" + address.compressed
 
 
 def choose_loopback(addresses: list[str]) -> str | None:
@@ -459,8 +398,7 @@ def resolve_endpoint(
     if parts.scheme == "https" and loopback and not numeric:
         # Pinning a name to its address would break certificate checking for that name.
         raise refusal("endpoint-invalid", f"{BASE_URL_ENV} uses https with a host name; use a numeric loopback address")
-    final = pinned or host
-    return Endpoint(parts.scheme, final, number, loopback, tuple(sorted({host, final})))
+    return Endpoint(parts.scheme, pinned or host, number, loopback)
 
 
 def resolve_model(parent_env: dict[str, str], requested: str | None) -> str:
@@ -490,8 +428,11 @@ def parse_preflight_timeout(raw: object) -> float:
     return value
 
 
-def preflight(endpoint: Endpoint, model: str, timeout: float, deadline: float | None = None) -> list[str]:
-    """``GET /v1/models`` under one absolute deadline. Returns the served ids.
+def preflight(endpoint: Endpoint, model: str, timeout: float, deadline: float | None = None) -> int:
+    """``GET /v1/models`` under one absolute deadline. Returns how many ids the endpoint listed.
+
+    The ids themselves go no further than this function: they are text the
+    server chose, and neither the packet nor any message repeats them.
 
     The fetch runs in the probe process, which is killed when the deadline
     passes. Three distinct refusals, by definition:
@@ -527,14 +468,10 @@ def preflight(endpoint: Endpoint, model: str, timeout: float, deadline: float | 
     except (ValueError, KeyError, TypeError):
         raise refusal("not-ready", "the Glimmer endpoint answered /v1/models without a readable model list") from None
     if not served or not all(isinstance(item, str) for item in served):
-        raise refusal("not-ready", "the Glimmer endpoint's model list is empty")
-    if any(endpoint.disclosed_in(item) for item in served):
-        # The list is server-supplied text that goes into the packet and into messages.
-        raise refusal("endpoint-echo", "the Glimmer endpoint's model list contains the endpoint address")
+        raise refusal("not-ready", "the Glimmer endpoint's model list is empty or is not a list of ids")
     if model not in served:
-        shown = ", ".join(_short(item, 64) for item in served[:8])
-        raise refusal("model-not-served", f"the endpoint does not list {model!r}; it lists: {shown}")
-    return served
+        raise refusal("model-not-served", f"the endpoint lists {len(served)} model id(s), and {model!r} is not one")
+    return len(served)
 
 
 def resolve_claude(requested: str | None, parent_env: dict[str, str]) -> str:
@@ -669,9 +606,12 @@ def run_child(
                 if tag == "stdin":
                     try:
                         offset += os.write(key.fd, stdin_bytes[offset:offset + 65536])
-                    except (BrokenPipeError, BlockingIOError):
-                        if proc.poll() is not None:
-                            offset = len(stdin_bytes) + 1  # the child is gone; stop writing
+                    except BlockingIOError:
+                        pass
+                    except BrokenPipeError:
+                        # The child closed its stdin, or is gone. Either way it will never read
+                        # the rest of the prompt; stop writing instead of spinning on a dead pipe.
+                        offset = len(stdin_bytes) + 1
                     if offset >= len(stdin_bytes):
                         selector.unregister(key.fileobj)
                         proc.stdin.close()
@@ -693,7 +633,7 @@ def run_child(
         except subprocess.TimeoutExpired:
             raise refusal("timeout", f"the child did not finish within {timeout:g}s") from None
         if offset == len(stdin_bytes) + 1:
-            raise refusal("child-exited-early", "the child exited before reading the whole prompt")
+            raise refusal("child-exited-early", "the child stopped reading before it had the whole prompt")
         return returncode, b"".join(chunks["stdout"]), b"".join(chunks["stderr"])
     finally:
         selector.close()
@@ -704,47 +644,52 @@ def run_child(
                 stream.close()
 
 
-def _inside(workspace: Path, value: object, *, required: bool) -> bool:
-    """Whether a path argument is plainly inside the snapshot.
+def _plain_path(workspace: str, value: object, *, braces: bool = False) -> bool:
+    """Whether a path-like argument is plainly inside the snapshot, judged from its text alone.
 
-    Plainly: a non-empty string with no ``..`` component that, taken from the
-    snapshot if relative, resolves to the snapshot or something under it.
-    An argument that is absent is fine only where the tool does not need it.
+    Nothing is resolved: the snapshot is gone by the time the stream is read,
+    and a check that follows links on a deleted directory would only look
+    rigorous. So the rule is lexical and deliberately blunt. The value must be
+    a non-empty string with no ``~`` (which a shell or a tool may expand), no
+    ``..`` component, no NUL, and no brace (which a glob may expand into a
+    path the other rules never saw) unless ``braces`` allows it; and if it is
+    absolute it must be the snapshot or lie under it.
     """
-    if value is None:
-        return not required
-    if not isinstance(value, str) or not value or ".." in value.split("/"):
+    if not isinstance(value, str) or not value or "~" in value or "\x00" in value or ".." in value.split("/"):
         return False
-    try:
-        top = workspace.resolve()
-        target = (top / value).resolve()
-    except (OSError, ValueError):
+    if not braces and ("{" in value or "}" in value):
         return False
-    return target == top or top in target.parents
+    if value.startswith("/"):
+        return value == workspace or value.startswith(workspace.rstrip("/") + "/")
+    return True
 
 
-def call_fits_snapshot(workspace: Path, name: str, arguments: dict[str, Any]) -> bool:
-    """Whether a Read, Grep or Glob call has a shape that can only address the snapshot.
+def call_fits_snapshot(workspace: Path, name: str, arguments: object) -> bool:
+    """Whether a Read, Grep or Glob call has a shape this runner is willing to account for.
 
-    This is an allowlist of shapes, not a detector of bad ones: a call that
-    does not fit is refused, whether or not it returned an error, because a
-    failed read of something outside is still a read the runner cannot
-    account for. Read needs a ``file_path`` inside. Grep may name a ``path``
-    inside; its ``pattern`` is a regular expression and is not a path. Glob
-    needs a ``pattern`` that is relative, or absolute under the snapshot, with
-    no ``..``, and may name a ``path`` inside.
+    A best-effort refusal, not confinement: the child reads with the caller's
+    own permissions, and this check is made afterwards from the stream. It is
+    an allowlist, and total: arguments that are not an object refuse; a key
+    the tool is not known to take refuses; every path-like argument must pass
+    ``_plain_path``. Read needs a ``file_path``. Grep needs a ``pattern``,
+    which is a regular expression and is not checked as a path; its ``glob``
+    filter may use braces only when it has no slash, so it can select names
+    and nothing else. Glob needs a ``pattern``.
     """
+    if not isinstance(arguments, dict) or name not in ARGUMENT_KEYS or set(arguments) - ARGUMENT_KEYS[name]:
+        return False
+    top = str(workspace)
     if name == "Read":
-        return _inside(workspace, arguments.get("file_path"), required=True)
-    if not _inside(workspace, arguments.get("path"), required=False):
+        return _plain_path(top, arguments.get("file_path"))
+    if "path" in arguments and not _plain_path(top, arguments["path"]):
         return False
     if name == "Glob":
-        pattern = arguments.get("pattern")
-        if not isinstance(pattern, str) or not pattern or ".." in pattern.split("/"):
-            return False
-        if pattern.startswith("/"):
-            top = str(workspace.resolve())
-            return pattern == top or pattern.startswith(top + "/")
+        return _plain_path(top, arguments.get("pattern"))
+    if not isinstance(arguments.get("pattern"), str) or not arguments["pattern"]:
+        return False
+    if "glob" in arguments:
+        value = arguments["glob"]
+        return _plain_path(top, value, braces=isinstance(value, str) and "/" not in value)
     return True
 
 
@@ -766,10 +711,14 @@ def parse_stream(stdout: str, *, model: str, session_id: str, workspace: Path | 
     asks for a removed tool is refused too; nothing is claimed, and the
     question can be asked again.
 
-    With ``workspace`` given, every Read, Grep and Glob call must have a shape
-    that can only address the snapshot (``call_fits_snapshot``), or the run is
-    refused (``read-outside-snapshot``). That is a check after the fact, not
-    prevention: whatever such a call returned has already gone to the endpoint.
+    With ``workspace`` given, every Read, Grep and Glob call must pass
+    ``call_fits_snapshot`` or the run is refused
+    (``read-call-not-accounted-for``). That is a best-effort refusal made
+    afterwards from the stream's text, not confinement: the child reads with
+    the caller's own permissions, and whatever a call returned has already
+    gone to the endpoint.
+
+    Anything this function does not recognise refuses; nothing is skipped.
     """
     records: list[dict[str, Any]] = []
     # "\n" only: str.splitlines() also breaks on U+2028 and U+2029, which are legal inside a JSON string.
@@ -814,6 +763,11 @@ def parse_stream(stdout: str, *, model: str, session_id: str, workspace: Path | 
         raise refusal("session-mismatch", "the run is not the session that was started")
     if init.get("model") != model:
         raise refusal("model-mismatch", f"the run started on {_short(init.get('model'), 64)!r}, not {model!r}")
+    if init.get("served_by_anthropic") is not False or init.get("apiKeySource") != "none" \
+            or init.get("permissionMode") != "default":
+        # What every qualified run reported. A run that says Anthropic served it, that it had an
+        # API key, or that it ran in another permission mode is not the run this runner starts.
+        raise refusal("harness-state-unexpected", "the child did not start in the state this runner qualifies")
     offered = init.get("tools")
     if not isinstance(offered, list) or not all(isinstance(name, str) for name in offered) \
             or sorted(offered) != sorted(READ_ONLY_TOOLS):
@@ -822,10 +776,12 @@ def parse_stream(stdout: str, *, model: str, session_id: str, workspace: Path | 
         raise refusal("tools-not-read-only", "the child started with an MCP server")
     if workspace is not None:
         reported = init.get("cwd")
-        if not isinstance(reported, str) or Path(reported).resolve() != workspace.resolve():
+        if reported != str(workspace):
             # Relative paths in tool calls are read against the snapshot; that only holds if the
             # child says it ran there.
-            raise refusal("read-outside-snapshot", "the child did not report the snapshot as its working directory")
+            raise refusal(
+                "read-call-not-accounted-for", "the child did not report the snapshot as its working directory",
+            )
     if result.get("permission_denials") not in ([], None):
         # Under this argv there is nothing to ask permission for; a denial means a call this
         # lane does not offer was made, whether or not it shows as a tool call.
@@ -850,6 +806,14 @@ def parse_stream(stdout: str, *, model: str, session_id: str, workspace: Path | 
             kind == "system" and str(record.get("subtype", "")).startswith("task_")
         ):
             raise refusal("subagent", "the child started a subagent")
+        if kind == "system" and record.get("subtype") not in KNOWN_SYSTEM_RECORDS:
+            if record.get("subtype") == "permission_denied":
+                raise refusal(
+                    "tool-not-offered",
+                    "the harness denied a tool permission, so a tool this read-only lane does not offer was "
+                    "asked for. Nothing is claimed about this run",
+                )
+            raise refusal("stream-malformed", f"unrecognised system record {_short(record.get('subtype'), 40)!r}")
         if kind in ("system", "result"):
             continue
         message = record.get("message")
@@ -867,19 +831,24 @@ def parse_stream(stdout: str, *, model: str, session_id: str, workspace: Path | 
                 block_type = block.get("type") if isinstance(block, dict) else None
                 if block_type not in ASSISTANT_BLOCKS:
                     raise refusal("stream-malformed", f"unexpected reply block {_short(block_type, 40)!r}")
-                if block_type == "text" and isinstance(block.get("text"), str):
+                if block_type == "text":
+                    if not isinstance(block.get("text"), str):
+                        raise refusal("stream-malformed", "a reply's text is not a string")
                     last_text = block["text"]
                 if block_type == "tool_use":
                     tool_id, name = block.get("id"), block.get("name")
                     if not isinstance(tool_id, str) or not isinstance(name, str) or tool_id in pending \
                             or any(tool["id"] == tool_id for tool in tools):
                         raise refusal("stream-malformed", "a tool call has no usable or unique id")
-                    arguments = block.get("input")
-                    pending[tool_id] = {"name": name, "input": arguments if isinstance(arguments, dict) else {}}
+                    # Kept as sent: arguments that are not an object are refused below, not tidied.
+                    pending[tool_id] = {"name": name, "input": block.get("input")}
             continue
         for block in content:
-            if not isinstance(block, dict) or block.get("type") != "tool_result":
-                continue
+            block_type = block.get("type") if isinstance(block, dict) else None
+            if block_type == "text" and isinstance(block.get("text"), str):
+                continue    # the harness's own text to the model, as after a compaction
+            if block_type != "tool_result":
+                raise refusal("stream-malformed", f"unexpected block {_short(block_type, 40)!r} in a user record")
             tool_id = block.get("tool_use_id")
             if not isinstance(tool_id, str) or tool_id not in pending:
                 raise refusal("unpaired-tool", "a tool result answers no tool call")
@@ -899,11 +868,13 @@ def parse_stream(stdout: str, *, model: str, session_id: str, workspace: Path | 
                 f"the model asked for {shown!r}, a tool this read-only lane does not offer. "
                 "Nothing is claimed about this run; ask again",
             )
+        if not isinstance(tool["input"], dict):
+            raise refusal("stream-malformed", f"a {shown} call's arguments are not an object")
         if workspace is not None and not call_fits_snapshot(workspace, tool["name"], tool["input"]):
             raise refusal(
-                "read-outside-snapshot",
-                f"a {shown} call did not plainly address the snapshot; "
-                "what it returned, if anything, was sent to the endpoint",
+                "read-call-not-accounted-for",
+                f"a {shown} call has arguments this runner does not account for (an unknown argument, or a "
+                "path that is not plainly inside the snapshot). Nothing is claimed about this run",
             )
 
     usage = result.get("modelUsage")
@@ -916,7 +887,9 @@ def parse_stream(stdout: str, *, model: str, session_id: str, workspace: Path | 
     # not that text is not shown to be the model's, whatever model the records name.
     if last_text is None or last_text != answer:
         raise refusal("answer-not-from-model", "the run's answer is not the model's last reply")
-    model_usage = usage[model] if isinstance(usage[model], dict) else {}
+    if not isinstance(usage[model], dict):
+        raise refusal("stream-malformed", "the run's usage record for the model is not an object")
+    model_usage = usage[model]
     return {
         "answer": answer,
         "claude_code_version": init.get("claude_code_version"),
@@ -1045,11 +1018,6 @@ def run(plan: GlimmerPlan, parent_env: dict[str, str] | None = None) -> dict[str
         raise refusal("source-changed", "the checkout changed during the run")
     # The stream is read even when the exit code is not 0: an API error exits 1
     # and its reason is in the stream, not in the exit code.
-    # Nothing is quoted from output that names the endpoint: not an answer, which is relayed
-    # verbatim and cannot be edited, and not a server's message inside a refusal. The output is
-    # never rewritten; a run whose output names the address is refused whole.
-    if names_endpoint(endpoint, stdout) or names_endpoint(endpoint, stderr_bytes.decode("utf-8", "replace")):
-        raise refusal("endpoint-echo", "the child's output contains the endpoint address; nothing from it is relayed")
     parsed = parse_stream(stdout, model=model, session_id=session_id, workspace=workspace)
     if returncode != 0:
         raise refusal("run-failed", f"the child exited {returncode}")
@@ -1063,7 +1031,8 @@ def run(plan: GlimmerPlan, parent_env: dict[str, str] | None = None) -> dict[str
     packet: dict[str, Any] = {
         "schema": SCHEMA,
         "command": plan.command,
-        "model": {"requested": model, "served_ids": served, "in_stream": model},
+        "model": {"requested": model, "listed_by_endpoint": True, "endpoint_listed_count": served,
+                  "in_stream": model},
         "claude_code_version": version,
         "endpoint": {
             "label": ENDPOINT_LABEL,
@@ -1095,8 +1064,6 @@ def run(plan: GlimmerPlan, parent_env: dict[str, str] | None = None) -> dict[str
         packet["source"]["base"] = plan.base
         packet["source"]["patch_sha256"] = hashlib.sha256(patch).hexdigest()
     validate_packet(packet)
-    if any(endpoint.disclosed_in(text) for text in _strings(packet)):
-        raise refusal("endpoint-echo", "the packet would contain the endpoint address")
     return packet
 
 
@@ -1133,6 +1100,22 @@ def validate_packet(packet: object) -> None:
     unknown = sorted(set(packet) - set(_REQUIRED) - {"review"})
     if unknown:
         raise bad(f"the packet carries a field the runner does not write: {_short(unknown[0], 40)!r}")
+    review_packet = packet["command"] == "code-review"
+    closed = {
+        "model": {"requested", "listed_by_endpoint", "endpoint_listed_count", "in_stream"},
+        "endpoint": {"label", "loopback", "non_loopback_override"},
+        "read_only_proof": {"statement", "tools_offered", "tools_removed", "source_unchanged",
+                            "snapshot_unchanged", "snapshot_sha256", "sandbox"},
+        "source": {"head", "dirty", "omitted"} | ({"base", "patch_sha256"} if review_packet else set()),
+        "usage": {"inputTokens", "outputTokens", "contextWindow", "maxOutputTokens"},
+    }
+    for key, allowed in closed.items():
+        if set(packet[key]) != allowed:
+            raise bad(f"the packet's {key!r} record does not hold exactly the fields the runner writes")
+    if any(not isinstance(tool, dict) or set(tool) != {"name", "error"} for tool in packet["tools"]):
+        raise bad("the packet's tool record does not hold exactly the fields the runner writes")
+    if review_packet != ("review" in packet) or (review_packet and set(packet["review"]) != {"schema", "validated"}):
+        raise bad("the packet's review record does not match its command")
     endpoint = packet["endpoint"]
     if endpoint.get("label") != ENDPOINT_LABEL or not isinstance(endpoint.get("loopback"), bool) \
             or endpoint.get("non_loopback_override") is not (not endpoint["loopback"]):
@@ -1148,11 +1131,10 @@ def validate_packet(packet: object) -> None:
             or not isinstance(proof.get("snapshot_sha256"), str) or not _SHA256_RE.match(proof["snapshot_sha256"]):
         raise bad("the packet's read-only proof is incomplete")
     model = packet["model"]
-    served = model.get("served_ids")
+    count = model.get("endpoint_listed_count")
     if not isinstance(model.get("requested"), str) or not _MODEL_RE.match(model["requested"]) \
-            or model.get("in_stream") != model["requested"] \
-            or not isinstance(served, list) or not all(isinstance(item, str) for item in served) \
-            or model["requested"] not in served:
+            or model.get("in_stream") != model["requested"] or model.get("listed_by_endpoint") is not True \
+            or not isinstance(count, int) or isinstance(count, bool) or count < 1:
         raise bad("the packet's model record is inconsistent")
     try:
         session = uuid.UUID(packet["session_id"])
@@ -1177,13 +1159,9 @@ def validate_packet(packet: object) -> None:
             or not isinstance(source.get("dirty"), bool) or not isinstance(omitted, list) \
             or not all(isinstance(item, str) for item in omitted):
         raise bad("the packet's source record is incomplete")
-    usage = packet["usage"]
-    if set(usage) != {"inputTokens", "outputTokens", "contextWindow", "maxOutputTokens"} \
-            or not all(value is None or (isinstance(value, int) and not isinstance(value, bool))
-                       for value in usage.values()):
+    if not all(value is None or (isinstance(value, int) and not isinstance(value, bool))
+               for value in packet["usage"].values()):
         raise bad("the packet's usage record is not the one the runner writes")
-    if packet["command"] == "ask" and ("review" in packet or "base" in source or "patch_sha256" in source):
-        raise bad("an ask packet carries review evidence")
     if not packet["answer"].strip():
         raise bad("the packet has no answer")
     if packet["command"] == "code-review":

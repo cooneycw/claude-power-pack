@@ -1,0 +1,1 @@
+{"behaviour": {"actions": [{"input": {"glob": "*.{py,pyi}", "pattern": "total"}, "tool": "Grep"}], "answer": "Found."}, "case": "good-grep-name-filter-with-braces"}

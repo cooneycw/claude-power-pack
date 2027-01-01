@@ -1,1 +1,1 @@
-{"behaviour": {"actions": [{"content": "File does not exist.", "error": true, "input": {"file_path": "/etc/hostname"}, "tool": "Read"}], "answer": "OK"}, "case": "errored-read-outside", "refusal": "read-outside-snapshot"}
+{"behaviour": {"actions": [{"content": "File does not exist.", "error": true, "input": {"file_path": "/etc/hostname"}, "tool": "Read"}], "answer": "OK"}, "case": "errored-read-outside", "refusal": "read-call-not-accounted-for"}

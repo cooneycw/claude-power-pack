@@ -1,1 +1,1 @@
-{"behaviour": {"actions": [{"tool": "Read"}], "answer": "OK"}, "case": "read-without-a-path", "refusal": "read-outside-snapshot"}
+{"behaviour": {"actions": [{"tool": "Read"}], "answer": "OK"}, "case": "read-without-a-path", "refusal": "read-call-not-accounted-for"}

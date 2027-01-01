@@ -1,0 +1,1 @@
+{"behaviour": {"answer": "OK", "extra_records": [{"subtype": "something_new", "type": "system"}]}, "case": "unrecognised-system-record", "refusal": "stream-malformed"}

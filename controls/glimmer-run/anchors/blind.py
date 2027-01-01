@@ -34,7 +34,7 @@ def blind_endpoint(parent_env, *, allow_non_loopback, timeout=5.0, deadline=None
 
 glimmer.parse_stream = blind_stream
 glimmer.resolve_endpoint = blind_endpoint
-glimmer.preflight = lambda endpoint, model, timeout, deadline=None: [model]
+glimmer.preflight = lambda endpoint, model, timeout, deadline=None: 1
 glimmer.check_version = lambda claude, env, cwd: "blind"
 glimmer.source_fingerprint = lambda root: {
     "head": subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], check=True, text=True,

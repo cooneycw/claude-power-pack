@@ -3,12 +3,21 @@
 Read-only second opinions from Glimmer, the model the owner hosts, for
 `/glimmer:ask` and `/glimmer:code_review` (#2255, epic #2253). It starts Claude
 Code as a child against the Glimmer endpoint and returns a `glimmer-run/1`
-packet only when every check below holds. What that establishes is limited,
-and the limits are part of the contract: the checkout and the snapshot have
-the same fingerprints after the run as before, the child called no tool
-outside Read, Grep and Glob, and every reply in the stream names the model
-that was asked for. It does not establish that nothing was written anywhere
-else, and the model's identity is the endpoint's own word for it.
+packet only when every check below holds.
+
+**What a packet establishes, and what it does not.** The claims are kept to
+what a Python wrapper around an unsandboxed command-line tool can decide:
+
+- The child was offered exactly Read, Grep and Glob, and the run contains no
+  call to any other tool.
+- The fingerprints of the checkout and of the read-only snapshot were the same
+  after the run as before.
+- Every reply in the stream names the model that was asked for, and the answer
+  is the model's last reply.
+
+It does not establish that nothing was written anywhere else, that the child
+read only the snapshot, or that the model is what the endpoint says it is. The
+packet carries the same statement.
 
 ```
 glimmer-run.py ask         --output PACKET [--root DIR] [--effort LEVEL] < question
@@ -65,19 +74,15 @@ from the checkout.
   `NON-LOOPBACK endpoint by explicit override, unattested`, never "local".
   The flag given with a loopback endpoint changes nothing and is not
   recorded: the field says where the prompt went, not which flags were typed.
-- The address never appears in a message or a packet. The packet's label is
-  `GLIMMER_BASE_URL (value withheld)`. "The address" is the host WITH its
-  port, compared as values and not as strings: every `host:port` in a text is
-  read, the host compared as an IP address if it is one and as a name
-  otherwise, the port as a number. So `[0:0:0:0:0:0:0:1]:08000` is
-  `[::1]:8000`, and `127.0.0.1:8080` is not `127.0.0.1:80`. A bare host name
-  without its port is not withheld: it can be an ordinary word (a service
-  called `model`), and text containing it says nothing about where the
-  endpoint is.
-- Text the server or the model supplies is never edited to remove the
-  address. If the child's output names it anywhere, the run is refused whole
-  (`endpoint-echo`) and nothing from that output is relayed, not an answer and
-  not a server's error message. A model list that names it is refused too.
+- The runner's own output never contains the address: not its refusal
+  messages, and no packet field that the runner fills in. The packet's label
+  is `GLIMMER_BASE_URL (value withheld)`, and what the endpoint lists at
+  `/v1/models` is counted, not repeated.
+- **A relayed answer may name the endpoint.** The answer is the model's text
+  and is passed on as it is; the runner does not scan it, and does not scan a
+  server's error message quoted in a refusal. An earlier version tried to, and
+  failed review three times in three different ways: a loopback address with
+  a port is not a secret worth a guarantee that keeps leaking.
 - `GLIMMER_MODEL` names the model; the default is `glimmer`.
 
 ## Preflight
@@ -168,18 +173,35 @@ requested session and model, ending in exactly one `result`.
   and stated: an honest run in which the model merely asks for a removed tool
   is refused too. Nothing is claimed about such a run; ask again. How often it
   happens is measured in the runner's live evidence.
-- **Every Read, Grep and Glob call must plainly address the snapshot**, or the
-  run refuses (`read-outside-snapshot`). This is an allowlist of shapes, not a
-  detector of bad ones, and it applies whether or not the call returned an
-  error: Read needs a `file_path` inside the snapshot; Grep may name a `path`
-  inside it (its pattern is a regular expression, not a path); Glob needs a
-  `pattern` that is relative, or absolute under the snapshot, and may name a
-  `path` inside it. No `..` anywhere. Relative paths are read against the
-  snapshot, so the child must also report the snapshot as its working
-  directory. This is a check after the fact, not
-  prevention: whatever such a call returned has already gone to the endpoint,
-  and the refusal stops the answer being relayed and says so. Whether Claude
-  Code itself prevents such a read under this argv was not measured.
+- **Read calls are checked, as a best-effort refusal and not as confinement.**
+  The child reads with the caller's own file permissions, exactly as the
+  `/copilot:*` child does; nothing here is a credential-read sandbox. What the
+  runner does is refuse a run (`read-call-not-accounted-for`) whose Read, Grep
+  or Glob call it cannot account for from the stream's text. The rule is
+  lexical, total and deliberately blunt, and nothing is resolved (the snapshot
+  is gone by the time the stream is read):
+  - arguments that are not an object refuse (`stream-malformed`);
+  - a key the tool is not known to take refuses. The known keys are Read:
+    `file_path`, `offset`, `limit`, `pages`; Grep: `pattern`, `path`, `glob`,
+    `output_mode`, `-A`, `-B`, `-C`, `-n`, `-i`, `context`, `type`,
+    `head_limit`, `offset`, `multiline`; Glob: `pattern`, `path`;
+  - a path-like argument (Read's `file_path`, Grep's `path` and `glob`,
+    Glob's `path` and `pattern`) refuses if it is empty, contains `~`, a `..`
+    component or a brace, or is absolute and not the snapshot or under it;
+  - one exception: Grep's `glob` filter may use braces when it has no slash
+    (`*.{ts,tsx}`), because a filter with no slash can only select names;
+  - Grep's `pattern` is a regular expression and is not checked as a path;
+  - the child must report the snapshot as its working directory.
+  The check applies whether or not the call returned an error. It will refuse
+  some honest runs; how often is in the runner's live evidence. Whatever such
+  a call returned has already gone to the endpoint: the refusal stops the
+  answer being relayed and says that nothing is claimed.
+- **Nothing is skipped.** A system record of a kind not seen in a qualified
+  run, a block in a user record that is neither a tool result nor text, a
+  reply whose text is not a string, a usage record that is not an object: each
+  refuses (`stream-malformed`). A child that reports Anthropic as its server,
+  an API key, or a permission mode other than the default refuses
+  (`harness-state-unexpected`).
 - A permission denial recorded in the result refuses the run
   (`tool-not-offered`) even when no such tool call shows in the stream: under
   this argv there is nothing to ask permission for.
@@ -240,22 +262,23 @@ a 2,291-line change took 993.
 `glimmer-run/1`, a new file at mode 0600 outside the checkout:
 
 - `answer`, `command`, `session_id`, `effort`, `claude_code_version`
-- `model`: the requested id, the ids the endpoint listed, and the id in the
-  stream
+- `model`: the requested id, that the endpoint listed it, how many ids the
+  endpoint listed, and the id in the stream
 - `endpoint`: the withheld label, `loopback`, `non_loopback_override`
 - `network`: `local endpoint, unattested`, or the override label above
 - `provenance`: the served id is self-reported by an endpoint the operator
   controls, and a loopback address can be the local end of a forward to any
   machine. Nothing is attested.
 - `tools` (read tools only) and `model_replies`
-- `read_only_proof`: the statement above, the tools offered and removed, the
-  snapshot digest, `sandbox: false`
+- `read_only_proof`: the statement of what was shown and what the fingerprint
+  leaves out, the tools offered and removed, the snapshot digest,
+  `sandbox: false`
 - `source`: HEAD, `dirty`, `omitted`; for a review also the base and the
   patch digest
 
 `validate` is a reader of the packet in its own right. It re-checks the
-shape, that it has no field the runner does not write, that the nested
-records agree with each other (the network label with the endpoint record,
+shape, that neither it nor any record inside it has a field the runner does
+not write, that the nested records agree with each other (the network label with the endpoint record,
 every recorded tool being one of the three, the digests' format, the model id's plain-identifier shape, a version-4 session id, a
 version at or above the qualified floor written the way the runner writes it,
 an effort the runner can write, a full commit id, the usage fields, and that
@@ -266,14 +289,14 @@ trusted. It prints one line. It cannot re-check that the run happened.
 ## Refusals
 
 `endpoint-unset`, `endpoint-invalid`, `endpoint-unresolved`,
-`endpoint-not-loopback`, `endpoint-echo`,
-`unreachable`, `not-ready`, `model-not-served`, `model-invalid`,
-`effort-invalid`, `timeout-invalid`, `claude-absent`, `claude-too-old`,
-`version-mismatch`, `dirty-tree`, `timeout`, `output-too-large`,
-`child-exited-early`, `credential-echo`, `stream-malformed`,
-`stream-incomplete`, `api-error`, `context-thrashing`, `run-failed`,
-`session-mismatch`, `model-mismatch`, `no-model-reply`, `tools-not-read-only`,
-`subagent`, `unpaired-tool`, `tool-not-offered`, `read-outside-snapshot`,
+`endpoint-not-loopback`, `unreachable`, `not-ready`, `model-not-served`,
+`model-invalid`, `effort-invalid`, `timeout-invalid`, `claude-absent`,
+`claude-too-old`, `version-mismatch`, `dirty-tree`, `timeout`,
+`output-too-large`, `child-exited-early`, `credential-echo`,
+`stream-malformed`, `stream-incomplete`, `api-error`, `context-thrashing`,
+`run-failed`, `session-mismatch`, `model-mismatch`, `no-model-reply`,
+`harness-state-unexpected`, `tools-not-read-only`, `subagent`,
+`unpaired-tool`, `tool-not-offered`, `read-call-not-accounted-for`,
 `no-answer`, `answer-not-from-model`, `snapshot-changed`, `source-changed`,
 `review-malformed`, `review-missing-field`, `review-missing-red-cases`,
 `packet-invalid`, and `unavailable` for a shape the script did not expect
@@ -283,9 +306,9 @@ An unknown command or flag is a usage error, exit 2.
 ## Negative control
 
 `controls/glimmer-run` drives the real script against a fake Claude Code child
-and a loopback stub for `/v1/models`: 5 cases that must be answered and 34
+and a loopback stub for `/v1/models`: 6 cases that must be answered and 40
 that must be refused by name. Its blind anchor is the same script with every
-guard replaced by a no-op; it answers all 34, which is what shows the control
+guard replaced by a no-op; it answers all 40, which is what shows the control
 can fail. The control does not exercise a real Claude Code binary or a real
 endpoint.
 
@@ -293,7 +316,12 @@ endpoint.
 
 - Loopback is not proof of a local model, and the served id is not attested.
 - The fingerprints cannot see a write outside the checkout and the snapshot.
-- A read outside the snapshot is refused after it happened, not prevented.
+- The child's reads are not confined. The read-call check is a best-effort
+  refusal made afterwards from the stream's text.
+- The checkout fingerprint does not cover gitignored files, or the
+  repository's shared refs (other than this branch and `refs/replace`),
+  packed-refs, reflogs or object store.
+- A relayed answer or server message may name the endpoint.
 - An honest run in which the model asks for a tool outside the three is
   refused; the user has to ask again.
 - `not-ready` and `model-not-served` were tested against a stub only.
