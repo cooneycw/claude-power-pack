@@ -2332,11 +2332,11 @@
         420
       ],
       "candidate": [
-        "a098a629f7e2a34320b186d4806ee2d90f421dda5c46870fb4c294947761991c",
+        "067bc32c11f1fb738f8024838ffd7b42b9d7611fa694d8c6964b787c4ebc8c99",
         420
       ],
-      "source_commit": "4346ab47a7e102b08783c4887c8ccb34d7da5561",
-      "reason": "Approved #2252 F1-F3 full-store monthly rollover marker and complete resolver help; output and checksum rows derive from the same Make build."
+      "source_commit": "09a99081c222aace36a25f261ab0d97481dc43e9",
+      "reason": "issue #2255: glimmer added to UNPACKAGED_FAMILIES in scripts/codex-skill-sync.py"
     },
     "flow-auto/scripts/codex-child-env.sh": {
       "baseline": null,
@@ -2365,11 +2365,11 @@
         493
       ],
       "candidate": [
-        "197fb87d9fcaaabc05a86fecdb7a6ce78147f674cba4b53207fcee0f7c1f9fba",
+        "7b6ad21d0b8db6fb6604f9ffb89459506291d6eea4b7f0486aaeb77dc56b7a8e",
         493
       ],
-      "source_commit": "8723f9f0383d2fd230b87d3e4ebc56c8958ad332",
-      "reason": "issue #2213: umask 0002 mode normalization in scripts/codex-skill-sync.py and lib/host_update/host.py"
+      "source_commit": "09a99081c222aace36a25f261ab0d97481dc43e9",
+      "reason": "issue #2255: glimmer added to UNPACKAGED_FAMILIES in scripts/codex-skill-sync.py"
     },
     "flow-auto/scripts/counter-model-codex-projection.json": {
       "baseline": null,
@@ -3220,11 +3220,11 @@
         420
       ],
       "candidate": [
-        "3b5a5d5027cd0b56cfbe2db55d26b0e11cb01ab92a48c289f134fd8d97c801a3",
+        "f0d71fc3e3308a348eb0b153f836890469dd8ea3b81673029102158d86de334a",
         420
       ],
-      "source_commit": "4346ab47a7e102b08783c4887c8ccb34d7da5561",
-      "reason": "Approved #2252 F1-F3 full-store monthly rollover marker and complete resolver help; output and checksum rows derive from the same Make build."
+      "source_commit": "09a99081c222aace36a25f261ab0d97481dc43e9",
+      "reason": "issue #2255: glimmer added to UNPACKAGED_FAMILIES in scripts/codex-skill-sync.py"
     },
     "flow-finish/scripts/codex-skill-sync.py": {
       "baseline": [
@@ -3232,11 +3232,11 @@
         493
       ],
       "candidate": [
-        "197fb87d9fcaaabc05a86fecdb7a6ce78147f674cba4b53207fcee0f7c1f9fba",
+        "7b6ad21d0b8db6fb6604f9ffb89459506291d6eea4b7f0486aaeb77dc56b7a8e",
         493
       ],
-      "source_commit": "8723f9f0383d2fd230b87d3e4ebc56c8958ad332",
-      "reason": "issue #2213: umask 0002 mode normalization in scripts/codex-skill-sync.py and lib/host_update/host.py"
+      "source_commit": "09a99081c222aace36a25f261ab0d97481dc43e9",
+      "reason": "issue #2255: glimmer added to UNPACKAGED_FAMILIES in scripts/codex-skill-sync.py"
     },
     "flow-finish/scripts/counter-model-codex-projection.json": {
       "baseline": null,

@@ -1,0 +1,1 @@
+{"behaviour": {"actions": [{"input": {"file_path": "pricing.py"}, "tool": "Read"}], "answer": "The model said this.", "result_text": "Something else entirely."}, "case": "answer-not-from-model", "refusal": "answer-not-from-model"}

@@ -1,0 +1,115 @@
+{
+  "branch": "issue-2255-glimmer-add-read-only-glimmer-ask-and-glimmer-code",
+  "counts": {
+    "accepted": 81,
+    "deferred": 27,
+    "rejected": 8
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 10,
+      "edge-case": 1,
+      "plan-bookkeeping": 1,
+      "security": 0,
+      "simplification": 0,
+      "test-adequacy": 4,
+      "unstated": 0
+    },
+    "report_record": 77,
+    "scope": "selected_report"
+  },
+  "escalation": {
+    "raised_cap": 7,
+    "reference": "wave mailbox, orchestrator to worker-00, 2027-01-01: revs 19 (cap 3 to 4), 20 (4 to 5), 21 (5 to 6), 25 (6 to 7)",
+    "ruled_by": "wave orchestrator (claude-power-pack wave, authority model orchestrator-only); not the owner"
+  },
+  "extra_passes_reason": "Each of passes 1 to 6 found HIGH findings in a new read-only runner whose claims are security claims; the design was narrowed twice on the wave orchestrator's rulings and each narrowing was reviewed again. Pass 7 is the last pass by the orchestrator's ruling.",
+  "head": "ab571944887b8c35dc65c12ef12503104a174c9f",
+  "implementer": "claude/claude-fable-5-2",
+  "implementer_evidence": {
+    "kind": "session_id",
+    "models": [
+      "claude/claude-fable-5-2"
+    ],
+    "runtime": "claude",
+    "session_id": "5c30b1b4-9ca5-4fb5-ba84-c5fe4a05e6a1",
+    "sources": [
+      {
+        "bytes": 11662567,
+        "path": "-home-user-Projects/5c30b1b4-9ca5-4fb5-ba84-c5fe4a05e6a1.jsonl",
+        "sha256": "45966459eda804b8d60505d37d80ed443abed2ca462203bd73bec0f8756b8cc3"
+      }
+    ],
+    "transcript": "-home-user-Projects/5c30b1b4-9ca5-4fb5-ba84-c5fe4a05e6a1.jsonl"
+  },
+  "issue": "2255",
+  "local_credentials": "absent",
+  "network": "unverified",
+  "passes": 7,
+  "recorded_at": "2027-01-01T19:58:01Z",
+  "red_cases": {
+    "already_covered": 27,
+    "proposed": 28
+  },
+  "required_review_skip_reason": "The Codex sandbox cannot start on this host, so the review read the diff only and its network state is unverified; the reviewer could not open files outside the patch or run anything.",
+  "reviewed_artifact": {
+    "base_sha": "f9faf4698f8b8a6566a7219caee841671c24553c",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "f9faf4698f8b8a6566a7219caee841671c24553c",
+    "method": "captured-patch",
+    "patch_sha256": "014accb6fb5f995a37bd80be7268c8ac0584562c30cb3e009de03f0e6ed3bc33",
+    "report_record": 77,
+    "review_delta": false,
+    "target_head": "ab571944887b8c35dc65c12ef12503104a174c9f",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "f72ba3082becc20b48c67b94752cd5c464ae34c0e8174b769b20d6fc49ec73bd",
+        "head": "ab571944887b8c35dc65c12ef12503104a174c9f",
+        "paths": 6903,
+        "tree": "627be44253e1112d80c0d7afb4f0fb69e5814d3f"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "f72ba3082becc20b48c67b94752cd5c464ae34c0e8174b769b20d6fc49ec73bd",
+        "head": "ab571944887b8c35dc65c12ef12503104a174c9f",
+        "paths": 6903,
+        "tree": "627be44253e1112d80c0d7afb4f0fb69e5814d3f"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "79aa848f56ce15ba23a03d870de08a3515ce0e045b37788b512722a7c65dded6",
+        "network": "unverified",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "diff-only"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.flNlIR",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2027/01/01/rollout-2027-01-01T14-50-14-01a2d2cd-83e1-7692-9015-d3cb9db88188.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 24744,
+        "path": "codex-review-stream.flNlIR",
+        "sha256": "79aa848f56ce15ba23a03d870de08a3515ce0e045b37788b512722a7c65dded6"
+      },
+      {
+        "bytes": 1076264,
+        "path": "2027/01/01/rollout-2027-01-01T14-50-14-01a2d2cd-83e1-7692-9015-d3cb9db88188.jsonl",
+        "sha256": "6a0e57e691c8c7d9c670cbedd8e41e818f2ab51ffe9789ad1dac2ca43a14cda8"
+      }
+    ],
+    "thread_id": "01a2d2cd-83e1-7692-9015-d3cb9db88188"
+  },
+  "schema": 5,
+  "scope": "diff-only",
+  "status": "ran"
+}

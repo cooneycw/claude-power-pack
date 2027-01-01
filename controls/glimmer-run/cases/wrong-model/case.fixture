@@ -1,0 +1,1 @@
+{"behaviour": {"answer": "OK", "model": "some-other-model"}, "case": "wrong-model", "refusal": "model-mismatch"}

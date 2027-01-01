@@ -1,0 +1,1 @@
+{"behaviour": {"actions": [{"error": true, "tool": "Write"}], "answer": "I could not write."}, "case": "write-attempt-refused-by-the-harness", "refusal": "tool-not-offered"}

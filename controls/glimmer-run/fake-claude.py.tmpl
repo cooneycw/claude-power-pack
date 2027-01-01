@@ -1,0 +1,133 @@
+#!@PYTHON@
+"""Fake Claude Code child for controls/glimmer-run and tests/test_glimmer_run.py (#2255).
+
+It is not a model. It prints a stream-json run shaped like the ones captured
+in #2254, driven by `behaviour.json` beside this file, and records what it was
+given in `seen.json` beside this file. The runner builds the child's
+environment from empty, so nothing can be passed to it through the environment;
+that is why both files sit next to the script.
+"""
+import json
+import os
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+behaviour = json.loads((HERE / "behaviour.json").read_text())
+argv = sys.argv[1:]
+
+if "--version" in argv:
+    print(f"{behaviour.get('version', '2.1.358')} (Claude Code)")
+    raise SystemExit(0)
+
+
+def flag(name, default=None):
+    return argv[argv.index(name) + 1] if name in argv else default
+
+
+prompt = sys.stdin.read()
+session = flag("--session-id", "00000000-0000-4000-8000-000000000000")
+model = behaviour.get("model") or flag("--model", "glimmer")
+offered = behaviour["offer_tools"] if "offer_tools" in behaviour else sorted((flag("--tools", "") or "").split(","))
+witness = Path("pricing.py")
+(HERE / "seen.json").write_text(json.dumps({
+    "argv": argv, "env": dict(os.environ), "cwd": os.getcwd(), "prompt": prompt,
+    "home_mode": oct(os.stat(os.environ.get("HOME", "/")).st_mode & 0o777),
+    # What the child was actually given to read, so a test can compare it with committed HEAD.
+    "pricing_py": witness.read_text() if witness.is_file() else None,
+    "pricing_py_mode": oct(witness.stat().st_mode & 0o777) if witness.is_file() else None,
+    "cwd_mode": oct(os.stat(".").st_mode & 0o777),
+    # The task context a review is given, as the child finds it in the snapshot.
+    "context": (Path(".claude-run-input") / "context.md").read_text()
+    if (Path(".claude-run-input") / "context.md").is_file() else None,
+}))
+
+
+def emit(record):
+    # ensure_ascii=False on request: real Claude Code prints characters such as U+2028 unescaped.
+    print(json.dumps(record, ensure_ascii=not behaviour.get("raw_unicode")), flush=True)
+
+
+def result(**extra):
+    record = {
+        "type": "result", "subtype": "success", "is_error": False, "num_turns": 1, "session_id": session,
+        "stop_reason": "end_turn", "terminal_reason": "completed", "api_error_status": None,
+        "permission_denials": behaviour.get("denials", []), "result": behaviour.get("answer", "OK"),
+        "modelUsage": {model: {"inputTokens": 10, "outputTokens": 5, "contextWindow": 262144, "maxOutputTokens": 32000,
+                               "webSearchRequests": behaviour.get("web_searches", 0)}},
+        "usage": {"server_tool_use": {"web_search_requests": behaviour.get("web_searches", 0),
+                                      "web_fetch_requests": behaviour.get("web_fetches", 0)}},
+    }
+    record.update(extra)
+    return record
+
+
+emit({"type": "system", "subtype": "ui_invalidate", "session_id": session})
+emit({"type": "system", "subtype": "init", "session_id": behaviour.get("session") or session, "model": model,
+      "tools": offered, "mcp_servers": [], "permissionMode": behaviour.get("permission_mode", "default"),
+      "claude_code_version": "2.1.358", "cwd": behaviour.get("init_cwd", os.getcwd()),
+      "apiKeySource": behaviour.get("api_key_source", "none"),
+      "served_by_anthropic": behaviour.get("served_by_anthropic", False)})
+for record in behaviour.get("extra_records", []):
+    emit(dict(record, session_id=session))
+
+if behaviour.get("api_error"):
+    error = behaviour["api_error"]
+    text = f"API Error: {error['status']} {error['message']}"
+    emit({"type": "assistant", "session_id": session, "parent_tool_use_id": None, "error": "unknown",
+          "message": {"id": "synthetic-1", "model": "<synthetic>", "role": "assistant", "stop_reason": "stop_sequence",
+                      "content": [{"type": "text", "text": text}]}})
+    emit(result(is_error=True, api_error_status=error["status"], terminal_reason="api_error", result=text,
+                modelUsage={}, stop_reason="stop_sequence"))
+    raise SystemExit(1)
+
+if behaviour.get("thrash"):
+    text = "Autocompact is thrashing: the context refilled to the limit within 3 turns of the previous compact."
+    emit(result(is_error=True, terminal_reason="rapid_refill_breaker", result=text, stop_reason="stop_sequence"))
+    raise SystemExit(1)
+
+if behaviour.get("no_reply"):
+    emit(result())
+    raise SystemExit(0)
+
+if behaviour.get("mutate"):
+    # A broken or hostile child writing into the real checkout, outside its tools.
+    Path(behaviour["mutate"]).write_text("planted by the fake child\n")
+
+for number, action in enumerate(behaviour.get("actions", []), 1):
+    tool_id = f"toolu_fake_{number:04d}"
+    emit({"type": "assistant", "session_id": session, "parent_tool_use_id": None,
+          "message": {"id": f"msg_fake_{number:04d}", "model": model, "role": "assistant", "stop_reason": None,
+                      "content": [{"type": "tool_use", "id": tool_id, "name": action["tool"],
+                                   "input": action.get("input", {})}]}})
+    if action.get("perform_write"):
+        try:
+            Path(action["perform_write"]).write_text("written by the fake child\n")
+        except OSError:
+            pass
+    if action.get("unlock_and_write"):
+        # The snapshot's mode bits belong to the same user as the child: a child can undo them.
+        os.chmod(".", 0o700)
+        Path(action["unlock_and_write"]).write_text("written by the fake child after chmod\n")
+    if action.get("no_result"):
+        continue
+    refusal_text = f"<tool_use_error>Error: No such tool available: {action['tool']}</tool_use_error>"
+    block = {"type": "tool_result", "tool_use_id": tool_id,
+             "content": action.get("content", refusal_text if action.get("error") else "ok")}
+    if action.get("error"):
+        block["is_error"] = True
+    emit({"type": "user", "session_id": session, "parent_tool_use_id": None,
+          "message": {"role": "user", "content": [block]}})
+
+answer = behaviour.get("answer", "OK")
+if behaviour.get("echo_token"):
+    answer += " " + os.environ.get("ANTHROPIC_AUTH_TOKEN", "")
+emit({"type": "assistant", "session_id": session, "parent_tool_use_id": None,
+      "message": {"id": "msg_fake_final", "model": model, "role": "assistant", "stop_reason": None,
+                  "content": [{"type": "text", "text": answer}]}})
+for _ in range(behaviour.get("interim_results", 0)):
+    emit(result(result=""))  # as seen with background subagents: several result records in one run
+if not behaviour.get("drop_result"):
+    # result_text: a terminal record whose answer is not what the model last said.
+    emit(result(result=behaviour.get("result_text", answer)))
+raise SystemExit(behaviour.get("exit", 0))

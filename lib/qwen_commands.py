@@ -139,6 +139,7 @@ FAMILY_UNAVAILABLE.update({
     "claude": "Cross-model Claude orchestration; evaluated in #2078 Slice 3.",
     "codex": "Cross-model Codex orchestration; evaluated in #2078 Slice 3.",
     "copilot": "Cross-model Copilot orchestration; evaluated in #2078 Slice 3.",
+    "glimmer": "Claude-supervised self-hosted model lane (#2255); not a Qwen workflow.",
     "gemma": "Claude-supervised local-model lane; not a Qwen workflow.",
 })
 

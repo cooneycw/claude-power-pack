@@ -1,0 +1,1 @@
+{"behaviour": {"answer": "## Findings\n\n### [HIGH] total multiplies instead of adding\n- Kind: correctness\n- File: pricing.py:2\n- Issue: the change replaces addition with multiplication, so total(2, 3) is 6.\n- Suggestion: restore `a + b`.\n\n"}, "case": "review-no-red-cases", "command": "code-review", "refusal": "review-missing-red-cases"}

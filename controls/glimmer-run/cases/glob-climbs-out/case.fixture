@@ -1,0 +1,1 @@
+{"behaviour": {"actions": [{"input": {"pattern": "../home/*"}, "tool": "Glob"}], "answer": "OK"}, "case": "glob-climbs-out", "refusal": "read-call-not-accounted-for"}
