@@ -67,11 +67,20 @@ class _Models(BaseHTTPRequestHandler):
             self.server.release.wait(10)  # type: ignore[attr-defined]
             return
         self.server.requests.append(self.path)  # type: ignore[attr-defined]
-        if mode in ("short-200", "short-200-padded-header"):
-            data = json.dumps({"object": "list", "data": [{"id": "glimmer"}]}).encode()
+        if mode in ("short-200", "short-200-padded-header", "combined-cl", "invalid-utf8"):
+            data = (
+                b'{"object":"list","data":[{"id":"glimmer"}]}\xff'
+                if mode == "invalid-utf8"
+                else json.dumps({"object": "list", "data": [{"id": "glimmer"}]}).encode()
+            )
             self.send_response(200)
-            # Declares more than it sends; the second form adds the trailing space HTTP allows.
-            self.send_header("content-length", str(len(data) + 50) + (" " if mode.endswith("header") else ""))
+            if mode == "combined-cl":
+                self.send_header("content-length", f"{len(data)}, {len(data)}")
+            elif mode == "invalid-utf8":
+                self.send_header("content-length", str(len(data)))
+            else:
+                # Declares more than it sends; the second form adds the trailing space HTTP allows.
+                self.send_header("content-length", str(len(data) + 50) + (" " if mode.endswith("header") else ""))
             self.end_headers()
             self.wfile.write(data)
             return
@@ -218,7 +227,9 @@ def _names_imported_from_claude_run(source: str) -> set[str]:
             # `from lib import claude_run [as x]`, `from . import claude_run`: every attribute
             # of the module would be reachable without being listed.
             names.add("<the whole module>")
-        elif isinstance(node, ast.Import) and any(alias.name == "lib.claude_run" for alias in node.names):
+        elif isinstance(node, ast.Import) and any(alias.name in ("lib.claude_run", "lib") for alias in node.names):
+            names.add("<the whole module>")
+        elif isinstance(node, ast.Attribute) and node.attr == "claude_run":
             names.add("<the whole module>")
     return names
 
@@ -597,8 +608,12 @@ def test_planted_parent_environment_names_do_not_reach_the_child(repo, fake, end
     assert Path(seen["cwd"]).resolve() != repo.resolve()
     argv = seen["argv"]
     assert argv[argv.index("--tools") + 1] == "Glob,Grep,Read"
-    denied = argv[argv.index("--disallowedTools") + 1:]
-    assert {"Edit", "MultiEdit", "Write", "NotebookEdit", "Bash", "WebFetch", "WebSearch", "Task"} <= set(denied)
+    allowed_idx = argv.index("--allowedTools")
+    denied_idx = argv.index("--disallowedTools")
+    assert argv[allowed_idx + 1:denied_idx] == ["Glob", "Grep", "Read"]
+    denied = argv[denied_idx + 1:]
+    expected_denied = {"Edit", "MultiEdit", "Write", "NotebookEdit", "Bash", "WebFetch", "WebSearch", "Task", "Agent"}
+    assert expected_denied <= set(denied)
 
 
 def test_effort_reaches_the_child_only_when_asked_for(repo, fake, endpoint):
@@ -1286,3 +1301,382 @@ def test_the_script_has_no_environment_override_for_the_loopback_check(repo, fak
     proc = cli(["ask", "--root", str(repo), "--output", str(tmp_path / "o.json")], cwd=tmp_path, env=env)
     assert proc.returncode == 3 and proc.stdout.startswith("GLIMMER_RUN: refused (endpoint-not-loopback: ")
     assert "192.0.2.1" not in proc.stdout + proc.stderr
+
+
+# --- #2255 carry-over hardenings -------------------------------------------------------------------
+
+def test_carryover_preflight_combined_content_length_and_invalid_utf8_refuse_not_ready(endpoint):
+    for mode in ("combined-cl", "invalid-utf8"):
+        with refused("not-ready"):
+            glimmer_run.preflight(_endpoint(endpoint(mode)), "glimmer", 3.0)
+
+
+def test_carryover_non_loopback_http_hostname_is_pinned_to_its_resolved_address(monkeypatch):
+    monkeypatch.setattr(glimmer_run, "run_probe", lambda req, dl: {"pinned": None, "addresses": ["192.0.2.44"]})
+    ep = glimmer_run.resolve_endpoint({"GLIMMER_BASE_URL": "http://remote.example:8000"}, allow_non_loopback=True)
+    assert ep.loopback is False and ep.host == "192.0.2.44" and ep.base_url == "http://192.0.2.44:8000"
+
+
+def test_carryover_four_backtick_fences_and_fenced_red_cases_behave_per_commonmark(repo, fake, endpoint):
+    # A 4-backtick fence containing a 3-backtick line must not close early and supply a missing field.
+    sneaky = (
+        REVIEW_OK.replace("- File: pricing.py:2\n", "")
+        + "\n````markdown\n```\n- File: pricing.py:2\n```\n````\n"
+    )
+    with refused("review-missing-field"):
+        run(repo, parent_env(fake(answer=sneaky), endpoint("ok")), "code-review")
+    # A ## Red cases section whose concrete input is a non-empty fenced block is accepted...
+    fenced_red = REVIEW_OK.replace("None - no instrument changed.", "```json\n{\"bad\": 1}\n```")
+    assert run(repo, parent_env(fake(answer=fenced_red), endpoint("ok")), "code-review")["review"]["validated"] is True
+    # ...while an empty fenced block in ## Red cases still refuses.
+    empty_fenced_red = REVIEW_OK.replace("None - no instrument changed.", "```\n   \n```")
+    with refused("review-missing-red-cases"):
+        run(repo, parent_env(fake(answer=empty_fenced_red), endpoint("ok")), "code-review")
+
+
+@pytest.mark.parametrize("location", ["`dir/a:b.py:12`", "`dir/trailing :12-14`"])
+def test_carryover_quoted_file_paths_may_contain_colons_or_trailing_spaces(repo, fake, endpoint, location):
+    assert run(repo, parent_env(fake(answer=REVIEW_OK.replace("pricing.py:2", location)), endpoint("ok")),
+               "code-review")["review"]["validated"] is True
+
+
+def test_carryover_assistant_server_tool_count_and_compaction_reset_and_malformed_types(repo, fake, endpoint):
+    # Assistant-level server-tool count refuses.
+    rec_srv = {
+        "type": "assistant", "parent_tool_use_id": None, "session_id": "s",
+        "message": {"role": "assistant", "model": "glimmer",
+                    "usage": {"server_tool_use": {"web_search_requests": 1}},
+                    "content": [{"type": "text", "text": "searching"}]},
+    }
+    with refused("tool-not-offered"):
+        _parse(_records(rec_srv, _said("done")))
+    # A user text record (compaction summary) after an assistant remark resets last_text.
+    compaction = {"type": "user", "parent_tool_use_id": None, "session_id": "s",
+                  "message": {"role": "user", "content": [{"type": "text", "text": "compacted summary"}]}}
+    with refused("answer-not-from-model"):
+        _parse(_records(_said("earlier"), compaction, answer="earlier"))
+    # List subtype on system record raises stream-malformed (never TypeError/unavailable).
+    bad_sys = {"type": "system", "subtype": ["init"], "session_id": "s"}
+    with refused("stream-malformed"):
+        _parse([bad_sys, *_records(_said("done"))])
+    # Packet with 1 tool call and 1 model reply, or review: None on code-review, refuses packet-invalid.
+    pkt = run(repo, parent_env(fake(actions=[READ], answer="OK"), endpoint("ok")))
+    one_reply = json.loads(json.dumps(pkt))
+    one_reply["model_replies"] = 1
+    with refused("packet-invalid"):
+        glimmer_run.validate_packet(one_reply)
+    rev_pkt = run(repo, parent_env(fake(answer=REVIEW_OK), endpoint("ok")), "code-review")
+    null_rev = json.loads(json.dumps(rev_pkt))
+    null_rev["review"] = None
+    with refused("packet-invalid"):
+        glimmer_run.validate_packet(null_rev)
+    assert "<the whole module>" in _names_imported_from_claude_run("import lib\nlib.claude_run.check_login()\n")
+
+
+# --- status (glimmer-run-status/1, #2256) ----------------------------------------------------------
+
+def test_status_ready_in_json_and_human_text_without_echoing_url(fake, endpoint, tmp_path):
+    url = endpoint("echo")  # server model list even echoes its own URL; status must never repeat it
+    env = _cli_env(fake(answer="OK"), url)
+    for extra_flags, is_json in ((["--json"], True), ([], False)):
+        proc = cli(["status", *extra_flags], cwd=tmp_path, env=env, stdin="")
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert proc.stderr.rstrip().endswith("GLIMMER_RUN_EXIT=0")
+        combined = proc.stdout + proc.stderr
+        assert url not in combined and url.split("//", 1)[1] not in combined
+        for planted_val in PLANTED.values():
+            assert planted_val not in combined
+        if is_json:
+            payload = json.loads(proc.stdout)
+            glimmer_run.validate_status_payload(payload)
+            assert payload["schema"] == "glimmer-run-status/1"
+            assert payload["ready"] is True and payload["status"] == "ready" and payload["reasons"] == []
+            assert payload["model"] == {"requested": "glimmer", "state": "present", "endpoint_listed_count": 2}
+            assert payload["endpoint"]["state"] == "reachable" and payload["cli"]["state"] == "ready"
+        else:
+            assert "GLIMMER_STATUS: ready" in proc.stdout
+
+
+def test_status_covers_every_closed_reason_and_distinguishes_unknown_from_missing(fake, endpoint, tmp_path):
+    closed_probe = ThreadingHTTPServer(("127.0.0.1", 0), _Models)
+    down_url = f"http://127.0.0.1:{closed_probe.server_address[1]}"
+    closed_probe.server_close()
+
+    empty_bin = tmp_path / "empty-bin"
+    empty_bin.mkdir()
+    assert shutil.which("claude", path=str(empty_bin)) is None
+
+    ok_url = endpoint("ok")
+    loading_url = endpoint("503")
+    other_url = endpoint("other")
+    ok_fake = fake(answer="OK")
+    old_fake = tmp_path / "old-bin"
+    old_fake.mkdir()
+    old_bin = old_fake / "claude"
+    old_bin.write_text(FAKE_CLAUDE.replace("@PYTHON@", sys.executable))
+    old_bin.chmod(0o755)
+    (old_fake / "behaviour.json").write_text(json.dumps({"version": "2.1.352"}))
+
+    scenarios = [
+        ("claude-absent", {"PATH": str(empty_bin), "GLIMMER_BASE_URL": ok_url}, [], "present"),
+        ("claude-too-old", _cli_env(old_fake, ok_url), [], "present"),
+        ("model-invalid", _cli_env(ok_fake, ok_url), ["--model", "bad model!"], "unknown"),
+        (
+            "endpoint-unset",
+            {k: v for k, v in _cli_env(ok_fake, ok_url).items() if k != "GLIMMER_BASE_URL"},
+            [],
+            "unknown",
+        ),
+        ("endpoint-invalid", _cli_env(ok_fake, "ftp://127.0.0.1:8000"), [], "unknown"),
+        ("endpoint-not-loopback", _cli_env(ok_fake, "http://192.0.2.1:8000"), [], "unknown"),
+        (
+            "endpoint-unresolved",
+            _cli_env(ok_fake, "http://unresolvable.invalid:8000"),
+            ["--preflight-timeout", "2"],
+            "unknown",
+        ),
+        ("unreachable", _cli_env(ok_fake, down_url), ["--preflight-timeout", "2"], "unknown"),
+        ("not-ready", _cli_env(ok_fake, loading_url), [], "unknown"),
+        ("model-not-served", _cli_env(ok_fake, other_url), [], "missing"),
+    ]
+    seen_reasons = set()
+    for expected_reason, env, flags, expected_model_state in scenarios:
+        seen_reasons.add(expected_reason)
+        for as_json in (True, False):
+            cmd = ["status", *(["--json"] if as_json else []), *flags]
+            proc = cli(cmd, cwd=tmp_path, env=env, stdin="")
+            assert proc.returncode == 3, f"{expected_reason}: {proc.stdout + proc.stderr}"
+            assert proc.stderr.rstrip().endswith("GLIMMER_RUN_EXIT=3")
+            both = proc.stdout + proc.stderr
+            for leak in ("192.0.2.1", "unresolvable.invalid", "ftp://", down_url, ok_url, loading_url, other_url):
+                assert leak not in both, f"{expected_reason} leaked {leak}"
+            if as_json:
+                payload = json.loads(proc.stdout)
+                glimmer_run.validate_status_payload(payload)
+                assert payload["ready"] is False and payload["reasons"] == [expected_reason]
+                assert payload["model"]["state"] == expected_model_state
+            else:
+                assert f"GLIMMER_STATUS: not_ready (reasons: {expected_reason})" in proc.stdout
+    assert seen_reasons == set(glimmer_run.STATUS_REASONS)
+
+
+# --- exec (glimmer-exec/1) and validate-exec (#2256) -----------------------------------------------
+
+@pytest.mark.parametrize("name, mode", [
+    ("live.multifile", "acceptEdits"),
+    ("live.subagent", "default"),
+    ("live.write-control", "acceptEdits"),
+    ("stub.exec", "default"),
+    ("stub.write-control", "acceptEdits"),
+    ("stub.exec-write-denied", "default"),
+])
+def test_captured_exec_streams_from_2254_are_accepted_and_redacted(name: str, mode: str):
+    text, session = _captured(name)
+    cwd = Path(next(json.loads(line) for line in text.splitlines() if '"subtype":"init"' in line)["cwd"])
+    parsed = glimmer_run.parse_exec_stream(
+        text, model="glimmer", session_id=session, cwd=cwd, requested_permission_mode=mode,
+    )
+    assert parsed["answer"].strip()
+    assert parsed["observed_permission_mode"] == mode
+    redacted_records = [json.loads(ln) for ln in parsed["redacted_stream"].splitlines() if ln.strip()]
+    assert redacted_records[-1]["type"] == "result"
+    # No prompt text or model answer prose appears in the redacted stream trace.
+    assert parsed["answer"] not in parsed["redacted_stream"]
+
+
+def test_exec_works_in_an_empty_non_git_directory_without_git_on_path_and_cross_rejects_validators(
+    fake, endpoint, tmp_path,
+):
+    empty_dir = tmp_path / "brand-new-empty-dir"
+    empty_dir.mkdir()
+    assert list(empty_dir.iterdir()) == []
+    assert not any((ancestor / ".git").exists() for ancestor in (empty_dir, *empty_dir.parents))
+
+    fake_dir = fake(
+        actions=[{
+            "tool": "Write",
+            "input": {"file_path": "hello.txt", "content": "SECRET-FILE-BODY-42"},
+            "perform_write": "hello.txt",
+            "content": "wrote SECRET-FILE-BODY-42",
+        }],
+        answer="Wrote hello.txt.",
+    )
+    url = endpoint("ok")
+    # Minimal PATH containing ONLY fake claude (git is absent on PATH).
+    env = dict(PLANTED)
+    env["PATH"] = str(fake_dir)
+    env["GLIMMER_BASE_URL"] = url
+    env["HOME"] = str(tmp_path / "caller-home")
+    assert shutil.which("git", path=env["PATH"]) is None
+    assert shutil.which("claude", path=env["PATH"]) == str(fake_dir / "claude")
+
+    out_dir = tmp_path / "artifacts"
+    out_dir.mkdir()
+    packet_path = out_dir / "exec-packet.json"
+    stream_path = out_dir / "exec-stream.jsonl"
+
+    proc = cli(
+        ["exec", "--cwd", str(empty_dir), "--output", str(packet_path), "--stream-output", str(stream_path)],
+        cwd=ROOT, env=env, stdin="Create hello.txt.\n",
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert proc.stdout.startswith("GLIMMER_RUN: ok (") and proc.stderr.rstrip().endswith("GLIMMER_RUN_EXIT=0")
+    assert (empty_dir / "hello.txt").is_file()
+    assert stat.S_IMODE(packet_path.stat().st_mode) == 0o600
+    assert stat.S_IMODE(stream_path.stat().st_mode) == 0o600
+
+    packet = json.loads(packet_path.read_text())
+    glimmer_run.validate_exec_packet(packet)
+    assert packet["schema"] == "glimmer-exec/1" and packet["command"] == "exec"
+    assert packet["source"] is None
+    assert packet["execution_posture"]["requested_permission_mode"] == "acceptEdits"
+    assert packet["execution_posture"]["observed_permission_mode"] == "acceptEdits"
+    assert packet["execution_posture"]["sandbox"] is False
+    assert "child Bash is NOT OS-sandboxed" in packet["network"]
+    assert "SECRET-FILE-BODY-42" not in stream_path.read_text()
+    assert url not in packet_path.read_text() + stream_path.read_text()
+
+    # Cross-rejection between read-only `validate` and `validate-exec`.
+    ro_on_exec = cli(["validate", "--input", str(packet_path)], cwd=tmp_path, env=dict(os.environ), stdin="")
+    assert ro_on_exec.returncode == 3 and ro_on_exec.stdout.startswith("GLIMMER_RUN: refused (packet-invalid: ")
+    ex_on_exec = cli(["validate-exec", "--input", str(packet_path)], cwd=tmp_path, env=dict(os.environ), stdin="")
+    assert ex_on_exec.returncode == 0 and ex_on_exec.stdout.startswith("GLIMMER_RUN: valid (exec, model glimmer)")
+
+
+def test_validate_exec_rejects_read_only_packets_and_tampered_exec_packets(repo, fake, endpoint, tmp_path):
+    url = endpoint("ok")
+    ro_path = tmp_path / "ask.json"
+    assert cli(["ask", "--root", str(repo), "--output", str(ro_path)], cwd=tmp_path,
+               env=_cli_env(fake(answer="OK"), url)).returncode == 0
+    ex_on_ro = cli(["validate-exec", "--input", str(ro_path)], cwd=tmp_path, env=dict(os.environ), stdin="")
+    assert ex_on_ro.returncode == 3 and ex_on_ro.stdout.startswith("GLIMMER_RUN: refused (packet-invalid: ")
+
+    work = tmp_path / "work"
+    work.mkdir()
+    ex_path = tmp_path / "exec.json"
+    assert cli(["exec", "--cwd", str(work), "--output", str(ex_path)], cwd=tmp_path,
+               env=_cli_env(fake(answer="Done"), url)).returncode == 0
+    base_pkt = json.loads(ex_path.read_text())
+    for mutate in (
+        lambda p: p.__setitem__("extra_key", 1),
+        lambda p: p["execution_posture"].__setitem__("sandbox", True),
+        lambda p: p["execution_posture"].__setitem__("observed_permission_mode", "bypassPermissions"),
+        lambda p: p["tools"].append({"name": "WebSearch", "error": False, "subagent": False}),
+        lambda p: p["endpoint"].__setitem__("base_url_sha256", "not-a-sha"),
+        lambda p: p.__setitem__("network", "local endpoint, unattested"),
+    ):
+        bad = json.loads(json.dumps(base_pkt))
+        mutate(bad)
+        with refused("packet-invalid"):
+            glimmer_run.validate_exec_packet(bad)
+
+
+def test_exec_binds_git_source_in_main_checkout_and_linked_worktree_under_umask_0002_and_symlink_tmpdir(
+    repo, fake, endpoint, tmp_path,
+):
+    linked = tmp_path / "linked-wt"
+    git(repo, "worktree", "add", "-q", str(linked), "-b", "exec-feature")
+    real_tmp = tmp_path / "real-tmp"
+    real_tmp.mkdir(mode=0o700)
+    link_tmp = tmp_path / "link-tmp"
+    link_tmp.symlink_to(real_tmp)
+    assert link_tmp.is_symlink() and link_tmp.resolve() == real_tmp.resolve()
+
+    tools_bin = tmp_path / "staged-tools"
+    tools_bin.mkdir()
+    (tools_bin / "git").symlink_to(shutil.which("git"))  # type: ignore[arg-type]
+    if shutil.which("make"):
+        (tools_bin / "make").symlink_to(shutil.which("make"))  # type: ignore[arg-type]
+
+    url = endpoint("ok")
+    for label, target_dir in (("main", repo), ("linked", linked)):
+        fake_dir = fake(
+            actions=[{"tool": "Write", "input": {"file_path": f"{label}.txt"}, "perform_write": f"{label}.txt"}],
+            answer=f"Updated {label}.",
+        )
+        env = dict(PLANTED)
+        env["PATH"] = f"{fake_dir}{os.pathsep}{tools_bin}"
+        assert shutil.which("claude", path=env["PATH"]) == str(fake_dir / "claude")
+        assert shutil.which("git", path=env["PATH"]) == str(tools_bin / "git")
+        env["GLIMMER_BASE_URL"] = url
+        env["TMPDIR"] = str(link_tmp)
+        env["HOME"] = str(tmp_path / "caller-home")
+        pkt_path = tmp_path / f"pkt-{label}.json"
+        stm_path = tmp_path / f"stm-{label}.jsonl"
+        old_umask = os.umask(0o002)
+        try:
+            proc = cli(
+                ["exec", "--cwd", str(target_dir), "--output", str(pkt_path), "--stream-output", str(stm_path)],
+                cwd=tmp_path, env=env, stdin=f"Write {label}.txt\n",
+            )
+        finally:
+            os.umask(old_umask)
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert stat.S_IMODE(pkt_path.stat().st_mode) == 0o600
+        assert stat.S_IMODE(stm_path.stat().st_mode) == 0o600
+        pkt = json.loads(pkt_path.read_text())
+        glimmer_run.validate_exec_packet(pkt)
+        assert pkt["source"] is not None
+        assert Path(pkt["source"]["root"]) == target_dir.resolve()
+        assert pkt["source"]["dirty_before"] is False and pkt["source"]["dirty_after"] is True
+    assert not (repo / "linked.txt").exists()
+
+
+def test_exec_kills_entire_process_group_on_timeout_via_cli(fake, endpoint, tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    beat = tmp_path / "grandchild-heartbeat.txt"
+    assert not beat.exists()
+    fake_dir = fake(spawn_stubborn_heartbeat=str(beat), sleep_seconds=5.0, answer="never")
+    pkt = tmp_path / "timeout-pkt.json"
+    stm = tmp_path / "timeout-stm.jsonl"
+    started = time.monotonic()
+    proc = cli(
+        ["exec", "--cwd", str(work), "--output", str(pkt), "--stream-output", str(stm), "--timeout", "1"],
+        cwd=tmp_path, env=_cli_env(fake_dir, endpoint("ok")), stdin="Hang.\n",
+    )
+    elapsed = time.monotonic() - started
+    assert proc.returncode == 3 and proc.stdout.startswith("GLIMMER_RUN: refused (timeout: ")
+    assert elapsed < 15.0
+    assert not pkt.exists() and not stm.exists()
+    assert beat.is_file(), "precondition: stubborn grandchild started before timeout"
+    time.sleep(0.2)
+    first = beat.read_text()
+    time.sleep(0.3)
+    assert beat.read_text() == first, "SIGTERM-ignoring grandchild survived exec timeout"
+
+
+@pytest.mark.parametrize("bad_flags", [
+    ["--timeout", "0"],
+    ["--timeout", "-5"],
+    ["--timeout", "-inf"],
+    ["--timeout", "nan"],
+    ["--timeout", "3601"],
+    ["--timeout", "--output"],
+    ["--timeout"],
+    ["--timeout", "10", "--timeout", "20"],
+    ["--preflight-timeout", "-1"],
+    ["--preflight-timeout", "61"],
+    ["--preflight-timeout", "2", "--preflight-timeout", "3"],
+])
+def test_exec_validates_timeout_flags_before_argparse_with_exit_3(fake, endpoint, tmp_path, bad_flags):
+    work = tmp_path / "work"
+    work.mkdir()
+    fake_dir = fake(answer="OK")
+    proc = cli(
+        ["exec", "--cwd", str(work), "--output", str(tmp_path / "out.json"), *bad_flags],
+        cwd=tmp_path, env=_cli_env(fake_dir, endpoint("ok")), stdin="Hi\n",
+    )
+    assert proc.returncode == 3 and proc.stdout.startswith("GLIMMER_RUN: refused (timeout-invalid: ")
+    assert not (fake_dir / "seen.json").exists()
+
+
+def test_glimmer_command_family_lists_five_of_six_verbs_until_2257_auto_lands():
+    glimmer_cmds = ROOT / ".claude" / "commands" / "glimmer"
+    present = {path.name for path in glimmer_cmds.glob("*.md")}
+    assert present == {"ask.md", "code_review.md", "exec.md", "help.md", "status.md"}
+    for doc_name in ("status.md", "exec.md", "help.md"):
+        text = (glimmer_cmds / doc_name).read_text(encoding="utf-8")
+        assert "<<" not in text
+        assert "#2259" in text
+

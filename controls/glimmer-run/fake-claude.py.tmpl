@@ -1,5 +1,5 @@
 #!@PYTHON@
-"""Fake Claude Code child for controls/glimmer-run and tests/test_glimmer_run.py (#2255).
+"""Fake Claude Code child for controls/glimmer-run and tests/test_glimmer_run.py (#2255, #2256).
 
 It is not a model. It prints a stream-json run shaped like the ones captured
 in #2254, driven by `behaviour.json` beside this file, and records what it was
@@ -9,7 +9,9 @@ that is why both files sit next to the script.
 """
 import json
 import os
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -28,7 +30,14 @@ def flag(name, default=None):
 prompt = sys.stdin.read()
 session = flag("--session-id", "00000000-0000-4000-8000-000000000000")
 model = behaviour.get("model") or flag("--model", "glimmer")
-offered = behaviour["offer_tools"] if "offer_tools" in behaviour else sorted((flag("--tools", "") or "").split(","))
+if "offer_tools" in behaviour:
+    offered = behaviour["offer_tools"]
+elif "--tools" in argv:
+    offered = sorted((flag("--tools", "") or "").split(","))
+else:
+    offered = ["Agent", "Bash", "Edit", "Glob", "Grep", "Read", "Task", "Write"]
+permission_mode = behaviour.get("permission_mode") or flag("--permission-mode", "default")
+
 witness = Path("pricing.py")
 (HERE / "seen.json").write_text(json.dumps({
     "argv": argv, "env": dict(os.environ), "cwd": os.getcwd(), "prompt": prompt,
@@ -41,6 +50,24 @@ witness = Path("pricing.py")
     "context": (Path(".claude-run-input") / "context.md").read_text()
     if (Path(".claude-run-input") / "context.md").is_file() else None,
 }))
+
+if behaviour.get("spawn_stubborn_heartbeat"):
+    beat_path = behaviour["spawn_stubborn_heartbeat"]
+    descendant_code = (
+        "import signal, time\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        f"p = {beat_path!r}\n"
+        "while True:\n"
+        "    open(p, 'w').write(str(time.time()))\n"
+        "    time.sleep(0.04)\n"
+    )
+    subprocess.Popen([sys.executable, "-c", descendant_code])
+    deadline = time.monotonic() + 3.0
+    while not os.path.exists(beat_path) and time.monotonic() < deadline:
+        time.sleep(0.02)
+
+if behaviour.get("sleep_seconds"):
+    time.sleep(float(behaviour["sleep_seconds"]))
 
 
 def emit(record):
@@ -64,8 +91,9 @@ def result(**extra):
 
 emit({"type": "system", "subtype": "ui_invalidate", "session_id": session})
 emit({"type": "system", "subtype": "init", "session_id": behaviour.get("session") or session, "model": model,
-      "tools": offered, "mcp_servers": [], "permissionMode": behaviour.get("permission_mode", "default"),
-      "claude_code_version": "2.1.358", "cwd": behaviour.get("init_cwd", os.getcwd()),
+      "tools": offered, "mcp_servers": behaviour.get("mcp_servers", []), "permissionMode": permission_mode,
+      "claude_code_version": behaviour.get("stream_version", "2.1.358"),
+      "cwd": behaviour.get("init_cwd", os.getcwd()),
       "apiKeySource": behaviour.get("api_key_source", "none"),
       "served_by_anthropic": behaviour.get("served_by_anthropic", False)})
 for record in behaviour.get("extra_records", []):
