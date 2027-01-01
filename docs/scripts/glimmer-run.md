@@ -62,8 +62,10 @@ from the checkout.
   address for both the preflight and the child, so the two cannot resolve it
   differently. `127.0.0.1` is taken when the name offers it, because an
   `ssh -L 127.0.0.1:...` forward listens on IPv4 only. Port 0 is refused, and
-  so is `https` with a host name (pinning the name to its address would break
-  certificate checking): use a numeric address. A name that cannot be
+  so is `https` with a loopback host name (pinning the name to its address
+  would break certificate checking): use a numeric address. Under
+  `--allow-non-loopback` a host name is passed on as it was spelled and is
+  not pinned. A name that cannot be
   resolved in time is its own refusal (`endpoint-unresolved`): not knowing
   where a name points is not the same as knowing it points elsewhere, and the
   message does not suggest the override.
@@ -161,9 +163,16 @@ requested session and model, ending in exactly one `result`.
   the harness has already sent a rejected request four times by then.
 - **The child must have been offered exactly Read, Grep and Glob.** A shorter
   or longer list refuses (`tools-not-read-only`).
-- **The answer must be the model's last reply.** In every captured run the
-  terminal record repeats the model's last text block. An answer that is not
-  that text refuses (`answer-not-from-model`).
+- **The answer must be the model's final reply.** In every captured run the
+  terminal record repeats the text of the model's last reply, the one after
+  its last tool result. An answer that is not that text, including a remark
+  the model made before a tool call, refuses (`answer-not-from-model`).
+- **Order and roles.** A conversation record before the run's init record, or
+  a record whose message carries another role than the record's own type,
+  refuses (`stream-malformed`).
+- **A server-side tool counted in the result refuses** (`tool-not-offered`).
+  A web search or fetch that runs on the server leaves no tool call in the
+  stream, only a count in the result's usage; a count above zero refuses.
 - **Any call to a tool outside the three refuses the run**
   (`tool-not-offered`), whatever the call's result. The harness normally
   answers such a call with "No such tool available" and nothing happens. But
@@ -202,9 +211,10 @@ requested session and model, ending in exactly one `result`.
   refuses (`stream-malformed`). A child that reports Anthropic as its server,
   an API key, or a permission mode other than the default refuses
   (`harness-state-unexpected`).
-- A permission denial recorded in the result refuses the run
-  (`tool-not-offered`) even when no such tool call shows in the stream: under
-  this argv there is nothing to ask permission for.
+- A permission denial recorded in the stream or in the result refuses the
+  run (`permission-denied`): under this argv there is nothing to ask
+  permission for. The refusal says only that a permission was denied. It does
+  not say which tool was asked for or whether that tool was offered.
 - Every tool call must have exactly one result (`unpaired-tool`). A subagent
   refuses (`subagent`). A run with no reply from the model refuses
   (`no-model-reply`), as does a reply from any other model (`model-mismatch`)
@@ -296,7 +306,8 @@ trusted. It prints one line. It cannot re-check that the run happened.
 `stream-malformed`, `stream-incomplete`, `api-error`, `context-thrashing`,
 `run-failed`, `session-mismatch`, `model-mismatch`, `no-model-reply`,
 `harness-state-unexpected`, `tools-not-read-only`, `subagent`,
-`unpaired-tool`, `tool-not-offered`, `read-call-not-accounted-for`,
+`unpaired-tool`, `tool-not-offered`, `permission-denied`,
+`read-call-not-accounted-for`,
 `no-answer`, `answer-not-from-model`, `snapshot-changed`, `source-changed`,
 `review-malformed`, `review-missing-field`, `review-missing-red-cases`,
 `packet-invalid`, and `unavailable` for a shape the script did not expect
@@ -306,9 +317,9 @@ An unknown command or flag is a usage error, exit 2.
 ## Negative control
 
 `controls/glimmer-run` drives the real script against a fake Claude Code child
-and a loopback stub for `/v1/models`: 6 cases that must be answered and 40
+and a loopback stub for `/v1/models`: 6 cases that must be answered and 41
 that must be refused by name. Its blind anchor is the same script with every
-guard replaced by a no-op; it answers all 40, which is what shows the control
+guard replaced by a no-op; it answers all 41, which is what shows the control
 can fail. The control does not exercise a real Claude Code binary or a real
 endpoint.
 

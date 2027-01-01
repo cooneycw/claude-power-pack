@@ -3,8 +3,15 @@
 Glimmer is a self-hosted model reached at a loopback address (normally the
 local end of an SSH forward). This module starts Claude Code as a child against
 that endpoint, with no write tools, in a read-only snapshot of committed HEAD,
-and returns a ``glimmer-run/1`` packet only when it can show that nothing was
-written and that the answer came from the model that was asked for.
+and returns a ``glimmer-run/1`` packet only when every check it makes holds.
+
+What a packet establishes is deliberately narrow: the child was offered
+exactly Read, Grep and Glob and the run holds no call to any other tool; the
+fingerprints of the checkout and of the snapshot were the same after the run
+as before; and every reply names the model that was asked for. It does not
+establish that nothing was written anywhere else, that the child read only
+the snapshot, or that the model is what the endpoint says it is. The packet
+carries the same statement (``READ_ONLY_STATEMENT``, ``PROVENANCE``).
 
 It depends on ``lib/claude_run.py`` from the same bundle for the machinery that
 is not Glimmer-specific (snapshot, fingerprints, safe temp directory, prompt
@@ -786,17 +793,21 @@ def parse_stream(stdout: str, *, model: str, session_id: str, workspace: Path | 
         # Under this argv there is nothing to ask permission for; a denial means a call this
         # lane does not offer was made, whether or not it shows as a tool call.
         raise refusal(
-            "tool-not-offered",
-            "the harness recorded a permission denial, so a tool this read-only lane does not offer was asked "
-            "for. Nothing is claimed about this run",
+            "permission-denied",
+            "the harness recorded a permission denial during the run. Nothing is claimed about this run",
         )
 
     pending: dict[str, dict[str, Any]] = {}
     tools: list[dict[str, Any]] = []
     replies = 0
     last_text: str | None = None
+    started = False
     for record in records:
         kind = record["type"]
+        if record is init:
+            started = True
+        elif kind != "system" and not started:
+            raise refusal("stream-malformed", "a conversation record comes before the run's init record")
         if kind not in ("system", "assistant", "user", "result"):  # kind is a str: checked as each line was read
             raise refusal("stream-malformed", f"unexpected record type {_short(kind, 40)!r}")
         # Records that carry the conversation must name it; harness notices need not, but may not name another.
@@ -809,9 +820,8 @@ def parse_stream(stdout: str, *, model: str, session_id: str, workspace: Path | 
         if kind == "system" and record.get("subtype") not in KNOWN_SYSTEM_RECORDS:
             if record.get("subtype") == "permission_denied":
                 raise refusal(
-                    "tool-not-offered",
-                    "the harness denied a tool permission, so a tool this read-only lane does not offer was "
-                    "asked for. Nothing is claimed about this run",
+                    "permission-denied",
+                    "the harness recorded a permission denial during the run. Nothing is claimed about this run",
                 )
             raise refusal("stream-malformed", f"unrecognised system record {_short(record.get('subtype'), 40)!r}")
         if kind in ("system", "result"):
@@ -820,6 +830,8 @@ def parse_stream(stdout: str, *, model: str, session_id: str, workspace: Path | 
         if not isinstance(message, dict) or not isinstance(message.get("content"), list):
             raise refusal("stream-malformed", f"a {kind} record has no content list")
         content = message["content"]
+        if message.get("role") != kind:
+            raise refusal("stream-malformed", f"a {kind} record carries a message with another role")
         if kind == "assistant":
             if message.get("model") != model:
                 raise refusal(
@@ -836,6 +848,7 @@ def parse_stream(stdout: str, *, model: str, session_id: str, workspace: Path | 
                         raise refusal("stream-malformed", "a reply's text is not a string")
                     last_text = block["text"]
                 if block_type == "tool_use":
+                    last_text = None   # text before a tool call is working notes, not the answer
                     tool_id, name = block.get("id"), block.get("name")
                     if not isinstance(tool_id, str) or not isinstance(name, str) or tool_id in pending \
                             or any(tool["id"] == tool_id for tool in tools):
@@ -853,6 +866,7 @@ def parse_stream(stdout: str, *, model: str, session_id: str, workspace: Path | 
             if not isinstance(tool_id, str) or tool_id not in pending:
                 raise refusal("unpaired-tool", "a tool result answers no tool call")
             call = pending.pop(tool_id)
+            last_text = None   # the answer is what the model says after its last tool result
             tools.append({"id": tool_id, "name": call["name"], "input": call["input"],
                           "error": block.get("is_error") is True})
     if pending:
@@ -883,13 +897,25 @@ def parse_stream(stdout: str, *, model: str, session_id: str, workspace: Path | 
     answer = result.get("result")
     if not isinstance(answer, str) or not answer.strip():
         raise refusal("no-answer", "the run produced no answer")
-    # In every captured run the result repeats the model's last text block. An answer that is
-    # not that text is not shown to be the model's, whatever model the records name.
+    # In every captured run the result repeats the text of the model's final reply, the one that
+    # follows its last tool result. An answer that is not that text - an earlier remark, or
+    # anything else - is not shown to be the model's conclusion, whatever model the records name.
     if last_text is None or last_text != answer:
-        raise refusal("answer-not-from-model", "the run's answer is not the model's last reply")
+        raise refusal("answer-not-from-model", "the run's answer is not the model's final reply")
     if not isinstance(usage[model], dict):
         raise refusal("stream-malformed", "the run's usage record for the model is not an object")
     model_usage = usage[model]
+    totals = result.get("usage")
+    server_tools = totals.get("server_tool_use") if isinstance(totals, dict) else None
+    counters = [model_usage.get("webSearchRequests")]
+    counters += list(server_tools.values()) if isinstance(server_tools, dict) else []
+    if any(count not in (0, None) for count in counters):
+        # A tool that runs on the server leaves no tool call in the stream, only a count.
+        raise refusal(
+            "tool-not-offered",
+            "the run records a server-side tool use (a web search or fetch), which this read-only lane does "
+            "not offer. Nothing is claimed about this run",
+        )
     return {
         "answer": answer,
         "claude_code_version": init.get("claude_code_version"),

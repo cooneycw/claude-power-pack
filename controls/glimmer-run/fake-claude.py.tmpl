@@ -53,7 +53,10 @@ def result(**extra):
         "type": "result", "subtype": "success", "is_error": False, "num_turns": 1, "session_id": session,
         "stop_reason": "end_turn", "terminal_reason": "completed", "api_error_status": None,
         "permission_denials": behaviour.get("denials", []), "result": behaviour.get("answer", "OK"),
-        "modelUsage": {model: {"inputTokens": 10, "outputTokens": 5, "contextWindow": 262144, "maxOutputTokens": 32000}},
+        "modelUsage": {model: {"inputTokens": 10, "outputTokens": 5, "contextWindow": 262144, "maxOutputTokens": 32000,
+                               "webSearchRequests": behaviour.get("web_searches", 0)}},
+        "usage": {"server_tool_use": {"web_search_requests": behaviour.get("web_searches", 0),
+                                      "web_fetch_requests": behaviour.get("web_fetches", 0)}},
     }
     record.update(extra)
     return record

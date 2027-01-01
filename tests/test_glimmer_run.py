@@ -498,6 +498,12 @@ def test_a_captured_read_only_run_is_accepted(name: str):
     text, session = _captured(name)
     parsed = glimmer_run.parse_stream(text, model="glimmer", session_id=session)
     assert parsed["answer"].strip()
+    # And under the production checks: the working directory the recording reports, and the whole
+    # argument allowlist. A key or a path shape the real harness sends and the allowlist refuses
+    # would fail here.
+    cwd = next(json.loads(line) for line in text.splitlines() if '"subtype":"init"' in line)["cwd"]
+    checked = glimmer_run.parse_stream(text, model="glimmer", session_id=session, workspace=Path(cwd))
+    assert checked["answer"] == parsed["answer"] and checked["tools"] == parsed["tools"]
     assert {tool["name"] for tool in parsed["tools"]} <= glimmer_run.READ_ONLY_TOOLS
 
 
@@ -699,7 +705,10 @@ def test_tool_arguments_that_are_not_an_object_refuse(repo, fake, endpoint, argu
     ({"api_key_source": "ANTHROPIC_API_KEY"}, "harness-state-unexpected"),
     ({"permission_mode": "acceptEdits"}, "harness-state-unexpected"),
     ({"extra_records": [{"type": "system", "subtype": "something_new"}]}, "stream-malformed"),
-    ({"extra_records": [{"type": "system", "subtype": "permission_denied", "tool_name": "Write"}]}, "tool-not-offered"),
+    ({"extra_records": [{"type": "system", "subtype": "permission_denied", "tool_name": "Read"}]},
+     "permission-denied"),
+    ({"web_searches": 1}, "tool-not-offered"),
+    ({"web_fetches": 2}, "tool-not-offered"),
     ({"extra_records": [{"type": "user", "message": {"role": "user", "content": [{"type": "image"}]}}]},
      "stream-malformed"),
     ({"extra_records": [{"type": "assistant", "parent_tool_use_id": None,
@@ -794,9 +803,63 @@ def test_the_model_can_be_chosen_and_must_be_served(repo, fake, endpoint):
 
 
 def test_a_permission_denial_in_the_result_refuses_the_run(repo, fake, endpoint):
-    fake_dir = fake(denials=[{"tool_name": "Write", "tool_use_id": "toolu_x"}], answer="OK")
-    with refused("tool-not-offered"):
+    # A denial says a permission was denied and nothing about which tools were offered: it may name Read.
+    fake_dir = fake(denials=[{"tool_name": "Read", "tool_use_id": "toolu_x"}], answer="OK")
+    with pytest.raises(glimmer_run.Refused) as caught:
         run(repo, parent_env(fake_dir, endpoint("ok")))
+    assert str(caught.value).startswith("permission-denied: ") and "does not offer" not in str(caught.value)
+
+
+def _records(*extra, answer="done"):
+    init = {"type": "system", "subtype": "init", "session_id": "s", "model": "glimmer", "cwd": "/w",
+            "tools": ["Read", "Grep", "Glob"], "permissionMode": "default", "apiKeySource": "none",
+            "served_by_anthropic": False}
+    result = {"type": "result", "subtype": "success", "is_error": False, "session_id": "s", "result": answer,
+              "terminal_reason": "completed", "permission_denials": [], "usage": {},
+              "modelUsage": {"glimmer": {"inputTokens": 1, "outputTokens": 1, "contextWindow": 262144}}}
+    return [init, *extra, result]
+
+
+def _said(text=None, tool=None, role="assistant"):
+    content = ([{"type": "text", "text": text}] if text is not None else []) + (
+        [{"type": "tool_use", "id": tool, "name": "Read", "input": {"file_path": "a.py"}}] if tool else [])
+    return {"type": "assistant", "parent_tool_use_id": None, "session_id": "s",
+            "message": {"role": role, "model": "glimmer", "content": content}}
+
+
+def _returned(tool):
+    return {"type": "user", "parent_tool_use_id": None, "session_id": "s",
+            "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool, "content": "x"}]}}
+
+
+def _parse(records):
+    text = "".join(json.dumps(record) + "\n" for record in records)
+    return glimmer_run.parse_stream(text, model="glimmer", session_id="s")
+
+
+def test_the_hand_built_stream_these_cases_vary_is_itself_accepted():
+    assert _parse(_records(_said("I will check"), _said(tool="t1"), _returned("t1"), _said("done")))["answer"] == "done"
+
+
+def test_an_answer_that_repeats_an_earlier_remark_is_not_the_models_final_reply():
+    # Text, then a tool call, then a result repeating the text from before the call: no concluding reply.
+    records = _records(_said("I will check"), _said(tool="t1"), _returned("t1"), answer="I will check")
+    with refused("answer-not-from-model"):
+        _parse(records)
+    with refused("answer-not-from-model"):   # the same remark and the call in one reply
+        _parse(_records(_said("I will check", tool="t1"), _returned("t1"), answer="I will check"))
+
+
+def test_a_conversation_record_before_the_init_record_refuses():
+    init, *rest = _records(_said("done"))
+    with refused("stream-malformed"):
+        _parse([rest[0], init, rest[1]])
+
+
+@pytest.mark.parametrize("role", ["user", None, "system"])
+def test_an_assistant_record_whose_message_has_another_role_refuses(role):
+    with refused("stream-malformed"):
+        _parse(_records(_said("done", role=role)))
 
 
 def test_a_child_that_reports_another_working_directory_is_refused(repo, fake, endpoint):

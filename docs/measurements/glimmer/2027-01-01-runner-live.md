@@ -29,7 +29,10 @@ section says which results speak for the runner that ships.
 | Time (UTC) | 09:27 to 09:54 | 12:05 to 12:09 | 14:55 to 14:59 | 18:14 to 18:19 |
 | Runner commit | `5ac44e77` | `f7abf218` | `511af687` | `8a505865` |
 
-One run at a time. `GET /v1/models` returned 200 before each window. The
+The approved plan allowed window 1. The wave orchestrator allowed windows 2,
+3 and 4, each when it ruled on a change to the runner's design (wave mailbox
+rulings of 2027-01-01, cited in the pull request), so that the changed runner
+had live runs behind it. One run at a time. `GET /v1/models` returned 200 before each window. The
 forward was closed after each. Nothing on the serving machine was changed. All
 25 runs exited 0: 12 asks and 13 reviews.
 
