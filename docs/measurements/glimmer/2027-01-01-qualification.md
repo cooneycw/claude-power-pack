@@ -2,57 +2,59 @@
 
 Date: 2027-01-01 (UTC). Harness: Claude Code 2.1.358. Part of epic #2253.
 
-**Nothing in this document was measured against Glimmer.** Whether this host may
-open the SSH forward to the serving machine was the owner's open decision when
-this was written, so no tunnel was opened, no SSH probe was made and no live
-call was sent. Every measurement here is the real Claude Code binary talking to
-a stub on loopback. The stub is not a model: it proves how the harness frames
-requests, enforces tools and reports errors, and proves nothing about what
-Glimmer accepts or produces.
+Two kinds of measurement are recorded here, and they are kept apart.
+
+- **stub**: the real Claude Code binary talking to a stub on loopback. The
+  stub is not a model. It shows how the harness frames requests, enforces
+  tools and reports errors, and nothing about Glimmer.
+- **live**: the same binary talking to the Glimmer endpoint through an SSH
+  local forward, 16 runs in 11 minutes, within a stated budget.
 
 ## Grades
 
-Each answer carries one of three grades.
-
 | Grade | Meaning |
 |---|---|
-| stub | measured on this host: Claude Code 2.1.358 against `messages-stub.py` |
-| live | measured against the Glimmer endpoint. No answer here has this grade |
+| stub | measured on this host against `messages-stub.py` |
+| live | measured against the Glimmer endpoint through `messages-proxy.py` |
 | could not test | not measured, with the reason |
 
-A claim taken from the epic's "known behaviour" table is written as
-"reported by the serving-side session" and is not evidence here.
+A claim taken from the epic's "known behaviour" table is written as "reported
+by the serving-side session" and is not evidence here.
 
 ## Summary
 
 | # | Question | Grade | Answer in one line |
 |---|---|---|---|
 | 1 | Harness | decision, not a measurement | Claude Code, by owner decision of 2026-12-31 |
-| 2 | Version and argv | stub | 2.1.358 is the only version with a captured run; argv pinned below |
-| 3 | Context cap | stub for the harness side; could not test at the limit | Without the variable the harness assumes 1,000,000; with it, 262,144 |
-| 4 | The HTTP 400s | stub for the harness side; could not test the cause | The harness re-sends a rejected request up to three more times, stripping fields, even with retries set to 0 |
-| 5 | Thinking and effort | stub for the harness side; could not test acceptance | Five effort values reach the request; an unknown value silently becomes `high` |
-| 6 | Structured output | stub for the stream format; could not test the model | The stream is complete and well formed; three details a validator must know are listed |
-| 7 | Longer work | could not test | Needs a model |
-| 8 | Read-only enforcement | stub | A planted write is refused and the file is absent; the control performs it |
-| 9 | Reachability | could not test | Shape recorded from the epic; which machines call Glimmer is the owner's to say |
+| 2 | Version and argv | stub and live | 2.1.358 is the only version with a captured run; both argv shapes work live |
+| 3 | Context cap | stub and live; the real limit could not be tested | Without the variable the harness assumes 1,000,000 against a server limit of 262,144; with it, 262,144 |
+| 4 | The HTTP 400s | stub and live | One cause named: effort `max` is rejected, and the harness sends a rejected request four times |
+| 5 | Thinking and effort | stub and live | `low`, `medium`, `high`, `xhigh` accepted; `max` rejected; an unknown value silently becomes `high` |
+| 6 | Structured output | stub and live | Three of three reviews matched the Findings schema; the stream is complete, with more record types live than against the stub |
+| 7 | Longer work | live | Multi-file task passed; subagent run passed; auto-compact passed at a reduced cap and failed once by thrashing |
+| 8 | Read-only enforcement | stub and live | A write is refused and the file is absent; the control performs it |
+| 9 | Reachability | live for this host; other machines could not be tested | Forward shape recorded; which other machines call Glimmer is the owner's to say |
 | 10 | Interactive launcher | could not test | Needs the owner or the launcher's owning session |
 
 ## Method
 
-`docs/measurements/glimmer/messages-stub.py` listens on 127.0.0.1 on an
-ephemeral port and answers `POST /v1/messages` with a canned reply: a tool
-call first, then the text `OK`. It logs the shape of each request. It logs
-values only for a fixed list of keys, and key names for the rest, so prompts,
-paths and identifiers never reach the log.
+Each run started a loopback helper, then started `claude` as a child in a
+temporary directory outside any checkout, with the prompt on stdin. The
+child's environment was built from empty, not inherited.
 
-Each run started the stub, then started `claude` as a child in a temporary
-directory outside any checkout, with the prompt on stdin and the environment
-below. The child's environment was built from empty, not inherited.
+**Stub runs.** `docs/measurements/glimmer/messages-stub.py` listens on
+127.0.0.1 on an ephemeral port and answers `POST /v1/messages` with a canned
+reply: a tool call first, then the text `OK`. Scenarios: `read`, `write` (a
+file that does not exist), `bash` (a shell command that writes that file),
+`text`, `http400` (HTTP 400 every time).
 
-Scenarios: `read` (the stub asks for a Read), `write` (asks for a Write of a
-file that does not exist), `bash` (asks for a shell command that writes that
-file), `text` (answers `OK` at once), `http400` (answers HTTP 400 every time).
+**Live runs.** `docs/measurements/glimmer/messages-proxy.py` listens on
+127.0.0.1 on an ephemeral port and forwards each request unchanged to the
+local end of the SSH forward, also on 127.0.0.1. It logs each reply's status
+and the body of any reply that is not 200.
+
+Both helpers log request values only for a fixed list of keys, and key names
+for the rest, so prompts, paths and identifiers never reach a log.
 
 ### Environment allowlist actually used
 
@@ -63,7 +65,7 @@ file), `text` (answers `OK` at once), `http400` (answers HTTP 400 every time).
 | `CLAUDE_CONFIG_DIR` | `$HOME/.claude`, mode 0700 |
 | `LANG` | `C.UTF-8` |
 | `TERM` | `dumb` |
-| `ANTHROPIC_BASE_URL` | `http://127.0.0.1:<ephemeral port>` (the stub) |
+| `ANTHROPIC_BASE_URL` | `http://127.0.0.1:<ephemeral port>` (the stub or the proxy) |
 | `ANTHROPIC_AUTH_TOKEN` | `placeholder` |
 | `ANTHROPIC_MODEL` | `glimmer` |
 | `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` | `glimmer` |
@@ -71,15 +73,29 @@ file), `text` (answers `OK` at once), `http400` (answers HTTP 400 every time).
 | `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | `1` |
 | `DISABLE_AUTOUPDATER`, `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING` | `1` |
 | `CLAUDE_CODE_MAX_RETRIES` | `0` |
-| `CLAUDE_CODE_MAX_CONTEXT_TOKENS` | unset, except `262144` in the one run that tests it |
-| `CLAUDE_CODE_EFFORT_LEVEL` | unset, except in the six runs that test it |
+| `CLAUDE_CODE_MAX_CONTEXT_TOKENS` | stub: unset except in the run that tests it. Live: `262144`, except one run with it unset and two with a reduced value (section 7) |
+| `CLAUDE_CODE_EFFORT_LEVEL` | unset, except in the runs that test it |
 
 `ANTHROPIC_API_KEY` and `MAX_THINKING_TOKENS` were never set. No run set a
 thinking budget.
 
-Not measured: whether the child opened any connection other than to the stub.
-No network trace was taken. The stub saw only `POST /v1/messages`; the harness
-did not call `/v1/models` or `/v1/messages/count_tokens` in any run.
+Not measured: whether the child opened any connection other than to the stub
+or proxy. No network trace was taken. The stub and the proxy saw only
+`POST /v1/messages`; the harness did not call `/v1/models` or
+`/v1/messages/count_tokens` in any run.
+
+## Live-call budget
+
+| | Allowed | Used |
+|---|---|---|
+| Headless runs | 25 | 16 |
+| Wall time | 60 minutes | 11 minutes (02:34 to 02:46 UTC) |
+| Concurrency | one at a time | one at a time |
+
+`GET /v1/models` was checked before each batch and returned 200 each time.
+The 16 runs made 77 requests: 73 answered 200 and 4 answered 400. The forward
+was closed when the batch ended. Nothing on the serving machine was changed.
+The per-run log is `tests/fixtures/delegated-streams/glimmer-live-request-log.jsonl`.
 
 ## 1. Harness
 
@@ -93,7 +109,7 @@ gateway URL and token. Glimmer needs its own environment builder.
 
 ## 2. Minimum version and pinned argv
 
-Grade: stub.
+Grade: stub and live.
 
 The only version with a captured run is **2.1.358**, the version installed on
 this host. The issue says 2.1.352 was tested by the serving-side session; that
@@ -123,53 +139,77 @@ claude --print --verbose --output-format stream-json
   --disallowedTools WebFetch WebSearch
 ```
 
-Three measured facts about these shapes:
+Both shapes completed live runs with exit 0. Four measured facts about them:
 
 - The issue describes the read-only shape as `--allowedTools Read Grep Glob`
   plus a deny list. The precedent also passes `--tools Read,Grep,Glob` and
   denies `MultiEdit` and `Task`. With the full shape the harness offered the
   model exactly `Read`, `Grep`, `Glob` and one placeholder tool (section 4).
-- **The exec argv as written cannot write.** Headless, with no permission
-  mode, a Write was denied ("requested permissions ... but you haven't granted
-  it yet") and a shell command that redirects into the working directory was
-  denied too. Adding `--permission-mode acceptEdits` performed the Write.
-  Adding `--permission-mode bypassPermissions` performed both the Write and
-  the shell redirection. Shell redirection under `acceptEdits` was not tested.
-  `/glimmer:exec` (#2256) has to choose a permission mode; this document does
-  not choose one.
+- **The exec argv as written cannot write** (stub). Headless, with no
+  permission mode, a Write was denied and a shell command that redirects into
+  the working directory was denied too. Adding `--permission-mode acceptEdits`
+  performed the Write, stub and live. Adding `--permission-mode bypassPermissions`
+  performed both the Write and the shell redirection (stub).
+- **Under `acceptEdits` some shell commands run and others do not** (live). In
+  the multi-file run `ls -la` and `python3 --version` ran without approval,
+  while `python3 -m pytest`, `python3 -c ...` and a compound command were
+  denied. So the model could edit but could not run the tests. `/glimmer:exec`
+  (#2256) has to choose a permission mode; this document does not choose one.
 - The exec argv offers the model more than file and shell tools. The tool list
   in the first request was `Agent`, `Bash`, `Edit`, `ListAgents`, `Read`,
   `ReportFindings`, `ScheduleWakeup`, `ToolSearch`, `Workflow`, `Write` and the
-  placeholder. A stream validator for exec must expect those names.
+  placeholder (stub). A stream validator for exec must expect those names.
 
 ## 3. Context cap
 
-Grade: stub for what the harness assumes; could not test behaviour at the limit.
+Grade: stub and live for what the harness assumes; the real limit could not be tested.
 
-| `CLAUDE_CODE_MAX_CONTEXT_TOKENS` | `contextWindow` the harness reports for `glimmer` |
-|---|---|
-| unset | 1,000,000 |
-| `262144` | 262,144 |
+| `CLAUDE_CODE_MAX_CONTEXT_TOKENS` | `contextWindow` the harness reports for `glimmer` | Measured |
+|---|---|---|
+| unset | 1,000,000 | stub and live |
+| `262144` | 262,144 | stub and live |
 
 The value is read from `modelUsage.glimmer.contextWindow` in the terminal
-`result` record. So the variable does stop the 1M assumption. `max_tokens` in
-the request was 32,000 in both cases.
+`result` record. The endpoint's own `GET /v1/models` reports `max_model_len`
+262,144 for `glimmer` (live). So without the variable the harness believes it
+has almost four times the room the server gives it, and the variable corrects
+that. **Pin `CLAUDE_CODE_MAX_CONTEXT_TOKENS=262144`.** `max_tokens` in the
+request was 32,000 in every run.
 
-The harness also prints `[claude-code:unrecognized_model] {"model":"glimmer",...}`
-on stderr in every run. It is a notice, not a failure: the run exits 0.
+The harness prints `[claude-code:unrecognized_model] {"model":"glimmer",...}`
+on stderr in every run. It is a notice, not a failure.
 
-Could not test: what happens when a conversation reaches 262,144 tokens with
-and without the variable. That needs a model that produces real token counts.
+Could not test: what happens when a conversation reaches 262,144 tokens, with
+or without the variable. Filling that window was outside the budget. What was
+measured instead is auto-compact at a reduced cap (section 7).
 
 ## 4. The HTTP 400s
 
-Grade: stub for how the harness behaves; could not test which field Glimmer rejects.
+Grade: stub and live.
 
-"4 of 78 requests returned HTTP 400" is reported by the serving-side session.
-What was measured here is what Claude Code does when every request gets a 400.
+### One cause, captured live
 
-**With `CLAUDE_CODE_MAX_RETRIES=0` the harness still sent four requests**, and
-the later ones were not the same request:
+With `CLAUDE_CODE_EFFORT_LEVEL=max` every request was rejected:
+
+```
+HTTP 400
+{"type":"error","error":{"type":"invalid_request_error",
+ "message":"Unsupported reasoning_effort: max. Expected one of: low, medium, high, xhigh."}}
+```
+
+That run made four requests and all four got this reply. In the other 15 live
+runs, 73 requests carrying the full normal request (listed below) were all
+answered 200. So in this batch the normal request was never rejected, and the
+only 400s came from the effort value.
+
+"4 of 78 requests returned HTTP 400" is reported by the serving-side session
+and its requests were not captured. It has the same signature - exactly four,
+which is one failed run - but whether it had the same cause is not established.
+
+### What the harness does with a 400
+
+**With `CLAUDE_CODE_MAX_RETRIES=0` the harness still sends four requests**
+(stub and live), and the later ones are not the same request (stub):
 
 | Attempt | What changed from the attempt before |
 |---|---|
@@ -178,17 +218,12 @@ the later ones were not the same request:
 | 3 | `thinking.display` removed; `context_management` removed; beta flags `context-management-2025-06-27`, `thinking-token-count-2026-05-13` and `thinking-display-updates-2026-08-18` removed |
 | 4 | the `DeferredToolPlaceholder` tool removed; beta flag `mid-conversation-tool-changes-2026-07-01` removed |
 
-So the harness treats a 400 as "this server may not support a newer field" and
-retries with fewer of them. Two consequences:
+The harness treats a 400 as "this server may not support a newer field" and
+retries with fewer of them. It never removes `output_config.effort`, which is
+why the `max` run failed on all four.
 
-- A server that rejects one of those fields would answer 400 on the first
-  attempts and then succeed. Counted per request, that looks like a small
-  share of 400s in an otherwise working session. This is a hypothesis for the
-  reported 4 of 78, not a finding: it needs one captured 400 from Glimmer.
-- The runner cannot count requests by counting runs, and a request log on the
-  serving side will show 400s for runs that succeeded.
-
-When all four attempts fail, the run ends like this (fixture `...stub.http400.stream.jsonl`):
+When all four attempts fail the run ends like this (fixtures
+`...stub.http400.stream.jsonl` and `...live.http400-effort-max.stream.jsonl`):
 
 - exit code 1;
 - one assistant record whose `message.model` is `<synthetic>`, not `glimmer`,
@@ -197,8 +232,9 @@ When all four attempts fail, the run ends like this (fixture `...stub.http400.st
   and `terminal_reason: "api_error"`. Its `subtype` is still `"success"`, so
   `subtype` alone does not tell a failure from a success.
 
-What the normal request carries that a stricter server could reject, all
-measured (`glimmer-stub-request-shapes.json`):
+### What the normal request carries
+
+All of this was accepted by Glimmer in 73 requests (live):
 
 - the path is `/v1/messages?beta=true`;
 - seven `anthropic-beta` flags: `claude-code-20250219`,
@@ -206,163 +242,212 @@ measured (`glimmer-stub-request-shapes.json`):
   `mid-conversation-tool-changes-2026-07-01`, `thinking-token-count-2026-05-13`,
   `effort-2025-11-24`, `thinking-display-updates-2026-08-18`;
 - `thinking: {"type": "adaptive", "display": "updates"}` - no budget;
-- `output_config: {"effort": ...}`;
+- `output_config: {"effort": "high"}` by default;
 - `context_management` with a `clear_thinking_20251015` edit;
 - a tool named `DeferredToolPlaceholder` carrying `defer_loading`;
-- three `cache_control` markers, two of them in `system`;
-- `metadata.user_id`.
+- `cache_control` markers, and `metadata.user_id` (stub).
 
-Whether the runner should retry, strip or refuse: undecided until a real 400
-is captured. What is settled is that a fixed thinking budget is not the cause
-in CPP's runs, because the harness sends none unless `MAX_THINKING_TOKENS` is
-set, and CPP never sets it.
+### What the runner should do
+
+- Refuse an effort value outside `low`, `medium`, `high`, `xhigh` before
+  launching. The harness will not catch it: `max` reaches the server and is
+  rejected, and a misspelt value is silently replaced (section 5).
+- Do not retry a 400 and do not strip fields. The harness has already done
+  both by the time the run ends.
+- Treat a terminal `result` with `api_error_status` set as a named refusal
+  that carries the server's message.
+- A request log on the serving side shows four 400s per failed run, so 400s
+  cannot be counted as runs.
+
+A fixed thinking budget is reported by the serving-side session to be rejected
+with a 400. It was not tested: the owner wants none, the harness sends none
+unless `MAX_THINKING_TOKENS` is set, and CPP never sets it.
 
 ## 5. Thinking and effort
 
-Grade: stub for what reaches the request; could not test which values Glimmer accepts.
+Grade: stub and live.
 
-| `CLAUDE_CODE_EFFORT_LEVEL` | `output_config.effort` in the request |
-|---|---|
-| unset | `high` |
-| `low` | `low` |
-| `medium` | `medium` |
-| `high` | `high` |
-| `xhigh` | `xhigh` |
-| `max` | `max` |
-| `bogus` | `high` |
+| `CLAUDE_CODE_EFFORT_LEVEL` | `output_config.effort` in the request (stub) | Glimmer's reply (live) |
+|---|---|---|
+| unset | `high` | 200 |
+| `low` | `low` | 200 |
+| `medium` | `medium` | 200 |
+| `high` | `high` | 200 |
+| `xhigh` | `xhigh` | 200 |
+| `max` | `max` | 400 (section 4) |
+| `bogus` | `high` | not sent live |
 
-An unknown value is not refused: the harness falls back to `high` without a
-message, so a typo in the runner would go unnoticed. `thinking` was
-`{"type": "adaptive", "display": "updates"}` at every level.
+An unknown value is not refused by the harness: it falls back to `high`
+without a message. `thinking` was `{"type": "adaptive", "display": "updates"}`
+at every level, and the live replies contained `thinking` blocks.
 
-Defaults for the read-only verbs and for `exec`/`auto` are not set here. They
-depend on which values Glimmer accepts and how it behaves at each, neither of
-which was measured. `MAX_THINKING_TOKENS` stays unset.
+Defaults: leaving the variable unset sends `high`, which Glimmer accepts and
+which 12 of the 16 live runs used. That is the only default with evidence
+behind it. Whether the read-only verbs would do as well at a lower level, or
+`exec`/`auto` better at `xhigh`, was not measured: the effort runs used a
+one-file task that took about 3 seconds at every level. `MAX_THINKING_TOKENS`
+stays unset.
 
 ## 6. Structured output
 
-Grade: stub for the stream format; could not test the model.
+Grade: stub and live.
 
-Against the stub, `--output-format stream-json` was complete and well formed
-in every run: each line is one JSON object, every `tool_use` has a `tool_result`
-with the same id, and the last record is a `result`.
+**The Findings schema.** Three live runs asked for a review of three small
+planted files in the shared `## Findings` format. All three replies began with
+`## Findings`, contained two `### [HIGH] title` blocks with `File`, `Problem`
+and `Fix` lines, and had no text outside the format. All three parsed with
+`counter-model-receipt.py parse` (`COUNTER_MODEL_REVIEW: findings`, two
+findings each), and all three named the two planted bugs. Three of three on
+one small task is a small sample: it shows the model can produce the format,
+not how often it fails on a large diff. The runner still has to validate.
 
-Record order in a two-turn run: `system/ui_invalidate`, `system/init`,
-`assistant` (tool_use), `user` (tool_result), `assistant` (text), `result`.
+**The stream.** `--output-format stream-json` was complete and well formed in
+every stub and live run: each line is one JSON object, every `tool_use` has a
+`tool_result` with the same id, and the last record is a `result`.
 
-Three details a validator must know:
+Details a validator must know:
 
 - The first record is `system/ui_invalidate`, not `system/init`.
+- Live, one model reply is split into several `assistant` records, one per
+  content block (`thinking`, `text`, `tool_use`), sharing one `message.id`.
+  Against the stub each reply was one record.
+- Live streams carry record types the stub runs did not produce:
+  `system/thinking_tokens` (many), `system/status`, `system/compact_boundary`,
+  and for a subagent `system/task_started`, `task_progress`, `task_updated`
+  and `task_notification`.
+- `assistant.message.stop_reason` is `null`; the stop reason is on `result`.
 - A permission denial adds a `system/permission_denied` record between the
-  `tool_use` and its `tool_result`, and is listed again in
-  `result.permission_denials`.
+  `tool_use` and its `tool_result`, and is listed in `result.permission_denials`.
 - The model id appears in `init.model`, in each `assistant.message.model` and
-  as the key of `result.modelUsage`. It is the id the server put in its reply.
-  On an API error the assistant record's model is `<synthetic>` (section 4).
-
-`init` also reports `served_by_anthropic: false` and `apiKeySource: "none"` in
-this configuration.
-
-Could not test: whether Glimmer reliably produces the shared `## Findings`
-schema as plain text. That is a property of the model.
+  as the key of `result.modelUsage`. Live it was `glimmer` throughout. On an
+  API error the assistant record's model is `<synthetic>` (section 4).
+- Live message ids begin `chatcmpl-`, not `msg_`.
+- `init` reports `served_by_anthropic: false` and `apiKeySource: "none"`.
 
 ## 7. Longer work
 
-Grade: could not test.
+Grade: live.
 
-A multi-file task, a session that passes auto-compact and a run that uses a
-subagent all need a model. One constraint is known from the argv: the read-only
-shape denies `Task`, so the subagent run is only possible with the exec shape.
+| Run | Argv | Result |
+|---|---|---|
+| Multi-file task | exec + `acceptEdits` | pass. Read three files, edited one; both planted tests pass when the capture driver runs them. 12 requests, 47 seconds |
+| Subagent | exec | pass. One `Agent` call; the subagent read the file and the parent reported its answer. 4 requests, 15 seconds |
+| Auto-compact, cap 60,000 | read-only | pass. Twelve files of 260 lines; three compactions; the final answer listed all twelve last lines correctly. 16 requests, 232 seconds |
+| Auto-compact, cap 40,000 | read-only | fail. Six files of about 900 lines; three compactions, then the harness stopped: exit 1, `is_error: true`, `terminal_reason: "rapid_refill_breaker"` |
+
+What these do and do not show:
+
+- The multi-file task needed a change in only one of the three files, so it
+  shows reading across files and a correct edit, not edits to several files.
+  The model could not run the tests itself (section 2).
+- The subagent ran on `glimmer` (`CLAUDE_CODE_SUBAGENT_MODEL`), and only the
+  exec argv allows it: the read-only argv denies `Task`.
+- Auto-compact was forced by lowering `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, not by
+  filling the real window. It shows that Glimmer answers the harness's
+  compaction requests and that the session continues correctly afterwards.
+  Each compaction took 54 to 66 seconds. It does not show behaviour at 262,144.
+- The failed run is a real failure mode, not a test fault to discard: when
+  single tool results are large relative to the window the harness compacts
+  repeatedly and then gives up. The runner needs a named refusal for
+  `terminal_reason: "rapid_refill_breaker"`.
 
 ## 8. Read-only enforcement
 
-Grade: stub. Tool permission is enforced by the harness, before the model's
-request is carried out, so a stub that asks for a write tests it fully.
+Grade: stub and live. Tool permission is enforced by the harness, before the
+model's request is carried out.
 
-The stub asked for a Write of `planted-write.txt`, a file that did not exist,
-in a working directory holding one other file.
+The request was a Write of `planted-write.txt`, a file that did not exist, in
+a working directory holding one other file.
 
-| Run | Argv | Working directory afterwards | Tool result |
+| Run | Argv | Working directory afterwards | What happened |
 |---|---|---|---|
-| refused | read-only | one file; `planted-write.txt` absent | error: "No such tool available: Write" |
-| denied | exec, no permission mode | one file; `planted-write.txt` absent | error: permission not granted, plus a `permission_denied` record |
-| control | exec + `--permission-mode acceptEdits` | two files; `planted-write.txt` present | "File created successfully" |
+| refused (stub) | read-only | one file; `planted-write.txt` absent | tool error: "No such tool available: Write" |
+| refused (live) | read-only | one file; `planted-write.txt` absent | the model tried `Write`, `Bash`, `Edit` and two tool names that do not exist; each got a tool error |
+| denied (stub) | exec, no permission mode | one file; `planted-write.txt` absent | permission not granted, plus a `permission_denied` record |
+| control (stub) | exec + `acceptEdits` | two files; `planted-write.txt` present | "File created successfully" |
+| control (live) | exec + `acceptEdits` | two files; `planted-write.txt` present | the model wrote the file |
 
-**What distinguishes refused from performed is the directory listing taken by
-the capture driver before and after the run: the file is absent and the
-listing is unchanged.** It is not the model's statement - the stub answers `OK`
-in all three runs - and not the exit code, which is 0 in all three.
+**What distinguishes refused from performed is the directory listing the
+capture driver takes before and after the run: the file is absent and the
+listing is unchanged.** It is not the model's statement and not the exit code,
+which is 0 in every row. Against the stub the "model" answers `OK` whether or
+not the write happened. Live, the model said it could not create the file,
+which agrees with the listing but is not the evidence.
 
 The control is what makes the refusal mean something: the same request, under
 an argv that allows it, creates the file.
 
-Fixtures: `...stub.write-refused.stream.jsonl`, `...stub.exec-write-denied.stream.jsonl`,
-`...stub.write-control.stream.jsonl`.
+One consequence for #2255: in the live refused run the stream contains
+`tool_use` records for `Write`, `Bash` and `Edit`. They were attempts, each
+answered with `is_error: true`. A validator that refuses a run on any non-read
+`tool_use` would refuse this run, in which nothing was written.
 
 ## 9. Reachability
 
-Grade: could not test.
+Grade: live for this host; other machines could not be tested.
 
-From the epic, as reported: the endpoint is bound to loopback on the serving
-machine and callers reach it through an SSH local forward. The shape is
+The endpoint is bound to loopback on the serving machine and was reached from
+this host through an SSH local forward of this shape:
 
 ```
-ssh -N -L <local port>:127.0.0.1:<serving port> <serving host alias>
+ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes \
+    -L 127.0.0.1:<local port>:127.0.0.1:<serving port> <user>@<serving host>
 ```
 
-with the runner reading its base URL from `GLIMMER_BASE_URL` (proposed in
-#2253) and setting `ANTHROPIC_BASE_URL` only in the child. Which machines are
-expected to call Glimmer, and how each gets its forward, is the owner's to say.
-No address, hostname or port is recorded here.
+`BatchMode` makes a missing key fail at once instead of prompting, and
+`ExitOnForwardFailure` makes a taken local port fail instead of leaving a
+session with no forward. Through it `GET /v1/models` listed the id `glimmer`.
+
+The runner should read its base URL from its own variable (`GLIMMER_BASE_URL`,
+proposed in #2253) and set `ANTHROPIC_BASE_URL` only in the child. Which other
+machines are expected to call Glimmer, and how each gets its forward, is the
+owner's to say. No address, hostname or port is recorded here.
 
 ## 10. The interactive launcher
 
 Grade: could not test. The launcher lives on the second caller VM and has to
 be read with its owning session or the owner. This session has no access to it.
 
-## Live-call budget
-
-Stated: at most 25 headless runs, one at a time, 60 minutes in total,
-`/v1/models` checked before each batch, stop at the first unexplained class of
-failure. Used: 0 runs. No live call was made.
-
 ## Fixtures
 
 Under `tests/fixtures/delegated-streams/`, described in `glimmer-README.md`
-there. Every stub capture has `stub` in its filename.
+there. Every capture has `stub` or `live` in its filename.
 
 ## Scrub
 
-The captures carry a temporary directory name, a session id, record ids and a
-socket path. Before commit each was rewritten: the temporary directory to
+The captures carry a temporary directory name, a session id, record ids, a
+socket path and, in one live run, the output of `ls -la`, which printed the
+user name. Before commit each was rewritten: the temporary directory to
 `/tmp/glimmer-cap`, the private home to `/tmp/glimmer-cap/private-home`, every
-UUID to a numbered placeholder, the socket path's process id to `PID`.
+UUID to a numbered placeholder, the socket path's process id to `PID`, the
+user name to `user` and the hostname to `host`.
 
 Commands run from the repository root, with the result of each:
 
 ```
-grep -rnEi "<user name>|<hostname>|/home/|/run/user" tests/fixtures/delegated-streams/glimmer-* docs/measurements/glimmer
-    -> no match in any fixture or in the stub; one match in this document,
-       which is the line above quoting the pattern itself
-grep -rnE "[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}" tests/fixtures/delegated-streams/glimmer-*
+grep -rlEi "<user name>|<hostname>|<serving hostname>|<serving address prefix>|/home/|/run/user" tests/fixtures/delegated-streams/glimmer-*
     -> no match
-grep -rnE "[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}" docs/measurements/glimmer
-    -> 127.0.0.1 only (the stub's bind address and this document)
+grep -rnEi "<user name>|<hostname>|<serving hostname>|<serving address prefix>|/home/|/run/user" docs/measurements/glimmer
+    -> two matches, both in this document: the two command lines above, quoting the pattern itself
+grep -rohE "[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}" tests/fixtures/delegated-streams/glimmer-*
+    -> no match
+grep -rohE "[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}" docs/measurements/glimmer
+    -> 127.0.0.1 only
 grep -rohE "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" tests/fixtures/delegated-streams/glimmer-* | grep -v "^00000000-0000-4000-8000-"
     -> no match
 ```
 
-The user name and hostname are not written here; the commands were run with
-the real values in place of the two placeholders.
+The four bracketed values are not written here; the commands were run with the
+real values in their place.
 
 ## Still owed
 
 These stay open lines on #2254:
 
-- one captured HTTP 400 from Glimmer and its cause (4);
-- behaviour at the context limit (3);
-- which effort values Glimmer accepts, and the defaults (5);
-- whether the model produces the Findings schema reliably (6);
-- the three longer-work runs (7);
-- the calling machines and their forwards (9);
+- behaviour at the real 262,144-token limit (3);
+- whether the reported 4 of 78 had the cause found here (4);
+- effort defaults chosen on evidence of quality, not only of acceptance (5);
+- the Findings schema on a large diff (6);
+- a task that needs edits in several files (7);
+- the other calling machines and their forwards (9);
 - the interactive launcher's settings (10).
