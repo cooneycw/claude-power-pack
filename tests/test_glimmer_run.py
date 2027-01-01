@@ -66,10 +66,12 @@ class _Models(BaseHTTPRequestHandler):
         if mode == "hang":
             self.server.release.wait(10)  # type: ignore[attr-defined]
             return
-        if mode == "short-200":
+        self.server.requests.append(self.path)  # type: ignore[attr-defined]
+        if mode in ("short-200", "short-200-padded-header"):
             data = json.dumps({"object": "list", "data": [{"id": "glimmer"}]}).encode()
             self.send_response(200)
-            self.send_header("content-length", str(len(data) + 50))  # declares more than it sends
+            # Declares more than it sends; the second form adds the trailing space HTTP allows.
+            self.send_header("content-length", str(len(data) + 50) + (" " if mode.endswith("header") else ""))
             self.end_headers()
             self.wfile.write(data)
             return
@@ -118,10 +120,12 @@ def endpoint():
         server = ThreadingHTTPServer(("127.0.0.1", 0), _Models)
         server.mode = mode  # type: ignore[attr-defined]
         server.release = threading.Event()  # type: ignore[attr-defined]
+        server.requests = []  # type: ignore[attr-defined]
         threading.Thread(target=server.serve_forever, daemon=True).start()
         servers.append(server)
         return f"http://127.0.0.1:{server.server_address[1]}"
 
+    start.servers = servers  # type: ignore[attr-defined]
     yield start
     for server in servers:
         server.release.set()  # type: ignore[attr-defined]
@@ -276,7 +280,16 @@ def test_loopback_addresses_are_accepted(url: str):
     assert glimmer_run.resolve_endpoint({"GLIMMER_BASE_URL": url}, allow_non_loopback=False).loopback is True
 
 
-@pytest.mark.parametrize("url", ["http://192.0.2.1:8000", "http://example.invalid:8000", "http://0.0.0.0:8000"])
+def test_a_name_that_cannot_be_resolved_is_its_own_refusal_and_does_not_recommend_the_override():
+    url = "http://example.invalid:8000"
+    for allow in (False, True):
+        with pytest.raises(glimmer_run.Refused) as caught:
+            glimmer_run.resolve_endpoint({"GLIMMER_BASE_URL": url}, allow_non_loopback=allow, timeout=3.0)
+        assert str(caught.value).startswith("endpoint-unresolved: ")
+        assert "example" not in str(caught.value) and "--allow-non-loopback" not in str(caught.value)
+
+
+@pytest.mark.parametrize("url", ["http://192.0.2.1:8000", "http://0.0.0.0:8000"])
 def test_a_non_loopback_address_is_refused_and_never_echoed(url: str):
     with pytest.raises(glimmer_run.Refused) as caught:
         glimmer_run.resolve_endpoint({"GLIMMER_BASE_URL": url}, allow_non_loopback=False)
@@ -312,10 +325,24 @@ def test_the_real_probe_resolves_localhost_to_loopback():
     assert endpoint.loopback is True and endpoint.host in ("127.0.0.1", "::1")
 
 
-def test_a_resolver_that_does_not_answer_in_time_is_not_loopback(monkeypatch):
-    monkeypatch.setattr(glimmer_run, "run_probe", lambda request, deadline: None)  # the probe was killed
-    with refused("endpoint-not-loopback"):
+@pytest.mark.parametrize("answer", [None, {"error": "gaierror"}])   # the probe was killed, or resolution failed
+def test_a_resolver_that_gives_no_answer_is_unresolved_not_non_loopback(monkeypatch, answer):
+    monkeypatch.setattr(glimmer_run, "run_probe", lambda request, deadline: answer)
+    with refused("endpoint-unresolved"):
         glimmer_run.resolve_endpoint({"GLIMMER_BASE_URL": "http://localhost:8000"}, allow_non_loopback=False)
+
+
+def test_the_probe_process_does_not_write_bytecode_into_the_checkout(monkeypatch, endpoint):
+    seen = {}
+    real = subprocess.run
+
+    def recording(argv, **kwargs):
+        seen.update(argv=argv, env=kwargs.get("env"))
+        return real(argv, **kwargs)
+
+    monkeypatch.setattr(glimmer_run.subprocess, "run", recording)
+    glimmer_run.preflight(_endpoint(endpoint("ok")), "glimmer", 3.0)
+    assert "-B" in seen["argv"] and "-I" in seen["argv"] and seen["env"]["PYTHONDONTWRITEBYTECODE"] == "1"
 
 
 def test_the_probe_is_killed_at_the_deadline_and_never_started_after_it(endpoint):
@@ -347,7 +374,11 @@ def test_resolution_and_the_model_list_share_one_deadline(repo, fake, endpoint, 
     ("http://[::1]:8000", "see http://[::1]:8000/v1/messages"),
     ("http://[::1]:8000", "see http://[0000:0000:0000:0000:0000:0000:0000:0001]:8000"),
     ("http://[0:0:0:0:0:0:0:1]:8000", "the server is at [::1]:8000"),
+    ("http://[::1]:8000", "the server is at [0:0:0:0:0:0:0:1]:8000"),   # the unpadded eight-group form
+    ("http://[::1]:8000", "bare ::1:8000 too"),
     ("http://127.0.0.1:8000", "HTTP://127.0.0.1:8000"),
+    ("http://127.0.0.1:8000", "127.0.0.1:08000"),                       # a zero-padded port is the same port
+    ("http://127.0.0.1:08000", "127.0.0.1:8000"),
 ])
 def test_the_endpoint_address_is_recognised_in_its_equivalent_spellings(url: str, echoed: str):
     endpoint = glimmer_run.resolve_endpoint({"GLIMMER_BASE_URL": url}, allow_non_loopback=False)
@@ -355,7 +386,21 @@ def test_the_endpoint_address_is_recognised_in_its_equivalent_spellings(url: str
     assert not endpoint.disclosed_in("the port is 8000 and the host is 127.0.0.1")   # the address is host AND port
 
 
-def test_a_host_name_is_withheld_with_its_port_and_not_as_a_bare_word():
+@pytest.mark.parametrize("url, text", [
+    ("http://127.0.0.1:80", "the app listens on 127.0.0.1:8080"),     # another port that starts the same way
+    ("http://127.0.0.1:8000", "the app listens on 127.0.0.1:80"),
+    ("http://127.0.0.1:8000", "the app listens on 127.0.0.2:8000"),
+    ("http://127.0.0.1:8000", "the app listens on 10.127.0.0.1:8000"),
+    ("http://[::1]:8000", "the app listens on [::2]:8000"),
+    ("http://127.0.0.1:8000", "see pricing.py:8000 and total: 8000"),
+])
+def test_a_different_service_is_not_mistaken_for_the_endpoint(url: str, text: str):
+    endpoint = glimmer_run.resolve_endpoint({"GLIMMER_BASE_URL": url}, allow_non_loopback=False)
+    assert not endpoint.disclosed_in(text)
+
+
+def test_a_host_name_is_withheld_with_its_port_and_not_as_a_bare_word(monkeypatch):
+    monkeypatch.setattr(glimmer_run, "run_probe", lambda request, deadline: {"pinned": None})   # resolves elsewhere
     endpoint = glimmer_run.resolve_endpoint({"GLIMMER_BASE_URL": "http://Model.Example.invalid:8000"},
                                             allow_non_loopback=True)
     assert endpoint.disclosed_in("reach me at MODEL.example.INVALID:8000")
@@ -431,15 +476,30 @@ def test_a_response_that_never_completes_is_unreachable_by_definition(endpoint):
     assert time.monotonic() - started < 3.0
 
 
-def test_a_model_list_shorter_than_it_declares_is_not_ready(endpoint):
+@pytest.mark.parametrize("mode", ["short-200", "short-200-padded-header"])
+def test_a_model_list_shorter_than_it_declares_is_not_ready(endpoint, mode: str):
     with refused("not-ready"):
-        glimmer_run.preflight(_endpoint(endpoint("short-200")), "glimmer", 3.0)
+        glimmer_run.preflight(_endpoint(endpoint(mode)), "glimmer", 3.0)
 
 
-def test_preflight_asks_for_the_models_path_and_nothing_else(endpoint):
+def test_preflight_makes_exactly_one_request_for_the_models_path(endpoint):
     url = endpoint("ok")
-    # The stub answers /v1/models only: a runner asking for any other path would be not-ready here.
     assert glimmer_run.preflight(_endpoint(url), "glimmer", 3.0) == ["glimmer"]
+    assert endpoint.servers[-1].requests == ["/v1/models"]
+
+
+def test_slow_local_work_on_the_repository_does_not_use_up_the_endpoint_deadline(repo, fake, endpoint, monkeypatch):
+    real = glimmer_run.source_fingerprint
+    calls = []
+
+    def slow(root):
+        calls.append(root)
+        if len(calls) == 1:
+            time.sleep(1.5)   # longer than the whole preflight budget below
+        return real(root)
+
+    monkeypatch.setattr(glimmer_run, "source_fingerprint", slow)
+    assert run(repo, parent_env(fake(answer="OK"), endpoint("ok")), preflight_timeout=1.0)["answer"] == "OK"
 
 
 def test_a_model_list_that_contains_the_endpoint_address_is_refused(endpoint):
@@ -686,6 +746,18 @@ def test_a_servers_error_message_that_names_the_endpoint_is_not_quoted_at_all(re
     assert "bad request" not in str(caught.value)
 
 
+def test_a_permission_denial_in_the_result_refuses_the_run(repo, fake, endpoint):
+    fake_dir = fake(denials=[{"tool_name": "Write", "tool_use_id": "toolu_x"}], answer="OK")
+    with refused("tool-not-offered"):
+        run(repo, parent_env(fake_dir, endpoint("ok")))
+
+
+def test_a_child_that_reports_another_working_directory_is_refused(repo, fake, endpoint):
+    fake_dir = fake(init_cwd="/", actions=[READ], answer="OK")
+    with refused("read-outside-snapshot"):
+        run(repo, parent_env(fake_dir, endpoint("ok")))
+
+
 def test_several_result_records_in_one_run_are_refused_not_resolved(repo, fake, endpoint):
     # Seen with background subagents: two empty and two interim result records before the real one.
     fake_dir = fake(interim_results=3, answer="OK")
@@ -823,7 +895,19 @@ def test_a_review_answer_outside_the_contract_refuses_by_name(repo, fake, endpoi
         run(repo, parent_env(fake_dir, endpoint("ok")), "code-review")
 
 
-@pytest.mark.parametrize("location", ["`pricing.py:2`", "lib/pricing.py:2-4", "pricing.py:12"])
+def test_fenced_examples_are_not_read_as_report_structure(repo, fake, endpoint):
+    example = "\n```markdown\n## Red cases\n- File: other.py:9\n```\n"
+    with_example = REVIEW_OK.replace("- Suggestion: restore `a + b`.\n", "- Suggestion: restore `a + b`." + example)
+    fake_dir = fake(answer=with_example)
+    assert run(repo, parent_env(fake_dir, endpoint("ok")), "code-review")["review"]["validated"] is True
+    # ...and an example cannot supply a field the finding lacks.
+    missing = REVIEW_OK.replace("- File: pricing.py:2\n", "") + "\n```\n- File: pricing.py:2\n```\n"
+    with refused("review-missing-field"):
+        run(repo, parent_env(fake(answer=missing), endpoint("ok")), "code-review")
+
+
+@pytest.mark.parametrize("location", ["`pricing.py:2`", "lib/pricing.py:2-4", "pricing.py:12",
+                                      "`src/order total.py:12`", "`src/order total.py:12-14`"])
 def test_a_finding_location_may_be_quoted_or_a_range(repo, fake, endpoint, location: str):
     fake_dir = fake(answer=REVIEW_OK.replace("pricing.py:2", location))
     assert run(repo, parent_env(fake_dir, endpoint("ok")), "code-review")["review"]["validated"] is True
@@ -859,6 +943,11 @@ def test_validate_packet_refuses_a_packet_that_claims_more(repo, fake, endpoint)
         lambda p: p["tools"].append({"name": ["Read"], "error": False}),
         lambda p: p["tools"].append({"name": "Write", "error": True}),   # an attempt is not acceptable either
         lambda p: p.__setitem__("claude_code_version", "1.0.0"),         # below the qualified floor
+        lambda p: p.__setitem__("claude_code_version", "02.01.0358"),    # not how the runner writes it
+        lambda p: p.__setitem__("usage", {}),
+        lambda p: p["source"].__setitem__("omitted", [{"not": "a path"}]),
+        lambda p: p.__setitem__("review", {"schema": glimmer_run.REVIEW_CONTRACT_NAME, "validated": True}),
+        lambda p: p["source"].__setitem__("patch_sha256", "a" * 64),   # review evidence on an ask packet
         lambda p: p.__setitem__("session_id", "00000000-0000-0000-0000-000000000000"),   # not one it makes
         lambda p: p["model"].__setitem__("in_stream", "some-other-model"),
         lambda p: p["model"].__setitem__("served_ids", "not-glimmer-but-contains-glimmer"),
@@ -1022,8 +1111,9 @@ def test_issue_text_reaches_the_runner_as_data_and_nothing_in_it_runs(repo, fake
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert not marker.exists()
     # It was handed to the model as the task context, every line of it, and nothing else happened.
-    snapshot_context = json.loads((fake_dir / "seen.json").read_text())["prompt"]
-    assert ".claude-run-input/context.md" in snapshot_context
+    seen = json.loads((fake_dir / "seen.json").read_text())
+    assert ".claude-run-input/context.md" in seen["prompt"]
+    assert seen["context"] == hostile.strip()
 
 
 def test_the_review_command_document_never_puts_issue_text_in_shell_source():

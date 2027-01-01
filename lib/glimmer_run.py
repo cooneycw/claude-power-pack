@@ -173,8 +173,27 @@ None - no instrument changed.
 """
 _FINDING_HEAD_RE = re.compile(r"^### \[", re.MULTILINE)
 _RED_CASES_RE = re.compile(r"^## Red cases[ \t]*$", re.MULTILINE)
-# `path:line`, bare or in a PAIR of backticks, optionally a line range; lines are positive numbers.
-_FILE_LINE_RE = re.compile(r"\A(?P<tick>`?)[^\s`:]+:(?P<first>[1-9]\d*)(?:-(?P<last>[1-9]\d*))?(?P=tick)\Z")
+# `path:line`, optionally a line range; lines are positive numbers. Bare, the path has no
+# whitespace; in a PAIR of backticks it may (a committed file can be called `order total.py`).
+_FILE_LINE_RE = re.compile(
+    r"\A(?:`(?P<quoted>[^`]*[^`\s:]):(?P<qfirst>[1-9]\d*)(?:-(?P<qlast>[1-9]\d*))?`"
+    r"|(?P<bare>[^\s`:]+):(?P<first>[1-9]\d*)(?:-(?P<last>[1-9]\d*))?)\Z"
+)
+_FENCE_RE = re.compile(r"^(```|~~~)")
+
+
+def _outside_fences(text: str) -> str:
+    """The text with fenced code blocks removed, so an example is not read as report structure."""
+    kept, fence = [], None
+    for line in text.split("\n"):
+        mark = _FENCE_RE.match(line.lstrip())
+        if fence is None and mark:
+            fence = mark.group(1)
+        elif fence is not None and mark and mark.group(1) == fence:
+            fence = None
+        elif fence is None:
+            kept.append(line)
+    return "\n".join(kept)
 
 DENIED_TOOLS = ("Edit", "MultiEdit", "Write", "NotebookEdit", "Bash", "WebFetch", "WebSearch", "Task")
 ASSISTANT_BLOCKS = frozenset({"thinking", "redacted_thinking", "text", "tool_use"})
@@ -221,7 +240,8 @@ class Endpoint:
     host: str
     port: int
     loopback: bool
-    withheld: tuple[str, ...] = ()
+    # Every host this endpoint is known by: the configured one and the numeric one it was pinned to.
+    hosts: tuple[str, ...] = ()
 
     @property
     def base_url(self) -> str:
@@ -229,35 +249,43 @@ class Endpoint:
         return f"{self.scheme}://{host}:{self.port}"
 
     def disclosed_in(self, text: str) -> bool:
-        """Whether text names this endpoint's port-qualified address, in any spelling or letter case."""
-        lowered = text.lower()
-        return any(value in lowered for value in self.withheld)
+        """Whether text names this endpoint's address: one of its hosts WITH its port.
+
+        Host and port are compared as values, not as strings. Every
+        ``host:port`` in the text is read (a bracketed or bare IPv6 address, an
+        IPv4 address or a name, then a port), the host is compared as an IP
+        address if it is one and as a lower-case name otherwise, and the port
+        as a number. So ``[0:0:0:0:0:0:0:1]:08000`` is ``[::1]:8000``, and
+        ``127.0.0.1:8080`` is not ``127.0.0.1:80``.
+
+        A bare host name without its port is NOT the address: it can be an
+        ordinary word (a service called ``model``), and text that holds it
+        says nothing about where the endpoint is.
+        """
+        mine = {_host_key(host) for host in self.hosts}
+        for host, port in _HOST_PORT_RE.findall(text):
+            if int(port) == self.port and _host_key(host.strip("[]")) in mine:
+                return True
+        return False
 
 
-def address_spellings(host: str, port: int) -> tuple[str, ...]:
-    """The port-qualified spellings of one address that count as "the endpoint address".
+# host:port, where host is a bracketed IPv6 address, a bare IPv6 address, or an IPv4 address or name.
+# The port is the whole run of digits, so :8080 is never read as :80 followed by 80.
+_HOST_PORT_RE = re.compile(
+    r"(\[[0-9A-Fa-f:.]+\]|(?<![0-9A-Fa-f:.])[0-9A-Fa-f]*:[0-9A-Fa-f:.]*(?=:\d)|(?<![\w.-])[A-Za-z0-9][A-Za-z0-9.-]*)"
+    r":(\d{1,6})(?!\d)"
+)
 
-    The address is host AND port. For an IP literal that is every canonical
-    spelling (an IPv6 address compressed and exploded, with and without
-    brackets); for a name it is ``name:port``. A bare host name without its
-    port is NOT withheld: it can be an ordinary word (a service called
-    ``model``), and text that holds it says nothing about where the endpoint
-    is. All spellings are lower case; comparison is case-insensitive.
-    """
-    names = {host.lower()}
+
+def _host_key(host: str) -> str:
+    """A host as a comparable value: an IP address in one canonical form, or a lower-case name."""
     try:
-        literal = ipaddress.ip_address(host)
+        address = ipaddress.ip_address(host)
     except ValueError:
-        pass
-    else:
-        names.update({literal.compressed.lower(), literal.exploded.lower()})
-        if literal.version == 6 and literal.ipv4_mapped is not None:
-            names.add(str(literal.ipv4_mapped))
-    spellings = set()
-    for name in names:
-        spellings.add(f"{name}:{port}")
-        spellings.add(f"[{name}]:{port}")
-    return tuple(sorted(spellings, key=len, reverse=True))
+        return "name:" + host.lower().rstrip(".")
+    if address.version == 6 and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    return "ip:" + address.compressed
 
 
 def choose_loopback(addresses: list[str]) -> str | None:
@@ -309,9 +337,10 @@ def _probe_main() -> None:
             reply["too_large"] = len(body) > MAX_MODELS_BODY
             # A bounded read returns what arrived without complaint, so a body that stops short of
             # the length it declared has to be noticed here.
-            declared = answer.getheader("content-length")
-            reply["incomplete"] = bool(declared and declared.isdigit() and int(declared) != len(body)
-                                       and not reply["too_large"])
+            # The length the HTTP client itself parsed (None when the response declared none), so a
+            # header with stray whitespace is compared as the number it is.
+            remaining = answer.length
+            reply["incomplete"] = bool(remaining) and not reply["too_large"]
     except (OSError, http.client.HTTPException, ValueError) as error:
         reply["error"] = type(error).__name__
     json.dump(reply, sys.stdout)
@@ -326,8 +355,9 @@ def run_probe(request: dict[str, Any], deadline: float) -> dict[str, Any] | None
     code = f"import sys; sys.path.insert(0, {root!r}); from lib import glimmer_run; glimmer_run._probe_main()"
     try:
         proc = subprocess.run(  # noqa: S603 - this interpreter, a fixed program, no shell
-            [sys.executable, "-I", "-c", code], input=json.dumps(request), capture_output=True, text=True,
-            timeout=left, check=False, env={"PATH": os.defpath},
+            # -B: a read-only command must not leave bytecode caches in the checkout it runs from.
+            [sys.executable, "-I", "-B", "-c", code], input=json.dumps(request), capture_output=True, text=True,
+            timeout=left, check=False, env={"PATH": os.defpath, "PYTHONDONTWRITEBYTECODE": "1"},
         )
         return strict_json_loads(proc.stdout) if proc.returncode == 0 else {"error": "probe-failed"}
     except subprocess.TimeoutExpired:
@@ -377,7 +407,13 @@ def resolve_endpoint(
         request = {"host": host, "port": number, "scheme": parts.scheme, "fetch": False,
                    "allow_non_loopback": allow_non_loopback}
         answer = run_probe(request, deadline if deadline is not None else time.monotonic() + timeout)
-        pinned = answer.get("pinned") if answer else None
+        if answer is None or answer.get("error"):
+            # Not knowing where a name points is not the same as knowing it points elsewhere.
+            raise refusal(
+                "endpoint-unresolved",
+                f"the host in {BASE_URL_ENV} could not be resolved in time; use a numeric loopback address",
+            )
+        pinned = answer.get("pinned")
     loopback = pinned is not None
     if not loopback and not allow_non_loopback:
         raise refusal(
@@ -389,8 +425,7 @@ def resolve_endpoint(
         # Pinning a name to its address would break certificate checking for that name.
         raise refusal("endpoint-invalid", f"{BASE_URL_ENV} uses https with a host name; use a numeric loopback address")
     final = pinned or host
-    withheld = set(address_spellings(host, number)) | set(address_spellings(final, number))
-    return Endpoint(parts.scheme, final, number, loopback, tuple(sorted(withheld, key=len, reverse=True)))
+    return Endpoint(parts.scheme, final, number, loopback, tuple(sorted({host, final})))
 
 
 def resolve_model(parent_env: dict[str, str], requested: str | None) -> str:
@@ -750,6 +785,20 @@ def parse_stream(stdout: str, *, model: str, session_id: str, workspace: Path | 
         raise refusal("tools-not-read-only", "the child was not offered exactly Read, Grep and Glob")
     if init.get("mcp_servers") not in ([], None):
         raise refusal("tools-not-read-only", "the child started with an MCP server")
+    if workspace is not None:
+        reported = init.get("cwd")
+        if not isinstance(reported, str) or Path(reported).resolve() != workspace.resolve():
+            # Relative paths in tool calls are read against the snapshot; that only holds if the
+            # child says it ran there.
+            raise refusal("read-outside-snapshot", "the child did not report the snapshot as its working directory")
+    if result.get("permission_denials") not in ([], None):
+        # Under this argv there is nothing to ask permission for; a denial means a call this
+        # lane does not offer was made, whether or not it shows as a tool call.
+        raise refusal(
+            "tool-not-offered",
+            "the harness recorded a permission denial, so a tool this read-only lane does not offer was asked "
+            "for. Nothing is claimed about this run",
+        )
 
     pending: dict[str, dict[str, Any]] = {}
     tools: list[dict[str, Any]] = []
@@ -861,7 +910,9 @@ def check_review_answer(answer: str) -> None:
             "review-malformed",
             "the answer does not match the shared ## Findings schema with a canonical Kind on every finding",
         ) from None
-    sections = _RED_CASES_RE.split(answer)
+    # Examples in fenced blocks are not report structure: a `- File:` line or a `## Red cases`
+    # heading inside one neither supplies a missing field nor adds a second section.
+    sections = _RED_CASES_RE.split(_outside_fences(answer))
     if len(sections) != 2 or not sections[1].strip():
         raise refusal("review-missing-red-cases", "the answer has no '## Red cases' section with content, or has two")
     for number, block in enumerate(_FINDING_HEAD_RE.split(sections[0])[1:], 1):
@@ -872,7 +923,9 @@ def check_review_answer(answer: str) -> None:
                 raise refusal("review-missing-field", f"finding {number} must have exactly one '- {name}:' line")
             if name == "File":
                 location = _FILE_LINE_RE.match(lines[0])
-                if location is None or (location["last"] and int(location["last"]) < int(location["first"])):
+                first = location and (location["first"] or location["qfirst"])
+                last = location and (location["last"] or location["qlast"])
+                if location is None or (last and int(last) < int(first)):
                     raise refusal("review-missing-field", f"finding {number}'s File is not <path>:<line>")
 
 
@@ -895,9 +948,6 @@ def run(plan: GlimmerPlan, parent_env: dict[str, str] | None = None) -> dict[str
     timeout = parse_timeout(plan.timeout)
     effort = resolve_effort(plan.effort)
     model = resolve_model(env_in, plan.model)
-    # One deadline for everything before the model is started: name resolution and the model list.
-    deadline = time.monotonic() + plan.preflight_timeout
-    endpoint = resolve_endpoint(env_in, allow_non_loopback=plan.allow_non_loopback, deadline=deadline)
     root = repo_root(plan.root)
     before = source_fingerprint(root)
     if plan.command == "code-review" and before["dirty"]:
@@ -911,6 +961,11 @@ def run(plan: GlimmerPlan, parent_env: dict[str, str] | None = None) -> dict[str
             raise refusal("unavailable", "the shared review prompt is not the shape this runner replaces")
         prompt = prompt.replace(REVIEW_SCHEMA, REVIEW_CONTRACT)
     claude = resolve_claude(plan.claude, env_in)
+    # One deadline for the endpoint work and nothing else: name resolution, then the model list.
+    # It starts here, after the local work on the repository, which can be slow and is not the
+    # endpoint's doing.
+    deadline = time.monotonic() + plan.preflight_timeout
+    endpoint = resolve_endpoint(env_in, allow_non_loopback=plan.allow_non_loopback, deadline=deadline)
     served = preflight(endpoint, model, plan.preflight_timeout, deadline)
     parent = scratch_parent(root)
     # A per-run random credential, not a fixed word: the scan below refuses if
@@ -1066,6 +1121,7 @@ def validate_packet(packet: object) -> None:
         runner_session = False
     version = _VERSION_ONLY_RE.match(packet["claude_code_version"])
     if not runner_session or version is None \
+            or ".".join(str(int(part)) for part in version.groups()) != packet["claude_code_version"] \
             or tuple(int(part) for part in version.groups()) < MIN_CLAUDE_VERSION \
             or packet["effort"] not in (*EFFORTS, "harness default"):
         raise bad("the packet's session, Claude Code version or effort is not one the runner can write")
@@ -1076,9 +1132,18 @@ def validate_packet(packet: object) -> None:
     if packet["model_replies"] < 1:
         raise bad("the packet records no reply from the model")
     source = packet["source"]
+    omitted = source.get("omitted")
     if not isinstance(source.get("head"), str) or not _COMMIT_RE.match(source["head"]) \
-            or not isinstance(source.get("dirty"), bool) or not isinstance(source.get("omitted"), list):
+            or not isinstance(source.get("dirty"), bool) or not isinstance(omitted, list) \
+            or not all(isinstance(item, str) for item in omitted):
         raise bad("the packet's source record is incomplete")
+    usage = packet["usage"]
+    if set(usage) != {"inputTokens", "outputTokens", "contextWindow", "maxOutputTokens"} \
+            or not all(value is None or (isinstance(value, int) and not isinstance(value, bool))
+                       for value in usage.values()):
+        raise bad("the packet's usage record is not the one the runner writes")
+    if packet["command"] == "ask" and ("review" in packet or "base" in source or "patch_sha256" in source):
+        raise bad("an ask packet carries review evidence")
     if not packet["answer"].strip():
         raise bad("the packet has no answer")
     if packet["command"] == "code-review":

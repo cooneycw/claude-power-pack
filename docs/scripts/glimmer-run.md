@@ -48,17 +48,23 @@ from the checkout.
   differently. `127.0.0.1` is taken when the name offers it, because an
   `ssh -L 127.0.0.1:...` forward listens on IPv4 only. Port 0 is refused, and
   so is `https` with a host name (pinning the name to its address would break
-  certificate checking): use a numeric address.
+  certificate checking): use a numeric address. A name that cannot be
+  resolved in time is its own refusal (`endpoint-unresolved`): not knowing
+  where a name points is not the same as knowing it points elsewhere, and the
+  message does not suggest the override.
 - `--allow-non-loopback` overrides the check. It is a flag only - there is no
   environment variable for it. A packet made under it records
   `non_loopback_override: true` and its `network` label reads
   `NON-LOOPBACK endpoint by explicit override, unattested`, never "local".
 - The address never appears in a message or a packet. The packet's label is
   `GLIMMER_BASE_URL (value withheld)`. "The address" is the host WITH its
-  port, in every equivalent spelling: an IPv6 address compressed or written
-  out, with or without brackets, in any letter case. A bare host name without
-  its port is not withheld: it can be an ordinary word (a service called
-  `model`), and text containing it says nothing about where the endpoint is.
+  port, compared as values and not as strings: every `host:port` in a text is
+  read, the host compared as an IP address if it is one and as a name
+  otherwise, the port as a number. So `[0:0:0:0:0:0:0:1]:08000` is
+  `[::1]:8000`, and `127.0.0.1:8080` is not `127.0.0.1:80`. A bare host name
+  without its port is not withheld: it can be an ordinary word (a service
+  called `model`), and text containing it says nothing about where the
+  endpoint is.
 - Text the server or the model supplies is never edited to remove the
   address. If the child's output names it anywhere, the run is refused whole
   (`endpoint-echo`) and nothing from that output is relayed, not an answer and
@@ -68,7 +74,9 @@ from the checkout.
 ## Preflight
 
 One `GET /v1/models` under one deadline (`--preflight-timeout`, default 5
-seconds), which also covers resolving a host name. The whole of it runs in a
+seconds), which also covers resolving a host name and nothing else: it starts
+after the local work on the repository, which can be slow and is not the
+endpoint's doing. The whole of it runs in a
 short-lived process of its own, and that process is killed when the time is
 up: resolution, the connection, headers that never finish and a body that
 never ends all stop at the same moment, and nothing is left running.
@@ -157,10 +165,15 @@ requested session and model, ending in exactly one `result`.
   error: Read needs a `file_path` inside the snapshot; Grep may name a `path`
   inside it (its pattern is a regular expression, not a path); Glob needs a
   `pattern` that is relative, or absolute under the snapshot, and may name a
-  `path` inside it. No `..` anywhere. This is a check after the fact, not
+  `path` inside it. No `..` anywhere. Relative paths are read against the
+  snapshot, so the child must also report the snapshot as its working
+  directory. This is a check after the fact, not
   prevention: whatever such a call returned has already gone to the endpoint,
   and the refusal stops the answer being relayed and says so. Whether Claude
   Code itself prevents such a read under this argv was not measured.
+- A permission denial recorded in the result refuses the run
+  (`tool-not-offered`) even when no such tool call shows in the stream: under
+  this argv there is nothing to ask permission for.
 - Every tool call must have exactly one result (`unpaired-tool`). A subagent
   refuses (`subagent`). A run with no reply from the model refuses
   (`no-model-reply`), as does a reply from any other model (`model-mismatch`)
@@ -192,9 +205,11 @@ The answer is checked in two steps:
    the canonical vocabulary. Anything else refuses (`review-malformed`).
 2. What that parser does not check, checked here: every finding has exactly
    one `Kind`, `File`, `Issue` and `Suggestion` line, and its `File` is
-   `<path>:<line>` with a positive line number, optionally quoted or a range
+   `<path>:<line>` with a positive line number, optionally a range, bare or
+   in a pair of backticks (a path with spaces must be quoted)
    (`review-missing-field`); and there is exactly one `## Red cases` section
-   with content (`review-missing-red-cases`).
+   with content (`review-missing-red-cases`). Fenced code blocks are not read
+   as report structure, so an example cannot supply a field or add a section.
 
 A malformed answer is never passed through. The runner does not rely on
 `response_format` or a forced tool choice.
@@ -232,14 +247,17 @@ a 2,291-line change took 993.
 `validate` is a reader of the packet in its own right. It re-checks the
 shape, that the nested records agree with each other (the network label with
 the endpoint record, the refused attempts with the tool record, the digests'
-format, the model id's plain-identifier shape, a well-formed session id, a
-version number, an effort the runner can write, a full commit id), and, for a
+format, the model id's plain-identifier shape, a version-4 session id, a
+version at or above the qualified floor written the way the runner writes it,
+an effort the runner can write, a full commit id, the usage fields, and that
+an `ask` packet carries no review evidence), and, for a
 review, the answer itself against the contract: the `validated` flag is not
 trusted. It prints one line. It cannot re-check that the run happened.
 
 ## Refusals
 
-`endpoint-unset`, `endpoint-invalid`, `endpoint-not-loopback`, `endpoint-echo`,
+`endpoint-unset`, `endpoint-invalid`, `endpoint-unresolved`,
+`endpoint-not-loopback`, `endpoint-echo`,
 `unreachable`, `not-ready`, `model-not-served`, `model-invalid`,
 `effort-invalid`, `timeout-invalid`, `claude-absent`, `claude-too-old`,
 `version-mismatch`, `dirty-tree`, `timeout`, `output-too-large`,
@@ -256,9 +274,9 @@ An unknown command or flag is a usage error, exit 2.
 ## Negative control
 
 `controls/glimmer-run` drives the real script against a fake Claude Code child
-and a loopback stub for `/v1/models`: 5 cases that must be answered and 32
+and a loopback stub for `/v1/models`: 5 cases that must be answered and 34
 that must be refused by name. Its blind anchor is the same script with every
-guard replaced by a no-op; it answers all 32, which is what shows the control
+guard replaced by a no-op; it answers all 34, which is what shows the control
 can fail. The control does not exercise a real Claude Code binary or a real
 endpoint.
 

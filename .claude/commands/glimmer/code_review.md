@@ -51,5 +51,6 @@ On exit 3, report the `GLIMMER_RUN: refused (...)` line verbatim and claim no
 review. `review-malformed`, `review-missing-field` and
 `review-missing-red-cases` mean the model answered outside the contract: say
 so and do not paraphrase its answer into one. `tool-not-offered` means the
-model asked for a tool this read-only lane does not have, and the run is
-refused whole; run the review again, once. See `docs/scripts/glimmer-run.md`.
+model asked for a tool this read-only lane does not have. The run is refused
+whole and the runner does not judge whether the tool ran: say that, claim
+nothing about the run, and review again only if the user asks. See `docs/scripts/glimmer-run.md`.

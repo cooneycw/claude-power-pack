@@ -40,7 +40,8 @@ self-reported by an endpoint the operator controls; say no more than that.
 On exit 3, report the `GLIMMER_RUN: refused (...)` line verbatim and claim no
 answer. `unreachable` usually means the forward is closed. `not-ready` means
 the endpoint answered without a usable model list. `tool-not-offered` means
-the model asked for a tool this read-only lane does not have; the runner
-refuses such a run whole instead of judging whether the tool ran. Nothing was
-written and nothing is claimed: run the command again, once. See
+the model asked for a tool this read-only lane does not have. The runner
+refuses such a run whole and does not judge whether the tool ran, so say
+exactly that: nothing is claimed about the run, including what it did or did
+not write. Tell the user, and run the command again only if they ask. See
 `docs/scripts/glimmer-run.md`.

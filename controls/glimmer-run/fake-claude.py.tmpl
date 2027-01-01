@@ -37,6 +37,9 @@ witness = Path("pricing.py")
     "pricing_py": witness.read_text() if witness.is_file() else None,
     "pricing_py_mode": oct(witness.stat().st_mode & 0o777) if witness.is_file() else None,
     "cwd_mode": oct(os.stat(".").st_mode & 0o777),
+    # The task context a review is given, as the child finds it in the snapshot.
+    "context": (Path(".claude-run-input") / "context.md").read_text()
+    if (Path(".claude-run-input") / "context.md").is_file() else None,
 }))
 
 
@@ -49,7 +52,7 @@ def result(**extra):
     record = {
         "type": "result", "subtype": "success", "is_error": False, "num_turns": 1, "session_id": session,
         "stop_reason": "end_turn", "terminal_reason": "completed", "api_error_status": None,
-        "permission_denials": [], "result": behaviour.get("answer", "OK"),
+        "permission_denials": behaviour.get("denials", []), "result": behaviour.get("answer", "OK"),
         "modelUsage": {model: {"inputTokens": 10, "outputTokens": 5, "contextWindow": 262144, "maxOutputTokens": 32000}},
     }
     record.update(extra)
@@ -59,7 +62,7 @@ def result(**extra):
 emit({"type": "system", "subtype": "ui_invalidate", "session_id": session})
 emit({"type": "system", "subtype": "init", "session_id": behaviour.get("session") or session, "model": model,
       "tools": offered, "mcp_servers": [], "permissionMode": "default", "claude_code_version": "2.1.358",
-      "cwd": os.getcwd(), "apiKeySource": "none"})
+      "cwd": behaviour.get("init_cwd", os.getcwd()), "apiKeySource": "none"})
 
 if behaviour.get("api_error"):
     error = behaviour["api_error"]

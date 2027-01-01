@@ -1,0 +1,1 @@
+{"behaviour": {"answer": "OK", "denials": [{"tool_name": "Write", "tool_use_id": "toolu_x"}]}, "case": "permission-denial-recorded", "refusal": "tool-not-offered"}

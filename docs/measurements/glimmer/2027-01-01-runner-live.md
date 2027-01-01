@@ -175,8 +175,11 @@ to 20 do. Between the second and third the runner's checks were redesigned to
 refuse instead of reasoning about arguments; runs 16 to 20 were made on that
 design. Packets from the first two windows carried an `attempted_refused`
 list (empty in all 15), which the runner no longer writes. Changes after
-`511af687`, if any, are listed in the pull request and have no live run
-behind them.
+`511af687` have no live run behind them. They are the fixes from the fourth
+code review: the endpoint address compared as values, a deadline that starts
+at the endpoint work, stricter packet validation, and further refusals (a
+recorded permission denial, a child reporting another working directory, an
+unresolvable host name). None loosens a check.
 
 ## Scrub
 
