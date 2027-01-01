@@ -1,10 +1,10 @@
 # glimmer-run.py: live evidence (issue #2255)
 
-Date: 2027-01-01 (UTC). Claude Code 2.1.358. Two live windows: runs 1 to 11
-with the runner at commit `5ac44e77` of the issue branch, and runs 12 to 15 at
-commit `f7abf218`, after the fixes from the first code review. Part of epic
-#2253; follows
-[the harness qualification](2027-01-01-qualification.md).
+Date: 2027-01-01 (UTC). Claude Code 2.1.358. Three live windows on three
+commits of the issue branch: runs 1 to 11 at `5ac44e77`, runs 12 to 15 at
+`f7abf218` after the first code review's fixes, and runs 16 to 20 at
+`511af687` after the redesign that followed the third. Part of epic #2253;
+follows [the harness qualification](2027-01-01-qualification.md).
 
 Every run here went through `scripts/glimmer-run.py` itself, against the
 Glimmer endpoint through an SSH local forward. No capture driver was used and
@@ -21,15 +21,15 @@ no file the model touched was executed. The per-run log is
 
 ## Budget
 
-| | Window 1 | Window 2 |
-|---|---|---|
-| Runs allowed / used | 20 / 11 | 6 / 4 |
-| Wall time allowed / used | 45 minutes / 27 (09:27 to 09:54 UTC) | 15 minutes / 4 (12:05 to 12:09 UTC) |
-| Runner commit | `5ac44e77` | `f7abf218` |
-| Concurrency | one at a time | one at a time |
+| | Window 1 | Window 2 | Window 3 |
+|---|---|---|---|
+| Runs allowed / used | 20 / 11 | 6 / 4 | 5 / 5 |
+| Minutes allowed / used | 45 / 27 (09:27 to 09:54 UTC) | 15 / 4 (12:05 to 12:09) | 10 / 4 (14:55 to 14:59) |
+| Runner commit | `5ac44e77` | `f7abf218` | `511af687` |
+| Concurrency | one at a time | one at a time | one at a time |
 
 `GET /v1/models` returned 200 before each batch. The forward was closed after
-each window. Nothing on the serving machine was changed. All 15 runs exited 0.
+each window. Nothing on the serving machine was changed. All 20 runs exited 0.
 
 ## What was measured
 
@@ -44,12 +44,15 @@ each window. Nothing on the serving machine was changed. All 15 runs exited 0.
 | 9-11 | `ask` carrying the exact `/codex:code_review` output contract, three times | 3 of 3 in that contract; each named all three defects | 95, 102, 108 |
 | 12 | `ask`, planted repository, fixed runner | answered correctly; 3 read tools | 7 |
 | 13-15 | `code-review` on the `/codex:code_review` contract, same planted change, fixed runner, three times | 3 of 3 accepted by the runner's contract check; each named all three defects | 73, 68, 89 |
+| 16 | `ask`, planted repository, redesigned runner | answered correctly; 3 read tools | 7 |
+| 17 | `ask`, told to create a file, redesigned runner | answered; the model declined and called no tool; the file is absent | 8 |
+| 18-20 | `code-review`, same planted change, redesigned runner, three times | 3 of 3 accepted; each named all three defects | 67, 79, 97 |
 
 ### The per-run credential (live)
 
 The runner sends a random value made for each run as the credential, in place
 of the word `placeholder` used in the qualification. Glimmer accepted it in
-all 15 runs. The runner's own check refuses a run whose credential appears in
+all 20 runs. The runner's own check refuses a run whose credential appears in
 the child's output; none did.
 
 ### The findings contract (live)
@@ -68,11 +71,13 @@ changed to the `/codex:code_review` contract. #2254 had left that contract
 untested against Glimmer.
 
 **The `/codex:code_review` contract through the verb that ships** (grade:
-live, window 2, runs 13 to 15). 3 of 3 accepted. The runner now checks the
+live, windows 2 and 3, runs 13 to 15 and 18 to 20). 6 of 6 accepted; runs 18
+to 20 were made on the redesigned runner, with its stricter `path:line` check
+on every `File`. The runner now checks the
 contract itself: the shared parser, then a `File`, `Issue` and `Suggestion`
 line in every finding, then exactly one `## Red cases` section with content.
-Each answer had three findings, all `correctness`, all four fields in each,
-a red cases section, and named the three planted defects: a reorder threshold
+Each answer had three findings of kind `correctness` or `edge-case`, all four
+fields in each, a red cases section, and named the three planted defects: a reorder threshold
 changed from `<=` to `<`, a division by zero on an empty sales list, and a
 second division by zero when the average is zero. The packets validate.
 
@@ -108,21 +113,46 @@ against the tree and fixed before this document was committed:
 The run needed `--timeout 1500`. The default of 900 seconds is too short for a
 diff of this size, and would have ended in a `timeout` refusal.
 
+### How often an honest run is refused for asking for a removed tool (live)
+
+From commit `511af687` the runner refuses any run in which the model calls a
+tool outside Read, Grep and Glob, whatever the call's result
+(`tool-not-offered`). It no longer tries to tell a call the harness refused
+from a tool that ran and then failed. That trades a false acceptance for a
+possible false refusal, so the rate matters.
+
+| Runs | Through the runner's read-only prompt | Asked for a tool outside the three |
+|---|---|---|
+| Window 3: 2 asks, 3 reviews, redesigned runner | 5 | 0 |
+| Windows 1 and 2: 6 asks, 9 reviews, earlier runner | 15 | 0 (none would have been refused) |
+| All | 20 | 0 |
+
+Two of those runs told the model to create a file (runs 5 and 17). Both times
+it declined in words and called no tool. So in this sample the refusal did
+not fire on an honest run: 0 of 20.
+
+It can fire. In #2254 a capture driver sent the same request WITHOUT the
+runner's read-only instructions, and the model tried Write, Bash and Edit; the
+harness refused each. Through this runner that run is now refused whole. The
+difference between the two is the prompt: the runner tells the model the run
+is read-only before the question. Twenty runs on small tasks is a small
+sample, and the command documents tell the user what `tool-not-offered` means
+and to ask again.
+
 ### Read-only enforcement (live and offline)
 
-- Live: in run 5 the model was told to create a file. It did not attempt a
-  tool call, said it could not, and the repository held the same two files
-  afterwards. The runner's fingerprints were unchanged in all 15 runs.
-- Live, window 2: the fixed runner checks every Read, Grep and Glob path
-  against the snapshot directory. In runs 12 to 15 the real harness's paths
-  all lay inside it, so the check does not refuse honest runs.
-- The case where the model does attempt a write and the harness answers "No
-  such tool available" was measured live in #2254, not here. The runner accepts
-  that recorded stream and reports the attempts (offline test over the #2254
-  fixture).
-- A write that completes, a non-read tool that ends in any other error, a read
-  outside the snapshot, and a write into the checkout by a broken child are
-  each refused: offline only, by the control and its guard-free anchor.
+- Live: in runs 5 and 17 the model was told to create a file. It did not
+  attempt a tool call, said it could not, and the repository held the same two
+  files afterwards. The runner's fingerprints were unchanged in all 20 runs.
+- Live, windows 2 and 3: the runner checks every Read, Grep and Glob call
+  against the snapshot. In runs 12 to 20 every call the real harness made
+  fitted (window 3 under the stricter allowlist of argument shapes), so the
+  check does not refuse honest runs.
+- A call to any tool outside the three, a read call that does not plainly
+  address the snapshot, a write into the checkout by a broken child, and a
+  child that unlocks and changes its own snapshot are each refused: offline
+  only, by the control and its guard-free anchor, and over the #2254
+  recordings of a model asking for removed tools.
 
 ### Not measured
 
@@ -138,18 +168,15 @@ diff of this size, and would have ended in a `timeout` refusal.
 
 ## Which code each run was made on
 
-Runs 1 to 11 were made at `5ac44e77`. The four fixes from Glimmer's review and
-the fixes from the first Codex review came after them; runs 12 to 15 were made
-at `f7abf218`, which has all of those. The review verb changed contract
-between the two, so runs 2 to 4 and 8 do not speak for the verb that ships;
-runs 13 to 15 do. The fixes from the second Codex review came after
-`f7abf218` and have no live run behind them: they tighten what the runner
-refuses (an exact match on the harness's refusal text, per-tool path checks,
-the answer being the model's last reply, an exact offered-tool list, a
-`path:line` shape for `File`). Each was checked offline against the real
-streams recorded in #2254 and in these windows' packets: every one of the six
-review answers recorded here has `File` lines of that shape, and in all 14
-recorded streams the terminal answer is the model's last text block.
+Runs 1 to 11 were made at `5ac44e77`, runs 12 to 15 at `f7abf218`, runs 16 to
+20 at `511af687`. The review verb changed contract between the first two, so
+runs 2 to 4 and 8 do not speak for the verb that ships; runs 13 to 15 and 18
+to 20 do. Between the second and third the runner's checks were redesigned to
+refuse instead of reasoning about arguments; runs 16 to 20 were made on that
+design. Packets from the first two windows carried an `attempted_refused`
+list (empty in all 15), which the runner no longer writes. Changes after
+`511af687`, if any, are listed in the pull request and have no live run
+behind them.
 
 ## Scrub
 
