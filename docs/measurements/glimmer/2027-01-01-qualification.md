@@ -251,7 +251,7 @@ which is one failed run - but whether it had the same cause is not established.
 | Attempt | What changed from the attempt before |
 |---|---|
 | 1 | the normal request |
-| 2 | the same as 1 in every recorded field (headers, thinking, effort, context management, tool names); message contents are not recorded, so full equality is not shown |
+| 2 | the same as 1 in the fields kept in the fixture (beta flags, `thinking`, whether `context_management` is present, tool names); nothing else is kept, so full equality is not shown |
 | 3 | `thinking.display` removed; `context_management` removed; beta flags `context-management-2025-06-27`, `thinking-token-count-2026-05-13` and `thinking-display-updates-2026-08-18` removed |
 | 4 | the `DeferredToolPlaceholder` tool removed; beta flag `mid-conversation-tool-changes-2026-07-01` removed |
 
@@ -328,8 +328,11 @@ Grade: stub and live.
 | `bogus` | `high` | not sent live |
 
 An unknown value is not refused by the harness: it falls back to `high`
-without a message. `thinking` was `{"type": "adaptive", "display": "updates"}`
-at every level, and the live replies contained `thinking` blocks.
+without a message. In the first request of every run `thinking` was
+`{"type": "adaptive", "display": "updates"}` at every level; the later
+attempts of a rejected request drop `display` (section 4). The successful
+live replies contained `thinking` blocks. The `max` run has none: its only
+assistant record is the synthetic error.
 
 Defaults: leaving the variable unset sends `high`, which Glimmer accepts and
 which 12 of the 16 live runs used. That is the only default with evidence
@@ -394,7 +397,7 @@ Grade: live.
 
 | Run | Argv | Result |
 |---|---|---|
-| Multi-file task | exec + `acceptEdits` | pass. Read three files, edited one; both planted tests pass when the capture driver runs them. 12 requests, 47 seconds |
+| Multi-file task | exec + `acceptEdits` | pass. Five Read calls on four files: the three task files, `pricing.py` again after the edit, and `notes.txt`, which the task did not name. One file edited. Both planted tests pass (see below for how that was established). 12 requests, 47 seconds |
 | Subagent | exec | pass. One `Agent` call; the subagent read the file and the parent reported its answer. 4 requests, 15 seconds |
 | Auto-compact, cap 60,000 | read-only | pass. Twelve files of 260 lines; three compactions; the final answer listed all twelve last lines correctly. 16 requests, 232 seconds |
 | Auto-compact, cap 40,000 | read-only | fail. Six files of about 900 lines; three compactions, then the harness stopped: exit 1, `is_error: true`, `terminal_reason: "rapid_refill_breaker"`. The only run that called `count_tokens` |
@@ -403,14 +406,21 @@ What these do and do not show:
 
 - The multi-file task needed a change in only one of the three files, so it
   shows reading across files and a correct edit, not edits to several files.
-  The model could not run the tests itself (section 2).
+  The model could not run the tests itself (section 2). It also listed the
+  directory and read a file it was not asked about: the exec argv does not
+  confine reads to the files a task names.
 - **"Both tests pass" was established unsafely.** After the run the capture
   driver imported the model-edited `pricing.py` and called the two test
   functions, as the host user, with no sandbox and before the edit had been
   read. That is model-written code executed outside the permission gate this
   document measures. The edit turned out to be the two-line fix printed in
-  the fixture, but the protection was luck. A runner or test that checks a
-  delegated edit must read the diff first or run it isolated.
+  the fixture, but the protection was luck. The result was re-established
+  afterwards without executing anything: the edited file is six lines of
+  arithmetic, and by hand `total([(10.0, 2)], 0.5)` is 20 x 1.5 = 30.0 and the
+  receipt is 20 x 1.13 = 22.60, which is what the two tests expect. Re-running
+  it sandboxed was tried and is not possible on this host (`bwrap` cannot
+  create a user namespace here). A runner or test that checks a delegated
+  edit must run it isolated, or have the edit read and approved first.
 - The subagent ran on `glimmer` (`CLAUDE_CODE_SUBAGENT_MODEL`), and only the
   exec argv allows it: the read-only argv denies `Task`.
 - Auto-compact was forced by lowering `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, not by
