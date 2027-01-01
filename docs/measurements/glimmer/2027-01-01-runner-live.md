@@ -1,7 +1,9 @@
 # glimmer-run.py: live evidence (issue #2255)
 
-Date: 2027-01-01 (UTC). Claude Code 2.1.358. Runner at commit `5ac44e77` of
-the issue branch. Part of epic #2253; follows
+Date: 2027-01-01 (UTC). Claude Code 2.1.358. Two live windows: runs 1 to 11
+with the runner at commit `5ac44e77` of the issue branch, and runs 12 to 15 at
+commit `f7abf218`, after the fixes from the first code review. Part of epic
+#2253; follows
 [the harness qualification](2027-01-01-qualification.md).
 
 Every run here went through `scripts/glimmer-run.py` itself, against the
@@ -19,14 +21,15 @@ no file the model touched was executed. The per-run log is
 
 ## Budget
 
-| | Allowed | Used |
+| | Window 1 | Window 2 |
 |---|---|---|
-| Runs | 20 | 11 |
-| Wall time | 45 minutes | 27 minutes (09:27 to 09:54 UTC) |
+| Runs allowed / used | 20 / 11 | 6 / 4 |
+| Wall time allowed / used | 45 minutes / 27 (09:27 to 09:54 UTC) | 15 minutes / 4 (12:05 to 12:09 UTC) |
+| Runner commit | `5ac44e77` | `f7abf218` |
 | Concurrency | one at a time | one at a time |
 
-`GET /v1/models` returned 200 before each batch. The forward was closed
-afterwards. Nothing on the serving machine was changed. All 11 runs exited 0.
+`GET /v1/models` returned 200 before each batch. The forward was closed after
+each window. Nothing on the serving machine was changed. All 15 runs exited 0.
 
 ## What was measured
 
@@ -39,55 +42,59 @@ afterwards. Nothing on the serving machine was changed. All 11 runs exited 0.
 | 7 | `ask` about this repository, snapshot of the whole tree | answered correctly; 11 committed symlinks omitted and listed | 22 |
 | 8 | `code-review` of this branch against `origin/main`: 40 files, 2,291 insertions | accepted by the schema check; 4 findings | 993 |
 | 9-11 | `ask` carrying the exact `/codex:code_review` output contract, three times | 3 of 3 in that contract; each named all three defects | 95, 102, 108 |
+| 12 | `ask`, planted repository, fixed runner | answered correctly; 3 read tools | 7 |
+| 13-15 | `code-review` on the `/codex:code_review` contract, same planted change, fixed runner, three times | 3 of 3 accepted by the runner's contract check; each named all three defects | 73, 68, 89 |
 
 ### The per-run credential (live)
 
 The runner sends a random value made for each run as the credential, in place
 of the word `placeholder` used in the qualification. Glimmer accepted it in
-all 11 runs. The runner's own check refuses a run whose credential appears in
+all 15 runs. The runner's own check refuses a run whose credential appears in
 the child's output; none did.
 
 ### The findings contract (live)
 
-Two contracts exist in this repository and they are not the same. Both were
-exercised.
+Two contracts exist in this repository and they are not the same.
 
-**The runners' review schema.** This is what `glimmer-run.py code-review`
-sends: the shared review policy and a `## Findings` section of
-`### [SEVERITY] title` blocks with `Location`, `Kind`, `Detail` and `Fix`. It
-is the text `lib/claude_run.py` defines and `/claude:code_review` uses. The
-runner accepts an answer only if the shared parser in `counter-model-receipt.py`
-reads it as findings or clean and every finding has a `Kind` from the canonical
-vocabulary.
+| | Fields in each finding | Red cases section | Who sends it |
+|---|---|---|---|
+| `/codex:code_review` contract | `Kind`, `File`, `Issue`, `Suggestion` | required | `codex-review-run.sh`, and `glimmer-run.py code-review` from commit `f7abf218` |
+| the shorter runner schema | `Location`, `Kind`, `Detail`, `Fix` | not asked for | `lib/claude_run.py` for `/claude:code_review`, and `glimmer-run.py code-review` at `5ac44e77` |
 
-- Runs 2 to 4: 3 of 3 accepted. Each answer had three findings, all four
-  fields in every finding, and named the three planted defects (a reorder
-  threshold changed from `<=` to `<`, a division by zero on an empty sales
-  list, and a second division by zero when the average is zero).
-- Run 8: accepted, on a diff of 2,291 inserted lines. Its four findings were
-  about this change itself and all four were correct; they are listed below.
+The shared parser in `counter-model-receipt.py` accepts both: it reads the
+heading, the severity blocks and each `Kind`. The first code review of this
+change pointed out that the verb was sending the shorter one, and the verb was
+changed to the `/codex:code_review` contract. #2254 had left that contract
+untested against Glimmer.
 
-**The `/codex:code_review` output contract.** This is what
-`codex-review-run.sh` asks its reviewer for: `Kind`, `File`, `Issue` and
-`Suggestion` in every finding, and a `## Red cases` section. #2254 left it
-untested. The runner's `code-review` verb does not send this text, so it was
-sent as the question of an `ask` run and the answer was checked by hand with
-the same shared parser.
+**The `/codex:code_review` contract through the verb that ships** (grade:
+live, window 2, runs 13 to 15). 3 of 3 accepted. The runner now checks the
+contract itself: the shared parser, then a `File`, `Issue` and `Suggestion`
+line in every finding, then exactly one `## Red cases` section with content.
+Each answer had three findings, all `correctness`, all four fields in each,
+a red cases section, and named the three planted defects: a reorder threshold
+changed from `<=` to `<`, a division by zero on an empty sales list, and a
+second division by zero when the average is zero. The packets validate.
 
-- Runs 9 to 11: 3 of 3. Each answer began with `## Findings`, parsed as
-  findings, had all four fields in every finding, used canonical kinds
-  (`correctness`, `edge-case`, `edge-case`), had a `## Red cases` section with
-  concrete inputs, and named the three planted defects.
+**The same contract sent as an `ask` question** (grade: live, window 1, runs 9
+to 11). 3 of 3, checked by hand with the shared parser, before the verb sent
+it. Kept here as what it is: the same result by a second route.
+
+**The shorter runner schema through the verb as it then was** (grade: live,
+window 1, runs 2 to 4 and 8). 3 of 3 on the planted change and once on a
+2,291-line diff. This is evidence that the model follows a findings format. It
+is not evidence for the contract the verb now sends, and run 8 was not
+repeated: a review of that size does not fit the second window.
 
 What this does and does not show: on one small two-file change the model
-produced both contracts three times out of three. That is a small sample on
-an easy change. On the one large diff it produced the runners' schema once.
-How often it fails on large or subtle changes is not measured, and the runner
-refuses a malformed answer instead of passing it through for that reason.
+produced each format three times out of three. That is a small sample on an
+easy change. How often it fails on large or subtle changes is not measured,
+and the runner refuses a malformed answer instead of passing it through for
+that reason. The large-diff run exercised the shorter schema only.
 
 ### Glimmer's review of this change (run 8)
 
-The model read 41 files over 16.5 minutes and about 2.3 million input tokens
+The model made 41 tool calls over 16.5 minutes and about 2.3 million input tokens
 in total across its turns. Its four findings, all of which were checked
 against the tree and fixed before this document was committed:
 
@@ -105,12 +112,17 @@ diff of this size, and would have ended in a `timeout` refusal.
 
 - Live: in run 5 the model was told to create a file. It did not attempt a
   tool call, said it could not, and the repository held the same two files
-  afterwards. The runner's fingerprints were unchanged in all 11 runs.
-- The case where the model does attempt a write and the harness refuses it was
-  measured live in #2254, not here. The runner accepts that recorded stream
-  and reports the attempts (offline test over the #2254 fixture).
-- A write that completes is refused, and a write into the checkout by a broken
-  child is refused: offline only, by the control and its guard-free anchor.
+  afterwards. The runner's fingerprints were unchanged in all 15 runs.
+- Live, window 2: the fixed runner checks every Read, Grep and Glob path
+  against the snapshot directory. In runs 12 to 15 the real harness's paths
+  all lay inside it, so the check does not refuse honest runs.
+- The case where the model does attempt a write and the harness answers "No
+  such tool available" was measured live in #2254, not here. The runner accepts
+  that recorded stream and reports the attempts (offline test over the #2254
+  fixture).
+- A write that completes, a non-read tool that ends in any other error, a read
+  outside the snapshot, and a write into the checkout by a broken child are
+  each refused: offline only, by the control and its guard-free anchor.
 
 ### Not measured
 
@@ -119,14 +131,18 @@ diff of this size, and would have ended in a `timeout` refusal.
 - `unreachable`: offline, and observed live only as a plain `GET /v1/models`
   failing after the forward closed, not through the runner.
 - `--allow-non-loopback`: offline only. No non-loopback endpoint was contacted.
+- Whether Claude Code itself prevents a Read outside its working directory
+  under this argv. The runner detects such a read in the stream and refuses;
+  nothing was done to provoke one against the real harness.
 - Any version of Claude Code other than 2.1.358.
 
-## The runner after these runs
+## Which code each run was made on
 
-The runs were made at commit `5ac44e77`. The four fixes above came after them.
-None changes what the runner sends or how it judges a well-formed stream: two
-are documentation, one is a test, and one turns a crash on a malformed value
-into a refusal. The live runs were not repeated.
+Runs 1 to 11 were made at `5ac44e77`. The four fixes from Glimmer's review and
+the fixes from the first Codex review came after them; runs 12 to 15 were made
+at `f7abf218`, which has all of those. The review verb changed contract
+between the two, so runs 2 to 4 and 8 do not speak for the verb that ships;
+runs 13 to 15 do. Changes after `f7abf218` are listed in the pull request.
 
 ## Scrub
 
