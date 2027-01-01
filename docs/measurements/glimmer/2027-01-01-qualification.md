@@ -54,7 +54,24 @@ local end of the SSH forward, also on 127.0.0.1. It logs each reply's status
 and the body of any reply that is not 200.
 
 Both helpers log request values only for a fixed list of keys, and key names
-for the rest, so prompts, paths and identifiers never reach a log.
+for the rest, so a prompt in a request body does not reach a log. Two limits
+on that:
+
+- The proxy logs the body of a reply that is not 200 as the server sent it. A
+  server may echo part of a request in an error. The only such body in this
+  batch is the effort message quoted in section 4, which was read before
+  commit and echoes nothing.
+- Neither helper authenticates its client. Any local process that found the
+  port during a run could have sent a request through it, and that request
+  would be counted as the harness's. Nothing suggests one did - each run's
+  request count fits its task - but it was not excluded.
+
+The committed helpers differ from the ones that ran in three ways, all made
+after review and none changing what is sent or forwarded: the proxy records
+the request size from the raw bytes and writes its log entry even when a
+transfer is cut short, and the stub gives each reply its own message id and
+quotes the path in its shell scenario. The stub captures were regenerated with
+the committed stub. The live captures were not; the forward was closed.
 
 ### Environment allowlist actually used
 
@@ -80,9 +97,10 @@ for the rest, so prompts, paths and identifiers never reach a log.
 thinking budget.
 
 Not measured: whether the child opened any connection other than to the stub
-or proxy. No network trace was taken. The stub and the proxy saw only
-`POST /v1/messages`; the harness did not call `/v1/models` or
-`/v1/messages/count_tokens` in any run.
+or proxy. No network trace was taken. The stub saw only `POST /v1/messages`.
+The proxy saw 73 `POST /v1/messages` and 4 `POST /v1/messages/count_tokens`,
+the latter all in the auto-compact run that failed (section 7). The harness
+never called `/v1/models`.
 
 ## Live-call budget
 
@@ -93,7 +111,8 @@ or proxy. No network trace was taken. The stub and the proxy saw only
 | Concurrency | one at a time | one at a time |
 
 `GET /v1/models` was checked before each batch and returned 200 each time.
-The 16 runs made 77 requests: 73 answered 200 and 4 answered 400. The forward
+The 16 runs made 77 requests: 73 to `/v1/messages` (69 answered 200, 4
+answered 400) and 4 to `/v1/messages/count_tokens` (all 200). The forward
 was closed when the batch ended. Nothing on the serving machine was changed.
 The per-run log is `tests/fixtures/delegated-streams/glimmer-live-request-log.jsonl`.
 
@@ -145,11 +164,14 @@ Both shapes completed live runs with exit 0. Four measured facts about them:
   plus a deny list. The precedent also passes `--tools Read,Grep,Glob` and
   denies `MultiEdit` and `Task`. With the full shape the harness offered the
   model exactly `Read`, `Grep`, `Glob` and one placeholder tool (section 4).
-- **The exec argv as written cannot write** (stub). Headless, with no
-  permission mode, a Write was denied and a shell command that redirects into
-  the working directory was denied too. Adding `--permission-mode acceptEdits`
-  performed the Write, stub and live. Adding `--permission-mode bypassPermissions`
-  performed both the Write and the shell redirection (stub).
+- **The exec argv as written denied both writes that were tried** (stub).
+  Headless, with no permission mode, a Write of a new file was denied and a
+  shell command that redirects into the working directory was denied too.
+  `Edit` and `NotebookEdit` were not tried, so this is not a general "cannot
+  write"; it is not a sandbox either (`init` reports `sandbox_enabled: false`).
+  Adding `--permission-mode acceptEdits` performed the Write, stub and live.
+  Adding `--permission-mode bypassPermissions` performed both the Write and
+  the shell redirection (stub).
 - **Under `acceptEdits` some shell commands run and others do not** (live). In
   the multi-file run `ls -la` and `python3 --version` ran without approval,
   while `python3 -m pytest`, `python3 -c ...` and a compound command were
@@ -198,9 +220,9 @@ HTTP 400
 ```
 
 That run made four requests and all four got this reply. In the other 15 live
-runs, 73 requests carrying the full normal request (listed below) were all
-answered 200. So in this batch the normal request was never rejected, and the
-only 400s came from the effort value.
+runs, all 69 `/v1/messages` requests and all 4 `count_tokens` requests were
+answered 200. So in this batch the normal request (listed below) was never
+rejected, and the only 400s came from the effort value.
 
 "4 of 78 requests returned HTTP 400" is reported by the serving-side session
 and its requests were not captured. It has the same signature - exactly four,
@@ -227,20 +249,32 @@ When all four attempts fail the run ends like this (fixtures
 
 - exit code 1;
 - one assistant record whose `message.model` is `<synthetic>`, not `glimmer`,
-  with the text `API Error: 400 <server message>`;
-- a terminal `result` record with `is_error: true`, `api_error_status: 400`
-  and `terminal_reason: "api_error"`. Its `subtype` is still `"success"`, so
-  `subtype` alone does not tell a failure from a success.
+  whose `message.id` is a UUID and whose `message.stop_reason` is
+  `"stop_sequence"`, with the text `API Error: 400 <server message>`;
+- a terminal `result` record with `is_error: true`, `api_error_status: 400`,
+  `terminal_reason: "api_error"` and an EMPTY `modelUsage` object. Its
+  `subtype` is still `"success"`, so `subtype` alone does not tell a failure
+  from a success.
+
+These differ from a normal run on purpose (section 6 lists the normal
+invariants), so a validator has to recognise the error shape first and not
+apply the normal checks to it.
 
 ### What the normal request carries
 
-All of this was accepted by Glimmer in 73 requests (live):
+All of this was accepted by Glimmer in 69 `/v1/messages` requests (live):
 
 - the path is `/v1/messages?beta=true`;
-- seven `anthropic-beta` flags: `claude-code-20250219`,
+- under the read-only argv, seven `anthropic-beta` flags: `claude-code-20250219`,
   `interleaved-thinking-2025-05-14`, `context-management-2025-06-27`,
   `mid-conversation-tool-changes-2026-07-01`, `thinking-token-count-2026-05-13`,
-  `effort-2025-11-24`, `thinking-display-updates-2026-08-18`;
+  `effort-2025-11-24`, `thinking-display-updates-2026-08-18` (stub and live);
+- under the exec argv, an eighth: `advanced-tool-use-2025-11-20` (stub and
+  live). A subagent's own requests carry that flag but not
+  `thinking-display-updates-2026-08-18`, and send `thinking.display: "omitted"`
+  (live);
+- `count_tokens` requests carry four flags, one of them
+  `token-counting-2024-11-01` (live);
 - `thinking: {"type": "adaptive", "display": "updates"}` - no budget;
 - `output_config: {"effort": "high"}` by default;
 - `context_management` with a `clear_thinking_20251015` edit;
@@ -292,14 +326,20 @@ stays unset.
 
 Grade: stub and live.
 
-**The Findings schema.** Three live runs asked for a review of three small
-planted files in the shared `## Findings` format. All three replies began with
-`## Findings`, contained two `### [HIGH] title` blocks with `File`, `Problem`
-and `Fix` lines, and had no text outside the format. All three parsed with
-`counter-model-receipt.py parse` (`COUNTER_MODEL_REVIEW: findings`, two
-findings each), and all three named the two planted bugs. Three of three on
-one small task is a small sample: it shows the model can produce the format,
-not how often it fails on a large diff. The runner still has to validate.
+**The Findings schema - only part of it was exercised.** Three live runs asked
+for a review of three small planted files under a `## Findings` heading, with
+one `### [SEVERITY] title` block per finding and `File`, `Problem` and `Fix`
+lines. That is the heading shape of the shared schema, not the whole contract:
+`/codex:code_review` also asks for `Kind`, `Issue` and `Suggestion` lines and
+a `## Red cases` section, and the prompt used here asked for none of those.
+
+What the three runs show: each reply began with `## Findings`, contained two
+`### [HIGH] title` blocks, had no text outside the format it was given, named
+both planted bugs, and parsed with `counter-model-receipt.py parse`
+(`COUNTER_MODEL_REVIEW: findings`, two findings each). So the model followed
+a strict output format three times out of three on one small task. Whether it
+produces the full review contract, and how often it fails on a large diff, is
+not shown. The runner still has to validate.
 
 **The stream.** `--output-format stream-json` was complete and well formed in
 every stub and live run: each line is one JSON object, every `tool_use` has a
@@ -315,13 +355,16 @@ Details a validator must know:
   `system/thinking_tokens` (many), `system/status`, `system/compact_boundary`,
   and for a subagent `system/task_started`, `task_progress`, `task_updated`
   and `task_notification`.
-- `assistant.message.stop_reason` is `null`; the stop reason is on `result`.
+- In a normal reply `assistant.message.stop_reason` is `null`; the stop reason
+  is on `result`. The synthetic API-error record is the exception (section 4).
 - A permission denial adds a `system/permission_denied` record between the
   `tool_use` and its `tool_result`, and is listed in `result.permission_denials`.
-- The model id appears in `init.model`, in each `assistant.message.model` and
-  as the key of `result.modelUsage`. Live it was `glimmer` throughout. On an
-  API error the assistant record's model is `<synthetic>` (section 4).
-- Live message ids begin `chatcmpl-`, not `msg_`.
+- In a normal run the model id appears in `init.model`, in each
+  `assistant.message.model` and as the key of `result.modelUsage`. Live it was
+  `glimmer` throughout. On an API error the assistant record's model is
+  `<synthetic>` and `result.modelUsage` is empty (section 4).
+- Each reply has its own `message.id`. Live ids begin `chatcmpl-`; the stub's
+  are `msg_stub_0001`, `msg_stub_0002`, and so on.
 - `init` reports `served_by_anthropic: false` and `apiKeySource: "none"`.
 
 ## 7. Longer work
@@ -333,7 +376,7 @@ Grade: live.
 | Multi-file task | exec + `acceptEdits` | pass. Read three files, edited one; both planted tests pass when the capture driver runs them. 12 requests, 47 seconds |
 | Subagent | exec | pass. One `Agent` call; the subagent read the file and the parent reported its answer. 4 requests, 15 seconds |
 | Auto-compact, cap 60,000 | read-only | pass. Twelve files of 260 lines; three compactions; the final answer listed all twelve last lines correctly. 16 requests, 232 seconds |
-| Auto-compact, cap 40,000 | read-only | fail. Six files of about 900 lines; three compactions, then the harness stopped: exit 1, `is_error: true`, `terminal_reason: "rapid_refill_breaker"` |
+| Auto-compact, cap 40,000 | read-only | fail. Six files of about 900 lines; three compactions, then the harness stopped: exit 1, `is_error: true`, `terminal_reason: "rapid_refill_breaker"`. The only run that called `count_tokens` |
 
 What these do and do not show:
 
@@ -417,10 +460,23 @@ there. Every capture has `stub` or `live` in its filename.
 
 The captures carry a temporary directory name, a session id, record ids, a
 socket path and, in one live run, the output of `ls -la`, which printed the
-user name. Before commit each was rewritten: the temporary directory to
-`/tmp/glimmer-cap`, the private home to `/tmp/glimmer-cap/private-home`, every
-UUID to a numbered placeholder, the socket path's process id to `PID`, the
-user name to `user` and the hostname to `host`.
+user name. Before commit each was rewritten, every replacement the same length
+as what it replaces, so lengths the harness records about its own text (for
+example `tool_result_meta.parts`) still hold:
+
+| In the capture | In the fixture |
+|---|---|
+| the temporary directory's random suffix | `00000000` |
+| the child's private home, `.../home` | `.../priv` |
+| every hyphenated UUID (session id, record ids) | `00000000-0000-4000-8000-<n>` |
+| the socket path's process id | zeros |
+| the user name | the first letters of `username` |
+| the hostname | the first letters of `hostname` repeated |
+
+Deliberately kept: timestamps, and the opaque values the server returns -
+`chatcmpl-` message and tool ids and the 32-hex `thinking.signature` values.
+They come from the serving software, identify nothing on this host, and are
+not matched by the UUID check below, which looks for the hyphenated form only.
 
 Commands run from the repository root, with the result of each:
 
@@ -447,7 +503,8 @@ These stay open lines on #2254:
 - behaviour at the real 262,144-token limit (3);
 - whether the reported 4 of 78 had the cause found here (4);
 - effort defaults chosen on evidence of quality, not only of acceptance (5);
-- the Findings schema on a large diff (6);
+- the full review contract (`Kind`, `Issue`, `Suggestion`, `## Red cases`),
+  and any format on a large diff (6);
 - a task that needs edits in several files (7);
 - the other calling machines and their forwards (9);
 - the interactive launcher's settings (10).

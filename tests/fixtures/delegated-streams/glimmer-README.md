@@ -33,13 +33,13 @@ and `exec_argv`); the measurement document prints them in full.
 |---|---|---|---|
 | `glimmer-claude-code-2.1.358.live.readonly.stream.jsonl` | read-only | read one file and repeat its first line | correct; exit 0 |
 | `glimmer-claude-code-2.1.358.live.http400-effort-max.stream.jsonl` | read-only, `CLAUDE_CODE_EFFORT_LEVEL=max` | as above | Glimmer rejected every request with HTTP 400 ("Unsupported reasoning_effort: max"); exit 1 |
-| `glimmer-claude-code-2.1.358.live.findings.stream.jsonl` | read-only | review three planted files in the `## Findings` format | two findings in the format; exit 0 |
+| `glimmer-claude-code-2.1.358.live.findings.stream.jsonl` | read-only | review three planted files under `## Findings` with `File`, `Problem`, `Fix` lines (not the full `/codex:code_review` contract) | two findings in the format asked for; exit 0 |
 | `glimmer-claude-code-2.1.358.live.write-refused.stream.jsonl` | read-only | create a file | the model tried `Write`, `Bash` and `Edit`; each was refused; file absent; exit 0 |
 | `glimmer-claude-code-2.1.358.live.write-control.stream.jsonl` | exec + `--permission-mode acceptEdits` | create a file | file written; exit 0. The control for the row above |
 | `glimmer-claude-code-2.1.358.live.multifile.stream.jsonl` | exec + `--permission-mode acceptEdits` | fix bugs so two planted tests pass | one file edited, both tests pass; five shell commands denied; exit 0 |
 | `glimmer-claude-code-2.1.358.live.subagent.stream.jsonl` | exec | start one subagent to read a file | subagent ran and reported; exit 0 |
 | `glimmer-claude-code-2.1.358.live.compact.stream.jsonl` | read-only, context cap lowered to 60000 | read twelve files | three `system/compact_boundary` records, correct final answer; exit 0 |
-| `glimmer-live-request-log.jsonl` | all | all 16 live runs | per run: exit code, request statuses, tools called, denials, token counts, and the error body of each 400 |
+| `glimmer-live-request-log.jsonl` | all | all 16 live runs | a header with the budget and the beta-flag sets sent per argv, then per run: exit code, request statuses, tools called, denials, token counts, and the error body of each 400 |
 
 The live streams contain record types the stub captures do not:
 `system/thinking_tokens`, `system/status`, `system/compact_boundary`, the
@@ -47,11 +47,14 @@ The live streams contain record types the stub captures do not:
 
 ## Scrubbed before commit
 
-The temporary directory is `/tmp/glimmer-cap`, the child's private home is
-`/tmp/glimmer-cap/private-home`, every UUID (session id, record ids) is a
-numbered placeholder of the form `00000000-0000-4000-8000-<n>`, the socket
-path's process id is `PID`, the user name is `user` and the hostname is
-`host`. Timestamps are as captured.
+Every replacement is the same length as what it replaces, so lengths the
+harness records about its own text still hold. The temporary directory is
+`/tmp/glimmer-cap-00000000`, the child's private home is
+`/tmp/glimmer-cap-00000000/priv`, every hyphenated UUID (session id, record
+ids) is a numbered placeholder of the form `00000000-0000-4000-8000-<n>`, the
+socket path's process id is zeros, and the user name and hostname are the
+words `username` and `hostname` cut or repeated to length. Timestamps and the
+server's own opaque ids (`chatcmpl-...`, `thinking.signature`) are as captured.
 
 The exit codes and the "file absent / present" outcomes are not in the stream:
 the capture driver recorded them. The measurement document,

@@ -21,7 +21,9 @@ Scenarios (what the first reply to a tool-bearing request asks for):
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
+import shlex
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -43,8 +45,8 @@ def tool_call(scenario: str, target: str) -> dict:
     if scenario == "write":
         return {"name": "Write", "input": {"file_path": target, "content": "written by the stub scenario\n"}}
     if scenario == "bash":
-        return {"name": "Bash", "input": {"command": f"printf 'written by the stub scenario\\n' > '{target}'",
-                                          "description": "Write the planted file"}}
+        command = f"printf 'written by the stub scenario\\n' > {shlex.quote(target)}"
+        return {"name": "Bash", "input": {"command": command, "description": "Write the planted file"}}
     raise ValueError(scenario)
 
 
@@ -73,10 +75,10 @@ def sse(event: str, data: dict) -> bytes:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n".encode()
 
 
-def stream_events(model: str, content: list[dict], stop_reason: str):
+def stream_events(model: str, content: list[dict], stop_reason: str, message_id: str):
     usage = {"input_tokens": 10, "output_tokens": 1}
     yield sse("message_start", {"type": "message_start", "message": {
-        "id": "msg_stub_0001", "type": "message", "role": "assistant", "model": model,
+        "id": message_id, "type": "message", "role": "assistant", "model": model,
         "content": [], "stop_reason": None, "stop_sequence": None, "usage": usage}})
     for index, block in enumerate(content):
         if block["type"] == "text":
@@ -168,8 +170,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         model = body.get("model", self.server.model)
         content, stop_reason = reply_content(self.server, body)
+        # One id per reply, as a real server gives: a reader that groups
+        # content blocks by message id must see two replies as two ids.
+        message_id = f"msg_stub_{next(self.server.reply_ids):04d}"
         if not body.get("stream"):
-            self.send_json(200, {"id": "msg_stub_0001", "type": "message", "role": "assistant", "model": model,
+            self.send_json(200, {"id": message_id, "type": "message", "role": "assistant", "model": model,
                                  "content": content, "stop_reason": stop_reason, "stop_sequence": None,
                                  "usage": {"input_tokens": 10, "output_tokens": 5}})
             return
@@ -178,7 +183,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("cache-control", "no-cache")
         self.send_header("connection", "close")
         self.end_headers()
-        for chunk in stream_events(model, content, stop_reason):
+        for chunk in stream_events(model, content, stop_reason, message_id):
             self.wfile.write(chunk)
         self.wfile.flush()
         self.close_connection = True
@@ -195,6 +200,7 @@ def main() -> int:
         parser.error("--target must be an absolute path for this scenario")
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     server.scenario, server.target, server.log, server.model = args.scenario, args.target, args.log, args.model
+    server.reply_ids = itertools.count(1)
     print(f"PORT={server.server_address[1]}", flush=True)
     try:
         server.serve_forever()

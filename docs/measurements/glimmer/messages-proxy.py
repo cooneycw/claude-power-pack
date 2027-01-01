@@ -11,8 +11,11 @@ each reply, and the body of any reply that is not 200.
 
 Prints `PORT=<n>` on stdout once listening. It binds 127.0.0.1 on an ephemeral
 port and connects only to 127.0.0.1:<upstream port>; neither address is an
-option. Request values are logged only for a fixed list of keys, so prompts,
-paths and identifiers never reach the log.
+option. Request values are logged only for a fixed list of keys. The body of a
+reply that is not 200 is logged RAW, up to 4000 bytes: a server may echo part
+of the request in an error, so read every logged error body before publishing
+a log. The proxy does not authenticate its client; any local process that finds
+the port can send through it, so run it only for the length of a capture.
 """
 from __future__ import annotations
 
@@ -55,7 +58,6 @@ class Handler(BaseHTTPRequestHandler):
             }
             entry["message_count"] = len(body.get("messages", []))
             entry["cache_control_count"] = json.dumps(body).count('"cache_control"')
-            entry["request_bytes"] = len(json.dumps(body))
         return entry
 
     def forward(self) -> None:
@@ -66,6 +68,7 @@ class Handler(BaseHTTPRequestHandler):
         except json.JSONDecodeError:
             body = None
         entry = self.shape(body if isinstance(body, dict) else None)
+        entry["request_bytes"] = len(raw)
         started = time.time()
         headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP_BY_HOP}
         upstream = http.client.HTTPConnection("127.0.0.1", self.server.upstream_port, timeout=self.server.timeout_s)
@@ -84,30 +87,38 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
             return
         entry["status"] = reply.status
-        self.send_response(reply.status)
-        for name, value in reply.getheaders():
-            if name.lower() not in HOP_BY_HOP:
-                self.send_header(name, value)
-        self.send_header("connection", "close")
-        self.end_headers()
         kept = b""
         total = 0
-        while True:
-            chunk = reply.read1(65536)
-            if not chunk:
-                break
-            total += len(chunk)
-            if reply.status != 200 and len(kept) < 4000:
-                kept += chunk
-            self.wfile.write(chunk)
-            self.wfile.flush()
-        upstream.close()
-        self.close_connection = True
-        entry["reply_bytes"] = total
-        entry["seconds"] = round(time.time() - started, 2)
-        if reply.status != 200:
-            entry["error_body"] = kept[:4000].decode("utf-8", "replace")
-        self.write_log(entry)
+        entry["transfer"] = "interrupted"
+        try:
+            self.send_response(reply.status)
+            for name, value in reply.getheaders():
+                if name.lower() not in HOP_BY_HOP:
+                    self.send_header(name, value)
+            self.send_header("connection", "close")
+            self.end_headers()
+            while True:
+                chunk = reply.read1(65536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if reply.status != 200 and len(kept) < 4000:
+                    kept += chunk
+                self.wfile.write(chunk)
+                self.wfile.flush()
+            entry["transfer"] = "complete"
+        except OSError as error:
+            entry["transfer_error"] = type(error).__name__
+        finally:
+            # Logged whether or not the transfer finished, so an abandoned or
+            # timed-out request still counts against the live budget.
+            upstream.close()
+            self.close_connection = True
+            entry["reply_bytes"] = total
+            entry["seconds"] = round(time.time() - started, 2)
+            if reply.status != 200:
+                entry["error_body"] = kept[:4000].decode("utf-8", "replace")
+            self.write_log(entry)
 
     def write_log(self, entry: dict) -> None:
         with open(self.server.log, "a", encoding="utf-8") as handle:

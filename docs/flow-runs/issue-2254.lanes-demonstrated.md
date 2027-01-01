@@ -4,5 +4,5 @@
 
 | Lane | Result | Evidence |
 |---|---|---|
-| Run location | passed | observation: all 31 capture runs (15 stub, 16 live) started the helper and the child from a temporary directory outside the checkout (from another directory; from the CPP root not run), recorded in `docs/measurements/glimmer/2027-01-01-qualification.md` Method |
-| Home and temporary paths | passed | observation: every child ran with a fresh private HOME and `CLAUDE_CONFIG_DIR` at mode 0700 (private HOME; ordinary HOME and symlink TMPDIR not run), recorded in the same document's environment table |
+| Run location | passed | observation by the capture driver, which is not committed: all 34 capture runs (18 stub, 16 live) started the helper and the child from a temporary directory outside the checkout (from another directory; from the CPP root not run). The 18 stub runs asserted it and would have aborted otherwise; the 16 live runs used the same code path without the assertion. `init.cwd` in each fixture shows the child's directory |
+| Home and temporary paths | passed | observation by the capture driver, which is not committed: every child ran with a fresh private HOME and `CLAUDE_CONFIG_DIR` created at mode 0700 (private HOME; ordinary HOME and symlink TMPDIR not run). The 18 stub runs read the modes back with stat and asserted 0700; the 16 live runs created them the same way without the read-back |
