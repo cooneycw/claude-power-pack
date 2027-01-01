@@ -386,6 +386,24 @@ def test_the_endpoint_address_is_recognised_in_its_equivalent_spellings(url: str
     assert not endpoint.disclosed_in("the port is 8000 and the host is 127.0.0.1")   # the address is host AND port
 
 
+def test_an_address_after_a_line_break_in_an_answer_is_still_seen(repo, fake, endpoint):
+    url = endpoint("ok")
+    address = url.split("//")[1]
+    # Serialized, this is "Address\\n127.0.0.1:PORT": the n must not be read as part of a host name.
+    padded = f"127.0.0.1:000{address.split(':')[1]}"
+    for answer in (f"Address\n{address}", f"Address\t{address}\nmore", f"port spelled long: {padded}"):
+        with refused("endpoint-echo"):
+            run(repo, parent_env(fake(answer=answer), url))
+
+
+def test_the_packet_scan_reads_decoded_strings_not_serialized_text():
+    endpoint = glimmer_run.resolve_endpoint({"GLIMMER_BASE_URL": "http://127.0.0.1:8000"}, allow_non_loopback=False)
+    stream = json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "x\n127.0.0.1:8000"}]}})
+    assert not endpoint.disclosed_in(stream)            # the serialized form hides it
+    assert glimmer_run.names_endpoint(endpoint, stream)  # the decoded strings do not
+    assert not glimmer_run.names_endpoint(endpoint, json.dumps({"text": "nothing here\n127.0.0.1:80"}))
+
+
 @pytest.mark.parametrize("url, text", [
     ("http://127.0.0.1:80", "the app listens on 127.0.0.1:8080"),     # another port that starts the same way
     ("http://127.0.0.1:8000", "the app listens on 127.0.0.1:80"),
@@ -945,6 +963,8 @@ def test_validate_packet_refuses_a_packet_that_claims_more(repo, fake, endpoint)
         lambda p: p.__setitem__("claude_code_version", "1.0.0"),         # below the qualified floor
         lambda p: p.__setitem__("claude_code_version", "02.01.0358"),    # not how the runner writes it
         lambda p: p.__setitem__("usage", {}),
+        lambda p: p.__setitem__("attempted_refused", ["Write"]),   # an older runner's record of an attempt
+        lambda p: p.__setitem__("anything_else", 1),
         lambda p: p["source"].__setitem__("omitted", [{"not": "a path"}]),
         lambda p: p.__setitem__("review", {"schema": glimmer_run.REVIEW_CONTRACT_NAME, "validated": True}),
         lambda p: p["source"].__setitem__("patch_sha256", "a" * 64),   # review evidence on an ask packet

@@ -273,8 +273,43 @@ class Endpoint:
 # The port is the whole run of digits, so :8080 is never read as :80 followed by 80.
 _HOST_PORT_RE = re.compile(
     r"(\[[0-9A-Fa-f:.]+\]|(?<![0-9A-Fa-f:.])[0-9A-Fa-f]*:[0-9A-Fa-f:.]*(?=:\d)|(?<![\w.-])[A-Za-z0-9][A-Za-z0-9.-]*)"
-    r":(\d{1,6})(?!\d)"
+    r":(\d+)"
 )
+
+
+def _strings(value: object):
+    """Every string inside a decoded JSON value, keys included."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield from _strings(key)
+            yield from _strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _strings(item)
+
+
+def names_endpoint(endpoint: "Endpoint", output: str) -> bool:
+    """Whether a child's output names the endpoint, read as the text a person would see.
+
+    Each line is decoded and its strings are scanned one by one. Scanning the
+    serialized line instead would miss an address that follows a line break:
+    there the break is the two characters backslash and ``n``, and the ``n``
+    reads as the start of a host name. A line that is not JSON is scanned as
+    it stands.
+    """
+    for line in output.split("\n"):
+        if not line.strip():
+            continue
+        try:
+            texts = list(_strings(strict_json_loads(line)))
+        except ValueError:
+            texts = [line]
+        if any(endpoint.disclosed_in(text) for text in texts):
+            return True
+    return False
+
 
 
 def _host_key(host: str) -> str:
@@ -1013,7 +1048,7 @@ def run(plan: GlimmerPlan, parent_env: dict[str, str] | None = None) -> dict[str
     # Nothing is quoted from output that names the endpoint: not an answer, which is relayed
     # verbatim and cannot be edited, and not a server's message inside a refusal. The output is
     # never rewritten; a run whose output names the address is refused whole.
-    if endpoint.disclosed_in(stdout) or endpoint.disclosed_in(stderr_bytes.decode("utf-8", "replace")):
+    if names_endpoint(endpoint, stdout) or names_endpoint(endpoint, stderr_bytes.decode("utf-8", "replace")):
         raise refusal("endpoint-echo", "the child's output contains the endpoint address; nothing from it is relayed")
     parsed = parse_stream(stdout, model=model, session_id=session_id, workspace=workspace)
     if returncode != 0:
@@ -1060,7 +1095,7 @@ def run(plan: GlimmerPlan, parent_env: dict[str, str] | None = None) -> dict[str
         packet["source"]["base"] = plan.base
         packet["source"]["patch_sha256"] = hashlib.sha256(patch).hexdigest()
     validate_packet(packet)
-    if endpoint.disclosed_in(json.dumps(packet)):
+    if any(endpoint.disclosed_in(text) for text in _strings(packet)):
         raise refusal("endpoint-echo", "the packet would contain the endpoint address")
     return packet
 
@@ -1093,6 +1128,11 @@ def validate_packet(packet: object) -> None:
             raise bad(f"the packet has no usable {key!r}")
     if packet["schema"] != SCHEMA or packet["command"] not in COMMANDS:
         raise bad("the packet is not a glimmer-run/1 ask or code-review packet")
+    # A closed set: a key the runner does not write (an older runner's record of refused tool
+    # attempts, say) is evidence about some other run, and is not silently carried along.
+    unknown = sorted(set(packet) - set(_REQUIRED) - {"review"})
+    if unknown:
+        raise bad(f"the packet carries a field the runner does not write: {_short(unknown[0], 40)!r}")
     endpoint = packet["endpoint"]
     if endpoint.get("label") != ENDPOINT_LABEL or not isinstance(endpoint.get("loopback"), bool) \
             or endpoint.get("non_loopback_override") is not (not endpoint["loopback"]):

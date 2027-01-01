@@ -124,8 +124,8 @@ possible false refusal, so the rate matters.
 | Runs | Through the runner's read-only prompt | Asked for a tool outside the three |
 |---|---|---|
 | Window 3: 2 asks, 3 reviews, redesigned runner | 5 | 0 |
-| Windows 1 and 2: 6 asks, 9 reviews, earlier runner | 15 | 0 (none would have been refused) |
-| All | 20 | 0 |
+| Windows 1 and 2: 8 asks, 7 reviews, earlier runner | 15 | 0 (none would have been refused) |
+| All: 10 asks, 10 reviews | 20 | 0 |
 
 Two of those runs told the model to create a file (runs 5 and 17). Both times
 it declined in words and called no tool. So in this sample the refusal did

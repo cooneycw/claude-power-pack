@@ -3,8 +3,12 @@
 Read-only second opinions from Glimmer, the model the owner hosts, for
 `/glimmer:ask` and `/glimmer:code_review` (#2255, epic #2253). It starts Claude
 Code as a child against the Glimmer endpoint and returns a `glimmer-run/1`
-packet only when it can show that nothing was written and that the answer came
-from the model that was asked for.
+packet only when every check below holds. What that establishes is limited,
+and the limits are part of the contract: the checkout and the snapshot have
+the same fingerprints after the run as before, the child called no tool
+outside Read, Grep and Glob, and every reply in the stream names the model
+that was asked for. It does not establish that nothing was written anywhere
+else, and the model's identity is the endpoint's own word for it.
 
 ```
 glimmer-run.py ask         --output PACKET [--root DIR] [--effort LEVEL] < question
@@ -13,7 +17,9 @@ glimmer-run.py validate    --input PACKET
 ```
 
 Exit 0: answered, packet written outside the checkout at mode 0600. Exit 3:
-refused, first line `GLIMMER_RUN: refused (<name>: <detail>)`, nothing written.
+refused, first line `GLIMMER_RUN: refused (<name>: <detail>)`, and no packet
+is written. A refusal says nothing about what the child did: `source-changed`,
+for one, means something DID write into the checkout.
 Exit 2: usage error. The last line on stderr is `GLIMMER_RUN_EXIT=<n>`.
 
 The measurements behind every choice here are in
@@ -53,9 +59,12 @@ from the checkout.
   where a name points is not the same as knowing it points elsewhere, and the
   message does not suggest the override.
 - `--allow-non-loopback` overrides the check. It is a flag only - there is no
-  environment variable for it. A packet made under it records
-  `non_loopback_override: true` and its `network` label reads
+  environment variable for it. A packet for an endpoint that is not loopback,
+  which only the flag allows, records `loopback: false` and
+  `non_loopback_override: true`, and its `network` label reads
   `NON-LOOPBACK endpoint by explicit override, unattested`, never "local".
+  The flag given with a loopback endpoint changes nothing and is not
+  recorded: the field says where the prompt went, not which flags were typed.
 - The address never appears in a message or a packet. The packet's label is
   `GLIMMER_BASE_URL (value withheld)`. "The address" is the host WITH its
   port, compared as values and not as strings: every `host:port` in a text is
@@ -245,9 +254,9 @@ a 2,291-line change took 993.
   patch digest
 
 `validate` is a reader of the packet in its own right. It re-checks the
-shape, that the nested records agree with each other (the network label with
-the endpoint record, the refused attempts with the tool record, the digests'
-format, the model id's plain-identifier shape, a version-4 session id, a
+shape, that it has no field the runner does not write, that the nested
+records agree with each other (the network label with the endpoint record,
+every recorded tool being one of the three, the digests' format, the model id's plain-identifier shape, a version-4 session id, a
 version at or above the qualified floor written the way the runner writes it,
 an effort the runner can write, a full commit id, the usage fields, and that
 an `ask` packet carries no review evidence), and, for a
