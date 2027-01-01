@@ -30,7 +30,7 @@ by the serving-side session" and is not evidence here.
 | 3 | Context cap | stub and live; the real limit could not be tested | Without the variable the harness assumes 1,000,000 against a server limit of 262,144; with it, 262,144 |
 | 4 | The HTTP 400s | stub and live | One cause named: effort `max` is rejected, and the harness sends a rejected request four times |
 | 5 | Thinking and effort | stub and live | `low`, `medium`, `high`, `xhigh` accepted; `max` rejected; an unknown value silently becomes `high` |
-| 6 | Structured output | stub and live | Three of three reviews matched the Findings schema; the stream is complete, with more record types live than against the stub |
+| 6 | Structured output | stub and live | Three of three replies followed a reduced Findings format; the full review contract was not exercised. The stream is complete, with more record types live than against the stub |
 | 7 | Longer work | live | Multi-file task passed; subagent run passed; auto-compact passed at a reduced cap and failed once by thrashing |
 | 8 | Read-only enforcement | stub and live | A write is refused and the file is absent; the control performs it |
 | 9 | Reachability | live for this host; other machines could not be tested | Forward shape recorded; which other machines call Glimmer is the owner's to say |
@@ -61,17 +61,32 @@ on that:
   server may echo part of a request in an error. The only such body in this
   batch is the effort message quoted in section 4, which was read before
   commit and echoes nothing.
-- Neither helper authenticates its client. Any local process that found the
-  port during a run could have sent a request through it, and that request
-  would be counted as the harness's. Nothing suggests one did - each run's
-  request count fits its task - but it was not excluded.
+- During the captures recorded here as live, and during the first stub
+  captures, neither helper authenticated its client: any local process that
+  found the port could have sent a request through it, and it would have been
+  counted as the harness's. Nothing suggests one did - each run's request
+  count fits its task - but it was not excluded for the live runs.
 
-The committed helpers differ from the ones that ran in three ways, all made
-after review and none changing what is sent or forwarded: the proxy records
-the request size from the raw bytes and writes its log entry even when a
-transfer is cut short, and the stub gives each reply its own message id and
-quotes the path in its shell scenario. The stub captures were regenerated with
-the committed stub. The live captures were not; the forward was closed.
+The committed helpers close that gap, and differ from the ones that made the
+live captures in these ways, all made after review:
+
+- Both now require a per-run secret. The driver creates it, gives it to the
+  helper in `GLIMMER_CAPTURE_TOKEN` and to the child as `ANTHROPIC_AUTH_TOKEN`.
+  A request without it gets 401, is not forwarded, and is counted apart from
+  the capture log. The proxy swaps the secret for `placeholder` before
+  forwarding.
+- The proxy records the request size from the raw bytes, writes its log entry
+  even when a transfer is cut short, and does not call a short body complete.
+- Both count `cache_control` as a key, not as text.
+- The stub gives each reply its own message id and quotes the path in its
+  shell scenario.
+
+The 18 stub captures were regenerated with the committed stub, each preceded
+by a request without the secret that was refused with 401 and kept out of the
+log. The committed proxy was then run once in front of the stub: two requests
+forwarded, both 200 and complete, one unauthenticated request refused. **The
+live captures were not repeated**: the forward was closed, and they were made
+with the earlier proxy, which forwarded the same bytes but lacked these checks.
 
 ### Environment allowlist actually used
 
@@ -83,7 +98,7 @@ the committed stub. The live captures were not; the forward was closed.
 | `LANG` | `C.UTF-8` |
 | `TERM` | `dumb` |
 | `ANTHROPIC_BASE_URL` | `http://127.0.0.1:<ephemeral port>` (the stub or the proxy) |
-| `ANTHROPIC_AUTH_TOKEN` | `placeholder` |
+| `ANTHROPIC_AUTH_TOKEN` | live runs: `placeholder`. Stub runs: the per-run secret the stub checks |
 | `ANTHROPIC_MODEL` | `glimmer` |
 | `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` | `glimmer` |
 | `CLAUDE_CODE_SUBAGENT_MODEL` | `glimmer` |
@@ -236,13 +251,14 @@ which is one failed run - but whether it had the same cause is not established.
 | Attempt | What changed from the attempt before |
 |---|---|
 | 1 | the normal request |
-| 2 | identical to 1 |
+| 2 | the same as 1 in every recorded field (headers, thinking, effort, context management, tool names); message contents are not recorded, so full equality is not shown |
 | 3 | `thinking.display` removed; `context_management` removed; beta flags `context-management-2025-06-27`, `thinking-token-count-2026-05-13` and `thinking-display-updates-2026-08-18` removed |
 | 4 | the `DeferredToolPlaceholder` tool removed; beta flag `mid-conversation-tool-changes-2026-07-01` removed |
 
 The harness treats a 400 as "this server may not support a newer field" and
-retries with fewer of them. It never removes `output_config.effort`, which is
-why the `max` run failed on all four.
+retries with fewer of them. It never removes `output_config.effort`: in the
+live `max` run all four attempts carried `effort: "max"` and all four got the
+same reply (each attempt is in `glimmer-live-request-log.jsonl`).
 
 When all four attempts fail the run ends like this (fixtures
 `...stub.http400.stream.jsonl` and `...live.http400-effort-max.stream.jsonl`):
@@ -333,11 +349,16 @@ lines. That is the heading shape of the shared schema, not the whole contract:
 `/codex:code_review` also asks for `Kind`, `Issue` and `Suggestion` lines and
 a `## Red cases` section, and the prompt used here asked for none of those.
 
-What the three runs show: each reply began with `## Findings`, contained two
-`### [HIGH] title` blocks, had no text outside the format it was given, named
-both planted bugs, and parsed with `counter-model-receipt.py parse`
-(`COUNTER_MODEL_REVIEW: findings`, two findings each). So the model followed
-a strict output format three times out of three on one small task. Whether it
+What was evaluated is the final answer, `result.result` in the terminal
+record, not every assistant record: the model also wrote short working notes
+before its tool calls, and those are in the stream. In all three runs the
+final answer began with `## Findings`, contained two `### [HIGH] title`
+blocks, had no text outside the format it was given, named both planted bugs,
+and parsed with `counter-model-receipt.py parse` (`COUNTER_MODEL_REVIEW:
+findings`, two findings each). One of the three streams is kept as a fixture;
+the other two are recorded as observations in the live request log. So the
+model followed a strict output format three times out of three on one small
+task. Whether it
 produces the full review contract, and how often it fails on a large diff, is
 not shown. The runner still has to validate.
 
@@ -383,6 +404,13 @@ What these do and do not show:
 - The multi-file task needed a change in only one of the three files, so it
   shows reading across files and a correct edit, not edits to several files.
   The model could not run the tests itself (section 2).
+- **"Both tests pass" was established unsafely.** After the run the capture
+  driver imported the model-edited `pricing.py` and called the two test
+  functions, as the host user, with no sandbox and before the edit had been
+  read. That is model-written code executed outside the permission gate this
+  document measures. The edit turned out to be the two-line fix printed in
+  the fixture, but the protection was luck. A runner or test that checks a
+  delegated edit must read the diff first or run it isolated.
 - The subagent ran on `glimmer` (`CLAUDE_CODE_SUBAGENT_MODEL`), and only the
   exec argv allows it: the read-only argv denies `Task`.
 - Auto-compact was forced by lowering `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, not by
@@ -441,6 +469,13 @@ ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes \
 `ExitOnForwardFailure` makes a taken local port fail instead of leaving a
 session with no forward. Through it `GET /v1/models` listed the id `glimmer`.
 
+Neither option proves the model is reachable: the forward can be up while
+nothing answers behind it. After the forward was closed, the same
+`GET /v1/models` failed to connect at once. So the runner's preflight has to
+be the GET itself, and a failed GET has to be a refusal to launch. The other
+unavailable cases - forwarding prohibited by the server, the model still
+loading - were not produced here and are not distinguished by this evidence.
+
 The runner should read its base URL from its own variable (`GLIMMER_BASE_URL`,
 proposed in #2253) and set `ANTHROPIC_BASE_URL` only in the child. Which other
 machines are expected to call Glimmer, and how each gets its forward, is the
@@ -478,19 +513,25 @@ Deliberately kept: timestamps, and the opaque values the server returns -
 They come from the serving software, identify nothing on this host, and are
 not matched by the UUID check below, which looks for the hyphenated form only.
 
-Commands run from the repository root, with the result of each:
+Commands run from the repository root, with the result of each. The first
+shows what the others searched: without it a clean result could mean the
+fixtures were missing.
 
 ```
+ls tests/fixtures/delegated-streams/glimmer-*.jsonl | wc -l
+    -> 16 (14 streams, 2 logs)
+find tests/fixtures/delegated-streams -name 'glimmer-*.jsonl' -size 0 | wc -l
+    -> 0
 grep -rlEi "<user name>|<hostname>|<serving hostname>|<serving address prefix>|/home/|/run/user" tests/fixtures/delegated-streams/glimmer-*
     -> no match
 grep -rnEi "<user name>|<hostname>|<serving hostname>|<serving address prefix>|/home/|/run/user" docs/measurements/glimmer
     -> two matches, both in this document: the two command lines above, quoting the pattern itself
-grep -rohE "[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}" tests/fixtures/delegated-streams/glimmer-*
+grep -rnoE "[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}" tests/fixtures/delegated-streams/glimmer-*
     -> no match
 grep -rohE "[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}" docs/measurements/glimmer
     -> 127.0.0.1 only
-grep -rohE "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" tests/fixtures/delegated-streams/glimmer-* | grep -v "^00000000-0000-4000-8000-"
-    -> no match
+grep -rnoE "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" tests/fixtures/delegated-streams/glimmer-* | grep -v ":00000000-0000-4000-8000-" | wc -l
+    -> 0
 ```
 
 The four bracketed values are not written here; the commands were run with the

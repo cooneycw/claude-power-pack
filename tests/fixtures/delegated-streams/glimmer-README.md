@@ -25,7 +25,7 @@ and `exec_argv`); the measurement document prints them in full.
 | `glimmer-claude-code-2.1.358.stub.exec-write-denied.stream.jsonl` | exec, no permission mode | asked for a Write | denied: a `system/permission_denied` record and `result.permission_denials`; file absent; exit 0 |
 | `glimmer-claude-code-2.1.358.stub.write-control.stream.jsonl` | exec + `--permission-mode acceptEdits` | asked for a Write | wrote the file; exit 0. The control for the two rows above |
 | `glimmer-claude-code-2.1.358.stub.http400.stream.jsonl` | read-only | answered HTTP 400 every time | an assistant record with model `<synthetic>`, then a `result` with `is_error: true` and `api_error_status: 400`; exit 1 |
-| `glimmer-stub-request-shapes.jsonl` | both | answered `OK` | the request shapes: headers, thinking, effort, tools, the effect of the context cap, and the four-request sequence after a 400 |
+| `glimmer-stub-request-shapes.jsonl` | both | answered `OK` | the request shapes: headers, thinking, effort, tools, the effect of the context cap, the four-request sequence after a 400, and one `driver_observation` record: what the capture driver asserted in all 18 stub runs (directory modes, run location, the refused unauthenticated request) and each run's exit code and directory listing |
 
 ## Live captures
 

@@ -6,10 +6,15 @@ It is NOT a model. It answers `POST /v1/messages` with canned replies so the
 harness's own framing (stream-json records, tool enforcement, error handling)
 can be recorded without a live endpoint, and it logs what the harness sent.
 
-    messages-stub.py --scenario read --target /abs/file --log requests.jsonl
+    GLIMMER_CAPTURE_TOKEN=<fresh secret> messages-stub.py --scenario read --target /abs/file --log requests.jsonl
 
 Prints `PORT=<n>` on stdout once listening. Binds 127.0.0.1 on an ephemeral
 port only; there is no option to bind anything else.
+
+Only the capture child may use it. The driver makes a fresh secret per run,
+gives it to this stub in GLIMMER_CAPTURE_TOKEN and to the child as
+ANTHROPIC_AUTH_TOKEN. A request without it is answered 401 and is counted in
+`<log>.rejected`, never in the capture log. The secret is never logged.
 
 Scenarios (what the first reply to a tool-bearing request asks for):
     read     a Read of --target, then the text OK
@@ -21,8 +26,10 @@ Scenarios (what the first reply to a tool-bearing request asks for):
 from __future__ import annotations
 
 import argparse
+import hmac
 import itertools
 import json
+import os
 import shlex
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -37,6 +44,22 @@ RECORDED_VALUES = (
     "model", "max_tokens", "stream", "thinking", "output_config",
     "context_management", "temperature", "tool_choice", "betas",
 )
+
+
+def count_key(value, key: str) -> int:
+    """Count `key` as an object KEY anywhere in a decoded JSON value (never as text)."""
+    if isinstance(value, dict):
+        return sum((1 if name == key else 0) + count_key(item, key) for name, item in value.items())
+    if isinstance(value, list):
+        return sum(count_key(item, key) for item in value)
+    return 0
+
+
+def presented_token(headers) -> str:
+    bearer = headers.get("authorization") or ""
+    if bearer.lower().startswith("bearer "):
+        return bearer[7:].strip()
+    return headers.get("x-api-key") or ""
 
 
 def tool_call(scenario: str, target: str) -> dict:
@@ -131,9 +154,18 @@ class Handler(BaseHTTPRequestHandler):
                 [sorted(block) for block in system if isinstance(block, dict)] if isinstance(system, list)
                 else type(system).__name__
             )
-            entry["cache_control_count"] = json.dumps(body).count('"cache_control"')
+            entry["cache_control_count"] = count_key(body, "cache_control")
         with open(self.server.log, "a", encoding="utf-8") as handle:
             handle.write(json.dumps(entry, sort_keys=True) + "\n")
+
+    def is_capture_child(self) -> bool:
+        if hmac.compare_digest(presented_token(self.headers).encode(), self.server.token.encode()):
+            return True
+        with open(self.server.log + ".rejected", "a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"method": self.command, "path": self.path.split("?")[0]}) + "\n")
+        self.send_json(401, {"type": "error", "error": {
+            "type": "authentication_error", "message": "stub: not the capture child"}})
+        return False
 
     def send_json(self, status: int, payload: dict) -> None:
         data = json.dumps(payload).encode()
@@ -144,6 +176,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self) -> None:
+        if not self.is_capture_child():
+            return
         self.record(None)
         if self.path.split("?")[0] == "/v1/models":
             self.send_json(200, {"data": [{"id": self.server.model, "type": "model"}], "has_more": False})
@@ -152,8 +186,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         length = int(self.headers.get("content-length") or 0)
+        raw = self.rfile.read(length)
+        if not self.is_capture_child():
+            return
         try:
-            body = json.loads(self.rfile.read(length) or b"{}")
+            body = json.loads(raw or b"{}")
         except json.JSONDecodeError:
             body = {}
         self.record(body)
@@ -198,7 +235,11 @@ def main() -> int:
     args = parser.parse_args()
     if args.scenario in ("read", "write", "bash") and not args.target.startswith("/"):
         parser.error("--target must be an absolute path for this scenario")
+    token = os.environ.get("GLIMMER_CAPTURE_TOKEN", "")
+    if len(token) < 16:
+        parser.error("GLIMMER_CAPTURE_TOKEN must hold the per-run secret (16 characters or more)")
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.token = token
     server.scenario, server.target, server.log, server.model = args.scenario, args.target, args.log, args.model
     server.reply_ids = itertools.count(1)
     print(f"PORT={server.server_address[1]}", flush=True)
