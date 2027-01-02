@@ -27,6 +27,27 @@ def flag(name, default=None):
     return argv[argv.index(name) + 1] if name in argv else default
 
 
+def flag_values(name):
+    values = set()
+    i = 0
+    while i < len(argv):
+        if argv[i] == name:
+            i += 1
+            while i < len(argv) and not argv[i].startswith("-"):
+                for part in argv[i].split(","):
+                    if part:
+                        values.add(part)
+                i += 1
+        elif argv[i].startswith(name + "="):
+            for part in argv[i].split("=", 1)[1].split(","):
+                if part:
+                    values.add(part)
+            i += 1
+        else:
+            i += 1
+    return values
+
+
 prompt = sys.stdin.read()
 session = flag("--session-id", "00000000-0000-4000-8000-000000000000")
 model = behaviour.get("model") or flag("--model", "glimmer")
@@ -35,7 +56,9 @@ if "offer_tools" in behaviour:
 elif "--tools" in argv:
     offered = sorted((flag("--tools", "") or "").split(","))
 else:
-    offered = ["Agent", "Bash", "Edit", "Glob", "Grep", "Read", "Task", "Write"]
+    disallowed = flag_values("--disallowedTools")
+    default_pool = ["Agent", "Bash", "Edit", "Glob", "Grep", "Read", "Task", "WebFetch", "WebSearch", "Write"]
+    offered = [name for name in default_pool if name not in disallowed]
 permission_mode = behaviour.get("permission_mode") or flag("--permission-mode", "default")
 
 witness = Path("pricing.py")
@@ -77,7 +100,8 @@ def emit(record):
 
 def result(**extra):
     record = {
-        "type": "result", "subtype": "success", "is_error": False, "num_turns": 1, "session_id": session,
+        "type": "result", "subtype": "success", "is_error": False,
+        "num_turns": behaviour.get("num_turns", 1), "session_id": session,
         "stop_reason": "end_turn", "terminal_reason": "completed", "api_error_status": None,
         "permission_denials": behaviour.get("denials", []), "result": behaviour.get("answer", "OK"),
         "modelUsage": {model: {"inputTokens": 10, "outputTokens": 5, "contextWindow": 262144, "maxOutputTokens": 32000,
@@ -123,8 +147,9 @@ if behaviour.get("mutate"):
     Path(behaviour["mutate"]).write_text("planted by the fake child\n")
 
 for number, action in enumerate(behaviour.get("actions", []), 1):
-    tool_id = f"toolu_fake_{number:04d}"
-    emit({"type": "assistant", "session_id": session, "parent_tool_use_id": None,
+    tool_id = action.get("id", f"toolu_fake_{number:04d}")
+    parent_id = action.get("parent_tool_use_id")
+    emit({"type": "assistant", "session_id": session, "parent_tool_use_id": parent_id,
           "message": {"id": f"msg_fake_{number:04d}", "model": model, "role": "assistant", "stop_reason": None,
                       "content": [{"type": "tool_use", "id": tool_id, "name": action["tool"],
                                    "input": action.get("input", {})}]}})
@@ -137,6 +162,17 @@ for number, action in enumerate(behaviour.get("actions", []), 1):
         # The snapshot's mode bits belong to the same user as the child: a child can undo them.
         os.chmod(".", 0o700)
         Path(action["unlock_and_write"]).write_text("written by the fake child after chmod\n")
+    for sub in action.get("subagent_actions", []):
+        sub_id = sub.get("id", f"{tool_id}_sub")
+        emit({"type": "assistant", "session_id": session, "parent_tool_use_id": tool_id,
+              "message": {"id": f"msg_sub_{number:04d}", "model": model, "role": "assistant", "stop_reason": None,
+                          "content": [{"type": "tool_use", "id": sub_id, "name": sub["tool"],
+                                       "input": sub.get("input", {})}]}})
+        sub_block = {"type": "tool_result", "tool_use_id": sub_id, "content": sub.get("content", "ok")}
+        if sub.get("error"):
+            sub_block["is_error"] = True
+        emit({"type": "user", "session_id": session, "parent_tool_use_id": tool_id,
+              "message": {"role": "user", "content": [sub_block]}})
     if action.get("no_result"):
         continue
     refusal_text = f"<tool_use_error>Error: No such tool available: {action['tool']}</tool_use_error>"
@@ -144,7 +180,7 @@ for number, action in enumerate(behaviour.get("actions", []), 1):
              "content": action.get("content", refusal_text if action.get("error") else "ok")}
     if action.get("error"):
         block["is_error"] = True
-    emit({"type": "user", "session_id": session, "parent_tool_use_id": None,
+    emit({"type": "user", "session_id": session, "parent_tool_use_id": parent_id,
           "message": {"role": "user", "content": [block]}})
 
 answer = behaviour.get("answer", "OK")

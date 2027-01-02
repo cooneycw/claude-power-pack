@@ -33,8 +33,10 @@ ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes \
 export GLIMMER_BASE_URL="http://127.0.0.1:<local-port>"
 ```
 
-- **`GLIMMER_BASE_URL` (required):** loopback URL for the forward. Never echoed
-  in packets or status/refusal lines. `glimmer-run.py` **never** reads the
+- **`GLIMMER_BASE_URL` (required):** loopback URL for the forward. Withheld from
+  `/glimmer:status`, runner diagnostics, and `/glimmer:exec` packets (read-only
+  `ask` and `code-review` relay the model's answer as-is; see
+  `docs/scripts/glimmer-run.md`). `glimmer-run.py` **never** reads the
   session's `ANTHROPIC_BASE_URL` (which `/copilot:*` uses for its own gateway)
   and sets Anthropic variables only inside the scrubbed child process, using a
   fresh per-run random token. Non-loopback URLs are refused unless
@@ -50,10 +52,11 @@ export GLIMMER_BASE_URL="http://127.0.0.1:<local-port>"
   defaults `--timeout` to `1800`s). Effort accepts `low`, `medium`, `high`
   (harness default), or `xhigh`; `max` and fixed thinking budgets are rejected
   by vLLM with HTTP 400 and are refused before launch.
-- **Supervision and unsandboxed execution:** Glimmer is a capable 30B local
-  model, not a frontier cloud model, and child `Bash` in `/glimmer:exec` has
-  **no OS sandbox** (`WebFetch`/`WebSearch` are denied). Read every model edit
-  line by line and check imports/APIs against the real tree before running
+- **Supervision, reads, and unsandboxed execution:** Glimmer is a capable 30B
+  local model, not a frontier cloud model. Under `/glimmer:exec`, file reads are
+  not confined to the paths a task prompt mentions, and child `Bash` has **no
+  OS sandbox** (`WebFetch`/`WebSearch` are denied). Read every model edit line
+  by line and check imports/APIs against the real tree before running
   model-written code on the host.
 - **When to escalate:**
   - Broad multi-subsystem refactors, subtle concurrency/security architecture,

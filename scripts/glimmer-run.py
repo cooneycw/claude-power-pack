@@ -206,19 +206,20 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if payload["ready"] else 3
         if args.command == "exec":
             cwd = Path(args.cwd)
-            output = Path(args.output)
-            stream_output = Path(args.stream_output) if args.stream_output is not None else None
+            raw_output: str = args.output
+            raw_stream_output: str | None = args.stream_output
             exec_timeout = glimmer.parse_exec_timeout(args.timeout)
             preflight_timeout = glimmer.parse_preflight_timeout(args.preflight_timeout)
             permission_mode = glimmer.resolve_permission_mode(args.permission_mode)
             if not cwd.exists() or not cwd.is_dir():
                 raise glimmer.refusal("cwd-unavailable", "the exec working directory does not exist")
-            git_info = glimmer._exec_git_before(Path(cwd).resolve(), dict(__import__("os").environ))
-            git_root = Path(git_info[1]["root"]) if git_info is not None else None
-            out_pair = glimmer.check_exec_output(output, cwd=cwd, git_root=git_root, flag="--output")
-            if stream_output is not None:
+            resolved_cwd = Path(__import__("os").path.realpath(str(cwd)))
+            discovered = glimmer._discover_git_checkout(resolved_cwd, dict(__import__("os").environ))
+            git_root = discovered[1] if discovered is not None else None
+            out_pair = glimmer.check_exec_output(raw_output, cwd=resolved_cwd, git_root=git_root, flag="--output")
+            if raw_stream_output is not None:
                 stream_pair = glimmer.check_exec_output(
-                    stream_output, cwd=cwd, git_root=git_root, flag="--stream-output",
+                    raw_stream_output, cwd=resolved_cwd, git_root=git_root, flag="--stream-output",
                 )
                 if stream_pair == out_pair:
                     raise glimmer.refusal("output-invalid", "--output and --stream-output must name distinct files")
@@ -234,12 +235,14 @@ def main(argv: list[str] | None = None) -> int:
             )
             result = glimmer.run_exec(exec_plan)
             written_stream: Path | None = None
-            if stream_output is not None:
+            if raw_stream_output is not None:
                 written_stream = glimmer.write_exec_stream(
-                    result.redacted_stream, stream_output, cwd=cwd, git_root=git_root,
+                    result.redacted_stream, raw_stream_output, cwd=resolved_cwd, git_root=git_root,
                 )
             try:
-                written = glimmer.write_exec_packet(result.packet, output, cwd=cwd, git_root=git_root)
+                written = glimmer.write_exec_packet(
+                    result.packet, raw_output, cwd=resolved_cwd, git_root=git_root,
+                )
             except BaseException:
                 if written_stream is not None:
                     written_stream.unlink(missing_ok=True)

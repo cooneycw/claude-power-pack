@@ -98,9 +98,22 @@ EFFORTS = ("low", "medium", "high", "xhigh")
 EXEC_PERMISSION_MODES = ("acceptEdits", "bypassPermissions", "default")
 DEFAULT_EXEC_PERMISSION_MODE = "acceptEdits"
 EXEC_DENIED_TOOLS = ("WebFetch", "WebSearch")
+EXEC_DELEGATION_TOOLS = frozenset({"Agent", "Task"})
+EXEC_RECOGNIZED_TOOLS = frozenset({
+    "Agent", "AskUserQuestion", "Bash", "CronCreate", "CronDelete", "CronList",
+    "DeferredToolPlaceholder", "Edit", "EnterPlanMode", "EnterWorktree",
+    "ExitPlanMode", "ExitWorktree", "Glob", "Grep", "KillShell", "LS",
+    "ListAgents", "Monitor", "MultiEdit", "NotebookEdit", "NotebookRead",
+    "Read", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill",
+    "SlashCommand", "Task", "TaskCreate", "TaskGet", "TaskList",
+    "TaskOutput", "TaskStop", "TaskUpdate", "TodoRead", "TodoWrite",
+    "ToolSearch", "Workflow", "Write", "tool_search",
+})
 STATUS_REASONS = (
     "claude-absent",
     "claude-too-old",
+    "scratch-inside-checkout",
+    "scratch-unavailable",
     "model-invalid",
     "endpoint-unset",
     "endpoint-invalid",
@@ -125,6 +138,8 @@ MAX_STDOUT_BYTES = 64 * 1024 * 1024
 MAX_STDERR_BYTES = 2 * 1024 * 1024
 NETWORK_LABEL = "local endpoint, unattested"
 NETWORK_LABEL_OVERRIDE = "NON-LOOPBACK endpoint by explicit override, unattested"
+STATUS_NETWORK_REJECTED_NON_LOOPBACK = "non-loopback endpoint (rejected; --allow-non-loopback not set)"
+STATUS_NETWORK_UNKNOWN = "unknown (endpoint not resolved)"
 EXEC_NETWORK_LABEL = (
     "local endpoint, unattested; WebFetch and WebSearch denied; child Bash is NOT OS-sandboxed"
 )
@@ -146,6 +161,13 @@ PROVENANCE = (
     "loopback does not prove where the model runs. Nothing here is attested. "
     "The runner's own fields and messages never contain the endpoint address, but "
     "the answer is the model's text and is not scanned for it."
+)
+EXEC_PROVENANCE = (
+    "The served model id is self-reported by an endpoint the operator controls. "
+    "A loopback address can be the local end of a forward to any machine, so "
+    "loopback does not prove where the model runs. Nothing here is attested. "
+    "Configured and normalized endpoint spellings are withheld from runner diagnostics "
+    "and refused in exec packets, though arbitrary model rephrasings cannot be ruled out."
 )
 READ_ONLY_STATEMENT = (
     "What was shown, and no more. (1) The child was offered exactly Read, Grep and "
@@ -1455,23 +1477,90 @@ def _within_tree(candidate: Path, root: Path) -> bool:
     return candidate == root or root in candidate.parents
 
 
+_URL_IN_TEXT_RE = re.compile(r"https?://[^\s'\"<>)\]]+", re.IGNORECASE)
+
+
+def _endpoint_withhold_markers(raw_base_url: str | None, endpoint: Endpoint | None) -> tuple[str, ...]:
+    """Configured and normalized endpoint spellings to withhold from exec packets and diagnostics."""
+    from urllib.parse import unquote
+
+    candidates: set[str] = set()
+    for raw in (raw_base_url or "", unquote(raw_base_url or "")):
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        candidates.add(stripped)
+        trimmed = stripped.rstrip("/")
+        if trimmed:
+            candidates.add(trimmed)
+        with contextlib.suppress(ValueError):
+            parts = urlsplit(stripped)
+            if parts.netloc:
+                if parts.scheme:
+                    candidates.add(f"{parts.scheme}://{parts.netloc}")
+                if parts.port is not None:
+                    candidates.add(parts.netloc)
+            host = parts.hostname or ""
+            if host:
+                is_loop = host.lower() == "localhost"
+                if not is_loop:
+                    with contextlib.suppress(ValueError):
+                        is_loop = ipaddress.ip_address(host).is_loopback
+                if not is_loop:
+                    candidates.add(host)
+                    if parts.netloc:
+                        candidates.add(parts.netloc)
+                elif endpoint is not None:
+                    host_fmt = f"[{host}]" if ":" in host else host
+                    candidates.add(f"{host_fmt}:{endpoint.port}")
+    if endpoint is not None:
+        candidates.add(endpoint.base_url)
+        ep_host = f"[{endpoint.host}]" if ":" in endpoint.host else endpoint.host
+        candidates.add(f"{ep_host}:{endpoint.port}")
+        if not endpoint.loopback:
+            candidates.add(endpoint.host)
+    return tuple(sorted((item for item in candidates if len(item) >= 3), key=len, reverse=True))
+
+
+def _contains_endpoint_marker(text: str, markers: tuple[str, ...]) -> bool:
+    lowered = text.lower()
+    return any(marker.lower() in lowered for marker in markers)
+
+
+def _scrub_diagnostic(value: object, markers: tuple[str, ...] = (), limit: int = 300) -> str:
+    """Sanitize untrusted child diagnostic text so configured endpoint spellings and URLs are withheld."""
+    text = value if isinstance(value, str) else repr(value)
+    cleaned = "".join(ch if ch.isprintable() else " " for ch in text)
+    for marker in markers:
+        cleaned = re.sub(re.escape(marker), "[endpoint withheld]", cleaned, flags=re.IGNORECASE)
+    cleaned = _URL_IN_TEXT_RE.sub("[endpoint withheld]", cleaned)
+    return cleaned[:limit]
+
+
 def check_exec_output(
-    output: Path, *, cwd: Path, git_root: Path | None = None, flag: str = "--output",
+    output: str | Path, *, cwd: Path, git_root: Path | None = None, flag: str = "--output",
 ) -> tuple[Path, str]:
     """Verify a new non-symlink output path outside ``cwd`` (and ``git_root`` when present)."""
     raw = str(output)
     if not raw.strip():
         raise refusal("output-invalid", f"{flag} names no file")
-    expanded = Path(os.path.abspath(os.path.expanduser(raw)))
-    name = expanded.name
-    if not name or name in (".", "..") or raw.endswith(("/", os.sep)):
+    if raw.endswith(("/", os.sep)):
         raise refusal("output-invalid", f"{flag} does not name a file")
-    if os.path.lexists(expanded):
+    expanded_str = os.path.expanduser(raw)
+    if expanded_str.endswith(("/", os.sep)):
+        raise refusal("output-invalid", f"{flag} does not name a file")
+    dir_part, name = os.path.split(expanded_str)
+    if not name or name in (".", ".."):
+        raise refusal("output-invalid", f"{flag} does not name a file")
+    parent_input = dir_part if dir_part else "."
+    raw_target = os.path.join(parent_input, name)
+    if os.path.lexists(raw_target):
         raise refusal("output-exists", f"{flag} already exists")
     try:
-        if not expanded.parent.exists() or not expanded.parent.is_dir():
+        parent_path = Path(parent_input)
+        if not parent_path.exists() or not parent_path.is_dir():
             raise refusal("output-invalid", f"{flag} parent directory does not exist")
-        parent = Path(os.path.realpath(str(expanded.parent)))
+        parent = Path(os.path.realpath(parent_input))
     except OSError:
         raise refusal("output-invalid", f"{flag} parent directory is unusable") from None
     if not parent.is_dir():
@@ -1480,11 +1569,11 @@ def check_exec_output(
     if os.path.lexists(target):
         raise refusal("output-exists", f"{flag} already exists")
     resolved_cwd = Path(os.path.realpath(str(cwd)))
-    if _within_tree(target, resolved_cwd) or _within_tree(expanded, Path(os.path.abspath(str(cwd)))):
+    if _within_tree(target, resolved_cwd):
         raise refusal("output-inside-cwd", f"{flag} must lie outside the exec working directory")
     if git_root is not None:
         resolved_git = Path(os.path.realpath(str(git_root)))
-        if _within_tree(target, resolved_git) or _within_tree(expanded, Path(os.path.abspath(str(git_root)))):
+        if _within_tree(target, resolved_git):
             raise refusal("output-inside-cwd", f"{flag} must lie outside the enclosing git checkout")
     return parent, name
 
@@ -1519,7 +1608,7 @@ def _write_private_file(parent: Path, name: str, content: str) -> Path:
 
 
 def write_exec_packet(
-    packet: dict[str, Any], output: Path, *, cwd: Path, git_root: Path | None = None,
+    packet: dict[str, Any], output: str | Path, *, cwd: Path, git_root: Path | None = None,
 ) -> Path:
     validate_exec_packet(packet)
     parent, name = check_exec_output(output, cwd=cwd, git_root=git_root, flag="--output")
@@ -1527,7 +1616,7 @@ def write_exec_packet(
 
 
 def write_exec_stream(
-    redacted_stream: str, stream_output: Path, *, cwd: Path, git_root: Path | None = None,
+    redacted_stream: str, stream_output: str | Path, *, cwd: Path, git_root: Path | None = None,
 ) -> Path:
     parent, name = check_exec_output(stream_output, cwd=cwd, git_root=git_root, flag="--stream-output")
     return _write_private_file(parent, name, redacted_stream)
@@ -1537,8 +1626,18 @@ def write_exec_stream(
 
 _STATUS_ENDPOINT_STATES = ("reachable", "unreachable", "not-ready", "endpoint-unset", "endpoint-invalid",
                            "endpoint-not-loopback", "endpoint-unresolved")
-_STATUS_CLI_STATES = ("ready", "absent", "too-old")
+_STATUS_CLI_STATES = ("ready", "absent", "too-old", "unknown")
 _STATUS_MODEL_STATES = ("present", "missing", "unknown")
+_STATUS_SCRATCH_REASONS = ("scratch-inside-checkout", "scratch-unavailable")
+
+
+def _status_network_for_endpoint(endpoint_block: dict[str, Any]) -> str:
+    state = endpoint_block["state"]
+    if state in ("reachable", "unreachable", "not-ready"):
+        return NETWORK_LABEL_OVERRIDE if endpoint_block["loopback"] is False else NETWORK_LABEL
+    if state == "endpoint-not-loopback":
+        return STATUS_NETWORK_REJECTED_NON_LOOPBACK
+    return STATUS_NETWORK_UNKNOWN
 
 
 def _inspect_claude_cli(
@@ -1602,12 +1701,25 @@ def collect_status(
     checked_timeout = parse_preflight_timeout(preflight_timeout)
     env_in = dict(os.environ if parent_env is None else parent_env)
     reasons: list[str] = []
+    floor = ".".join(str(part) for part in MIN_CLAUDE_VERSION)
 
-    parent = exec_scratch_parent(env_in)
-    with tempfile.TemporaryDirectory(prefix="glimmer-status-", dir=parent) as scratch:
-        scratch_path = Path(scratch)
-        os.chmod(scratch_path, 0o700)
-        cli_block, cli_reason = _inspect_claude_cli(claude, env_in, scratch_path)
+    try:
+        parent = exec_scratch_parent(env_in)
+        with tempfile.TemporaryDirectory(prefix="glimmer-status-", dir=parent) as scratch:
+            scratch_path = Path(scratch)
+            os.chmod(scratch_path, 0o700)
+            cli_block, cli_reason = _inspect_claude_cli(claude, env_in, scratch_path)
+    except Refused as err:
+        r_name = getattr(err, "refusal", "scratch-unavailable")
+        cli_reason = r_name if r_name in _STATUS_SCRATCH_REASONS else "scratch-unavailable"
+        cli_block = {
+            "installed": False, "version": None, "minimum_version": floor, "qualified": False, "state": "unknown",
+        }
+    except OSError:
+        cli_reason = "scratch-unavailable"
+        cli_block = {
+            "installed": False, "version": None, "minimum_version": floor, "qualified": False, "state": "unknown",
+        }
     if cli_reason is not None:
         reasons.append(cli_reason)
 
@@ -1635,7 +1747,7 @@ def collect_status(
         endpoint_block: dict[str, Any] = {
             "label": ENDPOINT_LABEL,
             "configured": state_name != "endpoint-unset",
-            "loopback": None,
+            "loopback": False if state_name == "endpoint-not-loopback" else None,
             "non_loopback_override": False,
             "state": state_name,
         }
@@ -1691,7 +1803,7 @@ def collect_status(
                 reasons.append("model-not-served")
 
     ready = len(reasons) == 0
-    network = NETWORK_LABEL_OVERRIDE if endpoint_block["loopback"] is False else NETWORK_LABEL
+    network = _status_network_for_endpoint(endpoint_block)
     payload: dict[str, Any] = {
         "schema": STATUS_SCHEMA,
         "ready": ready,
@@ -1728,6 +1840,7 @@ def validate_status_payload(payload: object) -> None:
             or len(reasons) != len(set(reasons)) or (ready != (len(reasons) == 0)):
         raise bad("the status payload's reasons are not a duplicate-free subset of STATUS_REASONS matching ready")
 
+    expected_reasons: set[str] = set()
     cli = payload["cli"]
     if not isinstance(cli, dict) or set(cli) != {"installed", "version", "minimum_version", "qualified", "state"}:
         raise bad("the status payload's cli record is malformed")
@@ -1736,17 +1849,24 @@ def validate_status_payload(payload: object) -> None:
             or cli["minimum_version"] != floor or cli["state"] not in _STATUS_CLI_STATES:
         raise bad("the status payload's cli flags are invalid")
     if cli["state"] == "absent":
-        if cli["installed"] or cli["qualified"] or cli["version"] is not None or "claude-absent" not in reasons:
+        if cli["installed"] or cli["qualified"] or cli["version"] is not None:
             raise bad("the status payload's absent cli record is inconsistent")
+        expected_reasons.add("claude-absent")
+    elif cli["state"] == "unknown":
+        scratch_present = [r for r in _STATUS_SCRATCH_REASONS if r in reasons]
+        if cli["installed"] or cli["qualified"] or cli["version"] is not None or len(scratch_present) != 1:
+            raise bad("the status payload's unknown cli record requires exactly one scratch failure reason")
+        expected_reasons.add(scratch_present[0])
     elif cli["state"] == "too-old":
-        if not cli["installed"] or cli["qualified"] or not isinstance(cli["version"], str) \
-                or _VERSION_ONLY_RE.match(cli["version"]) is None or "claude-too-old" not in reasons:
+        ver_m = _VERSION_ONLY_RE.match(cli["version"]) if isinstance(cli["version"], str) else None
+        if not cli["installed"] or cli["qualified"] or ver_m is None \
+                or tuple(int(p) for p in ver_m.groups()) >= MIN_CLAUDE_VERSION:
             raise bad("the status payload's too-old cli record is inconsistent")
+        expected_reasons.add("claude-too-old")
     else:
         ver_m = _VERSION_ONLY_RE.match(cli["version"]) if isinstance(cli["version"], str) else None
         if not cli["installed"] or not cli["qualified"] or ver_m is None \
-                or tuple(int(p) for p in ver_m.groups()) < MIN_CLAUDE_VERSION \
-                or "claude-absent" in reasons or "claude-too-old" in reasons:
+                or tuple(int(p) for p in ver_m.groups()) < MIN_CLAUDE_VERSION:
             raise bad("the status payload's ready cli record is inconsistent")
 
     endpoint = payload["endpoint"]
@@ -1763,14 +1883,18 @@ def validate_status_payload(payload: object) -> None:
         if not isinstance(endpoint["loopback"], bool) \
                 or endpoint["non_loopback_override"] is not (not endpoint["loopback"]):
             raise bad("the status payload's resolved endpoint loopback flags disagree")
+        if endpoint["state"] != "reachable":
+            expected_reasons.add(endpoint["state"])
+    elif endpoint["state"] == "endpoint-not-loopback":
+        if endpoint["loopback"] is not False or endpoint["non_loopback_override"] is not False:
+            raise bad("a rejected non-loopback endpoint must record loopback=False and non_loopback_override=False")
+        expected_reasons.add("endpoint-not-loopback")
     else:
-        if endpoint["loopback"] is not None or endpoint["non_loopback_override"] is not False \
-                or endpoint["state"] not in reasons:
+        if endpoint["loopback"] is not None or endpoint["non_loopback_override"] is not False:
             raise bad("the status payload's unresolved endpoint record is inconsistent")
-    if endpoint["state"] in ("unreachable", "not-ready") and endpoint["state"] not in reasons:
-        raise bad("the status payload omits the endpoint failure reason")
+        expected_reasons.add(endpoint["state"])
 
-    expected_network = NETWORK_LABEL_OVERRIDE if endpoint["loopback"] is False else NETWORK_LABEL
+    expected_network = _status_network_for_endpoint(endpoint)
     if payload["network"] != expected_network or payload["provenance"] != PROVENANCE:
         raise bad("the status payload's network or provenance label does not match its endpoint record")
 
@@ -1782,6 +1906,7 @@ def validate_status_payload(payload: object) -> None:
     if "model-invalid" in reasons:
         if model["requested"] != "" or model["state"] != "unknown":
             raise bad("an invalid model id must be withheld and have state 'unknown'")
+        expected_reasons.add("model-invalid")
     elif not _MODEL_RE.match(model["requested"]):
         raise bad("the status payload's requested model id is not a plain identifier")
 
@@ -1793,12 +1918,15 @@ def validate_status_payload(payload: object) -> None:
         if not isinstance(listed_count, int) or isinstance(listed_count, bool) or listed_count < 1:
             raise bad("a reachable endpoint must report a positive integer endpoint_listed_count")
         if "model-invalid" not in reasons:
-            if model["state"] == "present" and "model-not-served" in reasons:
-                raise bad("present model cannot carry model-not-served")
-            if model["state"] == "missing" and "model-not-served" not in reasons:
-                raise bad("missing model must carry model-not-served")
-            if model["state"] == "unknown":
+            if model["state"] == "present":
+                pass
+            elif model["state"] == "missing":
+                expected_reasons.add("model-not-served")
+            else:
                 raise bad("reachable endpoint with valid model id must report present or missing")
+
+    if set(reasons) != expected_reasons:
+        raise bad("the status payload's reasons contradict its cli, endpoint and model state")
 
 
 def format_status_text(payload: dict[str, Any]) -> str:
@@ -1807,12 +1935,20 @@ def format_status_text(payload: dict[str, Any]) -> str:
     cli = payload["cli"]
     endpoint = payload["endpoint"]
     model = payload["model"]
+    reasons = payload["reasons"]
     lines: list[str] = []
 
     if cli["state"] == "ready":
         lines.append(f"[x] Claude Code CLI: {cli['version']} (minimum {cli['minimum_version']})")
     elif cli["state"] == "too-old":
         lines.append(f"[ ] Claude Code CLI: {cli['version']} is older than minimum {cli['minimum_version']}")
+    elif cli["state"] == "unknown":
+        why = (
+            "temporary directory lies inside a git checkout"
+            if "scratch-inside-checkout" in reasons
+            else "no writable temporary directory outside a git checkout"
+        )
+        lines.append(f"[?] Claude Code CLI: unchecked ({why})")
     else:
         lines.append(f"[ ] Claude Code CLI: not found or unusable (minimum {cli['minimum_version']})")
 
@@ -1836,69 +1972,230 @@ def format_status_text(payload: dict[str, Any]) -> str:
     else:
         lines.append(f"[ ] Endpoint: {label} is not a valid http(s)://host[:port] URL")
 
-    m_req = model["requested"] or "(invalid)"
-    if model["state"] == "present":
+    net = payload["network"]
+    if endpoint["loopback"] is True or endpoint["non_loopback_override"] is True:
+        lines.append(f"[x] Network: {net}")
+    elif ep_state == "endpoint-not-loopback":
+        lines.append(f"[ ] Network: {net}")
+    else:
+        lines.append(f"[?] Network: {net}")
+
+    if "model-invalid" in reasons:
+        lines.append("[ ] Model: configured model id is invalid (value withheld)")
+    elif model["state"] == "present":
+        m_req = model["requested"]
         lines.append(f"[x] Model: {m_req!r} present ({model['endpoint_listed_count']} model id(s) listed)")
     elif model["state"] == "missing":
+        m_req = model["requested"]
         count = model["endpoint_listed_count"]
         lines.append(f"[ ] Model: {m_req!r} missing from /v1/models ({count} model id(s) listed)")
     else:
+        m_req = model["requested"]
         lines.append(f"[?] Model: {m_req!r} unknown (/v1/models could not be read)")
 
     if payload["ready"]:
         lines.append("GLIMMER_STATUS: ready")
     else:
-        lines.append(f"GLIMMER_STATUS: not_ready (reasons: {', '.join(payload['reasons'])})")
+        lines.append(f"GLIMMER_STATUS: not_ready (reasons: {', '.join(reasons)})")
     return "\n".join(lines)
 
 
 # --- exec (glimmer-exec/1, #2256) -----------------------------------------------------------------
 
-def _exec_git_before(resolved_cwd: Path, parent_env: dict[str, str]) -> tuple[str, dict[str, Any]] | None:
-    """Discover an enclosing git repository with a committed HEAD when ``git`` is on PATH."""
+def _git_clean_env(parent_env: dict[str, str], *, home: str | None = None) -> dict[str, str]:
+    """Build a Git subprocess environment stripped of repository-selection and config-injection overrides."""
+    env: dict[str, str] = {
+        "PATH": parent_env.get("PATH", os.defpath),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_TERMINAL_PROMPT": "0",
+        "LANG": "C.UTF-8",
+        "LC_ALL": "C.UTF-8",
+    }
+    if home is not None:
+        env["HOME"] = home
+    else:
+        if "HOME" in parent_env:
+            env["HOME"] = parent_env["HOME"]
+        if "XDG_CONFIG_HOME" in parent_env:
+            env["XDG_CONFIG_HOME"] = parent_env["XDG_CONFIG_HOME"]
+    return env
+
+
+def _resolve_caller_excludes_file(git_bin: str, root: Path, parent_env: dict[str, str]) -> str | None:
+    """Resolve the caller's global gitignore file (if any regular file) without loading local repo hooks."""
+    cfg = subprocess.run(
+        [git_bin, "-C", str(root), "config", "--global", "--path", "--get", "core.excludesFile"],
+        env=_git_clean_env(parent_env), text=True, capture_output=True, check=False,
+    )
+    candidates: list[Path] = []
+    if cfg.returncode == 0 and cfg.stdout.strip():
+        candidates.append(Path(cfg.stdout.strip()))
+    else:
+        xdg = parent_env.get("XDG_CONFIG_HOME", "").strip()
+        home = parent_env.get("HOME", "").strip()
+        if xdg:
+            candidates.append(Path(xdg) / "git" / "ignore")
+        elif home:
+            candidates.append(Path(home) / ".config" / "git" / "ignore")
+    for cand in candidates:
+        with contextlib.suppress(OSError):
+            if cand.is_file():
+                return str(cand.resolve())
+    return None
+
+
+def _discover_git_checkout(
+    resolved_cwd: Path, parent_env: dict[str, str],
+) -> tuple[str, Path, str | None] | None:
+    """Discover an enclosing git working tree independently of HEAD state, refusing broken or bare checkouts."""
     git_bin = shutil.which("git", path=parent_env.get("PATH", os.defpath))
     if git_bin is None:
+        if _git_marker_on_path(resolved_cwd) is not None:
+            raise refusal("source-unreadable", "working directory lies inside a git checkout, but git is not on PATH")
         return None
+    clean_env = _git_clean_env(parent_env)
     safe = [git_bin, "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-C", str(resolved_cwd)]
-    top = subprocess.run([*safe, "rev-parse", "--show-toplevel"], text=True, capture_output=True, check=False)
-    if top.returncode != 0 or not top.stdout.strip():
+    probe = subprocess.run(
+        [*safe, "rev-parse", "--is-inside-git-dir", "--is-inside-work-tree", "--show-toplevel"],
+        env=clean_env, text=True, capture_output=True, check=False,
+    )
+    out_lines = [ln.strip() for ln in probe.stdout.splitlines() if ln.strip()]
+    if probe.returncode != 0 or len(out_lines) < 2:
+        git_dir_probe = subprocess.run(
+            [*safe, "rev-parse", "--git-dir"], env=clean_env, text=True, capture_output=True, check=False,
+        )
+        if git_dir_probe.returncode == 0 or _git_marker_on_path(resolved_cwd) is not None:
+            raise refusal("source-unreadable", "could not inspect the enclosing git repository")
         return None
-    root = Path(os.path.realpath(top.stdout.strip()))
-    safe_root = [git_bin, "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-C", str(root)]
+    inside_git_dir = out_lines[0] == "true"
+    inside_work_tree = out_lines[1] == "true"
+    if inside_git_dir or not inside_work_tree or len(out_lines) < 3:
+        raise refusal("source-unreadable", "exec working directory is inside .git or a bare repository")
+    root = Path(os.path.realpath(out_lines[2]))
+    if not _within_tree(resolved_cwd, root):
+        raise refusal("source-unreadable", "resolved git checkout root does not contain the working directory")
+    excludes_file = _resolve_caller_excludes_file(git_bin, root, parent_env)
+    return git_bin, root, excludes_file
+
+
+def _read_git_head_or_unborn(safe_root: list[str], env: dict[str, str], phase: str) -> str | None:
+    """Return the 40/64-hex HEAD commit SHA, or ``None`` for a valid unborn symbolic HEAD."""
     head = subprocess.run(
-        [*safe_root, "rev-parse", "--verify", "HEAD^{commit}"], text=True, capture_output=True, check=False,
+        [*safe_root, "rev-parse", "--verify", "HEAD^{commit}"], env=env, text=True, capture_output=True, check=False,
     )
     head_sha = head.stdout.strip()
-    if head.returncode != 0 or not _COMMIT_RE.match(head_sha):
-        return None
-    status = subprocess.run([*safe_root, "status", "--porcelain"], text=True, capture_output=True, check=False)
-    if status.returncode != 0:
-        return None
-    return git_bin, {"root": str(root), "head_before": head_sha, "dirty_before": bool(status.stdout.strip())}
-
-
-def _exec_git_after(git_bin: str, before: dict[str, Any], scratch_parent_dir: Path) -> dict[str, Any]:
-    """Record post-exec HEAD, dirty state and worktree tree digest via a disposable GIT_INDEX_FILE."""
-    root = before["root"]
-    safe_root = [git_bin, "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-C", root]
-    head = subprocess.run(
-        [*safe_root, "rev-parse", "--verify", "HEAD^{commit}"], text=True, capture_output=True, check=False,
+    if head.returncode == 0 and _COMMIT_RE.match(head_sha):
+        return head_sha
+    sym = subprocess.run(
+        [*safe_root, "symbolic-ref", "-q", "HEAD"], env=env, text=True, capture_output=True, check=False,
     )
-    head_after = head.stdout.strip()
-    if head.returncode != 0 or not _COMMIT_RE.match(head_after):
-        raise refusal("source-unreadable", "could not read git HEAD after exec")
-    status = subprocess.run([*safe_root, "status", "--porcelain"], text=True, capture_output=True, check=False)
+    sym_ref = sym.stdout.strip()
+    if sym.returncode == 0 and sym_ref.startswith("refs/heads/"):
+        ref_check = subprocess.run(
+            [*safe_root, "show-ref", "--verify", "-q", sym_ref], env=env, text=True, capture_output=True, check=False,
+        )
+        if ref_check.returncode != 0:
+            return None
+    raise refusal("source-unreadable", f"could not read git HEAD {phase} exec")
+
+
+def _git_safe_root_cmd(git_bin: str, root: str | Path, excludes_file: str | None) -> list[str]:
+    excl_val = excludes_file if excludes_file is not None else os.devnull
+    return [
+        git_bin,
+        "-c", "core.fsmonitor=false",
+        "-c", "core.untrackedCache=false",
+        "-c", f"core.excludesFile={excl_val}",
+        "-C", str(root),
+    ]
+
+
+def _exec_git_before(
+    resolved_cwd: Path, parent_env: dict[str, str], scratch_parent_dir: Path | None = None,
+) -> tuple[str, dict[str, Any]] | None:
+    """Discover an enclosing git working tree (committed or unborn HEAD) and record pre-exec state."""
+    discovered = _discover_git_checkout(resolved_cwd, parent_env)
+    if discovered is None:
+        return None
+    git_bin, root, excludes_file = discovered
+    parent_dir = scratch_parent_dir if scratch_parent_dir is not None else exec_scratch_parent(parent_env)
+    with tempfile.TemporaryDirectory(prefix="glimmer-git-pre-", dir=parent_dir) as td:
+        os.chmod(td, 0o700)
+        isolated_env = _git_clean_env(parent_env, home=td)
+        safe_root = _git_safe_root_cmd(git_bin, root, excludes_file)
+        head_sha = _read_git_head_or_unborn(safe_root, isolated_env, "before")
+        status = subprocess.run(
+            [*safe_root, "status", "--porcelain"], env=isolated_env, text=True, capture_output=True, check=False,
+        )
     if status.returncode != 0:
-        raise refusal("source-unreadable", "could not read git status after exec")
+        raise refusal("source-unreadable", "could not read git status before exec")
+    return git_bin, {
+        "root": str(root),
+        "head_before": head_sha,
+        "dirty_before": bool(status.stdout.strip()),
+        "excludes_file": excludes_file,
+    }
+
+
+def _resolve_git_object_alternates(
+    git_bin: str, root: str, isolated_env: dict[str, str],
+) -> list[str]:
+    """Locate the repository's real object store and any existing alternates without writing to it."""
+    obj_probe = subprocess.run(
+        [git_bin, "-C", root, "rev-parse", "--path-format=absolute", "--git-path", "objects"],
+        env=isolated_env, text=True, capture_output=True, check=False,
+    )
+    raw_obj = obj_probe.stdout.strip()
+    if obj_probe.returncode != 0 or not raw_obj:
+        raise refusal("source-unreadable", "could not locate git object directory after exec")
+    real_objects = Path(os.path.realpath(raw_obj))
+    alternates = [str(real_objects)]
+    alt_file = real_objects / "info" / "alternates"
+    with contextlib.suppress(OSError):
+        if alt_file.is_file():
+            for line in alt_file.read_text(encoding="utf-8", errors="surrogateescape").splitlines():
+                entry = line.strip()
+                if not entry or entry.startswith("#"):
+                    continue
+                alt_path = Path(entry) if os.path.isabs(entry) else (real_objects / entry)
+                alternates.append(os.path.realpath(str(alt_path)))
+    return alternates
+
+
+def _exec_git_after(
+    git_bin: str, before: dict[str, Any], parent_env: dict[str, str], scratch_parent_dir: Path,
+) -> dict[str, Any]:
+    """Record post-exec HEAD, dirty state and worktree tree digest via disposable index and object store."""
+    root = before["root"]
+    excludes_file = before.get("excludes_file")
+    safe_root = _git_safe_root_cmd(git_bin, root, excludes_file)
     with tempfile.TemporaryDirectory(prefix="glimmer-exec-tree-", dir=scratch_parent_dir) as td:
         os.chmod(td, 0o700)
-        idx_env = {"PATH": os.defpath, "GIT_INDEX_FILE": str(Path(td) / "index"), "GIT_CONFIG_NOSYSTEM": "1",
-                   "HOME": td}
-        rt = subprocess.run([*safe_root, "read-tree", "HEAD"], env=idx_env, text=True, capture_output=True, check=False)
-        add = subprocess.run([*safe_root, "add", "-A"], env=idx_env, text=True, capture_output=True, check=False)
-        wt = subprocess.run([*safe_root, "write-tree"], env=idx_env, text=True, capture_output=True, check=False)
+        isolated_env = _git_clean_env(parent_env, home=td)
+        head_after = _read_git_head_or_unborn(safe_root, isolated_env, "after")
+        status = subprocess.run(
+            [*safe_root, "status", "--porcelain"], env=isolated_env, text=True, capture_output=True, check=False,
+        )
+        if status.returncode != 0:
+            raise refusal("source-unreadable", "could not read git status after exec")
+        alternates = _resolve_git_object_alternates(git_bin, root, isolated_env)
+        disp_objects = Path(td) / "objects"
+        (disp_objects / "info").mkdir(parents=True, mode=0o700)
+        (disp_objects / "pack").mkdir(parents=True, mode=0o700)
+        snap_env = dict(isolated_env)
+        snap_env["GIT_INDEX_FILE"] = str(Path(td) / "index")
+        snap_env["GIT_OBJECT_DIRECTORY"] = str(disp_objects)
+        snap_env["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = os.pathsep.join(alternates)
+        if head_after is not None:
+            rt = subprocess.run(
+                [*safe_root, "read-tree", "HEAD"], env=snap_env, text=True, capture_output=True, check=False,
+            )
+            if rt.returncode != 0:
+                raise refusal("source-unreadable", "could not read git HEAD tree after exec")
+        add = subprocess.run([*safe_root, "add", "-A"], env=snap_env, text=True, capture_output=True, check=False)
+        wt = subprocess.run([*safe_root, "write-tree"], env=snap_env, text=True, capture_output=True, check=False)
     tree_after = wt.stdout.strip()
-    if rt.returncode != 0 or add.returncode != 0 or wt.returncode != 0 or not _COMMIT_RE.match(tree_after):
+    if add.returncode != 0 or wt.returncode != 0 or not _COMMIT_RE.match(tree_after):
         raise refusal("source-unreadable", "could not snapshot git worktree tree after exec")
     return {
         "root": root,
@@ -1917,6 +2214,7 @@ def parse_exec_stream(
     session_id: str,
     cwd: Path | None = None,
     requested_permission_mode: str = DEFAULT_EXEC_PERMISSION_MODE,
+    endpoint_markers: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Validate one ``exec`` stream-json run and build a structurally redacted JSONL trace (#2256)."""
     checked_mode = resolve_permission_mode(requested_permission_mode)
@@ -1937,21 +2235,24 @@ def parse_exec_stream(
     result = results[0]
 
     if result.get("api_error_status") is not None or result.get("terminal_reason") == "api_error":
+        status_txt = _scrub_diagnostic(result.get("api_error_status"), endpoint_markers, 8)
+        detail_txt = _scrub_diagnostic(result.get("result"), endpoint_markers)
         raise refusal(
             "api-error",
-            f"the endpoint rejected the request (HTTP {_short(result.get('api_error_status'), 8)}): "
-            f"{_short(result.get('result'))}",
+            f"the endpoint rejected the request (HTTP {status_txt}): {detail_txt}",
         )
     if result.get("terminal_reason") == "rapid_refill_breaker":
+        detail_txt = _scrub_diagnostic(result.get("result"), endpoint_markers)
         raise refusal(
             "context-thrashing",
-            f"the harness stopped after compacting repeatedly: {_short(result.get('result'))}",
+            f"the harness stopped after compacting repeatedly: {detail_txt}",
         )
     if result.get("is_error") is not False or result.get("subtype") != "success" \
             or result.get("terminal_reason") != "completed":
+        reason_txt = _scrub_diagnostic(result.get("terminal_reason"), endpoint_markers, 40)
         raise refusal(
             "run-failed",
-            f"the run did not complete (terminal_reason {_short(result.get('terminal_reason'), 40)})",
+            f"the run did not complete (terminal_reason {reason_txt})",
         )
 
     inits = [r for r in records if r["type"] == "system" and r.get("subtype") == "init"]
@@ -1961,7 +2262,8 @@ def parse_exec_stream(
     if init.get("session_id") != session_id:
         raise refusal("session-mismatch", "the run is not the session that was started")
     if init.get("model") != model:
-        raise refusal("model-mismatch", f"the run started on {_short(init.get('model'), 64)!r}, not {model!r}")
+        bad_model = _scrub_diagnostic(init.get("model"), endpoint_markers, 64)
+        raise refusal("model-mismatch", f"the run started on {bad_model!r}, not {model!r}")
     observed_mode = init.get("permissionMode")
     if (
         init.get("served_by_anthropic") is not False
@@ -1979,13 +2281,20 @@ def parse_exec_stream(
         raise refusal("tool-not-offered", "the child started with a disallowed web tool offered")
     if cwd is not None and init.get("cwd") != str(cwd):
         raise refusal("harness-state-unexpected", "the child did not report the requested working directory")
+    init_ver = init.get("claude_code_version")
+    if not isinstance(init_ver, str) or _VERSION_ONLY_RE.match(init_ver) is None:
+        raise refusal("stream-malformed", "the child's init record has no valid claude_code_version")
     raw_denials = result.get("permission_denials")
     if raw_denials is not None and not isinstance(raw_denials, list):
         raise refusal("stream-malformed", "the result's permission_denials field is not a list")
     denial_count = len(raw_denials or [])
+    num_turns = result.get("num_turns")
+    if not isinstance(num_turns, int) or isinstance(num_turns, bool) or num_turns < 0:
+        raise refusal("stream-malformed", "the result's num_turns field is not a non-negative integer")
 
     pending: dict[tuple[str | None, str], dict[str, Any]] = {}
     seen_ids: set[tuple[str | None, str]] = set()
+    next_call_seq = 1
     tools: list[dict[str, Any]] = []
     redacted_lines: list[str] = []
     replies = 0
@@ -2006,8 +2315,9 @@ def parse_exec_stream(
 
         parent_id = record.get("parent_tool_use_id")
         if parent_id is not None:
-            if not isinstance(parent_id, str) or (None, parent_id) not in pending:
-                raise refusal("stream-malformed", "a subagent record names no active parent tool call")
+            parent_call = pending.get((None, parent_id)) if isinstance(parent_id, str) else None
+            if parent_call is None or parent_call["name"] not in EXEC_DELEGATION_TOOLS:
+                raise refusal("stream-malformed", "a subagent record names no active delegation parent tool call")
 
         if kind == "system":
             subtype = record.get("subtype")
@@ -2020,7 +2330,7 @@ def parse_exec_stream(
                 redacted_sys.update({
                     "model": model,
                     "permissionMode": observed_mode,
-                    "claude_code_version": init.get("claude_code_version"),
+                    "claude_code_version": init_ver,
                     "tools_count": len(offered),
                 })
             redacted_lines.append(json.dumps(redacted_sys, sort_keys=True))
@@ -2033,7 +2343,7 @@ def parse_exec_stream(
                 "session_id": session_id,
                 "is_error": False,
                 "terminal_reason": "completed",
-                "num_turns": result.get("num_turns"),
+                "num_turns": num_turns,
                 "permission_denials": denial_count,
             }, sort_keys=True))
             continue
@@ -2047,9 +2357,10 @@ def parse_exec_stream(
 
         if kind == "assistant":
             if message.get("model") != model:
+                bad_reply_model = _scrub_diagnostic(message.get("model"), endpoint_markers, 64)
                 raise refusal(
                     "model-mismatch",
-                    f"a reply came from {_short(message.get('model'), 64)!r}, not {model!r}",
+                    f"a reply came from {bad_reply_model!r}, not {model!r}",
                 )
             msg_usage = message.get("usage")
             if isinstance(msg_usage, dict):
@@ -2083,15 +2394,18 @@ def parse_exec_stream(
                     ):
                         raise refusal("stream-malformed", "a tool call has no usable or unique id")
                     if not isinstance(block.get("input"), dict):
-                        raise refusal("stream-malformed", f"a {_short(name, 64)} call's arguments are not an object")
+                        raise refusal("stream-malformed", "a tool call's arguments are not an object")
                     if name in EXEC_DENIED_TOOLS:
                         raise refusal(
                             "tool-not-offered",
-                            f"the model asked for {_short(name, 64)!r}, a disallowed web tool",
+                            f"the model asked for {name!r}, a disallowed web tool",
                         )
+                    local_id = f"call_{next_call_seq}"
+                    next_call_seq += 1
+                    retained_name = name if name in EXEC_RECOGNIZED_TOOLS else "<unrecognized>"
                     seen_ids.add(key)
-                    pending[key] = {"name": name}
-                    redacted_blocks.append({"type": "tool_use", "id": tool_id, "name": name})
+                    pending[key] = {"name": name, "retained_name": retained_name, "redacted_id": local_id}
+                    redacted_blocks.append({"type": "tool_use", "id": local_id, "name": retained_name})
                 else:
                     redacted_blocks.append({"type": block_type})
             redacted_lines.append(json.dumps({
@@ -2120,8 +2434,15 @@ def parse_exec_stream(
             if parent_id is None:
                 last_text = None
             is_err = block.get("is_error") is True
-            tools.append({"name": call["name"], "error": is_err, "subagent": parent_id is not None})
-            redacted_user_blocks.append({"type": "tool_result", "tool_use_id": tool_id, "is_error": is_err})
+            if call["name"] not in EXEC_RECOGNIZED_TOOLS and not is_err:
+                raise refusal(
+                    "tool-not-offered",
+                    "the run completed a tool call outside the recognized Claude Code tool set",
+                )
+            tools.append({"name": call["retained_name"], "error": is_err, "subagent": parent_id is not None})
+            redacted_user_blocks.append({
+                "type": "tool_result", "tool_use_id": call["redacted_id"], "is_error": is_err,
+            })
         redacted_lines.append(json.dumps({
             "type": "user",
             "session_id": session_id,
@@ -2154,7 +2475,7 @@ def parse_exec_stream(
 
     return {
         "answer": answer,
-        "claude_code_version": init.get("claude_code_version"),
+        "claude_code_version": init_ver,
         "observed_permission_mode": observed_mode,
         "tools": tools,
         "model_replies": replies,
@@ -2163,7 +2484,7 @@ def parse_exec_stream(
             key: model_usage.get(key)
             for key in ("inputTokens", "outputTokens", "contextWindow", "maxOutputTokens")
         },
-        "num_turns": result.get("num_turns"),
+        "num_turns": num_turns,
         "redacted_stream": "\n".join(redacted_lines) + "\n",
     }
 
@@ -2188,14 +2509,15 @@ def run_exec(plan: ExecPlan, parent_env: dict[str, str] | None = None) -> ExecRe
         raise refusal("cwd-unavailable", "the exec working directory does not exist")
 
     claude = resolve_claude(plan.claude, env_in)
-    git_before = _exec_git_before(resolved_cwd, env_in)
     parent = exec_scratch_parent(env_in)
+    git_before = _exec_git_before(resolved_cwd, env_in, parent)
 
     deadline = time.monotonic() + preflight_timeout
     endpoint = resolve_endpoint(
         env_in, allow_non_loopback=plan.allow_non_loopback, timeout=preflight_timeout, deadline=deadline,
     )
     served = preflight(endpoint, model, preflight_timeout, deadline)
+    ep_markers = _endpoint_withhold_markers(env_in.get(BASE_URL_ENV), endpoint)
 
     token = secrets.token_hex(24)
     session_id = str(uuid.uuid4())
@@ -2219,14 +2541,21 @@ def run_exec(plan: ExecPlan, parent_env: dict[str, str] | None = None) -> ExecRe
     except UnicodeDecodeError:
         raise refusal("stream-malformed", "the child's output is not UTF-8") from None
     parsed = parse_exec_stream(
-        stdout, model=model, session_id=session_id, cwd=resolved_cwd, requested_permission_mode=permission_mode,
+        stdout,
+        model=model,
+        session_id=session_id,
+        cwd=resolved_cwd,
+        requested_permission_mode=permission_mode,
+        endpoint_markers=ep_markers,
     )
     if returncode != 0:
         raise refusal("run-failed", f"the child exited {returncode}")
     if parsed["claude_code_version"] != version:
         raise refusal("version-mismatch", "the run reports a different Claude Code version from the one checked")
+    if _contains_endpoint_marker(parsed["answer"], ep_markers):
+        raise refusal("endpoint-echo", "the model's answer contained the configured endpoint address")
 
-    source_record = _exec_git_after(git_before[0], git_before[1], parent) if git_before is not None else None
+    source_record = _exec_git_after(git_before[0], git_before[1], env_in, parent) if git_before is not None else None
     redacted_stream = parsed["redacted_stream"]
     packet: dict[str, Any] = {
         "schema": EXEC_SCHEMA,
@@ -2245,7 +2574,7 @@ def run_exec(plan: ExecPlan, parent_env: dict[str, str] | None = None) -> ExecRe
             "base_url_sha256": hashlib.sha256(endpoint.base_url.encode("utf-8")).hexdigest(),
         },
         "network": EXEC_NETWORK_LABEL if endpoint.loopback else EXEC_NETWORK_LABEL_OVERRIDE,
-        "provenance": PROVENANCE,
+        "provenance": EXEC_PROVENANCE,
         "execution_posture": {
             "statement": EXEC_POSTURE_STATEMENT,
             "requested_permission_mode": permission_mode,
@@ -2315,7 +2644,7 @@ def validate_exec_packet(packet: object) -> None:
         raise bad("the packet's endpoint record is inconsistent")
 
     expected_network = EXEC_NETWORK_LABEL if endpoint["loopback"] else EXEC_NETWORK_LABEL_OVERRIDE
-    if packet["network"] != expected_network or packet["provenance"] != PROVENANCE:
+    if packet["network"] != expected_network or packet["provenance"] != EXEC_PROVENANCE:
         raise bad("the packet's network or provenance labels do not match its endpoint record")
 
     posture = packet["execution_posture"]
@@ -2355,12 +2684,18 @@ def validate_exec_packet(packet: object) -> None:
     ):
         raise bad("the packet's session, Claude Code version or effort is not one the runner can write")
 
-    if not packet["cwd"].startswith("/") or "\x00" in packet["cwd"]:
-        raise bad("the packet's cwd is not an absolute path")
+    if (
+        not packet["cwd"].startswith("/")
+        or "\x00" in packet["cwd"]
+        or os.path.normpath(packet["cwd"]) != packet["cwd"]
+    ):
+        raise bad("the packet's cwd is not a normalized absolute path")
     if _SHA256_RE.match(packet["redacted_stream_sha256"]) is None:
         raise bad("the packet's redacted_stream_sha256 is not a sha256 digest")
 
     top_tools = 0
+    subagent_tools = 0
+    delegation_top_tools = 0
     for tool in packet["tools"]:
         if (
             not isinstance(tool, dict)
@@ -2369,11 +2704,22 @@ def validate_exec_packet(packet: object) -> None:
             or tool["name"] in EXEC_DENIED_TOOLS
             or not isinstance(tool.get("error"), bool)
             or not isinstance(tool.get("subagent"), bool)
+            or (
+                tool["name"] not in EXEC_RECOGNIZED_TOOLS
+                and not (tool["name"] == "<unrecognized>" and tool["error"] is True)
+            )
         ):
-            raise bad("the packet holds a disallowed web tool or an unusable tool record")
-        if not tool["subagent"]:
+            raise bad("the packet holds a disallowed, unrecognized or unusable tool record")
+        if tool["subagent"]:
+            subagent_tools += 1
+        else:
             top_tools += 1
-    if packet["model_replies"] < (2 if top_tools else (2 if packet["tools"] else 1)):
+            if tool["name"] in EXEC_DELEGATION_TOOLS:
+                delegation_top_tools += 1
+    if subagent_tools > 0 and delegation_top_tools == 0:
+        raise bad("subagent tool records require at least one top-level Agent or Task delegation call")
+    min_replies = 3 if subagent_tools > 0 else (2 if top_tools > 0 else 1)
+    if packet["model_replies"] < min_replies:
         raise bad("the packet's model_replies count is smaller than the runner can produce")
 
     if not all(value is None or (isinstance(value, int) and not isinstance(value, bool))
@@ -2387,14 +2733,24 @@ def validate_exec_packet(packet: object) -> None:
         if (
             not isinstance(source, dict)
             or set(source) != {"root", "head_before", "head_after", "dirty_before", "dirty_after", "tree_after"}
-            or not isinstance(source.get("root"), str) or not source["root"].startswith("/")
-            or not isinstance(source.get("head_before"), str) or not _COMMIT_RE.match(source["head_before"])
-            or not isinstance(source.get("head_after"), str) or not _COMMIT_RE.match(source["head_after"])
+            or not isinstance(source.get("root"), str)
+            or not source["root"].startswith("/")
+            or "\x00" in source["root"]
+            or os.path.normpath(source["root"]) != source["root"]
+            or not _within_tree(Path(packet["cwd"]), Path(source["root"]))
+            or (
+                source.get("head_before") is not None
+                and (not isinstance(source.get("head_before"), str) or not _COMMIT_RE.match(source["head_before"]))
+            )
+            or (
+                source.get("head_after") is not None
+                and (not isinstance(source.get("head_after"), str) or not _COMMIT_RE.match(source["head_after"]))
+            )
             or not isinstance(source.get("tree_after"), str) or not _COMMIT_RE.match(source["tree_after"])
             or not isinstance(source.get("dirty_before"), bool)
             or not isinstance(source.get("dirty_after"), bool)
         ):
-            raise bad("the packet's git source record is incomplete")
+            raise bad("the packet's git source record is incomplete or inconsistent with cwd")
 
 
 __all__ = [

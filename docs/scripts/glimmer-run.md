@@ -91,11 +91,16 @@ from the checkout.
   messages, and no packet field that the runner fills in. The packet's label
   is `GLIMMER_BASE_URL (value withheld)`, and what the endpoint lists at
   `/v1/models` is counted, not repeated.
-- **A relayed answer may name the endpoint.** The answer is the model's text
-  and is passed on as it is; the runner does not scan it, and does not scan a
-  server's error message quoted in a refusal. An earlier version tried to, and
-  failed review three times in three different ways: a loopback address with
-  a port is not a secret worth a guarantee that keeps leaking.
+- **A relayed answer may name the endpoint on the read-only verbs.** On `ask`
+  and `code-review`, the answer is the model's text and is passed on as it is;
+  the runner does not scan it, and does not scan a server's error message
+  quoted in a refusal. An earlier version tried to, and failed review three
+  times in three different ways: a loopback address with a port is not a secret
+  worth a guarantee that keeps leaking. On `status` (which runs no model
+  conversation) and `exec`, configured and normalized endpoint spellings are
+  withheld from status output and `exec` refusal diagnostics and refused in
+  `glimmer-exec/1` packets (`endpoint-echo`), though arbitrary model
+  rephrasings cannot be ruled out.
 - `GLIMMER_MODEL` names the model; the default is `glimmer`.
 
 ## Preflight
@@ -317,7 +322,8 @@ trusted. It prints one line. It cannot re-check that the run happened.
 conversation and without echoing `GLIMMER_BASE_URL` or raw server response
 bodies. Exit 0 means `ready: true` (`reasons: []`); exit 3 means
 `ready: false` with one or more reasons from the closed set `STATUS_REASONS`:
-`claude-absent`, `claude-too-old`, `model-invalid`, `endpoint-unset`,
+`claude-absent`, `claude-too-old`, `scratch-inside-checkout`,
+`scratch-unavailable`, `model-invalid`, `endpoint-unset`,
 `endpoint-invalid`, `endpoint-not-loopback`, `endpoint-unresolved`,
 `unreachable` (tunnel down or no complete response within deadline),
 `not-ready` (HTTP 503 or non-200 / unusable `/v1/models` list, as while vLLM
@@ -327,14 +333,17 @@ Whenever `/v1/models` could not be read (`endpoint-unset`, `endpoint-invalid`,
 `endpoint-not-loopback`, `endpoint-unresolved`, `unreachable`, or `not-ready`),
 `model.state` is `"unknown"`, never `"missing"`. `"missing"` is reported only
 when `/v1/models` returned a valid non-empty list of ids that omitted the
-requested model.
+requested model. `network` distinguishes confirmed loopback
+(`local endpoint, unattested`), explicit non-loopback override, rejected
+non-loopback (`non-loopback endpoint (rejected; --allow-non-loopback not set)`),
+and unresolved posture (`unknown (endpoint not resolved)`).
 
 ## One-shot execution (`glimmer-exec/1`)
 
 `glimmer-run.py exec --output PACKET [--stream-output JSONL] [--cwd DIR]` runs
-Claude Code once in `--cwd` (default `.`), which may be a git checkout, a
-linked worktree, or an empty non-git directory (`git` is not required on `PATH`
-when `--cwd` is not a git repository).
+Claude Code once in `--cwd` (default `.`), which may be a git checkout
+(committed or unborn `HEAD`), a linked worktree, or an empty non-git directory
+(`git` is not required on `PATH` when `--cwd` is outside every git repository).
 
 - **Environment and cleanup:** same empty-built environment allowlist, per-run
   random token, `0700` private `HOME`/`CLAUDE_CONFIG_DIR` outside every
@@ -351,12 +360,16 @@ when `--cwd` is not a git repository).
   `network` and `execution_posture` (`sandbox: false`,
   `requested_permission_mode`, `observed_permission_mode`).
 - **Artifacts and validation:** `--output` writes a `0600` `glimmer-exec/1`
-  packet outside `--cwd` (including `endpoint.base_url_sha256` and, inside a
-  git repository, pre/post `HEAD`, dirty flags, and post-exec `tree_after` via
-  a disposable `GIT_INDEX_FILE` for #2258). Optional `--stream-output` writes a
-  `0600` structurally redacted JSONL trace carrying event/tool discriminators
-  only (no prompts, prose, tool inputs, or tool outputs). `validate-exec`
-  validates `glimmer-exec/1` packets and rejects `glimmer-run/1` packets.
+  packet outside `--cwd` and any enclosing git checkout (including
+  `endpoint.base_url_sha256` and, inside a git repository, pre/post `HEAD` or
+  `null` when unborn, dirty flags, and post-exec `tree_after` computed via a
+  disposable `GIT_INDEX_FILE` and disposable `GIT_OBJECT_DIRECTORY` with
+  alternates so uncommitted blobs never enter `.git/objects`, while preserving
+  the caller's global excludes file). Optional `--stream-output` writes a
+  `0600` structurally redacted JSONL trace carrying locally assigned tool-call
+  correlation IDs and recognized tool discriminators only (no prompts, prose,
+  raw child IDs, tool inputs, or tool outputs). `validate-exec` validates
+  `glimmer-exec/1` packets and rejects `glimmer-run/1` packets.
 
 ## Refusals
 
@@ -367,7 +380,7 @@ when `--cwd` is not a git repository).
 `cwd-unavailable`, `output-invalid`, `output-exists`, `output-inside-cwd`,
 `scratch-unavailable`, `scratch-inside-checkout`, `source-unreadable`,
 `claude-absent`, `claude-too-old`, `version-mismatch`, `dirty-tree`, `timeout`,
-`output-too-large`, `child-exited-early`, `credential-echo`,
+`output-too-large`, `child-exited-early`, `credential-echo`, `endpoint-echo`,
 `stream-malformed`, `stream-incomplete`, `api-error`, `context-thrashing`,
 `run-failed`, `session-mismatch`, `model-mismatch`, `no-model-reply`,
 `harness-state-unexpected`, `tools-not-read-only`, `subagent`,

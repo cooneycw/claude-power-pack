@@ -298,7 +298,7 @@
    "sha": "-",
    "origin": "Glimmer runner read-only, status and exec boundary, #2255, #2256",
    "path": "anchors/blind.py",
-   "sha256": "add892817c4d766bbf54f6983af4a456cbbc3b2face6ba21130aeaf3a26a786b",
+   "sha256": "04b3527f6fa86aac612a686fbf3c9919db4fef9065f30fecaa8f01327df028ec",
    "why": "Constructed guard-free runner because the glimmer-run gate is new. It is the real script with the endpoint check, model-list preflight, status check, exec stream/timeout/permission-mode checks, both fingerprints, read-only stream validation, effort check, review-answer check and packet checks replaced by no-ops, so it keeps the answered/ready signal and the packet file and answers every BAD case, proving the real gate refuses what an unguarded runner would accept."
   }
  ]

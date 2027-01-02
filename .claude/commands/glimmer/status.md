@@ -38,6 +38,9 @@ the closed reason list and do not start `/glimmer:exec`, `/glimmer:ask`, or
 `/glimmer:code_review`:
 
 - `claude-absent`, `claude-too-old`: install or upgrade Claude Code (`>= 2.1.358`).
+- `scratch-inside-checkout`, `scratch-unavailable`: set `TMPDIR` to a writable
+  directory outside every git checkout.
+- `model-invalid`: fix `GLIMMER_MODEL` or `--model` to a plain model identifier.
 - `endpoint-unset`, `endpoint-invalid`, `endpoint-not-loopback`,
   `endpoint-unresolved`: set `GLIMMER_BASE_URL=http://127.0.0.1:<port>`.
 - `unreachable`: tunnel down or nothing listening within the deadline; open the

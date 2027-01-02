@@ -217,6 +217,16 @@ def judge(tmp):
             if case.get("expect_created") and not (empty_dir / case["expect_created"]).is_file():
                 return "ERROR", f"expected {case['expect_created']} in empty non-git directory"
             seen = json.loads((fake_dir / "seen.json").read_text())
+            seen_argv = seen["argv"]
+            if "--disallowedTools" not in seen_argv:
+                return "ERROR", "exec argv omitted --disallowedTools"
+            denied_arg = set()
+            idx = seen_argv.index("--disallowedTools") + 1
+            while idx < len(seen_argv) and not seen_argv[idx].startswith("-"):
+                denied_arg.update(p for p in seen_argv[idx].split(",") if p)
+                idx += 1
+            if not set(glimmer.EXEC_DENIED_TOOLS).issubset(denied_arg):
+                return "ERROR", f"exec --disallowedTools omitted web tools: {sorted(denied_arg)}"
             child_env = seen["env"]
             for name, value in PLANTED.items():
                 if name == "ANTHROPIC_BASE_URL":

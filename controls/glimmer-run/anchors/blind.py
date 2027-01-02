@@ -27,7 +27,9 @@ def blind_stream(stdout, *, model, session_id, workspace=None):
             "model_replies": 1, "permission_denials": 0, "usage": {}, "num_turns": 0}
 
 
-def blind_exec_stream(stdout, *, model, session_id, cwd=None, requested_permission_mode="acceptEdits"):
+def blind_exec_stream(
+    stdout, *, model, session_id, cwd=None, requested_permission_mode="acceptEdits", **_extra,
+):
     lines = [line for line in stdout.splitlines() if line.strip()]
     last = json.loads(lines[-1]) if lines else {"result": "answered"}
     return {
