@@ -384,7 +384,7 @@ Claude Code once in `--cwd` (default `.`), which may be a git checkout
 `stream-malformed`, `stream-incomplete`, `api-error`, `context-thrashing`,
 `run-failed`, `session-mismatch`, `model-mismatch`, `no-model-reply`,
 `harness-state-unexpected`, `tools-not-read-only`, `subagent`,
-`unpaired-tool`, `tool-not-offered`, `permission-denied`,
+`unpaired-tool`, `tool-not-offered`, `server-tool-unexpected`, `permission-denied`,
 `read-call-not-accounted-for`,
 `no-answer`, `answer-not-from-model`, `snapshot-changed`, `source-changed`,
 `review-malformed`, `review-missing-field`, `review-missing-red-cases`,

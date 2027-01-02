@@ -904,7 +904,14 @@ def call_fits_snapshot(workspace: Path, name: str, arguments: object) -> bool:
     return True
 
 
-def parse_stream(stdout: str, *, model: str, session_id: str, workspace: Path | None = None) -> dict[str, Any]:
+def parse_stream(
+    stdout: str,
+    *,
+    model: str,
+    session_id: str,
+    workspace: Path | None = None,
+    endpoint_markers: tuple[str, ...] = (),
+) -> dict[str, Any]:
     """Validate one stream-json run and return what the packet needs.
 
     Order matters. The API-error and context-thrashing shapes are recognised
@@ -1049,15 +1056,7 @@ def parse_stream(stdout: str, *, model: str, session_id: str, workspace: Path | 
                 )
             msg_usage = message.get("usage")
             if isinstance(msg_usage, dict):
-                msg_server_tools = msg_usage.get("server_tool_use")
-                msg_counters = [msg_usage.get("webSearchRequests")]
-                msg_counters += list(msg_server_tools.values()) if isinstance(msg_server_tools, dict) else []
-                if any(count not in (0, None) for count in msg_counters):
-                    raise refusal(
-                        "tool-not-offered",
-                        "the run records a server-side tool use (a web search or fetch), which this read-only "
-                        "lane does not offer. Nothing is claimed about this run",
-                    )
+                _check_server_tool_counters(msg_usage, msg_usage.get("server_tool_use"), read_only=True)
             replies += 1
             for block in content:
                 block_type = block.get("type") if isinstance(block, dict) else None
@@ -1082,7 +1081,8 @@ def parse_stream(stdout: str, *, model: str, session_id: str, workspace: Path | 
                 last_text = None   # a compaction summary or harness prompt requires a new concluding reply
                 continue    # the harness's own text to the model, as after a compaction
             if block_type != "tool_result":
-                raise refusal("stream-malformed", f"unexpected block {_short(block_type, 40)!r} in a user record")
+                bad_user_blk = _scrub_diagnostic(block_type, endpoint_markers, 40)
+                raise refusal("stream-malformed", f"unexpected block {bad_user_blk!r} in a user record")
             tool_id = block.get("tool_use_id")
             if not isinstance(tool_id, str) or tool_id not in pending:
                 raise refusal("unpaired-tool", "a tool result answers no tool call")
@@ -1128,15 +1128,7 @@ def parse_stream(stdout: str, *, model: str, session_id: str, workspace: Path | 
     model_usage = usage[model]
     totals = result.get("usage")
     server_tools = totals.get("server_tool_use") if isinstance(totals, dict) else None
-    counters = [model_usage.get("webSearchRequests")]
-    counters += list(server_tools.values()) if isinstance(server_tools, dict) else []
-    if any(count not in (0, None) for count in counters):
-        # A tool that runs on the server leaves no tool call in the stream, only a count.
-        raise refusal(
-            "tool-not-offered",
-            "the run records a server-side tool use (a web search or fetch), which this read-only lane does "
-            "not offer. Nothing is claimed about this run",
-        )
+    _check_server_tool_counters(model_usage, server_tools, read_only=True)
     return {
         "answer": answer,
         "claude_code_version": init.get("claude_code_version"),
@@ -1235,6 +1227,7 @@ def run(plan: GlimmerPlan, parent_env: dict[str, str] | None = None) -> dict[str
         home = scratch_path / "home"
         (home / ".claude").mkdir(parents=True, mode=0o700)
         os.chmod(home, 0o700)
+        os.chmod(home / ".claude", 0o700)
         workspace = scratch_path / "workspace"
         workspace.mkdir(mode=0o700)
         child_env = child_environment(env_in, home, endpoint, token, model, effort)
@@ -1478,6 +1471,55 @@ def _within_tree(candidate: Path, root: Path) -> bool:
 
 
 _URL_IN_TEXT_RE = re.compile(r"https?://[^\s'\"<>)\]]+", re.IGNORECASE)
+_PORT_SUFFIX_RE = re.compile(r":\d+\Z")
+_WEB_SERVER_TOOL_KEYS = frozenset({
+    "web_search_requests", "web_fetch_requests", "webSearchRequests", "webFetchRequests",
+})
+
+
+def _check_server_tool_counters(
+    model_usage: dict[str, Any] | None,
+    server_tools: object,
+    *,
+    read_only: bool,
+) -> None:
+    """Distinguish disallowed web counters from unrelated server-side counters while failing closed."""
+    web_counts: list[object] = []
+    if isinstance(model_usage, dict):
+        for key in ("webSearchRequests", "webFetchRequests"):
+            if key in model_usage:
+                web_counts.append(model_usage.get(key))
+    other_nonzero: list[str] = []
+    if server_tools is not None:
+        if not isinstance(server_tools, dict):
+            raise refusal("stream-malformed", "server_tool_use is not an object")
+        for key, count in server_tools.items():
+            if count is None:
+                continue
+            if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+                raise refusal("stream-malformed", "a server_tool_use counter is not a non-negative integer")
+            if key in _WEB_SERVER_TOOL_KEYS:
+                web_counts.append(count)
+            elif count > 0:
+                other_nonzero.append(str(key))
+    for count in web_counts:
+        if count is None:
+            continue
+        if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+            raise refusal("stream-malformed", "a web tool usage counter is not a non-negative integer")
+        if count > 0:
+            if read_only:
+                raise refusal(
+                    "tool-not-offered",
+                    "the run records a server-side tool use (a web search or fetch), which this read-only "
+                    "lane does not offer. Nothing is claimed about this run",
+                )
+            raise refusal("tool-not-offered", "the run records a disallowed server-side web tool use")
+    if other_nonzero:
+        raise refusal(
+            "server-tool-unexpected",
+            "the run records an unrecognised non-web server-side capability",
+        )
 
 
 def _endpoint_withhold_markers(raw_base_url: str | None, endpoint: Endpoint | None) -> tuple[str, ...]:
@@ -1489,7 +1531,6 @@ def _endpoint_withhold_markers(raw_base_url: str | None, endpoint: Endpoint | No
         stripped = raw.strip()
         if not stripped:
             continue
-        candidates.add(stripped)
         trimmed = stripped.rstrip("/")
         if trimmed:
             candidates.add(trimmed)
@@ -1522,25 +1563,55 @@ def _endpoint_withhold_markers(raw_base_url: str | None, endpoint: Endpoint | No
     return tuple(sorted((item for item in candidates if len(item) >= 3), key=len, reverse=True))
 
 
+def _marker_pattern(marker: str) -> re.Pattern[str]:
+    """Compile a boundary-aware regex so port 5000 never matches 50001 and short hosts stay token-bounded."""
+    escaped = re.escape(marker)
+    if _PORT_SUFFIX_RE.search(marker) is not None:
+        return re.compile(rf"(?<![A-Za-z0-9.]){escaped}(?![0-9])", re.IGNORECASE)
+    if ":" in marker and not marker.lower().startswith(("http://", "https://", "[")):
+        return re.compile(rf"(?<![A-Za-z0-9._:-]){escaped}(?![A-Za-z0-9._:-])", re.IGNORECASE)
+    return re.compile(rf"(?<![A-Za-z0-9._-]){escaped}(?![A-Za-z0-9._-])", re.IGNORECASE)
+
+
 def _contains_endpoint_marker(text: str, markers: tuple[str, ...]) -> bool:
-    lowered = text.lower()
-    return any(marker.lower() in lowered for marker in markers)
+    return any(_marker_pattern(marker).search(text) is not None for marker in markers)
 
 
 def _scrub_diagnostic(value: object, markers: tuple[str, ...] = (), limit: int = 300) -> str:
     """Sanitize untrusted child diagnostic text so configured endpoint spellings and URLs are withheld."""
     text = value if isinstance(value, str) else repr(value)
     cleaned = "".join(ch if ch.isprintable() else " " for ch in text)
-    for marker in markers:
-        cleaned = re.sub(re.escape(marker), "[endpoint withheld]", cleaned, flags=re.IGNORECASE)
     cleaned = _URL_IN_TEXT_RE.sub("[endpoint withheld]", cleaned)
+    for marker in markers:
+        cleaned = _marker_pattern(marker).sub("[endpoint withheld]", cleaned)
     return cleaned[:limit]
+
+
+def _enclosing_git_roots(cwd: Path, git_root: Path | None = None) -> list[Path]:
+    """Collect ``git_root`` and every ancestor directory carrying a ``.git`` entry (inner and outer checkouts)."""
+    roots: list[Path] = []
+    seen: set[Path] = set()
+    seeds = [Path(os.path.realpath(str(cwd)))]
+    if git_root is not None:
+        resolved_git = Path(os.path.realpath(str(git_root)))
+        roots.append(resolved_git)
+        seen.add(resolved_git)
+        seeds.append(resolved_git)
+    for seed in seeds:
+        for ancestor in (seed, *seed.parents):
+            marker = ancestor / ".git"
+            if marker.exists() or marker.is_symlink():
+                real_anc = Path(os.path.realpath(str(ancestor)))
+                if real_anc not in seen:
+                    seen.add(real_anc)
+                    roots.append(real_anc)
+    return roots
 
 
 def check_exec_output(
     output: str | Path, *, cwd: Path, git_root: Path | None = None, flag: str = "--output",
 ) -> tuple[Path, str]:
-    """Verify a new non-symlink output path outside ``cwd`` (and ``git_root`` when present)."""
+    """Verify a new non-symlink output path outside ``cwd`` and every enclosing git checkout."""
     raw = str(output)
     if not raw.strip():
         raise refusal("output-invalid", f"{flag} names no file")
@@ -1571,9 +1642,8 @@ def check_exec_output(
     resolved_cwd = Path(os.path.realpath(str(cwd)))
     if _within_tree(target, resolved_cwd):
         raise refusal("output-inside-cwd", f"{flag} must lie outside the exec working directory")
-    if git_root is not None:
-        resolved_git = Path(os.path.realpath(str(git_root)))
-        if _within_tree(target, resolved_git):
+    for checkout_root in _enclosing_git_roots(resolved_cwd, git_root):
+        if _within_tree(target, checkout_root):
             raise refusal("output-inside-cwd", f"{flag} must lie outside the enclosing git checkout")
     return parent, name
 
@@ -1653,6 +1723,7 @@ def _inspect_claude_cli(
     home = scratch_dir / "status-home"
     (home / ".claude").mkdir(parents=True, mode=0o700)
     os.chmod(home, 0o700)
+    os.chmod(home / ".claude", 0o700)
     probe_env = {
         "PATH": parent_env.get("PATH", os.defpath),
         "HOME": str(home),
@@ -2022,21 +2093,30 @@ def _git_clean_env(parent_env: dict[str, str], *, home: str | None = None) -> di
 
 
 def _resolve_caller_excludes_file(git_bin: str, root: Path, parent_env: dict[str, str]) -> str | None:
-    """Resolve the caller's global gitignore file (if any regular file) without loading local repo hooks."""
+    """Resolve effective core.excludesFile (local/worktree > global with includes > XDG/HOME fallback)."""
     cfg = subprocess.run(
-        [git_bin, "-C", str(root), "config", "--global", "--path", "--get", "core.excludesFile"],
+        [
+            git_bin, "-c", f"core.hooksPath={os.devnull}", "-C", str(root),
+            "config", "--includes", "--path", "--get", "core.excludesFile",
+        ],
         env=_git_clean_env(parent_env), text=True, capture_output=True, check=False,
     )
+    if cfg.returncode == 0:
+        raw = cfg.stdout.rstrip("\r\n")
+        if not raw.strip():
+            return os.devnull
+        cand = Path(raw) if os.path.isabs(raw) else (root / raw)
+        with contextlib.suppress(OSError):
+            if cand.is_file():
+                return str(cand.resolve())
+        return os.devnull
     candidates: list[Path] = []
-    if cfg.returncode == 0 and cfg.stdout.strip():
-        candidates.append(Path(cfg.stdout.strip()))
-    else:
-        xdg = parent_env.get("XDG_CONFIG_HOME", "").strip()
-        home = parent_env.get("HOME", "").strip()
-        if xdg:
-            candidates.append(Path(xdg) / "git" / "ignore")
-        elif home:
-            candidates.append(Path(home) / ".config" / "git" / "ignore")
+    xdg = parent_env.get("XDG_CONFIG_HOME", "").strip()
+    home = parent_env.get("HOME", "").strip()
+    if xdg:
+        candidates.append(Path(xdg) / "git" / "ignore")
+    elif home:
+        candidates.append(Path(home) / ".config" / "git" / "ignore")
     for cand in candidates:
         with contextlib.suppress(OSError):
             if cand.is_file():
@@ -2054,7 +2134,13 @@ def _discover_git_checkout(
             raise refusal("source-unreadable", "working directory lies inside a git checkout, but git is not on PATH")
         return None
     clean_env = _git_clean_env(parent_env)
-    safe = [git_bin, "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-C", str(resolved_cwd)]
+    safe = [
+        git_bin,
+        "-c", f"core.hooksPath={os.devnull}",
+        "-c", "core.fsmonitor=false",
+        "-c", "core.untrackedCache=false",
+        "-C", str(resolved_cwd),
+    ]
     probe = subprocess.run(
         [*safe, "rev-parse", "--is-inside-git-dir", "--is-inside-work-tree", "--show-toplevel"],
         env=clean_env, text=True, capture_output=True, check=False,
@@ -2099,15 +2185,66 @@ def _read_git_head_or_unborn(safe_root: list[str], env: dict[str, str], phase: s
     raise refusal("source-unreadable", f"could not read git HEAD {phase} exec")
 
 
-def _git_safe_root_cmd(git_bin: str, root: str | Path, excludes_file: str | None) -> list[str]:
+def _git_safe_root_cmd(
+    git_bin: str,
+    root: str | Path,
+    excludes_file: str | None,
+    extra_config: list[str] | None = None,
+) -> list[str]:
     excl_val = excludes_file if excludes_file is not None else os.devnull
     return [
         git_bin,
+        "-c", f"core.hooksPath={os.devnull}",
         "-c", "core.fsmonitor=false",
         "-c", "core.untrackedCache=false",
         "-c", f"core.excludesFile={excl_val}",
+        *(extra_config or []),
         "-C", str(root),
     ]
+
+
+def _git_filter_disable_args(git_bin: str, root: str | Path, isolated_env: dict[str, str]) -> list[str]:
+    """Build ``-c`` overrides clearing every repository filter/textconv command before snapshotting."""
+    cfg = subprocess.run(
+        [git_bin, "-c", f"core.hooksPath={os.devnull}", "-C", str(root), "config", "--list", "--includes", "-z"],
+        env=isolated_env, text=True, capture_output=True, check=False,
+    )
+    if cfg.returncode != 0:
+        raise refusal("source-unreadable", "could not inspect git configuration for filter drivers")
+    drivers: set[str] = set()
+    extra_keys: list[str] = []
+    for entry in cfg.stdout.split("\0"):
+        if not entry:
+            continue
+        key = entry.split("\n", 1)[0]
+        parts = key.split(".")
+        if len(parts) >= 3 and parts[0] == "filter" and parts[-1] in ("clean", "smudge", "process", "required"):
+            drivers.add(".".join(parts[1:-1]))
+        elif len(parts) >= 3 and parts[0] == "diff" and parts[-1] in ("textconv", "command"):
+            extra_keys.append(key)
+    overrides: list[str] = []
+    for drv in sorted(drivers):
+        overrides.extend([
+            "-c", f"filter.{drv}.clean=",
+            "-c", f"filter.{drv}.smudge=",
+            "-c", f"filter.{drv}.process=",
+            "-c", f"filter.{drv}.required=false",
+        ])
+    for key in sorted(set(extra_keys)):
+        overrides.extend(["-c", f"{key}="])
+    return overrides
+
+
+def _format_alternate_line(path_str: str) -> str:
+    if path_str.startswith('"') or any(ch in path_str for ch in ("\\", "\n", "\r", '"')):
+        escaped = (
+            path_str.replace("\\", "\\\\")
+            .replace('"', '\\"')
+            .replace("\n", "\\n")
+            .replace("\r", "\\r")
+        )
+        return f'"{escaped}"'
+    return path_str
 
 
 def _exec_git_before(
@@ -2122,10 +2259,12 @@ def _exec_git_before(
     with tempfile.TemporaryDirectory(prefix="glimmer-git-pre-", dir=parent_dir) as td:
         os.chmod(td, 0o700)
         isolated_env = _git_clean_env(parent_env, home=td)
-        safe_root = _git_safe_root_cmd(git_bin, root, excludes_file)
+        no_filters = _git_filter_disable_args(git_bin, root, isolated_env)
+        safe_root = _git_safe_root_cmd(git_bin, root, excludes_file, no_filters)
         head_sha = _read_git_head_or_unborn(safe_root, isolated_env, "before")
         status = subprocess.run(
-            [*safe_root, "status", "--porcelain"], env=isolated_env, text=True, capture_output=True, check=False,
+            [*safe_root, "status", "--porcelain", "--untracked-files=normal"],
+            env=isolated_env, text=True, capture_output=True, check=False,
         )
     if status.returncode != 0:
         raise refusal("source-unreadable", "could not read git status before exec")
@@ -2142,7 +2281,10 @@ def _resolve_git_object_alternates(
 ) -> list[str]:
     """Locate the repository's real object store and any existing alternates without writing to it."""
     obj_probe = subprocess.run(
-        [git_bin, "-C", root, "rev-parse", "--path-format=absolute", "--git-path", "objects"],
+        [
+            git_bin, "-c", f"core.hooksPath={os.devnull}", "-C", root,
+            "rev-parse", "--path-format=absolute", "--git-path", "objects",
+        ],
         env=isolated_env, text=True, capture_output=True, check=False,
     )
     raw_obj = obj_probe.stdout.strip()
@@ -2168,13 +2310,23 @@ def _exec_git_after(
     """Record post-exec HEAD, dirty state and worktree tree digest via disposable index and object store."""
     root = before["root"]
     excludes_file = before.get("excludes_file")
-    safe_root = _git_safe_root_cmd(git_bin, root, excludes_file)
     with tempfile.TemporaryDirectory(prefix="glimmer-exec-tree-", dir=scratch_parent_dir) as td:
         os.chmod(td, 0o700)
         isolated_env = _git_clean_env(parent_env, home=td)
+        no_filters = _git_filter_disable_args(git_bin, root, isolated_env)
+        safe_root = [
+            git_bin,
+            "-c", f"core.hooksPath={os.devnull}",
+            "-c", "core.fsmonitor=false",
+            "-c", "core.untrackedCache=false",
+            "-c", f"core.excludesFile={excludes_file if excludes_file is not None else os.devnull}",
+            *no_filters,
+            "-C", str(root),
+        ]
         head_after = _read_git_head_or_unborn(safe_root, isolated_env, "after")
         status = subprocess.run(
-            [*safe_root, "status", "--porcelain"], env=isolated_env, text=True, capture_output=True, check=False,
+            [*safe_root, "status", "--porcelain", "--untracked-files=normal"],
+            env=isolated_env, text=True, capture_output=True, check=False,
         )
         if status.returncode != 0:
             raise refusal("source-unreadable", "could not read git status after exec")
@@ -2182,10 +2334,13 @@ def _exec_git_after(
         disp_objects = Path(td) / "objects"
         (disp_objects / "info").mkdir(parents=True, mode=0o700)
         (disp_objects / "pack").mkdir(parents=True, mode=0o700)
+        (disp_objects / "info" / "alternates").write_text(
+            "\n".join(_format_alternate_line(alt) for alt in alternates) + "\n",
+            encoding="utf-8",
+        )
         snap_env = dict(isolated_env)
         snap_env["GIT_INDEX_FILE"] = str(Path(td) / "index")
         snap_env["GIT_OBJECT_DIRECTORY"] = str(disp_objects)
-        snap_env["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = os.pathsep.join(alternates)
         if head_after is not None:
             rt = subprocess.run(
                 [*safe_root, "read-tree", "HEAD"], env=snap_env, text=True, capture_output=True, check=False,
@@ -2285,9 +2440,19 @@ def parse_exec_stream(
     if not isinstance(init_ver, str) or _VERSION_ONLY_RE.match(init_ver) is None:
         raise refusal("stream-malformed", "the child's init record has no valid claude_code_version")
     raw_denials = result.get("permission_denials")
-    if raw_denials is not None and not isinstance(raw_denials, list):
-        raise refusal("stream-malformed", "the result's permission_denials field is not a list")
+    if raw_denials is not None and (
+        not isinstance(raw_denials, list) or not all(isinstance(item, dict) for item in raw_denials)
+    ):
+        raise refusal("stream-malformed", "the result's permission_denials field is not a list of objects")
     denial_count = len(raw_denials or [])
+    stream_denial_events = sum(
+        1 for rec in records if rec["type"] == "system" and rec.get("subtype") == "permission_denied"
+    )
+    if (raw_denials is None and stream_denial_events > 0) or denial_count != stream_denial_events:
+        raise refusal(
+            "stream-malformed",
+            "the result's permission_denials summary contradicts permission_denied events in the stream",
+        )
     num_turns = result.get("num_turns")
     if not isinstance(num_turns, int) or isinstance(num_turns, bool) or num_turns < 0:
         raise refusal("stream-malformed", "the result's num_turns field is not a non-negative integer")
@@ -2309,7 +2474,8 @@ def parse_exec_stream(
         elif kind != "system" and not started:
             raise refusal("stream-malformed", "a conversation record comes before the run's init record")
         if kind not in ("system", "assistant", "user", "result"):
-            raise refusal("stream-malformed", f"unexpected record type {_short(kind, 40)!r}")
+            bad_kind = _scrub_diagnostic(kind, endpoint_markers, 40)
+            raise refusal("stream-malformed", f"unexpected record type {bad_kind!r}")
         if record.get("session_id") != session_id and (kind != "system" or "session_id" in record):
             raise refusal("session-mismatch", "a record does not belong to the session that was started")
 
@@ -2324,7 +2490,8 @@ def parse_exec_stream(
             if not isinstance(subtype, str):
                 raise refusal("stream-malformed", "a system record has no string subtype")
             if subtype not in EXEC_SYSTEM_RECORDS:
-                raise refusal("stream-malformed", f"unrecognised system record {_short(subtype, 40)!r}")
+                bad_sub = _scrub_diagnostic(subtype, endpoint_markers, 40)
+                raise refusal("stream-malformed", f"unrecognised system record {bad_sub!r}")
             redacted_sys: dict[str, Any] = {"type": "system", "subtype": subtype, "session_id": session_id}
             if record is init:
                 redacted_sys.update({
@@ -2364,11 +2531,7 @@ def parse_exec_stream(
                 )
             msg_usage = message.get("usage")
             if isinstance(msg_usage, dict):
-                msg_server_tools = msg_usage.get("server_tool_use")
-                msg_counters = [msg_usage.get("webSearchRequests")]
-                msg_counters += list(msg_server_tools.values()) if isinstance(msg_server_tools, dict) else []
-                if any(count not in (0, None) for count in msg_counters):
-                    raise refusal("tool-not-offered", "the run records a disallowed server-side web tool use")
+                _check_server_tool_counters(msg_usage, msg_usage.get("server_tool_use"), read_only=False)
             replies += 1
             if parent_id is None:
                 top_replies += 1
@@ -2376,7 +2539,8 @@ def parse_exec_stream(
             for block in content:
                 block_type = block.get("type") if isinstance(block, dict) else None
                 if block_type not in ASSISTANT_BLOCKS:
-                    raise refusal("stream-malformed", f"unexpected reply block {_short(block_type, 40)!r}")
+                    bad_blk = _scrub_diagnostic(block_type, endpoint_markers, 40)
+                    raise refusal("stream-malformed", f"unexpected reply block {bad_blk!r}")
                 if block_type == "text":
                     if not isinstance(block.get("text"), str):
                         raise refusal("stream-malformed", "a reply's text is not a string")
@@ -2426,7 +2590,8 @@ def parse_exec_stream(
                 redacted_user_blocks.append({"type": "text"})
                 continue
             if block_type != "tool_result":
-                raise refusal("stream-malformed", f"unexpected block {_short(block_type, 40)!r} in a user record")
+                bad_user_blk = _scrub_diagnostic(block_type, endpoint_markers, 40)
+                raise refusal("stream-malformed", f"unexpected block {bad_user_blk!r} in a user record")
             tool_id = block.get("tool_use_id")
             if not isinstance(tool_id, str) or (parent_id, tool_id) not in pending:
                 raise refusal("unpaired-tool", "a tool result answers no tool call")
@@ -2468,10 +2633,7 @@ def parse_exec_stream(
     model_usage = usage[model]
     totals = result.get("usage")
     server_tools = totals.get("server_tool_use") if isinstance(totals, dict) else None
-    counters = [model_usage.get("webSearchRequests")]
-    counters += list(server_tools.values()) if isinstance(server_tools, dict) else []
-    if any(count not in (0, None) for count in counters):
-        raise refusal("tool-not-offered", "the run records a disallowed server-side web tool use")
+    _check_server_tool_counters(model_usage, server_tools, read_only=False)
 
     return {
         "answer": answer,
@@ -2527,6 +2689,7 @@ def run_exec(plan: ExecPlan, parent_env: dict[str, str] | None = None) -> ExecRe
         home = scratch_path / "home"
         (home / ".claude").mkdir(parents=True, mode=0o700)
         os.chmod(home, 0o700)
+        os.chmod(home / ".claude", 0o700)
         child_env = child_environment(env_in, home, endpoint, token, model, effort)
         version = check_version(claude, child_env, scratch_path)
         returncode, stdout_bytes, stderr_bytes = run_child(
@@ -2593,6 +2756,8 @@ def run_exec(plan: ExecPlan, parent_env: dict[str, str] | None = None) -> ExecRe
         "redacted_stream_sha256": hashlib.sha256(redacted_stream.encode("utf-8")).hexdigest(),
         "source": source_record,
     }
+    if _contains_endpoint_marker(json.dumps(packet, ensure_ascii=False), ep_markers):
+        raise refusal("endpoint-echo", "a published packet field contained the configured endpoint address")
     validate_exec_packet(packet)
     return ExecResult(packet=packet, redacted_stream=redacted_stream)
 

@@ -208,21 +208,32 @@ def main(argv: list[str] | None = None) -> int:
             cwd = Path(args.cwd)
             raw_output: str = args.output
             raw_stream_output: str | None = args.stream_output
+            env_map = dict(__import__("os").environ)
+            raw_markers = glimmer._endpoint_withhold_markers(env_map.get(glimmer.BASE_URL_ENV), None)
             exec_timeout = glimmer.parse_exec_timeout(args.timeout)
             preflight_timeout = glimmer.parse_preflight_timeout(args.preflight_timeout)
             permission_mode = glimmer.resolve_permission_mode(args.permission_mode)
             if not cwd.exists() or not cwd.is_dir():
                 raise glimmer.refusal("cwd-unavailable", "the exec working directory does not exist")
             resolved_cwd = Path(__import__("os").path.realpath(str(cwd)))
-            discovered = glimmer._discover_git_checkout(resolved_cwd, dict(__import__("os").environ))
+            discovered = glimmer._discover_git_checkout(resolved_cwd, env_map)
             git_root = discovered[1] if discovered is not None else None
             out_pair = glimmer.check_exec_output(raw_output, cwd=resolved_cwd, git_root=git_root, flag="--output")
+            checked_paths = [str(resolved_cwd), str(out_pair[0] / out_pair[1])]
+            if git_root is not None:
+                checked_paths.append(str(git_root))
             if raw_stream_output is not None:
                 stream_pair = glimmer.check_exec_output(
                     raw_stream_output, cwd=resolved_cwd, git_root=git_root, flag="--stream-output",
                 )
                 if stream_pair == out_pair:
                     raise glimmer.refusal("output-invalid", "--output and --stream-output must name distinct files")
+                checked_paths.append(str(stream_pair[0] / stream_pair[1]))
+            if any(glimmer._contains_endpoint_marker(p, raw_markers) for p in checked_paths):
+                raise glimmer.refusal(
+                    "endpoint-echo",
+                    "an exec working or output path contains the configured endpoint address",
+                )
             exec_plan = glimmer.ExecPlan(
                 cwd=cwd,
                 prompt_text=_read_prompt(glimmer),
@@ -272,7 +283,11 @@ def main(argv: list[str] | None = None) -> int:
         packet = glimmer.run(plan)
         written = glimmer.write_packet(packet, output, glimmer.repo_root(root))
     except glimmer.Refused as error:
-        print(f"GLIMMER_RUN: refused ({error})")
+        err_text = str(error)
+        if args.command == "exec":
+            raw_m = glimmer._endpoint_withhold_markers(__import__("os").environ.get(glimmer.BASE_URL_ENV), None)
+            err_text = glimmer._scrub_diagnostic(err_text, raw_m, 400)
+        print(f"GLIMMER_RUN: refused ({err_text})")
         return 3
     except OSError as error:
         reason = error.strerror or "input or output failed"

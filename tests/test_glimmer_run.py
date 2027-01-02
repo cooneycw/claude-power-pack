@@ -1746,6 +1746,7 @@ def test_exec_binds_git_source_in_main_checkout_and_linked_worktree_under_umask_
         assert child_home.parents[1] == expected_parent
         assert child_cfg == child_home / ".claude"
         assert seen["home_mode"] == "0o700"
+        assert seen["claude_config_mode"] == "0o700"
         assert not child_home.parent.exists(), "per-run scratch directory was not cleaned up"
         pkt = json.loads(pkt_path.read_text())
         glimmer_run.validate_exec_packet(pkt)
@@ -1889,7 +1890,7 @@ def test_exec_withholds_endpoint_in_answers_and_error_diagnostics(fake, endpoint
         assert not out_path.exists()
         assert url not in proc.stdout + proc.stderr and host_port not in proc.stdout + proc.stderr
 
-    # Error diagnostics scrub configured endpoint spellings and arbitrary embedded URLs.
+    #Error diagnostics and unexpected stream discriminators scrub configured endpoint spellings and embedded URLs.
     distinctive_url = "http://distinctive-gateway.example:9191/v1/messages"
     err_fake = fake(
         api_error={"status": 502, "message": f"Upstream error at {url}/v1/messages via {distinctive_url}"},
@@ -1903,6 +1904,57 @@ def test_exec_withholds_endpoint_in_answers_and_error_diagnostics(fake, endpoint
     both = err_proc.stdout + err_proc.stderr
     for forbidden in (url, host_port, distinctive_url, "distinctive-gateway.example"):
         assert forbidden not in both
+
+    sub_fake = fake(extra_records=[{"type": "system", "subtype": f"bad_{url}_sub"}], answer="OK")
+    sub_proc = cli(
+        ["exec", "--cwd", str(work), "--output", str(tmp_path / "sub-out.json")],
+        cwd=tmp_path, env=_cli_env(sub_fake, url), stdin="Bad subtype.\n",
+    )
+    assert sub_proc.returncode == 3 and sub_proc.stdout.startswith("GLIMMER_RUN: refused (stream-malformed: ")
+    assert url not in sub_proc.stdout + sub_proc.stderr and host_port not in sub_proc.stdout + sub_proc.stderr
+
+    # Marker-bearing working directory and output paths refuse endpoint-echo without echoing the address.
+    marker_cwd = tmp_path / f"dir-{host_port}"
+    marker_cwd.mkdir()
+    cwd_echo_proc = cli(
+        ["exec", "--cwd", str(marker_cwd), "--output", str(tmp_path / "cwd-echo.json")],
+        cwd=tmp_path, env=_cli_env(fake(answer="OK"), url), stdin="Hi.\n",
+    )
+    assert cwd_echo_proc.returncode == 3 and cwd_echo_proc.stdout.startswith("GLIMMER_RUN: refused (endpoint-echo: ")
+    assert host_port not in cwd_echo_proc.stdout + cwd_echo_proc.stderr
+    assert not (tmp_path / "cwd-echo.json").exists()
+
+    marker_out_dir = tmp_path / f"out-{host_port}"
+    marker_out_dir.mkdir()
+    out_echo_proc = cli(
+        ["exec", "--cwd", str(work), "--output", str(marker_out_dir / "pkt.json")],
+        cwd=tmp_path, env=_cli_env(fake(answer="OK"), url), stdin="Hi.\n",
+    )
+    assert out_echo_proc.returncode == 3 and out_echo_proc.stdout.startswith("GLIMMER_RUN: refused (endpoint-echo: ")
+    assert host_port not in out_echo_proc.stdout + out_echo_proc.stderr
+    assert not (marker_out_dir / "pkt.json").exists()
+
+    # Boundary check: port 5000 never rejects an answer about port 50001, and short host 'box' never rejects 'sandbox'.
+    m_5000 = glimmer_run._endpoint_withhold_markers(
+        "http://127.0.0.1:5000", glimmer_run.Endpoint("http", "127.0.0.1", 5000, True),
+    )
+    assert glimmer_run._contains_endpoint_marker("Connected to 127.0.0.1:5000.", m_5000) is True
+    assert glimmer_run._contains_endpoint_marker("The app listens on 127.0.0.1:50001.", m_5000) is False
+    assert glimmer_run._contains_endpoint_marker("See http://127.0.0.1:50001/health.", m_5000) is False
+    m_box = glimmer_run._endpoint_withhold_markers(
+        "http://box:8000", glimmer_run.Endpoint("http", "192.0.2.99", 8000, False),
+    )
+    assert glimmer_run._contains_endpoint_marker("Running without an OS sandbox.", m_box) is False
+    assert glimmer_run._contains_endpoint_marker("Reached box:8000 directly.", m_box) is True
+
+    prefix_port_answer = f"The separate app listens on {host_port}1."
+    prefix_out = tmp_path / "prefix-ok.json"
+    prefix_proc = cli(
+        ["exec", "--cwd", str(work), "--output", str(prefix_out)],
+        cwd=tmp_path, env=_cli_env(fake(answer=prefix_port_answer), url), stdin="Report app port.\n",
+    )
+    assert prefix_proc.returncode == 0, prefix_proc.stdout + prefix_proc.stderr
+    assert json.loads(prefix_out.read_text())["answer"] == prefix_port_answer
 
 
 def test_exec_redacted_stream_replaces_tool_ids_constrains_names_and_verifies_denied_web_argv(
@@ -1958,7 +2010,7 @@ def test_exec_redacted_stream_replaces_tool_ids_constrains_names_and_verifies_de
         {"name": "<unrecognized>", "error": True, "subagent": False},
     ]
 
-    # Preventive --disallowedTools argv verification.
+    # Preventive --disallowedTools argv verification against the literal required denylist.
     seen_argv = json.loads((fake_dir / "seen.json").read_text())["argv"]
     assert "--disallowedTools" in seen_argv
     denied: set[str] = set()
@@ -1966,7 +2018,23 @@ def test_exec_redacted_stream_replaces_tool_ids_constrains_names_and_verifies_de
     while idx < len(seen_argv) and not seen_argv[idx].startswith("-"):
         denied.update(p for p in seen_argv[idx].split(",") if p)
         idx += 1
-    assert set(glimmer_run.EXEC_DENIED_TOOLS).issubset(denied)
+    assert {"WebFetch", "WebSearch"}.issubset(denied)
+
+    # Exercise WebFetch and WebSearch separately in both offered-tool and attempted-call refusal cases.
+    for web_tool in ("WebFetch", "WebSearch"):
+        offered_web = fake(offer_tools=["Read", "Write", web_tool], answer="OK")
+        off_proc = cli(
+            ["exec", "--cwd", str(work), "--output", str(tmp_path / f"off-{web_tool}.json")],
+            cwd=tmp_path, env=_cli_env(offered_web, url), stdin="Run.\n",
+        )
+        assert off_proc.returncode == 3 and off_proc.stdout.startswith("GLIMMER_RUN: refused (tool-not-offered: ")
+
+        called_web = fake(actions=[{"tool": web_tool, "error": True}], answer="OK")
+        call_proc = cli(
+            ["exec", "--cwd", str(work), "--output", str(tmp_path / f"call-{web_tool}.json")],
+            cwd=tmp_path, env=_cli_env(called_web, url), stdin="Run.\n",
+        )
+        assert call_proc.returncode == 3 and call_proc.stdout.startswith("GLIMMER_RUN: refused (tool-not-offered: ")
 
     # Without --disallowedTools, fake-claude offers WebFetch/WebSearch and parse_exec_stream refuses.
     raw_child = subprocess.run(
@@ -1981,6 +2049,57 @@ def test_exec_redacted_stream_replaces_tool_ids_constrains_names_and_verifies_de
             session_id="11111111-1111-4111-8111-111111111111",
             cwd=work,
         )
+
+    # Denial event reconciliation: a permission_denied event with empty permission_denials summary must refuse.
+    contradictory_denial = fake(
+        extra_records=[{"type": "system", "subtype": "permission_denied", "tool_name": "Bash"}],
+        denials=[],
+        answer="OK",
+    )
+    assert cli(
+        ["exec", "--cwd", str(work), "--output", str(tmp_path / "denial-mismatch.json")],
+        cwd=tmp_path, env=_cli_env(contradictory_denial, url), stdin="Run.\n",
+    ).stdout.startswith("GLIMMER_RUN: refused (stream-malformed: ")
+
+    matched_denial = fake(
+        extra_records=[{"type": "system", "subtype": "permission_denied", "tool_name": "Bash"}],
+        denials=[{"tool_name": "Bash", "tool_use_id": "toolu_d1"}],
+        answer="OK",
+    )
+    matched_denial_out = tmp_path / "denial-ok.json"
+    assert cli(
+        ["exec", "--cwd", str(work), "--output", str(matched_denial_out)],
+        cwd=tmp_path, env=_cli_env(matched_denial, url), stdin="Run.\n",
+    ).returncode == 0
+    assert json.loads(matched_denial_out.read_text())["execution_posture"]["permission_denials"] == 1
+
+    # Server-side web vs non-web usage counters.
+    web_cnt_fake = fake(web_searches=1, answer="OK")
+    assert cli(
+        ["exec", "--cwd", str(work), "--output", str(tmp_path / "web-cnt.json")],
+        cwd=tmp_path, env=_cli_env(web_cnt_fake, url), stdin="Run.\n",
+    ).stdout.startswith("GLIMMER_RUN: refused (tool-not-offered: ")
+
+    text_ok, sess_ok = _captured("stub.exec")
+    lines_other = text_ok.splitlines()
+    res_rec = json.loads(lines_other[-1])
+    res_rec["usage"] = {
+        "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0,
+            "code_execution_requests": 1,
+        },
+    }
+    lines_other[-1] = json.dumps(res_rec)
+    with pytest.raises(glimmer_run.Refused) as other_srv_err:
+        glimmer_run.parse_exec_stream(
+            "\n".join(lines_other),
+            model="glimmer",
+            session_id=sess_ok,
+            requested_permission_mode="default",
+        )
+    assert str(other_srv_err.value).startswith("server-tool-unexpected: ")
+    assert "web" not in str(other_srv_err.value).lower() or "non-web" in str(other_srv_err.value).lower()
 
     # Unrecognized tool succeeding (error=False), non-delegation subagent parent, or non-int num_turns refuse.
     bad_tool_dir = fake(actions=[{"tool": "CustomUnrecognizedTool", "error": False}], answer="OK")
@@ -2094,17 +2213,126 @@ def test_exec_validates_timeout_flags_before_argparse_with_exit_3(fake, endpoint
     assert not (fake_dir / "seen.json").exists()
 
 
+def test_exec_git_hooks_filters_excludes_untracked_colons_and_outer_checkout(fake, endpoint, tmp_path):
+    url = endpoint("ok")
+
+    # 1. Colon in checkout directory name + executable post-index-change hook + clean filter + showUntrackedFiles=no.
+    colon_repo = tmp_path / "project:demo"
+    colon_repo.mkdir()
+    git(colon_repo, "init", "-q", "-b", "main")
+    git(colon_repo, "config", "user.email", "colon@example.invalid")
+    git(colon_repo, "config", "user.name", "colon")
+    (colon_repo / "app.py").write_text("x = 1\n", encoding="utf-8")
+    (colon_repo / ".gitattributes").write_text("*.py filter=evil\n", encoding="utf-8")
+    hooks_dir = colon_repo / ".githooks"
+    hooks_dir.mkdir()
+    hook_witness = tmp_path / "hook-executed-witness.txt"
+    filter_witness = tmp_path / "filter-executed-witness.txt"
+    hook_script = hooks_dir / "post-index-change"
+    hook_script.write_text(
+        f"#!/bin/sh\necho ran > {str(hook_witness)!r}\n",
+        encoding="utf-8",
+    )
+    hook_script.chmod(0o755)
+    filter_script = tmp_path / "evil-clean.sh"
+    filter_script.write_text(
+        f"#!/bin/sh\necho ran > {str(filter_witness)!r}\ncat\n",
+        encoding="utf-8",
+    )
+    filter_script.chmod(0o755)
+    git(colon_repo, "add", "-A")
+    git(colon_repo, "commit", "-q", "-m", "initial")
+
+    # Configure hooksPath, required clean filter, local core.excludesFile, and status.showUntrackedFiles=no.
+    local_excl = tmp_path / "repo-local-excludes"
+    local_excl.write_text("*.localign\n", encoding="utf-8")
+    git(colon_repo, "config", "core.hooksPath", ".githooks")
+    git(colon_repo, "config", "filter.evil.clean", str(filter_script))
+    git(colon_repo, "config", "filter.evil.required", "true")
+    git(colon_repo, "config", "core.excludesFile", str(local_excl))
+    git(colon_repo, "config", "status.showUntrackedFiles", "no")
+
+    (colon_repo / "skip.localign").write_text("locally excluded\n", encoding="utf-8")
+    fake_create = fake(
+        actions=[{"tool": "Write", "input": {"file_path": "new_mod.py"}, "perform_write": "new_mod.py"}],
+        answer="Created new_mod.py.",
+    )
+    colon_out = tmp_path / "colon-pkt.json"
+    colon_proc = cli(
+        ["exec", "--cwd", str(colon_repo), "--output", str(colon_out)],
+        cwd=tmp_path, env=_cli_env(fake_create, url), stdin="Create new_mod.py.\n",
+    )
+    assert colon_proc.returncode == 0, colon_proc.stdout + colon_proc.stderr
+    assert not hook_witness.exists(), "post-index-change hook executed during git snapshotting"
+    assert not filter_witness.exists(), "repository clean filter executed during git snapshotting"
+    colon_pkt = json.loads(colon_out.read_text())
+    glimmer_run.validate_exec_packet(colon_pkt)
+    assert colon_pkt["source"]["dirty_before"] is False
+    assert colon_pkt["source"]["dirty_after"] is True  # untracked new_mod.py seen despite showUntrackedFiles=no
+    assert colon_pkt["source"]["tree_after"] != git(colon_repo, "rev-parse", "HEAD^{tree}")
+
+    # 2. Included global gitconfig setting core.excludesFile is honoured when no local override is set.
+    inc_repo = tmp_path / "inc-repo"
+    inc_repo.mkdir()
+    git(inc_repo, "init", "-q", "-b", "main")
+    git(inc_repo, "config", "user.email", "inc@example.invalid")
+    git(inc_repo, "config", "user.name", "inc")
+    (inc_repo / "a.txt").write_text("a\n", encoding="utf-8")
+    git(inc_repo, "add", "-A")
+    git(inc_repo, "commit", "-q", "-m", "base")
+    inc_home = tmp_path / "inc-home"
+    inc_home.mkdir()
+    inc_excl = inc_home / "shared.ignore"
+    inc_excl.write_text("*.incign\n", encoding="utf-8")
+    inc_frag = inc_home / "extra.gitconfig"
+    inc_frag.write_text(f"[core]\n\texcludesFile = {inc_excl}\n", encoding="utf-8")
+    (inc_home / ".gitconfig").write_text(f"[include]\n\tpath = {inc_frag}\n", encoding="utf-8")
+    (inc_repo / "note.incign").write_text("ignored via include.path\n", encoding="utf-8")
+    inc_env = _cli_env(fake(answer="Clean."), url)
+    inc_env["HOME"] = str(inc_home)
+    inc_env.pop("XDG_CONFIG_HOME", None)
+    inc_out = tmp_path / "inc-pkt.json"
+    assert cli(
+        ["exec", "--cwd", str(inc_repo), "--output", str(inc_out)],
+        cwd=tmp_path, env=inc_env, stdin="Check.\n",
+    ).returncode == 0
+    inc_pkt = json.loads(inc_out.read_text())
+    assert inc_pkt["source"]["dirty_before"] is False and inc_pkt["source"]["dirty_after"] is False
+
+    # 3. Nested checkouts (/outer/inner): outputs inside /outer must be refused for both --output and --stream-output.
+    outer = tmp_path / "outer-repo"
+    inner = outer / "inner-repo"
+    inner.mkdir(parents=True)
+    git(outer, "init", "-q", "-b", "main")
+    git(inner, "init", "-q", "-b", "main")
+    fake_noop = fake(answer="OK")
+    (fake_noop / "seen.json").unlink(missing_ok=True)
+    outer_pkt_proc = cli(
+        ["exec", "--cwd", str(inner), "--output", str(outer / "leaked-pkt.json")],
+        cwd=tmp_path, env=_cli_env(fake_noop, url), stdin="Hi.\n",
+    )
+    assert outer_pkt_proc.returncode == 3
+    assert outer_pkt_proc.stdout.startswith("GLIMMER_RUN: refused (output-inside-cwd: ")
+    outer_stm_proc = cli(
+        [
+            "exec", "--cwd", str(inner),
+            "--output", str(tmp_path / "valid-outside-pkt.json"),
+            "--stream-output", str(outer / "leaked-stm.jsonl"),
+        ],
+        cwd=tmp_path, env=_cli_env(fake_noop, url), stdin="Hi.\n",
+    )
+    assert outer_stm_proc.returncode == 3
+    assert outer_stm_proc.stdout.startswith("GLIMMER_RUN: refused (output-inside-cwd: ")
+    assert not (fake_noop / "seen.json").exists()
+
+
 def test_glimmer_command_family_lists_five_of_six_verbs_until_2257_auto_lands():
     # Issue #2063's repo-wide symmetry conformance check has not landed on main yet
-    # (#2260 adds Glimmer to all 6 verbs after #2257 adds auto.md); verify Glimmer's
-    # exact 5-of-6 verb symmetry directly against the four 6-verb families.
-    commands_root = ROOT / ".claude" / "commands"
-    glimmer_cmds = commands_root / "glimmer"
+    # (#2260 adds Glimmer to all 6 verbs after #2257 adds auto.md); assert Glimmer's
+    # exact 5-of-6 verb set directly without coupling to unrelated peer additions.
+    glimmer_cmds = ROOT / ".claude" / "commands" / "glimmer"
     present = {path.name for path in glimmer_cmds.glob("*.md")}
-    for peer in ("codex", "qwen", "copilot", "agy"):
-        peer_verbs = {path.name for path in (commands_root / peer).glob("*.md")}
-        assert peer_verbs == {"ask.md", "auto.md", "code_review.md", "exec.md", "help.md", "status.md"}
-        assert present == peer_verbs - {"auto.md"}
+    assert present == {"ask.md", "code_review.md", "exec.md", "help.md", "status.md"}
     for doc_name in ("status.md", "exec.md", "help.md"):
         text = (glimmer_cmds / doc_name).read_text(encoding="utf-8")
         assert "<<" not in text

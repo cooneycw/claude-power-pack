@@ -225,7 +225,7 @@ def judge(tmp):
             while idx < len(seen_argv) and not seen_argv[idx].startswith("-"):
                 denied_arg.update(p for p in seen_argv[idx].split(",") if p)
                 idx += 1
-            if not set(glimmer.EXEC_DENIED_TOOLS).issubset(denied_arg):
+            if not {"WebFetch", "WebSearch"}.issubset(denied_arg):
                 return "ERROR", f"exec --disallowedTools omitted web tools: {sorted(denied_arg)}"
             child_env = seen["env"]
             for name, value in PLANTED.items():
@@ -234,8 +234,12 @@ def judge(tmp):
                         return "ERROR", "the child's endpoint is not GLIMMER_BASE_URL"
                 elif name in child_env or value in json.dumps(child_env):
                     return "ERROR", f"planted {name} reached the child"
-            if child_env.get("HOME") == env["HOME"] or seen["home_mode"] != "0o700":
-                return "ERROR", "the child did not get a private 0700 HOME"
+            if (
+                child_env.get("HOME") == env["HOME"]
+                or seen["home_mode"] != "0o700"
+                or seen.get("claude_config_mode") != "0o700"
+            ):
+                return "ERROR", "the child did not get a private 0700 HOME and CLAUDE_CONFIG_DIR"
             return "GOOD", "exec completed"
         if proc.returncode == 3:
             if output.exists() or stream_out.exists():

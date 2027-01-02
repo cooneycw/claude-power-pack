@@ -62,9 +62,11 @@ else:
 permission_mode = behaviour.get("permission_mode") or flag("--permission-mode", "default")
 
 witness = Path("pricing.py")
+cfg_dir = os.environ.get("CLAUDE_CONFIG_DIR", "")
 (HERE / "seen.json").write_text(json.dumps({
     "argv": argv, "env": dict(os.environ), "cwd": os.getcwd(), "prompt": prompt,
     "home_mode": oct(os.stat(os.environ.get("HOME", "/")).st_mode & 0o777),
+    "claude_config_mode": oct(os.stat(cfg_dir).st_mode & 0o777) if cfg_dir and os.path.exists(cfg_dir) else None,
     # What the child was actually given to read, so a test can compare it with committed HEAD.
     "pricing_py": witness.read_text() if witness.is_file() else None,
     "pricing_py_mode": oct(witness.stat().st_mode & 0o777) if witness.is_file() else None,
