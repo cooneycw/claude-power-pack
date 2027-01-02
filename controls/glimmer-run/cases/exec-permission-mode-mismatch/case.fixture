@@ -1,0 +1,1 @@
+{"command": "exec", "endpoint": "ok", "refusal": "harness-state-unexpected", "behaviour": {"permission_mode": "bypassPermissions", "answer": "Done."}}

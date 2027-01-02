@@ -39,7 +39,7 @@
     "glimmer-run.py": {
       "class": "tested",
       "consumer": "tests/test_glimmer_run.py",
-      "reason": "Runs a read-only env-scrubbed Claude Code child against a self-hosted Glimmer endpoint and validates its stream; committed controls/glimmer-run exercises the refusal boundary"
+      "reason": "Runs env-scrubbed Claude Code children against a self-hosted Glimmer endpoint for read-only ask/code-review, status, and one-shot exec, plus validate/validate-exec packet checks; committed controls/glimmer-run exercises the refusal boundary"
     },
     "copilot-run.py": {
       "class": "tested",

@@ -1,0 +1,1 @@
+{"command": "exec", "endpoint": "ok", "refusal": "timeout", "flags": ["--timeout", "1"], "check_heartbeat_stopped": true, "behaviour": {"spawn_stubborn_heartbeat": "@heartbeat@", "sleep_seconds": 5.0, "answer": "Too slow."}}

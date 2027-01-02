@@ -1,0 +1,1 @@
+{"command": "status", "endpoint": "non-loopback", "reason": "endpoint-not-loopback", "model_state": "unknown"}

@@ -1,9 +1,10 @@
 # glimmer-run.py
 
-Read-only second opinions from Glimmer, the model the owner hosts, for
-`/glimmer:ask` and `/glimmer:code_review` (#2255, epic #2253). It starts Claude
-Code as a child against the Glimmer endpoint and returns a `glimmer-run/1`
-packet only when every check below holds.
+Runner for `/glimmer:ask`, `/glimmer:code_review`, `/glimmer:status`, and
+`/glimmer:exec` against Glimmer, the model the owner hosts (#2255, #2256, epic
+#2253). It starts Claude Code as a child against the Glimmer endpoint (or
+probes readiness directly for `status`) and writes a `0600` packet only when
+every check for that verb holds.
 
 **What a packet establishes, and what it does not.** The claims are kept to
 what a Python wrapper around an unsandboxed command-line tool can decide:
@@ -20,20 +21,29 @@ read only the snapshot, or that the model is what the endpoint says it is. The
 packet carries the same statement.
 
 ```
-glimmer-run.py ask         --output PACKET [--root DIR] [--effort LEVEL] < question
-glimmer-run.py code-review --output PACKET [--root DIR] [--base REF] [--effort LEVEL] < context
-glimmer-run.py validate    --input PACKET
+glimmer-run.py ask           --output PACKET [--root DIR] [--effort LEVEL] < question
+glimmer-run.py code-review   --output PACKET [--root DIR] [--base REF] [--effort LEVEL] < context
+glimmer-run.py status        [--json] [--model ID] [--preflight-timeout SEC]
+glimmer-run.py exec          --output PACKET [--stream-output JSONL] [--cwd DIR] [--permission-mode MODE] < prompt
+glimmer-run.py validate      --input PACKET
+glimmer-run.py validate-exec --input PACKET
 ```
 
-Exit 0: answered, packet written outside the checkout at mode 0600. Exit 3:
-refused, first line `GLIMMER_RUN: refused (<name>: <detail>)`, and no packet
-is written. A refusal says nothing about what the child did: `source-changed`,
-for one, means something DID write into the checkout.
+Exit 0: answered, ready, or valid (`0600` packet written outside the checkout
+or `--cwd` for `ask`, `code-review`, and `exec`). Exit 3: refused or not ready
+(`GLIMMER_RUN: refused (<name>: <detail>)`, or `GLIMMER_STATUS: not_ready` /
+`ready: false` for `status`), and no packet is written. A refusal says nothing
+about what the child did: `source-changed`, for one, means something DID write
+into the checkout. `--timeout` (`1..3600` on `exec`, `1..86400` on
+`ask`/`code-review`) and `--preflight-timeout` (`0 < s <= 60`) are validated
+before `argparse`, so negative, non-finite, missing, or duplicate values exit 3
+(`timeout-invalid`).
 Exit 2: usage error. The last line on stderr is `GLIMMER_RUN_EXIT=<n>`.
 
 The measurements behind every choice here are in
-[the qualification](../measurements/glimmer/2027-01-01-qualification.md) and
-[the runner's live evidence](../measurements/glimmer/2027-01-01-runner-live.md).
+[the qualification](../measurements/glimmer/2027-01-01-qualification.md),
+[the read-only runner's live evidence](../measurements/glimmer/2027-01-01-runner-live.md), and
+[the status and exec live evidence](../measurements/glimmer/2027-01-01-status-exec-live.md).
 
 ## It runs from a CPP checkout only
 
@@ -64,8 +74,9 @@ from the checkout.
   `ssh -L 127.0.0.1:...` forward listens on IPv4 only. Port 0 is refused, and
   so is `https` with a loopback host name (pinning the name to its address
   would break certificate checking): use a numeric address. Under
-  `--allow-non-loopback` a host name is passed on as it was spelled and is
-  not pinned. A name that cannot be
+  `--allow-non-loopback`, an `http` host name is pinned to its resolved numeric
+  address so preflight and the child connect to the same host, whereas an
+  `https` host name is kept as spelled for TLS certificate verification. A name that cannot be
   resolved in time is its own refusal (`endpoint-unresolved`): not knowing
   where a name points is not the same as knowing it points elsewhere, and the
   message does not suggest the override.
@@ -80,11 +91,16 @@ from the checkout.
   messages, and no packet field that the runner fills in. The packet's label
   is `GLIMMER_BASE_URL (value withheld)`, and what the endpoint lists at
   `/v1/models` is counted, not repeated.
-- **A relayed answer may name the endpoint.** The answer is the model's text
-  and is passed on as it is; the runner does not scan it, and does not scan a
-  server's error message quoted in a refusal. An earlier version tried to, and
-  failed review three times in three different ways: a loopback address with
-  a port is not a secret worth a guarantee that keeps leaking.
+- **A relayed answer may name the endpoint on the read-only verbs.** On `ask`
+  and `code-review`, the answer is the model's text and is passed on as it is;
+  the runner does not scan it, and does not scan a server's error message
+  quoted in a refusal. An earlier version tried to, and failed review three
+  times in three different ways: a loopback address with a port is not a secret
+  worth a guarantee that keeps leaking. On `status` (which runs no model
+  conversation) and `exec`, configured and normalized endpoint spellings are
+  withheld from status output and `exec` refusal diagnostics and refused in
+  `glimmer-exec/1` packets (`endpoint-echo`), though arbitrary model
+  rephrasings cannot be ruled out.
 - `GLIMMER_MODEL` names the model; the default is `glimmer`.
 
 ## Preflight
@@ -247,10 +263,13 @@ The answer is checked in two steps:
 2. What that parser does not check, checked here: every finding has exactly
    one `Kind`, `File`, `Issue` and `Suggestion` line, and its `File` is
    `<path>:<line>` with a positive line number, optionally a range, bare or
-   in a pair of backticks (a path with spaces must be quoted)
+   in a pair of backticks (a path with spaces or colons must be quoted)
    (`review-missing-field`); and there is exactly one `## Red cases` section
-   with content (`review-missing-red-cases`). Fenced code blocks are not read
-   as report structure, so an example cannot supply a field or add a section.
+   with content (`review-missing-red-cases`). CommonMark fenced code blocks
+   (three or more backticks or tildes, closed only by a fence of at least the
+   opening length) are not read as report headings or finding fields, while a
+   `## Red cases` section whose concrete input is itself a non-empty fenced
+   block is accepted.
 
 A malformed answer is never passed through. The runner does not rely on
 `response_format` or a forced tool choice.
@@ -286,41 +305,101 @@ a 2,291-line change took 993.
 - `source`: HEAD, `dirty`, `omitted`; for a review also the base and the
   patch digest
 
-`validate` is a reader of the packet in its own right. It re-checks the
+`validate` is a reader of the read-only packet in its own right. It rejects
+`glimmer-exec/1` packets, re-checks the `glimmer-run/1`
 shape, that neither it nor any record inside it has a field the runner does
 not write, that the nested records agree with each other (the network label with the endpoint record,
-every recorded tool being one of the three, the digests' format, the model id's plain-identifier shape, a version-4 session id, a
+every recorded tool being one of the three, `model_replies` consistent with tool use, the digests' format, the model id's plain-identifier shape, a version-4 session id, a
 version at or above the qualified floor written the way the runner writes it,
 an effort the runner can write, a full commit id, the usage fields, and that
 an `ask` packet carries no review evidence), and, for a
 review, the answer itself against the contract: the `validated` flag is not
 trusted. It prints one line. It cannot re-check that the run happened.
 
+## Status (`glimmer-run-status/1`)
+
+`glimmer-run.py status [--json]` checks readiness without starting an agentic
+conversation and without echoing `GLIMMER_BASE_URL` or raw server response
+bodies. Exit 0 means `ready: true` (`reasons: []`); exit 3 means
+`ready: false` with one or more reasons from the closed set `STATUS_REASONS`:
+`claude-absent`, `claude-too-old`, `scratch-inside-checkout`,
+`scratch-unavailable`, `model-invalid`, `endpoint-unset`,
+`endpoint-invalid`, `endpoint-not-loopback`, `endpoint-unresolved`,
+`unreachable` (tunnel down or no complete response within deadline),
+`not-ready` (HTTP 503 or non-200 / unusable `/v1/models` list, as while vLLM
+is still loading), and `model-not-served`.
+
+Whenever `/v1/models` could not be read (`endpoint-unset`, `endpoint-invalid`,
+`endpoint-not-loopback`, `endpoint-unresolved`, `unreachable`, or `not-ready`),
+`model.state` is `"unknown"`, never `"missing"`. `"missing"` is reported only
+when `/v1/models` returned a valid non-empty list of ids that omitted the
+requested model. `network` distinguishes confirmed loopback
+(`local endpoint, unattested`), explicit non-loopback override, rejected
+non-loopback (`non-loopback endpoint (rejected; --allow-non-loopback not set)`),
+and unresolved posture (`unknown (endpoint not resolved)`).
+
+## One-shot execution (`glimmer-exec/1`)
+
+`glimmer-run.py exec --output PACKET [--stream-output JSONL] [--cwd DIR]` runs
+Claude Code once in `--cwd` (default `.`), which may be a git checkout
+(committed or unborn `HEAD`), a linked worktree, or an empty non-git directory
+(`git` is not required on `PATH` when `--cwd` is outside every git repository).
+
+- **Environment and cleanup:** same empty-built environment allowlist, per-run
+  random token, `0700` private `HOME`/`CLAUDE_CONFIG_DIR` outside every
+  checkout, bounded stdin/stdout/stderr, and whole-process-group `SIGTERM` +
+  `SIGKILL` cleanup as the read-only verbs. Default `--timeout` is `1800`
+  seconds (`1..3600`), tuned for ~50 tok/s local throughput.
+- **Permission mode and tools:** `--permission-mode` accepts `acceptEdits`
+  (default), `bypassPermissions`, or `default`. `WebFetch` and `WebSearch` are
+  denied by argv and refused in the stream (`tool-not-offered`). Subagents
+  (`Task` / `Agent`) and recorded `permission_denials` are permitted and
+  accounted for.
+- **Network and sandbox posture:** child `Bash` and file tools run as the
+  calling user with **no OS sandbox**. `glimmer-exec/1` states this plainly in
+  `network` and `execution_posture` (`sandbox: false`,
+  `requested_permission_mode`, `observed_permission_mode`).
+- **Artifacts and validation:** `--output` writes a `0600` `glimmer-exec/1`
+  packet outside `--cwd` and any enclosing git checkout (including
+  `endpoint.base_url_sha256` and, inside a git repository, pre/post `HEAD` or
+  `null` when unborn, dirty flags, and post-exec `tree_after` computed via a
+  disposable `GIT_INDEX_FILE` and disposable `GIT_OBJECT_DIRECTORY` with
+  alternates so uncommitted blobs never enter `.git/objects`, while preserving
+  the caller's global excludes file). Optional `--stream-output` writes a
+  `0600` structurally redacted JSONL trace carrying locally assigned tool-call
+  correlation IDs and recognized tool discriminators only (no prompts, prose,
+  raw child IDs, tool inputs, or tool outputs). `validate-exec` validates
+  `glimmer-exec/1` packets and rejects `glimmer-run/1` packets.
+
 ## Refusals
 
 `endpoint-unset`, `endpoint-invalid`, `endpoint-unresolved`,
 `endpoint-not-loopback`, `unreachable`, `not-ready`, `model-not-served`,
-`model-invalid`, `effort-invalid`, `timeout-invalid`, `claude-absent`,
-`claude-too-old`, `version-mismatch`, `dirty-tree`, `timeout`,
-`output-too-large`, `child-exited-early`, `credential-echo`,
+`model-invalid`, `effort-invalid`, `permission-mode-invalid`,
+`timeout-invalid`, `prompt-too-large`, `prompt-invalid`, `empty-prompt`,
+`cwd-unavailable`, `output-invalid`, `output-exists`, `output-inside-cwd`,
+`scratch-unavailable`, `scratch-inside-checkout`, `source-unreadable`,
+`claude-absent`, `claude-too-old`, `version-mismatch`, `dirty-tree`, `timeout`,
+`output-too-large`, `child-exited-early`, `credential-echo`, `endpoint-echo`,
 `stream-malformed`, `stream-incomplete`, `api-error`, `context-thrashing`,
 `run-failed`, `session-mismatch`, `model-mismatch`, `no-model-reply`,
 `harness-state-unexpected`, `tools-not-read-only`, `subagent`,
-`unpaired-tool`, `tool-not-offered`, `permission-denied`,
+`unpaired-tool`, `tool-not-offered`, `server-tool-unexpected`, `permission-denied`,
 `read-call-not-accounted-for`,
 `no-answer`, `answer-not-from-model`, `snapshot-changed`, `source-changed`,
 `review-malformed`, `review-missing-field`, `review-missing-red-cases`,
-`packet-invalid`, and `unavailable` for a shape the script did not expect
+`packet-invalid`, `status-invalid`, and `unavailable` for a shape the script did not expect
 (never a traceback, and only the error's type is printed).
 An unknown command or flag is a usage error, exit 2.
 
 ## Negative control
 
 `controls/glimmer-run` drives the real script against a fake Claude Code child
-and a loopback stub for `/v1/models`: 6 cases that must be answered and 41
-that must be refused by name. Its blind anchor is the same script with every
-guard replaced by a no-op; it answers all 41, which is what shows the control
-can fail. The control does not exercise a real Claude Code binary or a real
+and a loopback stub for `/v1/models` across `ask`, `code-review`, `status`, and
+`exec`: 8 cases that must succeed and 49 that must be refused (or report
+`not_ready`) by name. Its blind anchor is the same script with every guard
+replaced by a no-op; it answers all 49, which is what shows the control can
+fail. The control does not exercise a real Claude Code binary or a real
 endpoint.
 
 ## Accepted limitations

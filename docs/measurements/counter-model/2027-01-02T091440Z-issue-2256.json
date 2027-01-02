@@ -1,0 +1,110 @@
+{
+  "branch": "issue-2256-glimmer-add-glimmer-status-glimmer-exec-and-glimme",
+  "counts": {
+    "accepted": 31,
+    "deferred": 9,
+    "rejected": 1
+  },
+  "counts_by_kind": {
+    "kinds": {
+      "correctness": 3,
+      "edge-case": 0,
+      "plan-bookkeeping": 1,
+      "security": 3,
+      "simplification": 1,
+      "test-adequacy": 2,
+      "unstated": 0
+    },
+    "report_record": 107,
+    "scope": "selected_report"
+  },
+  "extra_passes_reason": "Pass 1 (5 HIGH) and Pass 2 (4 HIGH) surfaced security and correctness defects in a new code-executing runner; the user approved one Pass-3 fix-and-review cycle at 2027-01-01T22:06:33-05:00 to resolve the 4 Pass-2 HIGH findings and bind the final head.",
+  "head": "79a9c92a1f1779a514d3fad3d0f09c0858dc7209",
+  "implementer": "agy/gemini-4-carbon-high",
+  "implementer_evidence": {
+    "agy_conversation_id": "e4696ad0-d55a-483e-b808-81e26e83f3c9",
+    "kind": "agy_conversation_id",
+    "models": [
+      "agy/gemini-4-carbon-high"
+    ],
+    "runtime": "agy",
+    "sources": [
+      {
+        "bytes": 3767535,
+        "path": "e4696ad0-d55a-483e-b808-81e26e83f3c9/.system_generated/logs/transcript_full.jsonl",
+        "sha256": "d42373dac3d37db6263a34b8bfb9e8e985bc262012de80c4ba160daa42f855d5"
+      }
+    ],
+    "transcript": "e4696ad0-d55a-483e-b808-81e26e83f3c9/.system_generated/logs/transcript_full.jsonl"
+  },
+  "issue": "2256",
+  "local_credentials": "absent",
+  "network": "unverified",
+  "passes": 3,
+  "recorded_at": "2027-01-02T09:14:40Z",
+  "red_cases": {
+    "already_covered": 19,
+    "proposed": 20
+  },
+  "required_review_skip_reason": "The Codex sandbox cannot start on this host, so the review read the diff only and its network state is unverified; the reviewer could not open files outside the patch or run anything.",
+  "reviewed_artifact": {
+    "base_sha": "e9d9e6a4f1e95133308bbf3fea7c2e54969f0720",
+    "default_ref": "refs/remotes/origin/main",
+    "merge_base": "e9d9e6a4f1e95133308bbf3fea7c2e54969f0720",
+    "method": "captured-patch",
+    "patch_sha256": "141d6ba8614178047cb40f3df5a0a27927fa70cc1aba3afe7725524665800ed8",
+    "report_record": 107,
+    "review_delta": false,
+    "target_head": "79a9c92a1f1779a514d3fad3d0f09c0858dc7209",
+    "tree_observation": {
+      "after": {
+        "clean": true,
+        "content_hash": "30917f5ecdbb532412804a665df5311f72eea3980fe8b90a386d6a032e209abc",
+        "head": "79a9c92a1f1779a514d3fad3d0f09c0858dc7209",
+        "paths": 6922,
+        "tree": "a4e132f8d24bd9282cfcf267b2f37f7e118cc05f"
+      },
+      "before": {
+        "clean": true,
+        "content_hash": "30917f5ecdbb532412804a665df5311f72eea3980fe8b90a386d6a032e209abc",
+        "head": "79a9c92a1f1779a514d3fad3d0f09c0858dc7209",
+        "paths": 6922,
+        "tree": "a4e132f8d24bd9282cfcf267b2f37f7e118cc05f"
+      },
+      "default_ref": "refs/remotes/origin/main",
+      "measurements": {
+        "exec_log_sha256": "405057957538090e48b192aa21bdace8bfc491ef86a91c97661231624328ab10",
+        "network": "unverified",
+        "network_source": "sandbox-probe-proxy",
+        "scope": "diff-only"
+      },
+      "version": 1
+    }
+  },
+  "reviewer": "codex/gpt-6.3-astra",
+  "reviewer_evidence": {
+    "exec_log": "codex-review-stream.846Ynr",
+    "kind": "exec_log",
+    "models": [
+      "codex/gpt-6.3-astra"
+    ],
+    "rollout": "2027/01/01/rollout-2027-01-01T23-16-36-01a2d49d-1d3b-72f1-9bf1-52da70f0b149.jsonl",
+    "runtime": "codex",
+    "sources": [
+      {
+        "bytes": 14847,
+        "path": "codex-review-stream.846Ynr",
+        "sha256": "405057957538090e48b192aa21bdace8bfc491ef86a91c97661231624328ab10"
+      },
+      {
+        "bytes": 1155893,
+        "path": "2027/01/01/rollout-2027-01-01T23-16-36-01a2d49d-1d3b-72f1-9bf1-52da70f0b149.jsonl",
+        "sha256": "522b766a266fe82f1e7a51b3011fdc3f937954d0a7f68c5a90ed9531ab7391eb"
+      }
+    ],
+    "thread_id": "01a2d49d-1d3b-72f1-9bf1-52da70f0b149"
+  },
+  "schema": 5,
+  "scope": "diff-only",
+  "status": "ran"
+}
